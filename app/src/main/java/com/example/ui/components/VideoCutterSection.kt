@@ -370,7 +370,9 @@ fun VideoCutterSection(
                 icon = Icons.Default.FastRewind,
                 onClick = {
                     val pos = currentPositionMsProvider?.invoke() ?: currentPositionMs
-                    onSeekTo((pos - 5_000L).coerceIn(0L, safeDuration))
+                    val target = (pos - 5_000L).coerceIn(0L, safeDuration)
+                    onSeekTo(target)
+                    AccessibilityHelper.announceAction(view, null, "Rewind 5 seconds to ${AccessibilityHelper.formatTimeSpoken(target)}")
                 },
                 testTag = "btn_cutter_rewind_5s"
             )
@@ -378,7 +380,10 @@ fun VideoCutterSection(
                 label = if (isPlaying) "Pause" else "Play",
                 tooltip = if (isPlaying) "Pause video" else "Play video",
                 icon = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                onClick = onPlayPause,
+                onClick = {
+                    AccessibilityHelper.announceAction(view, null, if (isPlaying) "Paused video" else "Playing video")
+                    onPlayPause()
+                },
                 emphasized = true,
                 stateDesc = if (isPlaying) "Playing" else "Paused",
                 testTag = "btn_cutter_play_pause"
@@ -389,7 +394,9 @@ fun VideoCutterSection(
                 icon = Icons.Default.FastForward,
                 onClick = {
                     val pos = currentPositionMsProvider?.invoke() ?: currentPositionMs
-                    onSeekTo((pos + 5_000L).coerceIn(0L, safeDuration))
+                    val target = (pos + 5_000L).coerceIn(0L, safeDuration)
+                    onSeekTo(target)
+                    AccessibilityHelper.announceAction(view, null, "Forward 5 seconds to ${AccessibilityHelper.formatTimeSpoken(target)}")
                 },
                 testTag = "btn_cutter_forward_5s"
             )
@@ -397,7 +404,10 @@ fun VideoCutterSection(
                 label = "Replay from Start",
                 tooltip = "Replay from start",
                 icon = Icons.Default.Replay,
-                onClick = onReplayFromStart,
+                onClick = {
+                    AccessibilityHelper.announceAction(view, null, "Replaying from start")
+                    onReplayFromStart()
+                },
                 testTag = "btn_cutter_replay_start"
             )
         }
@@ -422,7 +432,9 @@ fun VideoCutterSection(
                 icon = Icons.Default.SkipPrevious,
                 onClick = {
                     val pos = currentPositionMsProvider?.invoke() ?: currentPositionMs
-                    onSeekTo((pos - stepMs).coerceIn(0L, safeDuration))
+                    val target = (pos - stepMs).coerceIn(0L, safeDuration)
+                    onSeekTo(target)
+                    AccessibilityHelper.announceAction(view, null, "Seeked backward to ${AccessibilityHelper.formatTimeSpoken(target)}")
                 },
                 testTag = "btn_cutter_step_back"
             )
@@ -432,7 +444,9 @@ fun VideoCutterSection(
                 icon = Icons.Default.SkipNext,
                 onClick = {
                     val pos = currentPositionMsProvider?.invoke() ?: currentPositionMs
-                    onSeekTo((pos + stepMs).coerceIn(0L, safeDuration))
+                    val target = (pos + stepMs).coerceIn(0L, safeDuration)
+                    onSeekTo(target)
+                    AccessibilityHelper.announceAction(view, null, "Seeked forward to ${AccessibilityHelper.formatTimeSpoken(target)}")
                 },
                 testTag = "btn_cutter_step_forward"
             )
@@ -707,6 +721,11 @@ fun VideoCutterSection(
                     onClick = {
                         if (safeDuration > 0L && cutEndMs > cutStartMs) {
                             onAddCutSegment(cutStartMs, cutEndMs)
+                            AccessibilityHelper.announceAction(
+                                view,
+                                null,
+                                "Added cut region from ${AccessibilityHelper.formatTimeSpoken(cutStartMs)} to ${AccessibilityHelper.formatTimeSpoken(cutEndMs)}"
+                            )
                         }
                     },
                     enabled = safeDuration > 0L && cutEndMs > cutStartMs,
@@ -714,7 +733,8 @@ fun VideoCutterSection(
                         .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                         .heightIn(min = 48.dp)
                         .testTag("btn_cutter_add_cut")
-                        .semantics {
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
                             contentDescription =
                                 "Add selected region from ${AccessibilityHelper.formatTimeSpoken(cutStartMs)} to ${AccessibilityHelper.formatTimeSpoken(cutEndMs)} to cut list"
                         }
@@ -732,12 +752,16 @@ fun VideoCutterSection(
                 modifier = Modifier.weight(1f, fill = false)
             ) {
                 OutlinedButton(
-                    onClick = { showCutsListDialog = true },
+                    onClick = {
+                        showCutsListDialog = true
+                        AccessibilityHelper.announceAction(view, null, "Showing added cuts list, ${cutSegments.size} cuts")
+                    },
                     modifier = Modifier
                         .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                         .heightIn(min = 48.dp)
                         .testTag("btn_cutter_view_cuts")
-                        .semantics {
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
                             contentDescription = "View added cuts list. ${cutSegments.size} cuts added."
                             stateDescription = "${cutSegments.size} cuts"
                         }
@@ -808,23 +832,33 @@ fun VideoCutterSection(
                                             IconButton(
                                                 onClick = {
                                                     onSeekTo(seg.startMs.coerceIn(0L, effectiveSpanDuration))
+                                                    AccessibilityHelper.announceAction(
+                                                        view,
+                                                        null,
+                                                        "Jumped to Cut ${idx + 1} at ${AccessibilityHelper.formatTimeSpoken(seg.startMs)}"
+                                                    )
                                                     showCutsListDialog = false
                                                 },
                                                 modifier = Modifier
                                                     .size(48.dp)
                                                     .testTag("btn_jump_cut_$idx")
                                                     .semantics {
+                                                        role = Role.Button
                                                         contentDescription = "Jump to Cut ${idx + 1} at ${AccessibilityHelper.formatTimeSpoken(seg.startMs)}"
                                                     }
                                             ) {
                                                 Icon(Icons.Default.PlayArrow, contentDescription = null)
                                             }
                                             IconButton(
-                                                onClick = { onRemoveCutSegment(seg.id) },
+                                                onClick = {
+                                                    onRemoveCutSegment(seg.id)
+                                                    AccessibilityHelper.announceAction(view, null, "Removed Cut ${idx + 1}")
+                                                },
                                                 modifier = Modifier
                                                     .size(48.dp)
                                                     .testTag("btn_remove_cut_$idx")
                                                     .semantics {
+                                                        role = Role.Button
                                                         contentDescription = "Remove Cut ${idx + 1}"
                                                     }
                                             ) {
@@ -840,10 +874,17 @@ fun VideoCutterSection(
             },
             confirmButton = {
                 TextButton(
-                    onClick = { showCutsListDialog = false },
+                    onClick = {
+                        AccessibilityHelper.announceAction(view, null, "Closed cuts list")
+                        showCutsListDialog = false
+                    },
                     modifier = Modifier
                         .heightIn(min = 48.dp)
                         .testTag("btn_close_cuts_list")
+                        .semantics {
+                            role = Role.Button
+                            contentDescription = "Close added cuts list"
+                        }
                 ) {
                     Text("Close", fontWeight = FontWeight.Bold)
                 }
@@ -851,10 +892,17 @@ fun VideoCutterSection(
             dismissButton = {
                 if (cutSegments.isNotEmpty()) {
                     TextButton(
-                        onClick = onClearCutSegments,
+                        onClick = {
+                            onClearCutSegments()
+                            AccessibilityHelper.announceAction(view, null, "Cleared all cuts")
+                        },
                         modifier = Modifier
                             .heightIn(min = 48.dp)
                             .testTag("btn_clear_all_cuts")
+                            .semantics {
+                                role = Role.Button
+                                contentDescription = "Clear all added cuts"
+                            }
                     ) {
                         Text("Clear All", fontWeight = FontWeight.Bold)
                     }

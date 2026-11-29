@@ -55,9 +55,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -131,6 +135,7 @@ fun VideoTimelineToolsPanel(
     onOpenFeatureGuide: (() -> Unit)? = null,
     showSectionFeatureButtons: Boolean = true
 ) {
+    val view = LocalView.current
     val isHighContrast = LocalHighContrast.current
     var focusedFeature by remember(initialFocusedFeature) { mutableStateOf(initialFocusedFeature) }
     var localGuideTopic by remember { mutableStateOf<FeatureGuideTopic?>(null) }
@@ -227,8 +232,18 @@ fun VideoTimelineToolsPanel(
 
                                     if (showTrimmerExportButton && onExportTrimmed != null) {
                                         Button(
-                                            onClick = onExportTrimmed,
-                                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_trim_export_now")
+                                            onClick = {
+                                                AccessibilityHelper.announceAction(view, null, "Exporting trimmed clip")
+                                                onExportTrimmed()
+                                            },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(48.dp)
+                                                .testTag("btn_trim_export_now")
+                                                .semantics(mergeDescendants = true) {
+                                                    role = Role.Button
+                                                    contentDescription = "Export trimmed clip"
+                                                }
                                         ) {
                                             Icon(Icons.Default.ContentCut, contentDescription = null, modifier = Modifier.size(18.dp))
                                             Spacer(Modifier.width(8.dp))
@@ -382,8 +397,18 @@ fun VideoTimelineToolsPanel(
                                     featureGuideTag = "btn_feature_guide_snapshot"
                                 ) {
                                     Button(
-                                        onClick = onCaptureSnapshot,
-                                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_capture_glimpse")
+                                        onClick = {
+                                            AccessibilityHelper.announceAction(view, null, "Captured 2 second glimpse")
+                                            onCaptureSnapshot()
+                                        },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(48.dp)
+                                            .testTag("btn_capture_glimpse")
+                                            .semantics(mergeDescendants = true) {
+                                                role = Role.Button
+                                                contentDescription = "Capture 2 second glimpse at playhead"
+                                            }
                                     ) {
                                         Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(18.dp))
                                         Spacer(Modifier.width(8.dp))
@@ -405,21 +430,52 @@ fun VideoTimelineToolsPanel(
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
                                                 Text("${snap.label} (${AccessibilityHelper.formatTimeVisual(snap.startMs)} - ${AccessibilityHelper.formatTimeVisual(snap.endMs)})", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                                                IconButton(onClick = { onRemoveSnapshot(snap.id) }, modifier = Modifier.size(48.dp)) {
-                                                    Icon(Icons.Default.Delete, contentDescription = "Remove ${snap.label}")
+                                                IconButton(
+                                                    onClick = {
+                                                        AccessibilityHelper.announceAction(view, null, "Removed ${snap.label}")
+                                                        onRemoveSnapshot(snap.id)
+                                                    },
+                                                    modifier = Modifier
+                                                        .size(48.dp)
+                                                        .semantics {
+                                                            role = Role.Button
+                                                            contentDescription = "Remove ${snap.label}"
+                                                        }
+                                                ) {
+                                                    Icon(Icons.Default.Delete, contentDescription = null)
                                                 }
                                             }
                                         }
                                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                             OutlinedButton(
-                                                onClick = { onExportSnapshots(false) },
-                                                modifier = Modifier.weight(1f).height(48.dp).testTag("btn_extract_glimpses")
+                                                onClick = {
+                                                    AccessibilityHelper.announceAction(view, null, "Extracting glimpses")
+                                                    onExportSnapshots(false)
+                                                },
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .height(48.dp)
+                                                    .testTag("btn_extract_glimpses")
+                                                    .semantics(mergeDescendants = true) {
+                                                        role = Role.Button
+                                                        contentDescription = "Extract glimpses only"
+                                                    }
                                             ) {
                                                 Text("Extract Only", fontWeight = FontWeight.Bold)
                                             }
                                             Button(
-                                                onClick = { onExportSnapshots(true) },
-                                                modifier = Modifier.weight(1f).height(48.dp).testTag("btn_prepend_glimpses")
+                                                onClick = {
+                                                    AccessibilityHelper.announceAction(view, null, "Prepending highlight to video")
+                                                    onExportSnapshots(true)
+                                                },
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .height(48.dp)
+                                                    .testTag("btn_prepend_glimpses")
+                                                    .semantics(mergeDescendants = true) {
+                                                        role = Role.Button
+                                                        contentDescription = "Prepend highlight to video"
+                                                    }
                                             ) {
                                                 Text("Prepend Highlight", fontWeight = FontWeight.Bold)
                                             }
@@ -437,8 +493,18 @@ fun VideoTimelineToolsPanel(
                                     featureGuideTag = "btn_feature_guide_merger"
                                 ) {
                                     OutlinedButton(
-                                        onClick = { multiVideoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)) },
-                                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_pick_merge_videos")
+                                        onClick = {
+                                            AccessibilityHelper.announceAction(view, null, "Selecting video clips to merge")
+                                            multiVideoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+                                        },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(48.dp)
+                                            .testTag("btn_pick_merge_videos")
+                                            .semantics(mergeDescendants = true) {
+                                                role = Role.Button
+                                                contentDescription = "Add video clips to merge, ${mergeClipUris.size} clips added"
+                                            }
                                     ) {
                                         Icon(Icons.Default.VideoLibrary, contentDescription = null, modifier = Modifier.size(18.dp))
                                         Spacer(Modifier.width(8.dp))
@@ -453,14 +519,53 @@ fun VideoTimelineToolsPanel(
                                         ) {
                                             Text("Clip ${idx + 1}: ${uri.lastPathSegment ?: "Video"}", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                                             Row {
-                                                IconButton(onClick = { if (idx > 0) onMoveMergeClip(idx, idx - 1) }, enabled = idx > 0, modifier = Modifier.size(48.dp)) {
-                                                    Icon(Icons.Default.ArrowUpward, contentDescription = "Move clip ${idx + 1} up")
+                                                IconButton(
+                                                    onClick = {
+                                                        if (idx > 0) {
+                                                            onMoveMergeClip(idx, idx - 1)
+                                                            AccessibilityHelper.announceAction(view, null, "Moved clip ${idx + 1} up")
+                                                        }
+                                                    },
+                                                    enabled = idx > 0,
+                                                    modifier = Modifier
+                                                        .size(48.dp)
+                                                        .semantics {
+                                                            role = Role.Button
+                                                            contentDescription = "Move clip ${idx + 1} up"
+                                                        }
+                                                ) {
+                                                    Icon(Icons.Default.ArrowUpward, contentDescription = null)
                                                 }
-                                                IconButton(onClick = { if (idx < mergeClipUris.lastIndex) onMoveMergeClip(idx, idx + 1) }, enabled = idx < mergeClipUris.lastIndex, modifier = Modifier.size(48.dp)) {
-                                                    Icon(Icons.Default.ArrowDownward, contentDescription = "Move clip ${idx + 1} down")
+                                                IconButton(
+                                                    onClick = {
+                                                        if (idx < mergeClipUris.lastIndex) {
+                                                            onMoveMergeClip(idx, idx + 1)
+                                                            AccessibilityHelper.announceAction(view, null, "Moved clip ${idx + 1} down")
+                                                        }
+                                                    },
+                                                    enabled = idx < mergeClipUris.lastIndex,
+                                                    modifier = Modifier
+                                                        .size(48.dp)
+                                                        .semantics {
+                                                            role = Role.Button
+                                                            contentDescription = "Move clip ${idx + 1} down"
+                                                        }
+                                                ) {
+                                                    Icon(Icons.Default.ArrowDownward, contentDescription = null)
                                                 }
-                                                IconButton(onClick = { onRemoveMergeClip(idx) }, modifier = Modifier.size(48.dp)) {
-                                                    Icon(Icons.Default.Delete, contentDescription = "Remove clip ${idx + 1}")
+                                                IconButton(
+                                                    onClick = {
+                                                        onRemoveMergeClip(idx)
+                                                        AccessibilityHelper.announceAction(view, null, "Removed clip ${idx + 1}")
+                                                    },
+                                                    modifier = Modifier
+                                                        .size(48.dp)
+                                                        .semantics {
+                                                            role = Role.Button
+                                                            contentDescription = "Remove clip ${idx + 1}"
+                                                        }
+                                                ) {
+                                                    Icon(Icons.Default.Delete, contentDescription = null)
                                                 }
                                             }
                                         }
@@ -468,8 +573,18 @@ fun VideoTimelineToolsPanel(
 
                                     if (mergeClipUris.size >= 2) {
                                         Button(
-                                            onClick = onExecuteMergeClips,
-                                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_execute_video_merge")
+                                            onClick = {
+                                                AccessibilityHelper.announceAction(view, null, "Merging ${mergeClipUris.size} clips into one video")
+                                                onExecuteMergeClips()
+                                            },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(48.dp)
+                                                .testTag("btn_execute_video_merge")
+                                                .semantics(mergeDescendants = true) {
+                                                    role = Role.Button
+                                                    contentDescription = "Merge ${mergeClipUris.size} clips into one video"
+                                                }
                                         ) {
                                             Icon(Icons.Default.MergeType, contentDescription = null, modifier = Modifier.size(18.dp))
                                             Spacer(Modifier.width(8.dp))
@@ -489,16 +604,36 @@ fun VideoTimelineToolsPanel(
                                 ) {
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         OutlinedButton(
-                                            onClick = { multiPhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                                            modifier = Modifier.weight(1f).height(48.dp).testTag("btn_slideshow_pick_images")
+                                            onClick = {
+                                                AccessibilityHelper.announceAction(view, null, "Selecting photos for slideshow")
+                                                multiPhotoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                                            },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(48.dp)
+                                                .testTag("btn_slideshow_pick_images")
+                                                .semantics(mergeDescendants = true) {
+                                                    role = Role.Button
+                                                    contentDescription = "Select photos for slideshow, ${slideshowImages.size} selected"
+                                                }
                                         ) {
                                             Icon(Icons.Default.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
                                             Spacer(Modifier.width(6.dp))
                                             Text("Photos (${slideshowImages.size})", fontWeight = FontWeight.Bold)
                                         }
                                         OutlinedButton(
-                                            onClick = { slideshowMusicPicker.launch("audio/*") },
-                                            modifier = Modifier.weight(1f).height(48.dp).testTag("btn_slideshow_pick_music")
+                                            onClick = {
+                                                AccessibilityHelper.announceAction(view, null, "Selecting slideshow background music")
+                                                slideshowMusicPicker.launch("audio/*")
+                                            },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(48.dp)
+                                                .testTag("btn_slideshow_pick_music")
+                                                .semantics(mergeDescendants = true) {
+                                                    role = Role.Button
+                                                    contentDescription = if (slideshowMusicUri != null) "Music added, tap to change" else "Add slideshow music"
+                                                }
                                         ) {
                                             Text(if (slideshowMusicUri != null) "Music Added" else "+ Add Music", fontWeight = FontWeight.Bold)
                                         }
@@ -517,17 +652,37 @@ fun VideoTimelineToolsPanel(
 
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Button(
-                                            onClick = onCreateSlideshow,
+                                            onClick = {
+                                                AccessibilityHelper.announceAction(view, null, "Building slideshow video")
+                                                onCreateSlideshow()
+                                            },
                                             enabled = slideshowImages.isNotEmpty(),
-                                            modifier = Modifier.weight(1f).height(48.dp).testTag("btn_build_slideshow")
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(48.dp)
+                                                .testTag("btn_build_slideshow")
+                                                .semantics(mergeDescendants = true) {
+                                                    role = Role.Button
+                                                    contentDescription = "Build slideshow video from ${slideshowImages.size} photos"
+                                                }
                                         ) {
                                             Icon(Icons.Default.Slideshow, contentDescription = null, modifier = Modifier.size(18.dp))
                                             Spacer(Modifier.width(6.dp))
                                             Text("Build Slideshow", fontWeight = FontWeight.Bold)
                                         }
                                         OutlinedButton(
-                                            onClick = onCreateBlankClip,
-                                            modifier = Modifier.weight(1f).height(48.dp).testTag("btn_generate_blank_clip")
+                                            onClick = {
+                                                AccessibilityHelper.announceAction(view, null, "Generating 5 second blank clip")
+                                                onCreateBlankClip()
+                                            },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(48.dp)
+                                                .testTag("btn_generate_blank_clip")
+                                                .semantics(mergeDescendants = true) {
+                                                    role = Role.Button
+                                                    contentDescription = "Generate 5 second blank clip"
+                                                }
                                         ) {
                                             Text("Blank Clip (5s)", fontWeight = FontWeight.Bold)
                                         }
@@ -580,23 +735,36 @@ fun VideoTimelineToolsPanel(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
+                            val dialogView = LocalView.current
                             IconButton(
                                 onClick = {
+                                    AccessibilityHelper.announceAction(dialogView, null, "Showing ${activeFeature.title} Feature Guide")
                                     localGuideTopic = FeatureGuideCatalog.forVideoFeature(activeFeature)
                                 },
                                 modifier = Modifier
                                     .size(48.dp)
                                     .testTag("btn_timeline_feature_guide")
+                                    .semantics {
+                                        role = Role.Button
+                                        contentDescription = "${activeFeature.title} Feature Guide"
+                                    }
                             ) {
-                                Icon(Icons.AutoMirrored.Filled.HelpOutline, contentDescription = "${activeFeature.title} Feature Guide")
+                                Icon(Icons.AutoMirrored.Filled.HelpOutline, contentDescription = null)
                             }
                             IconButton(
-                                onClick = { selectFeature(null) },
+                                onClick = {
+                                    AccessibilityHelper.announceAction(dialogView, null, "Closed ${activeFeature.title}")
+                                    selectFeature(null)
+                                },
                                 modifier = Modifier
                                     .size(48.dp)
                                     .testTag("btn_close_timeline_feature_dialog")
+                                    .semantics {
+                                        role = Role.Button
+                                        contentDescription = "Close ${activeFeature.title}"
+                                    }
                             ) {
-                                Icon(Icons.Default.Close, contentDescription = "Close ${activeFeature.title}")
+                                Icon(Icons.Default.Close, contentDescription = null)
                             }
                         }
 
@@ -619,10 +787,17 @@ fun VideoTimelineToolsPanel(
                             horizontalArrangement = Arrangement.End
                         ) {
                             Button(
-                                onClick = { selectFeature(null) },
+                                onClick = {
+                                    AccessibilityHelper.announceAction(dialogView, null, "Done with ${activeFeature.title}")
+                                    selectFeature(null)
+                                },
                                 modifier = Modifier
                                     .height(48.dp)
                                     .testTag("btn_done_timeline_feature_dialog")
+                                    .semantics(mergeDescendants = true) {
+                                        role = Role.Button
+                                        contentDescription = "Done with ${activeFeature.title}"
+                                    }
                             ) {
                                 Text("Done", fontWeight = FontWeight.Bold)
                             }
@@ -651,6 +826,7 @@ fun VideoFeatureButtonStrip(
     showAllButton: Boolean = true,
     titlePrefix: String = ""
 ) {
+    val view = LocalView.current
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -679,21 +855,35 @@ fun VideoFeatureButtonStrip(
                 if (showAllButton) {
                     if (selectedFeature == null) {
                         Button(
-                            onClick = { onSelectFeature(null) },
+                            onClick = {
+                                onSelectFeature(null)
+                                AccessibilityHelper.announceSelection(view, "Video features", "All features")
+                            },
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
                                 .testTag("btn_video_feature_all")
-                                .semantics { contentDescription = "Show all video features in this section" }
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    stateDescription = "Selected"
+                                    contentDescription = "Show all video features in this section"
+                                }
                         ) {
                             Text("All Features", fontWeight = FontWeight.Bold)
                         }
                     } else {
                         OutlinedButton(
-                            onClick = { onSelectFeature(null) },
+                            onClick = {
+                                onSelectFeature(null)
+                                AccessibilityHelper.announceSelection(view, "Video features", "All features")
+                            },
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
                                 .testTag("btn_video_feature_all")
-                                .semantics { contentDescription = "Show all video features in this section" }
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    stateDescription = "Not selected"
+                                    contentDescription = "Show all video features in this section"
+                                }
                         ) {
                             Text("All Features", fontWeight = FontWeight.Bold)
                         }
@@ -704,21 +894,35 @@ fun VideoFeatureButtonStrip(
                     val buttonText = if (titlePrefix.isNotEmpty()) "$titlePrefix${feat.title}" else feat.title
                     if (isSelected) {
                         Button(
-                            onClick = { onSelectFeature(null) },
+                            onClick = {
+                                onSelectFeature(null)
+                                AccessibilityHelper.announceAction(view, null, "Showing all features")
+                            },
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
                                 .testTag("btn_video_feature_${feat.tag}")
-                                .semantics { contentDescription = "${feat.title} button, selected" }
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    stateDescription = "Selected"
+                                    contentDescription = "${feat.title} button, selected"
+                                }
                         ) {
                             Text(buttonText, fontWeight = FontWeight.Bold)
                         }
                     } else {
                         OutlinedButton(
-                            onClick = { onSelectFeature(feat) },
+                            onClick = {
+                                onSelectFeature(feat)
+                                AccessibilityHelper.announceAction(view, null, "Showing ${feat.title}")
+                            },
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
                                 .testTag("btn_video_feature_${feat.tag}")
-                                .semantics { contentDescription = "${feat.title} tool" }
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    stateDescription = "Not selected"
+                                    contentDescription = "${feat.title} tool"
+                                }
                         ) {
                             Text(buttonText, fontWeight = FontWeight.SemiBold)
                         }

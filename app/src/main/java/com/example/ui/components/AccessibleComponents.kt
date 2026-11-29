@@ -64,6 +64,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -544,9 +545,9 @@ fun AccessibleAudioWaveform(
                                     val expectedSpanMs = (safeDuration.toDouble() / newZoom.toDouble()).toLong().coerceAtLeast(50L)
                                     onZoomInAction?.invoke() ?: updateFallbackZoom(newZoom)
                                     val winLabel = WaveformViewportMath.formatWindowLabel(expectedSpanMs, safeDuration)
-                                    AccessibilityHelper.announceForAccessibility(
+                                    AccessibilityHelper.announceZoomIn(
                                         view,
-                                        "Zoomed in to ${"%.1f".format(Locale.US, newZoom)}x, showing $winLabel"
+                                        "${"%.1f".format(Locale.US, newZoom)}x, showing $winLabel"
                                     )
                                 },
                                 modifier = Modifier.height(48.dp).testTag("btn_zoom_in")
@@ -563,9 +564,9 @@ fun AccessibleAudioWaveform(
                                     val expectedSpanMs = (safeDuration.toDouble() / newZoom.toDouble()).toLong().coerceAtLeast(50L)
                                     onZoomOutAction?.invoke() ?: updateFallbackZoom(newZoom)
                                     val winLabel = WaveformViewportMath.formatWindowLabel(expectedSpanMs, safeDuration)
-                                    AccessibilityHelper.announceForAccessibility(
+                                    AccessibilityHelper.announceZoomOut(
                                         view,
-                                        "Zoomed out to ${"%.1f".format(Locale.US, newZoom)}x, showing $winLabel"
+                                        "${"%.1f".format(Locale.US, newZoom)}x, showing $winLabel"
                                     )
                                 },
                                 modifier = Modifier.height(48.dp).testTag("btn_zoom_out")
@@ -949,7 +950,10 @@ fun AccessibleTransportControls(
                 val selected = selectedJumpIntervalSec == sec
                 FilterChip(
                     selected = selected,
-                    onClick = { selectedJumpIntervalSec = sec },
+                    onClick = {
+                        selectedJumpIntervalSec = sec
+                        AccessibilityHelper.announceSelection(view, "Jump step", "$sec seconds")
+                    },
                     label = { Text("${sec}s", fontSize = 11.sp, fontWeight = FontWeight.SemiBold) },
                     modifier = Modifier
                         .padding(horizontal = 2.dp)
@@ -988,7 +992,10 @@ fun AccessibleTransportControls(
                     val label = StudioPreferences.formatScrubSpeedLabel(spd)
                     FilterChip(
                         selected = selected,
-                        onClick = { onChangeScrubSpeed(spd) },
+                        onClick = {
+                            onChangeScrubSpeed(spd)
+                            AccessibilityHelper.announceSelection(view, "Rewind and fast forward speed", label)
+                        },
                         label = { Text(label, fontSize = 11.sp, fontWeight = FontWeight.Bold) },
                         modifier = Modifier
                             .padding(horizontal = 2.dp)
@@ -1313,8 +1320,16 @@ fun AccessibleEffectSlider(
     modifier: Modifier = Modifier
 ) {
     val isHighContrast = LocalHighContrast.current
-
     val context = androidx.compose.ui.platform.LocalContext.current
+    val view = LocalView.current
+    var pendingStepperAnnouncement by remember { mutableStateOf(false) }
+
+    LaunchedEffect(value, displayValue) {
+        if (pendingStepperAnnouncement) {
+            pendingStepperAnnouncement = false
+            AccessibilityHelper.announceValue(view, title, spokenDescription)
+        }
+    }
 
     Column(
         modifier = modifier
@@ -1359,6 +1374,7 @@ fun AccessibleEffectSlider(
             IconButton(
                 onClick = {
                     val newVal = (value - step).coerceIn(valueRange.start, valueRange.endInclusive)
+                    pendingStepperAnnouncement = true
                     onValueChange(newVal)
                     AccessibilityHelper.vibrate(context, VibrationType.TICK)
                 },
@@ -1370,7 +1386,10 @@ fun AccessibleEffectSlider(
                         if (isHighContrast) Color.White else MaterialTheme.colorScheme.outlineVariant,
                         CircleShape
                     )
-                    .semantics { contentDescription = "Decrease $title by $step" }
+                    .semantics {
+                        role = Role.Button
+                        contentDescription = "Decrease $title by $step. Current value $spokenDescription"
+                    }
             ) {
                 Icon(
                     androidx.compose.material.icons.Icons.Default.Remove,
@@ -1391,6 +1410,7 @@ fun AccessibleEffectSlider(
             IconButton(
                 onClick = {
                     val newVal = (value + step).coerceIn(valueRange.start, valueRange.endInclusive)
+                    pendingStepperAnnouncement = true
                     onValueChange(newVal)
                     AccessibilityHelper.vibrate(context, VibrationType.TICK)
                 },
@@ -1402,7 +1422,10 @@ fun AccessibleEffectSlider(
                         if (isHighContrast) Color.White else MaterialTheme.colorScheme.outlineVariant,
                         CircleShape
                     )
-                    .semantics { contentDescription = "Increase $title by $step" }
+                    .semantics {
+                        role = Role.Button
+                        contentDescription = "Increase $title by $step. Current value $spokenDescription"
+                    }
             ) {
                 Icon(
                     androidx.compose.material.icons.Icons.Default.Add,

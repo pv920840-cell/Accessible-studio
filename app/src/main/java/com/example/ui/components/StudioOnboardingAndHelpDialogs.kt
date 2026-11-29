@@ -35,13 +35,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import com.example.accessibility.AccessibilityHelper
 import com.example.ui.theme.LocalHighContrast
 
 object StudioUserGuideContent {
@@ -116,28 +120,29 @@ object StudioUserGuideContent {
             "• Settings में अपना Export Format (WAV, MP3, FLAC, M4A) सेव करें और Settings -> About में पूरी User Guide व What's New देखें।"
 
     const val WHATS_NEW_ENGLISH =
-        "What's New in Version 1.5.4.0.1 — Direct Video Tools, Effects Consolidation & Separate Audio Utility Buttons:\n\n" +
-            "1. Effects & Separate Audio Editor Buttons:\n" +
-            "• Consolidated Speed/Playback Rate, Pitch, Time Stretch, Channels, Filters, Volume Shaping & Pro DSP inside Effects, and added separate buttons for Tone & Noise Generator, Insert Silence, Cue Points & Bookmarks, and Peak & RMS Stats alongside Batch Processing.\n\n" +
-            "2. Direct Individual Video Editor Buttons & Apply Workflow:\n" +
-            "• Every Video Editor feature opens its own inline controls directly with explicit Apply confirmation, while Save Project and Final Export remain completely intact.\n\n" +
-            "3. TalkBack Focus & Action Announcement Fixes:\n" +
-            "• Fixed silent buttons and added reliable spoken announcements on Zoom In/Out/Fit, Loop Selection, Start/End/Finish markers, and playback/step controls."
+        "What's New in Version 1.5.4.0.2 — New Non-Effect Audio Tools, Direct Entry, Flexible Apply & Cleaner Export:\n\n" +
+            "1. Seven New Non-Effect Audio Editor Tools (Outside Trim):\n" +
+            "• Added Multi Trim, Delete Part / Multi Delete, Splitter, Auto Splitter, Join / Merge Audio, Silence Trimmer / Strip Silence, and Format Converter (WAV, MP3, FLAC, AAC, OPUS, M4A) with Play/Preview and Batch Processing support.\n\n" +
+            "2. Direct Feature Entry, Voice Recorder & Flexible Apply Workflow:\n" +
+            "• Open Audio Editor tools directly without a Create Project gate, launch Voice Recorder straight to recording, use single-feature Apply (auto-close to Save/Export) or Queue Edit + Apply to All Edits across multiple tools.\n\n" +
+            "3. Accessibility, Presets & Single Audio Export:\n" +
+            "• Added Zoom In/Out spoken announcements, Presets menus across every effect panel, per-feature Feature Guides, and streamlined single Audio Export (removed Ringtone export) while keeping all 31 Video Editor tools intact."
 
     const val WHATS_NEW_HINDI =
-        "Version 1.5.4.0.1 में नया क्या है — बेहतर Effects, अलग Audio टूल बटन और सीधे Video Editor कंट्रोल:\n\n" +
-            "1. Audio Effects, Batch Processing और अलग-अलग टूल बटन:\n" +
-            "• Speed/Playback Rate, Pitch, Time Stretch, Channels, Filters, Volume Shaping व Pro DSP को सीधे Audio Effects में जोड़ा गया है, और Tone & Noise Generator, Insert Silence, Cue Points & Bookmarks तथा Peak & RMS Stats के अलग-अलग बटन बनाए गए हैं।\n\n" +
-            "2. सीधे Video Editor फ़ीचर बटन और Apply पुष्टि:\n" +
-            "• सभी Video Editor टूल सीधे खुलते हैं और Apply बटन दबाने पर ही प्रोजेक्ट में जुड़ते हैं, जबकि Save Project व फाइनल Export पूरी तरह सुरक्षित हैं।\n\n" +
-            "3. TalkBack बटन व एनाउंसमेंट सुधार:\n" +
-            "• Start, End, Loop Selection, Zoom In/Out और मार्कर कंट्रोल पर अब तुरंत स्पष्ट TalkBack आवाज़ सुनाई देती है।"
+        "Version 1.5.4.0.2 में नया क्या है — नए Audio टूल, सीधा फीचर एंट्री, Apply All Edits और साफ Export:\n\n" +
+            "1. Audio Editor में 7 नए नॉन-इफ़ेक्ट फ़ीचर (Trim के बाहर):\n" +
+            "• Multi Trim, Delete Part / Multi Delete, Splitter, Auto Splitter, Join / Merge Audio, Silence Trimmer / Strip Silence और Format Converter जोड़े गए हैं (Play/Preview और Batch Processing सहित)।\n\n" +
+            "2. सीधा टूल एक्सेस, Voice Recorder और Apply वर्कफ़्लो:\n" +
+            "• बिना Create Project रोके के Audio Editor टूल सीधे खोलें, Voice Recorder सीधे रिकॉर्डिंग खोलेगा, और सिंगल Apply (ऑटो-रिटर्न) या मल्टी-स्टेप Queue Edit + Apply to All Edits का उपयोग करें।\n\n" +
+            "3. Accessibility, Presets और सिंगल Audio Export:\n" +
+            "• Zoom In/Out पर स्पष्ट TalkBack एनाउंसमेंट, हर इफ़ेक्ट में Presets मेनू, अलग Feature Guide, और Ringtone एक्सपोर्ट हटाकर साफ Save Project व सिंगल Audio Export (सभी 31 Video Editor टूल सुरक्षित)।"
 }
 
 @Composable
 fun StudioHelpUserGuideDialog(
     onDismiss: () -> Unit
 ) {
+    val view = LocalView.current
     var showWhatsNewDialog by remember { mutableStateOf(false) }
 
     AlertDialog(
@@ -243,11 +248,17 @@ fun StudioHelpUserGuideDialog(
         },
         confirmButton = {
             Button(
-                onClick = onDismiss,
+                onClick = {
+                    AccessibilityHelper.announceAction(view, "Closed User Guide")
+                    onDismiss()
+                },
                 modifier = Modifier
                     .heightIn(min = 48.dp)
                     .testTag("btn_close_help_dialog")
-                    .semantics { contentDescription = "Close User Guide" }
+                    .semantics {
+                        role = Role.Button
+                        contentDescription = "Close User Guide"
+                    }
             ) {
                 Text("Close", fontWeight = FontWeight.Bold)
             }
@@ -259,6 +270,7 @@ fun StudioHelpUserGuideDialog(
 fun StudioWhatsNewDialog(
     onDismiss: () -> Unit
 ) {
+    val view = LocalView.current
     val isHighContrast = LocalHighContrast.current
     val cardBorder = if (isHighContrast) BorderStroke(1.5.dp, Color.White) else null
 
@@ -365,11 +377,17 @@ fun StudioWhatsNewDialog(
         },
         confirmButton = {
             Button(
-                onClick = onDismiss,
+                onClick = {
+                    AccessibilityHelper.announceAction(view, "Closed What's New dialog")
+                    onDismiss()
+                },
                 modifier = Modifier
                     .heightIn(min = 48.dp)
                     .testTag("btn_close_whats_new")
-                    .semantics { contentDescription = "Close What's New dialog" }
+                    .semantics {
+                        role = Role.Button
+                        contentDescription = "Close What's New dialog"
+                    }
             ) {
                 Text("Close", fontWeight = FontWeight.Bold)
             }
@@ -382,6 +400,7 @@ fun StudioWelcomeDialog(
     onOk: () -> Unit,
     onDontShowAgain: () -> Unit
 ) {
+    val view = LocalView.current
     AlertDialog(
         onDismissRequest = onOk,
         properties = DialogProperties(
@@ -459,11 +478,15 @@ fun StudioWelcomeDialog(
         },
         dismissButton = {
             OutlinedButton(
-                onClick = onDontShowAgain,
+                onClick = {
+                    AccessibilityHelper.announceAction(view, "Welcome dialog hidden for future launches")
+                    onDontShowAgain()
+                },
                 modifier = Modifier
                     .heightIn(min = 48.dp)
                     .testTag("btn_welcome_dont_show")
                     .semantics {
+                        role = Role.Button
                         contentDescription = "Don't Show Again. Hide this welcome message on future launches."
                     }
             ) {
@@ -472,11 +495,15 @@ fun StudioWelcomeDialog(
         },
         confirmButton = {
             Button(
-                onClick = onOk,
+                onClick = {
+                    AccessibilityHelper.announceAction(view, "Welcome message closed")
+                    onOk()
+                },
                 modifier = Modifier
                     .heightIn(min = 48.dp)
                     .testTag("btn_welcome_ok")
                     .semantics {
+                        role = Role.Button
                         contentDescription = "OK. Close welcome message and start using Accessible Studio."
                     }
             ) {

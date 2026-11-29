@@ -33,13 +33,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.accessibility.AccessibilityHelper
 import com.example.audio.EqPreset
 import com.example.ui.theme.LocalHighContrast
 import kotlin.math.abs
@@ -112,6 +116,7 @@ fun <T> EffectPresetDropdown(
     modifier: Modifier = Modifier
 ) {
     val isHighContrast = LocalHighContrast.current
+    val view = LocalView.current
     var expanded by remember { mutableStateOf(false) }
     var lastChosenPresetId by remember { mutableStateOf<String?>(null) }
 
@@ -125,12 +130,16 @@ fun <T> EffectPresetDropdown(
 
     Box(modifier = modifier.fillMaxWidth()) {
         OutlinedButton(
-            onClick = { expanded = true },
+            onClick = {
+                expanded = true
+                AccessibilityHelper.announceAction(view, message = "$effectTitle presets menu. Current preset ${resolution.label}")
+            },
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)
                 .testTag("dropdown_preset_$effectId")
-                .semantics {
+                .semantics(mergeDescendants = true) {
+                    role = Role.Button
                     contentDescription = "$effectTitle Presets menu. Current preset is ${resolution.label}. Tap to choose a preset or reset."
                 },
             shape = RoundedCornerShape(10.dp),
@@ -226,10 +235,14 @@ fun <T> EffectPresetDropdown(
                         lastChosenPresetId = preset.id
                         onApplyPreset(preset.values)
                         expanded = false
+                        AccessibilityHelper.announceSelection(view, "$effectTitle preset", preset.label)
                     },
                     modifier = Modifier
                         .heightIn(min = 48.dp)
                         .testTag("preset_${effectId}_${preset.id}")
+                        .semantics(mergeDescendants = true) {
+                            contentDescription = "${preset.label}. ${preset.summary}. ${if (isSelected) "Selected" else "Double tap to apply"}"
+                        }
                 )
             }
 
@@ -262,10 +275,14 @@ fun <T> EffectPresetDropdown(
                     lastChosenPresetId = defaultOption.id
                     onApplyPreset(defaultOption.values)
                     expanded = false
+                    AccessibilityHelper.announceSelection(view, "$effectTitle preset", defaultOption.label)
                 },
                 modifier = Modifier
                     .heightIn(min = 48.dp)
                     .testTag("preset_${effectId}_reset")
+                    .semantics(mergeDescendants = true) {
+                        contentDescription = "${defaultOption.label}. ${defaultOption.summary}. ${if (isDefaultSelected) "Selected" else "Double tap to reset"}"
+                    }
             )
         }
     }
@@ -401,5 +418,82 @@ object EffectPanelPresetsCatalog {
         PanelPresetOption("bass_punch", "Sub-Bass Punch", "100 Hz • Q 1.25 • +5.0 dB", ParametricEqParams(100f, 1.25f, 5.0f)),
         PanelPresetOption("mud_scoop", "De-Mud Scoop", "350 Hz • Q 2.00 • -4.0 dB", ParametricEqParams(350f, 2.0f, -4.0f)),
         PanelPresetOption("crisp_air", "Crisp Air Shelf", "8000 Hz • Q 1.00 • +4.0 dB", ParametricEqParams(8000f, 1.0f, 4.0f))
+    )
+
+    data class QuickFxActionPreset(val id: String, val label: String)
+    val quickFxDefault = PanelPresetOption("default_reset", "Default / Reset", "Choose a quick cleanup action", QuickFxActionPreset("default_reset", "Default / Reset"))
+    val quickFxPresets = listOf(
+        PanelPresetOption("auto_gain", "Auto Gain Voice Level", "Smart speech leveling + headroom protection", QuickFxActionPreset("auto_gain", "Auto Gain")),
+        PanelPresetOption("normalize_peak", "Maximize Peak (-0.1 dB)", "Boost peak amplitude without clipping", QuickFxActionPreset("normalize_peak", "Normalize Peak")),
+        PanelPresetOption("normalize_lufs", "Broadcast Loudness (-16 LUFS)", "Standardized podcast/media loudness", QuickFxActionPreset("normalize_lufs", "Normalize -16 LUFS")),
+        PanelPresetOption("de_hum_60", "De-Hum 60Hz Cleanup", "Remove electrical hum & rumble", QuickFxActionPreset("de_hum_60", "De-Hum 60Hz")),
+        PanelPresetOption("de_click", "De-Click & De-Crackle", "Remove mouth clicks & vinyl pops", QuickFxActionPreset("de_click", "De-Click"))
+    )
+
+    data class DenoiseDropdownParams(
+        val thresholdDb: Float,
+        val reductionDb: Float,
+        val smoothing: Float,
+        val voiceDialogueFocus: Boolean,
+        val fftSize: Int
+    )
+    val adaptiveDenoiseDefault = PanelPresetOption("default_reset", "Default / Reset (Voice Clean)", "-32 dB • 18 dB Red • 65% Smooth", DenoiseDropdownParams(-32f, 18f, 0.65f, true, 2048))
+    val adaptiveDenoisePresets = listOf(
+        PanelPresetOption("voice_clean", "Voice Clean", "-32 dB • 18 dB Red • 65% Smooth • Voice Focus", DenoiseDropdownParams(-32f, 18f, 0.65f, true, 2048)),
+        PanelPresetOption("fan_motor", "Fan & Motor", "-20 dB • 27 dB Red • 72% Smooth • Voice Focus", DenoiseDropdownParams(-20f, 27f, 0.72f, true, 2048)),
+        PanelPresetOption("studio_ultra", "Studio Ultra", "-14 dB • 30 dB Red • 74% Smooth • Voice Focus", DenoiseDropdownParams(-14f, 30f, 0.74f, true, 2048)),
+        PanelPresetOption("gentle_hiss", "Gentle De-Hiss", "-40 dB • 11 dB Red • 58% Smooth • Voice Focus", DenoiseDropdownParams(-40f, 11f, 0.58f, true, 2048)),
+        PanelPresetOption("music_spectral", "Music De-Noise", "-36 dB • 14 dB Red • 72% Smooth • Full Bandwidth", DenoiseDropdownParams(-36f, 14f, 0.72f, false, 4096))
+    )
+
+    val censorDefault = PanelPresetOption("default_reset", "Default / Reset (1kHz Bleep)", "Standard broadcast 1 kHz censor tone", "BLEEP_1KHZ")
+    val censorPresets = listOf(
+        PanelPresetOption("bleep_1khz", "Classic 1 kHz Bleep", "Clean broadcast censor beep", "BLEEP_1KHZ"),
+        PanelPresetOption("silence", "Silent Mute Censor", "Mute word cleanly without beep", "SILENCE"),
+        PanelPresetOption("white_noise", "Soft Noise Mask", "Mask word with filtered noise", "WHITE_NOISE"),
+        PanelPresetOption("reverse", "Reverse Scramble", "Flip selection backwards to mask speech", "REVERSE_SCRAMBLE")
+    )
+
+    data class ProPitchTimeParams(val pitchSt: Float, val timeRate: Float, val sampleRate: Int, val playbackRate: Float)
+    val proPitchTimeDefault = PanelPresetOption("default_reset", "Default / Reset", "0 st • 1.00x • 44.1 kHz • 1.0x", ProPitchTimeParams(0f, 1.0f, 44100, 1.0f))
+    val proPitchTimePresets = listOf(
+        PanelPresetOption("deep_podcast", "Warm Podcast (-2 st)", "-2 st • 1.00x • 44.1 kHz • 1.0x", ProPitchTimeParams(-2f, 1.0f, 44100, 1.0f)),
+        PanelPresetOption("fast_tutorial", "Brisk Tutorial (1.25x Pitch-Lock)", "0 st • 1.25x • 44.1 kHz • 1.0x", ProPitchTimeParams(0f, 1.25f, 44100, 1.0f)),
+        PanelPresetOption("slow_dictation", "Slow Study (0.80x Pitch-Lock)", "0 st • 0.80x • 44.1 kHz • 1.0x", ProPitchTimeParams(0f, 0.80f, 44100, 1.0f)),
+        PanelPresetOption("high_character", "High Character (+4 st)", "+4 st • 1.10x • 44.1 kHz • 1.0x", ProPitchTimeParams(4f, 1.10f, 44100, 1.0f))
+    )
+
+    data class ProMotionOffsetParams(val doppler: Float, val offsetPct: Float)
+    val proMotionDefault = PanelPresetOption("default_reset", "Default / Reset", "Doppler 70% • DC Offset 0%", ProMotionOffsetParams(0.70f, 0f))
+    val proMotionPresets = listOf(
+        PanelPresetOption("subtle_pass", "Subtle Doppler Pass", "Doppler 45% • DC Offset 0%", ProMotionOffsetParams(0.45f, 0f)),
+        PanelPresetOption("fast_flyby", "High-Speed Flyby", "Doppler 95% • DC Offset 0%", ProMotionOffsetParams(0.95f, 0f)),
+        PanelPresetOption("dc_bias_shift", "Warm Bias +5%", "Doppler 70% • DC Offset +5%", ProMotionOffsetParams(0.70f, 0.05f))
+    )
+
+    data class ProChannelsParams(val leftGain: Float, val rightGain: Float, val pan: Float, val centerWidth: Float, val bus1Gain: Float, val bus2Gain: Float)
+    val proChannelsDefault = PanelPresetOption("default_reset", "Default / Reset (Balanced)", "L 100% • R 100% • Center • Width 55%", ProChannelsParams(1.0f, 1.0f, 0f, 0.55f, 1.0f, 0.8f))
+    val proChannelsPresets = listOf(
+        PanelPresetOption("wide_stereo", "Wide Stereo Stage", "L 100% • R 100% • Center • Width 90%", ProChannelsParams(1.0f, 1.0f, 0f, 0.90f, 1.0f, 0.8f)),
+        PanelPresetOption("mono_focus", "Focused Center Voice", "L 100% • R 100% • Center • Width 15%", ProChannelsParams(1.0f, 1.0f, 0f, 0.15f, 1.0f, 0.5f)),
+        PanelPresetOption("left_emphasis", "Left Pan Emphasis", "L 120% • R 80% • Pan -30%", ProChannelsParams(1.2f, 0.8f, -0.3f, 0.50f, 1.0f, 0.8f)),
+        PanelPresetOption("right_emphasis", "Right Pan Emphasis", "L 80% • R 120% • Pan +30%", ProChannelsParams(0.8f, 1.2f, 0.3f, 0.50f, 1.0f, 0.8f))
+    )
+
+    data class ProFilterSweepParams(val isBandStop: Boolean, val bandCenterHz: Float, val hpCutoffHz: Float, val lpCutoffHz: Float, val specHighDb: Float)
+    val proFilterSweepDefault = PanelPresetOption("default_reset", "Default / Reset", "Band-Pass 1500Hz • HP 120Hz • LP 6500Hz • +3dB", ProFilterSweepParams(false, 1500f, 120f, 6500f, 3f))
+    val proFilterSweepPresets = listOf(
+        PanelPresetOption("voice_clarity_cut", "Voice Rumble & Hiss Cut", "Band-Pass 1800Hz • HP 100Hz • LP 9500Hz • +4dB", ProFilterSweepParams(false, 1800f, 100f, 9500f, 4f)),
+        PanelPresetOption("telephone_band", "Telephone Band-Pass", "Band-Pass 1400Hz • HP 320Hz • LP 3400Hz • 0dB", ProFilterSweepParams(false, 1400f, 320f, 3400f, 0f)),
+        PanelPresetOption("hum_notch", "60/120Hz Hum Notch", "Band-Stop 200Hz • HP 80Hz • LP 12000Hz • +2dB", ProFilterSweepParams(true, 200f, 80f, 12000f, 2f)),
+        PanelPresetOption("warm_rolloff", "Warm Hi-Fi Roll-Off", "Band-Pass 1200Hz • HP 60Hz • LP 5200Hz • -3dB", ProFilterSweepParams(false, 1200f, 60f, 5200f, -3f))
+    )
+
+    data class ProVolumeParams(val matchTargetDb: Float, val loudnessBoostDb: Float, val shapeOrdinal: Int)
+    val proVolumeDefault = PanelPresetOption("default_reset", "Default / Reset", "Target -16 dBFS • Boost +4.0 dB", ProVolumeParams(-16f, 4.0f, 0))
+    val proVolumePresets = listOf(
+        PanelPresetOption("podcast_standard", "Podcast Target (-16 dBFS)", "Target -16 dBFS • Boost +3.5 dB", ProVolumeParams(-16f, 3.5f, 0)),
+        PanelPresetOption("broadcast_loud", "Loud Mastering (-12 dBFS)", "Target -12 dBFS • Boost +6.0 dB", ProVolumeParams(-12f, 6.0f, 0)),
+        PanelPresetOption("gentle_narration", "Gentle Narration (-19 dBFS)", "Target -19 dBFS • Boost +2.0 dB", ProVolumeParams(-19f, 2.0f, 1))
     )
 }

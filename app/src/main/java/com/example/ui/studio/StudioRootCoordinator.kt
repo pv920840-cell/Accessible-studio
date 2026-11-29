@@ -43,9 +43,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
@@ -113,6 +117,7 @@ fun StudioRootCoordinator(
     studioSettings: StudioSettingsState = StudioSettingsState()
 ) {
     val context = LocalContext.current
+    val view = LocalView.current
     val scope = rememberCoroutineScope()
     val useHighContrast = LocalHighContrast.current
 
@@ -400,6 +405,69 @@ fun StudioRootCoordinator(
         Toast.makeText(context, "Project saved", Toast.LENGTH_SHORT).show()
     }
 
+    fun applyAllQueuedAudioEdits(
+        sessionOverride: AudioProjectSessionState? = activeAudioSession,
+        returnToHub: Boolean = false
+    ) {
+        val aSession = sessionOverride ?: activeAudioSession ?: return
+        val queue = aSession.queuedEdits
+        if (queue.isEmpty()) {
+            if (returnToHub) destination = StudioRootDestination.PROJECT_HUB
+            return
+        }
+        if (aSession.pcm.isEmpty()) {
+            Toast.makeText(context, "Load or record audio before applying queued edits.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        scope.launch(Dispatchers.Main) {
+            try {
+                audioPlayer.stop()
+                val sr = aSession.sampleRate.coerceAtLeast(8000)
+                val renderedPcm = withContext(Dispatchers.Default) {
+                    var current = aSession.pcm
+                    for (edit in queue) {
+                        current = edit.transform(current, sr)
+                    }
+                    current
+                }
+                val newDur = ((renderedPcm.size.toDouble() / sr) * 1000.0).toLong()
+                val updatedSession = aSession.copy(
+                    pcm = renderedPcm,
+                    trimStartMs = 0L,
+                    trimEndMs = newDur,
+                    queuedEdits = emptyList(),
+                    hasUnsavedChanges = true
+                )
+                activeAudioSession = updatedSession
+                try {
+                    audioPlayer.loadPcmData(renderedPcm, sr)
+                } catch (_: Throwable) {}
+                activeProject?.let { cur ->
+                    upsertSessionProject(
+                        cur.copy(
+                            title = updatedSession.title,
+                            durationMillis = newDur,
+                            lastModifiedMillis = System.currentTimeMillis(),
+                            statusBadge = "Edited"
+                        )
+                    )
+                }
+                if (returnToHub) destination = StudioRootDestination.PROJECT_HUB
+                if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.SUCCESS)
+                val msg = "Applied all ${queue.size} queued edit${if (queue.size == 1) "" else "s"} to final audio"
+                AccessibilityHelper.announceForAccessibility(context, msg)
+                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            } catch (t: Throwable) {
+                if (t is CancellationException) throw t
+                Toast.makeText(
+                    context,
+                    "Could not render queued edits: ${t.localizedMessage ?: "Audio processing error"}",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
     fun startBlankAudioProject(targetAudioTool: AudioFeatureTool? = null) {
         val blank = ShortArray(5 * StudioAudioProcessor.SAMPLE_RATE)
         val title = createNameDraft.trim().ifBlank { "Blank Audio Project" }
@@ -533,10 +601,19 @@ fun StudioRootCoordinator(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             if (destination == StudioRootDestination.EXPORTS) {
                                 IconButton(
-                                    onClick = { destination = StudioRootDestination.HOME },
-                                    modifier = Modifier.size(48.dp).testTag("btn_exports_back_home")
+                                    onClick = {
+                                        AccessibilityHelper.announceAction(view, context, "Returning to Home")
+                                        destination = StudioRootDestination.HOME
+                                    },
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .testTag("btn_exports_back_home")
+                                        .semantics {
+                                            role = Role.Button
+                                            contentDescription = "Back to Home"
+                                        }
                                 ) {
-                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to Home")
+                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
                                 }
                                 Spacer(Modifier.width(4.dp))
                             }
@@ -556,9 +633,19 @@ fun StudioRootCoordinator(
                     },
                     actions = {
                         IconButton(
-                            onClick = onToggleHighContrast,
-                            modifier = Modifier.size(48.dp).testTag("btn_top_contrast_toggle")
-                                .semantics { contentDescription = if (useHighContrast) "Turn off High Contrast" else "Turn on High Contrast" }
+                            onClick = {
+                                val next = !useHighContrast
+                                onToggleHighContrast()
+                                AccessibilityHelper.announceStateChange(view, "High Contrast", next, context)
+                            },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("btn_top_contrast_toggle")
+                                .semantics {
+                                    role = Role.Button
+                                    stateDescription = if (useHighContrast) "On" else "Off"
+                                    contentDescription = if (useHighContrast) "Turn off High Contrast" else "Turn on High Contrast"
+                                }
                         ) {
                             Icon(Icons.Default.InvertColors, contentDescription = null)
                         }
@@ -648,12 +735,36 @@ fun StudioRootCoordinator(
                         },
                         onOpenAudioTool = { tool ->
                             audioPlayer.stop()
-                            if (activeAudioSession != null && activeProject?.mediaType == ProjectMediaType.AUDIO) {
-                                activeFeatureWorkspace = ActiveFeatureWorkspace.AudioTool(tool)
-                                destination = StudioRootDestination.FEATURE_WORKSPACE
-                            } else {
-                                showAudioToolSourcePrompt = tool
+                            val hasActiveAudio = activeAudioSession != null && activeProject?.mediaType == ProjectMediaType.AUDIO
+                            if (!hasActiveAudio) {
+                                val newId = "audio_direct_${UUID.randomUUID()}"
+                                val newTitle = if (tool == AudioFeatureTool.RECORD_VOICE) "Voice Recording" else "${tool.title} Project"
+                                val summary = StudioProjectSummary(
+                                    id = newId,
+                                    title = newTitle,
+                                    mediaType = ProjectMediaType.AUDIO,
+                                    sourceUri = null,
+                                    filePath = null,
+                                    durationMillis = 0L,
+                                    fileSizeBytes = 0L,
+                                    lastModifiedMillis = System.currentTimeMillis(),
+                                    statusBadge = "Active"
+                                )
+                                activeAudioSession = AudioProjectSessionState(
+                                    projectId = newId,
+                                    title = newTitle,
+                                    baseFileName = null,
+                                    pcm = ShortArray(0),
+                                    sampleRate = StudioAudioProcessor.SAMPLE_RATE,
+                                    trimStartMs = 0L,
+                                    trimEndMs = 0L,
+                                    hasUnsavedChanges = false
+                                )
+                                activeVideoSession = null
+                                upsertSessionProject(summary)
                             }
+                            activeFeatureWorkspace = ActiveFeatureWorkspace.AudioTool(tool)
+                            destination = StudioRootDestination.FEATURE_WORKSPACE
                         },
                         onOpenBatchProcessing = onOpenBatchProcessing,
                         onSaveProject = { saveCurrentAudioProject() },
@@ -665,7 +776,10 @@ fun StudioRootCoordinator(
                                 hubExportedFile = null
                                 showHubExportDialog = true
                             }
-                        }
+                        },
+                        queuedEditsCount = activeAudioSession?.queuedEdits?.size ?: 0,
+                        queuedEditsSummary = activeAudioSession?.queuedEdits?.mapIndexed { idx, e -> "${idx + 1}. ${e.toolTitle}: ${e.summary}" } ?: emptyList(),
+                        onApplyAllQueuedEdits = { applyAllQueuedAudioEdits() }
                     )
                 }
 
@@ -843,7 +957,10 @@ fun StudioRootCoordinator(
                             onBackToHome = {
                                 audioPlayer.stop()
                                 destination = StudioRootDestination.HOME
-                            }
+                            },
+                            queuedEditsCount = aSession?.queuedEdits?.size ?: 0,
+                            queuedEditsSummary = aSession?.queuedEdits?.mapIndexed { idx, e -> "${idx + 1}. ${e.toolTitle}: ${e.summary}" } ?: emptyList(),
+                            onApplyAllQueuedEdits = { applyAllQueuedAudioEdits() }
                         )
                     }
                 }
@@ -912,6 +1029,33 @@ fun StudioRootCoordinator(
                                             aSession.let { audioPlayer.loadPcmData(it.pcm, it.sampleRate.coerceAtLeast(8000)) }
                                         } catch (_: Throwable) {}
                                         destination = StudioRootDestination.PROJECT_HUB
+                                    },
+                                    onQueueEditAndReturn = { updated, queuedEdit ->
+                                        val nextSession = updated.copy(
+                                            queuedEdits = updated.queuedEdits + queuedEdit,
+                                            hasUnsavedChanges = true
+                                        )
+                                        activeAudioSession = nextSession
+                                        val safeSr = nextSession.sampleRate.coerceAtLeast(8000)
+                                        val newDur = ((nextSession.pcm.size.toDouble() / safeSr) * 1000.0).toLong()
+                                        activeProject?.let { cur ->
+                                            upsertSessionProject(
+                                                cur.copy(
+                                                    title = nextSession.title,
+                                                    durationMillis = newDur,
+                                                    lastModifiedMillis = System.currentTimeMillis(),
+                                                    statusBadge = "Edited"
+                                                )
+                                            )
+                                        }
+                                        destination = StudioRootDestination.PROJECT_HUB
+                                        if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.SUCCESS)
+                                        val msg = "Queued ${queuedEdit.toolTitle} (${nextSession.queuedEdits.size} pending)"
+                                        AccessibilityHelper.announceForAccessibility(context, msg)
+                                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                    },
+                                    onApplyAllQueuedAndReturn = { updated ->
+                                        applyAllQueuedAudioEdits(sessionOverride = updated, returnToHub = true)
                                     }
                                 )
                             }
@@ -1277,20 +1421,6 @@ fun StudioRootCoordinator(
                         if (t is CancellationException) throw t
                         isHubExporting = false
                         Toast.makeText(context, "Export error: ${t.localizedMessage ?: "Storage or encoding error"}", Toast.LENGTH_LONG).show()
-                    }
-                }
-            },
-            onSaveAsRingtone = { file ->
-                scope.launch {
-                    val savedRingtone = withContext(Dispatchers.IO) {
-                        StorageExportManager.saveAudioToRingtones(context, file, file.name)
-                    }
-                    if (savedRingtone != null) {
-                        if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.SUCCESS)
-                        AccessibilityHelper.announceForAccessibility(context, "Saved to Ringtones folder")
-                        Toast.makeText(context, "Saved to Ringtones/${file.name}", Toast.LENGTH_LONG).show()
-                    } else {
-                        Toast.makeText(context, "Could not save ringtone file.", Toast.LENGTH_SHORT).show()
                     }
                 }
             },

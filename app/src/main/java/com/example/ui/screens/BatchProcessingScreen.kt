@@ -66,14 +66,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.accessibility.AccessibilityHelper
 import com.example.accessibility.VibrationType
+import com.example.accessibility.accessibleChipSemantics
+import com.example.accessibility.accessibleToggleRow
 import com.example.audio.AudioPlayerManager
 import com.example.audio.BatchAudioProcessor
 import com.example.audio.BatchChainConfig
@@ -98,6 +104,7 @@ fun BatchProcessingDialog(
     onNavigateToExports: () -> Unit
 ) {
     val context = LocalContext.current
+    val view = LocalView.current
     val scope = rememberCoroutineScope()
     val isHighContrast = LocalHighContrast.current
 
@@ -179,12 +186,16 @@ fun BatchProcessingDialog(
                     onClick = {
                         processingJob?.cancel()
                         playerManager.stop()
+                        AccessibilityHelper.announceAction(view, "Closed Batch Processing Studio")
                         onDismiss()
                     },
                     modifier = Modifier
                         .size(48.dp)
                         .testTag("btn_close_batch_studio")
-                        .semantics { contentDescription = "Close Batch Processing Studio" }
+                        .semantics {
+                            role = Role.Button
+                            contentDescription = "Close Batch Processing Studio"
+                        }
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
@@ -256,9 +267,14 @@ fun BatchProcessingDialog(
                                             selectedItems.clear()
                                             hasCompleted = false
                                             if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.CLICK)
-                                            AccessibilityHelper.announceForAccessibility(context, "Cleared all files from batch list")
+                                            AccessibilityHelper.announceAction(view, "Cleared all files from batch list")
                                         },
-                                        modifier = Modifier.height(38.dp)
+                                        modifier = Modifier
+                                            .height(48.dp)
+                                            .semantics {
+                                                role = Role.Button
+                                                contentDescription = "Clear all files from batch list"
+                                            }
                                     ) {
                                         Text("Clear All", fontSize = 12.sp)
                                     }
@@ -273,6 +289,7 @@ fun BatchProcessingDialog(
                                 Button(
                                     onClick = {
                                         if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.CLICK)
+                                        AccessibilityHelper.announceAction(view, "Opening audio file picker for batch")
                                         multipleFilePicker.launch("audio/*")
                                     },
                                     enabled = !isProcessing,
@@ -281,6 +298,7 @@ fun BatchProcessingDialog(
                                         .height(48.dp)
                                         .testTag("btn_batch_add_storage_files")
                                         .semantics {
+                                            role = Role.Button
                                             contentDescription = "Select audio files from device storage for batch processing"
                                         },
                                     colors = ButtonDefaults.buttonColors(
@@ -414,10 +432,12 @@ fun BatchProcessingDialog(
                                     onClick = {
                                         if (isThisPlaying) {
                                             playerManager.pause()
+                                            AccessibilityHelper.announceAction(view, "Paused preview of ${item.name}")
                                         } else {
                                             currentPlayingPath = item.resultFile.absolutePath
                                             playerManager.loadUri(Uri.fromFile(item.resultFile))
                                             playerManager.play()
+                                            AccessibilityHelper.announceAction(view, "Playing preview of ${item.name}")
                                         }
                                         if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.CLICK)
                                     },
@@ -425,6 +445,7 @@ fun BatchProcessingDialog(
                                         .size(48.dp)
                                         .testTag("btn_play_batch_item_${item.id}")
                                         .semantics {
+                                            role = Role.Button
                                             contentDescription = if (isThisPlaying) "Pause preview for ${item.name}" else "Play preview of processed ${item.name}"
                                         }
                                 ) {
@@ -443,12 +464,15 @@ fun BatchProcessingDialog(
                                     onClick = {
                                         selectedItems.remove(item)
                                         if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.CLICK)
-                                        AccessibilityHelper.announceForAccessibility(context, "Removed ${item.name}")
+                                        AccessibilityHelper.announceAction(view, "Removed ${item.name}")
                                     },
                                     modifier = Modifier
                                         .size(48.dp)
                                         .testTag("btn_remove_batch_item_${item.id}")
-                                        .semantics { contentDescription = "Remove ${item.name} from batch" }
+                                        .semantics {
+                                            role = Role.Button
+                                            contentDescription = "Remove ${item.name} from batch"
+                                        }
                                 ) {
                                     Icon(
                                         Icons.Default.Delete,
@@ -532,10 +556,15 @@ fun BatchProcessingDialog(
                                 ) {
                                     val startOptions = listOf(0L to "Start 0s", 500L to "Cut 0.5s", 1000L to "Cut 1s")
                                     startOptions.forEach { (ms, label) ->
+                                        val isStartSelected = config.trimStartMs == ms
                                         FilterChip(
-                                            selected = config.trimStartMs == ms,
-                                            onClick = { config = config.copy(trimStartMs = ms) },
+                                            selected = isStartSelected,
+                                            onClick = {
+                                                config = config.copy(trimStartMs = ms)
+                                                AccessibilityHelper.announceSelection(view, "Trim start", label)
+                                            },
                                             label = { Text(label) },
+                                            modifier = Modifier.accessibleChipSemantics("Trim start $label", isStartSelected),
                                             colors = FilterChipDefaults.filterChipColors(
                                                 selectedContainerColor = MaterialTheme.colorScheme.primaryContainer
                                             )
@@ -544,10 +573,15 @@ fun BatchProcessingDialog(
 
                                     val maxOptions = listOf(0L to "Full Track", 10000L to "Max 10s", 30000L to "Max 30s", 60000L to "Max 60s")
                                     maxOptions.forEach { (ms, label) ->
+                                        val isMaxSelected = config.maxDurationMs == ms
                                         FilterChip(
-                                            selected = config.maxDurationMs == ms,
-                                            onClick = { config = config.copy(maxDurationMs = ms) },
+                                            selected = isMaxSelected,
+                                            onClick = {
+                                                config = config.copy(maxDurationMs = ms)
+                                                AccessibilityHelper.announceSelection(view, "Duration limit", label)
+                                            },
                                             label = { Text(label) },
+                                            modifier = Modifier.accessibleChipSemantics("Duration limit $label", isMaxSelected),
                                             colors = FilterChipDefaults.filterChipColors(
                                                 selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer
                                             )
@@ -603,13 +637,15 @@ fun BatchProcessingDialog(
                                 ) {
                                     val formats = listOf("WAV", "MP3", "FLAC", "M4A")
                                     formats.forEach { fmt ->
+                                        val isFmtSelected = config.outputFormat.equals(fmt, ignoreCase = true)
                                         FilterChip(
-                                            selected = config.outputFormat.equals(fmt, ignoreCase = true),
-                                            onClick = { config = config.copy(outputFormat = fmt) },
+                                            selected = isFmtSelected,
+                                            onClick = {
+                                                config = config.copy(outputFormat = fmt)
+                                                AccessibilityHelper.announceSelection(view, "Output audio format", fmt)
+                                            },
                                             label = { Text(fmt) },
-                                            modifier = Modifier.semantics {
-                                                contentDescription = "Export batch files as $fmt format"
-                                            }
+                                            modifier = Modifier.accessibleChipSemantics("Export batch files as $fmt format", isFmtSelected)
                                         )
                                     }
                                 }
@@ -757,10 +793,15 @@ fun BatchProcessingDialog(
                                 onClick = {
                                     hasCompleted = false
                                     selectedItems.clear()
+                                    AccessibilityHelper.announceAction(view, "Reset for new batch")
                                 },
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(48.dp)
+                                    .semantics {
+                                        role = Role.Button
+                                        contentDescription = "Start a new batch"
+                                    }
                             ) {
                                 Text("New Batch")
                             }
@@ -788,9 +829,17 @@ private fun BatchToggleRow(
     onCheckedChange: (Boolean) -> Unit,
     testTag: String
 ) {
+    val view = LocalView.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .accessibleToggleRow(
+                view = view,
+                label = title,
+                checked = isChecked,
+                summary = subtitle,
+                onToggle = onCheckedChange
+            )
             .padding(vertical = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
@@ -810,8 +859,16 @@ private fun BatchToggleRow(
         }
         Switch(
             checked = isChecked,
-            onCheckedChange = onCheckedChange,
-            modifier = Modifier.testTag(testTag),
+            onCheckedChange = { next ->
+                onCheckedChange(next)
+                AccessibilityHelper.announceStateChange(view, title, next)
+            },
+            modifier = Modifier
+                .testTag(testTag)
+                .semantics {
+                    stateDescription = if (isChecked) "On" else "Off"
+                    contentDescription = title
+                },
             colors = SwitchDefaults.colors(
                 checkedThumbColor = Color.Black,
                 checkedTrackColor = if (isHighContrast) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary

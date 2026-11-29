@@ -62,6 +62,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -94,9 +95,13 @@ fun ProjectHubScreen(
     modifier: Modifier = Modifier,
     positionFlow: StateFlow<Long>? = null,
     onOpenVideoFeature: (VideoStudioFeatureButton) -> Unit = {},
-    onOpenBatchProcessing: () -> Unit = {}
+    onOpenBatchProcessing: () -> Unit = {},
+    queuedEditsCount: Int = 0,
+    queuedEditsSummary: List<String> = emptyList(),
+    onApplyAllQueuedEdits: () -> Unit = {}
 ) {
     val isHighContrast = LocalHighContrast.current
+    val view = LocalView.current
     val isVideo = project.mediaType == ProjectMediaType.VIDEO
 
     Column(
@@ -137,12 +142,16 @@ fun ProjectHubScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Button(
-                            onClick = onSaveProject,
+                            onClick = {
+                                AccessibilityHelper.announceAction(view, message = "Saving project ${project.title}")
+                                onSaveProject()
+                            },
                             modifier = Modifier
                                 .weight(1f)
                                 .heightIn(min = 48.dp)
                                 .testTag("btn_hub_save")
-                                .semantics {
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
                                     contentDescription = "Save Project"
                                 },
                             shape = RoundedCornerShape(12.dp),
@@ -162,12 +171,16 @@ fun ProjectHubScreen(
                         }
 
                         OutlinedButton(
-                            onClick = onBackToHome,
+                            onClick = {
+                                AccessibilityHelper.announceAction(view, message = "Returning to Home Screen")
+                                onBackToHome()
+                            },
                             modifier = Modifier
                                 .weight(1f)
                                 .heightIn(min = 48.dp)
                                 .testTag("btn_hub_back_home")
-                                .semantics {
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
                                     contentDescription = "Go back to Home Screen"
                                 },
                             shape = RoundedCornerShape(12.dp),
@@ -247,13 +260,20 @@ fun ProjectHubScreen(
                         }
 
                         Button(
-                            onClick = onTogglePreviewPlay,
+                            onClick = {
+                                AccessibilityHelper.announceAction(
+                                    view,
+                                    message = if (isPlaying) "Preview paused" else "Playing project preview"
+                                )
+                                onTogglePreviewPlay()
+                            },
                             shape = CircleShape,
                             contentPadding = PaddingValues(0.dp),
                             modifier = Modifier
                                 .size(48.dp)
                                 .testTag("btn_hub_preview_toggle")
-                                .semantics {
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
                                     contentDescription = if (isPlaying) "Pause preview" else "Play project preview"
                                 }
                         ) {
@@ -261,6 +281,58 @@ fun ProjectHubScreen(
                                 imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                                 contentDescription = null
                             )
+                        }
+                    }
+                }
+            }
+
+            if (!isVideo && queuedEditsCount > 0) {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("card_hub_queued_edits"),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (isHighContrast) Color(0xFF1A1A1A) else MaterialTheme.colorScheme.secondaryContainer
+                    ),
+                    border = BorderStroke(
+                        if (isHighContrast) 2.dp else 1.dp,
+                        MaterialTheme.colorScheme.secondary
+                    ),
+                    shape = RoundedCornerShape(14.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "Queued Edits ($queuedEditsCount)",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Black
+                        )
+                        queuedEditsSummary.forEach { step ->
+                            Text(
+                                text = "• $step",
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Button(
+                            onClick = {
+                                AccessibilityHelper.announceAction(view, message = "Applying all $queuedEditsCount queued edits")
+                                onApplyAllQueuedEdits()
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("btn_hub_apply_all_edits")
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    contentDescription = "Apply to All Edits. Renders all $queuedEditsCount queued edits into final audio."
+                                },
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text("Apply to All Edits ($queuedEditsCount)", fontWeight = FontWeight.Black)
                         }
                     }
                 }
@@ -289,7 +361,10 @@ fun ProjectHubScreen(
                 if (isVideo) {
                     items(VideoStudioFeatureButton.entries, key = { "vid_feat_${it.name}" }) { feat ->
                         OutlinedButton(
-                            onClick = { onOpenVideoFeature(feat) },
+                            onClick = {
+                                AccessibilityHelper.announceAction(view, message = feat.title)
+                                onOpenVideoFeature(feat)
+                            },
                             shape = RoundedCornerShape(12.dp),
                             border = BorderStroke(
                                 if (isHighContrast) 2.dp else 1.dp,
@@ -316,6 +391,13 @@ fun ProjectHubScreen(
                     items(
                         listOf(
                             AudioFeatureTool.TRIM_CUT,
+                            AudioFeatureTool.MULTI_TRIM,
+                            AudioFeatureTool.DELETE_PART_MULTI,
+                            AudioFeatureTool.SPLITTER,
+                            AudioFeatureTool.AUTO_SPLITTER,
+                            AudioFeatureTool.JOIN_MERGE_AUDIO,
+                            AudioFeatureTool.SILENCE_TRIMMER,
+                            AudioFeatureTool.FORMAT_CONVERTER,
                             AudioFeatureTool.MIX_TRACKS,
                             AudioFeatureTool.VOICE_OVER,
                             AudioFeatureTool.EFFECTS_CLEANING
@@ -365,12 +447,19 @@ fun ProjectHubScreen(
             }
 
             Button(
-                onClick = onExportProject,
+                onClick = {
+                    AccessibilityHelper.announceAction(
+                        view,
+                        message = if (isVideo) "Export video project" else "Export audio project"
+                    )
+                    onExportProject()
+                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(56.dp)
                     .testTag("btn_hub_export")
-                    .semantics {
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
                         contentDescription = if (isVideo) "Export edited video as MP4" else "Export edited audio file"
                     },
                 shape = RoundedCornerShape(14.dp),
@@ -425,14 +514,19 @@ private fun FeatureHubCard(
     accentPrimary: Boolean,
     onClick: () -> Unit
 ) {
+    val view = LocalView.current
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 124.dp)
             .testTag(tag)
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClickLabel = title) {
+                AccessibilityHelper.announceAction(view, message = title)
+                onClick()
+            }
             .semantics(mergeDescendants = true) {
-                contentDescription = "$title. $subtitle. Tap to select."
+                role = Role.Button
+                contentDescription = "$title. $subtitle. Double tap to select."
             },
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
@@ -489,14 +583,19 @@ private fun AudioLinearFeatureButtonCard(
     isHighContrast: Boolean,
     onClick: () -> Unit
 ) {
+    val view = LocalView.current
     Surface(
-        onClick = onClick,
+        onClick = {
+            AccessibilityHelper.announceAction(view, message = title)
+            onClick()
+        },
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 64.dp)
             .testTag(tag)
             .semantics(mergeDescendants = true) {
-                contentDescription = "$title. $subtitle. Tap to open."
+                role = Role.Button
+                contentDescription = "$title. $subtitle. Double tap to select."
             },
         shape = RoundedCornerShape(16.dp),
         color = if (isHighContrast) Color.Black else MaterialTheme.colorScheme.surface,
@@ -550,6 +649,13 @@ private fun AudioLinearFeatureButtonCard(
 
 private fun audioToolIcon(tool: AudioFeatureTool): ImageVector = when (tool) {
     AudioFeatureTool.TRIM_CUT -> Icons.Default.ContentCut
+    AudioFeatureTool.MULTI_TRIM -> Icons.Default.ContentCut
+    AudioFeatureTool.DELETE_PART_MULTI -> Icons.Default.ContentCut
+    AudioFeatureTool.SPLITTER -> Icons.Default.Layers
+    AudioFeatureTool.AUTO_SPLITTER -> Icons.Default.AutoAwesome
+    AudioFeatureTool.JOIN_MERGE_AUDIO -> Icons.Default.PlaylistAdd
+    AudioFeatureTool.SILENCE_TRIMMER -> Icons.Default.Waves
+    AudioFeatureTool.FORMAT_CONVERTER -> Icons.Default.Transform
     AudioFeatureTool.MIX_TRACKS -> Icons.Default.Layers
     AudioFeatureTool.VOICE_OVER -> Icons.Default.RecordVoiceOver
     AudioFeatureTool.EFFECTS_CLEANING -> Icons.Default.GraphicEq

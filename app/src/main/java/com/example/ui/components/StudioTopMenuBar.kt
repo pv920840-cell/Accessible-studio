@@ -87,13 +87,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.StudioTab
+import com.example.accessibility.AccessibilityHelper
 
 private enum class TopDropdownMenuKey {
     NONE,
@@ -122,6 +126,7 @@ fun StudioDawTopBar(
     onAudioCommand: (AudioStudioCommand) -> Unit
 ) {
     var openMenu by remember { mutableStateOf(TopDropdownMenuKey.NONE) }
+    val view = LocalView.current
 
     Column(
         modifier = Modifier
@@ -148,7 +153,10 @@ fun StudioDawTopBar(
             },
             actions = {
                 IconButton(
-                    onClick = onToggleHighContrast,
+                    onClick = {
+                        AccessibilityHelper.announceStateChange(view, "High Contrast Mode", !isHighContrast)
+                        onToggleHighContrast()
+                    },
                     modifier = Modifier
                         .size(48.dp)
                         .testTag("btn_top_contrast_toggle")
@@ -158,6 +166,7 @@ fun StudioDawTopBar(
                             CircleShape
                         )
                         .semantics {
+                            role = Role.Button
                             contentDescription = if (isHighContrast) "High Contrast Mode is On. Tap to turn Off." else "High Contrast Mode is Off. Tap to turn On."
                         }
                 ) {
@@ -669,13 +678,20 @@ private fun MenuDropdownAnchor(
     onDismiss: () -> Unit,
     content: @Composable () -> Unit
 ) {
+    val view = LocalView.current
     Box {
         OutlinedButton(
-            onClick = onOpen,
+            onClick = {
+                AccessibilityHelper.announceAction(view, "$label menu")
+                onOpen()
+            },
             modifier = Modifier
                 .height(48.dp)
                 .testTag(tag)
-                .semantics { contentDescription = "$label dropdown menu" },
+                .semantics {
+                    role = Role.Button
+                    contentDescription = "$label dropdown menu"
+                },
             shape = RoundedCornerShape(10.dp),
             colors = ButtonDefaults.outlinedButtonColors(
                 containerColor = if (expanded) {
@@ -728,12 +744,20 @@ private fun StudioMenuItem(
     tag: String,
     onClick: () -> Unit
 ) {
+    val view = LocalView.current
     DropdownMenuItem(
         text = { Text(title, fontWeight = FontWeight.SemiBold, fontSize = 13.sp) },
         leadingIcon = { Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp)) },
-        onClick = onClick,
+        onClick = {
+            AccessibilityHelper.announceAction(view, title)
+            onClick()
+        },
         modifier = Modifier
             .heightIn(min = 48.dp)
             .testTag(tag)
+            .semantics {
+                role = Role.Button
+                contentDescription = title
+            }
     )
 }

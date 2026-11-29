@@ -60,6 +60,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.accessibility.AccessibilityHelper
+import com.example.accessibility.accessibleToggleRow
 import com.example.video.VideoCutMath
 import com.example.video.VideoCutSegment
 
@@ -137,27 +138,41 @@ fun TimeEditDialog(
             }
         },
         confirmButton = {
+            val dialogView = LocalView.current
             Button(
                 onClick = {
                     val m = (minutesText.toLongOrNull() ?: 0L).coerceAtLeast(0L)
                     val s = (secondsText.toLongOrNull() ?: 0L).coerceIn(0L, 59_999L)
                     val ms = (millisText.toLongOrNull() ?: 0L).coerceIn(0L, 999L)
                     val total = (m * 60_000L + s * 1_000L + ms).coerceIn(safeMin, safeMax)
+                    AccessibilityHelper.announceAction(dialogView, null, "$title set to ${AccessibilityHelper.formatTimeSpoken(total)}")
                     onConfirm(total)
                 },
                 modifier = Modifier
                     .heightIn(min = 48.dp)
                     .testTag("btn_time_edit_ok")
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        contentDescription = "Confirm $title"
+                    }
             ) {
                 Text("OK", fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
+            val dialogView = LocalView.current
             OutlinedButton(
-                onClick = onDismiss,
+                onClick = {
+                    AccessibilityHelper.announceAction(dialogView, null, "Cancelled time entry")
+                    onDismiss()
+                },
                 modifier = Modifier
                     .heightIn(min = 48.dp)
                     .testTag("btn_time_edit_cancel")
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        contentDescription = "Cancel time entry"
+                    }
             ) {
                 Text("Cancel")
             }
@@ -714,8 +729,18 @@ fun VideoTrimmerPrecisionPanel(
             }
         )
 
+        val trimmerView = LocalView.current
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .accessibleToggleRow(
+                    view = trimmerView,
+                    label = "Lossless Stream-Copy Trim",
+                    checked = streamCopyTrim,
+                    summary = "Keeps original keyframe packets without quality loss"
+                ) { next ->
+                    onUpdateTrim(clampedStart, clampedEnd, next)
+                },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -733,7 +758,7 @@ fun VideoTrimmerPrecisionPanel(
             }
             Switch(
                 checked = streamCopyTrim,
-                onCheckedChange = { onUpdateTrim(clampedStart, clampedEnd, it) },
+                onCheckedChange = null,
                 modifier = Modifier.testTag("switch_trim_stream_copy")
             )
         }
@@ -858,18 +883,28 @@ fun VideoMultiTrimPanel(
             onEditFinishMs = { val (s, e) = VideoCutMath.clampEndCutMarker(startMs, it, safeDuration); startMs = s; finishMs = e }
         )
 
+        val multiTrimView = LocalView.current
         Button(
             onClick = {
                 if (finishMs > startMs) {
                     val updated = (multiTrimClips + VideoCutSegment(startMs = startMs, endMs = finishMs))
                         .sortedBy { it.startMs }
                     onUpdateMultiTrimClips(updated)
+                    AccessibilityHelper.announceAction(
+                        multiTrimView,
+                        null,
+                        "Added clip ${updated.size} from ${AccessibilityHelper.formatTimeSpoken(startMs)} to ${AccessibilityHelper.formatTimeSpoken(finishMs)}"
+                    )
                 }
             },
             modifier = Modifier
                 .fillMaxWidth()
                 .height(48.dp)
                 .testTag("btn_multi_trim_add_clip")
+                .semantics(mergeDescendants = true) {
+                    role = Role.Button
+                    contentDescription = "Add clip from ${AccessibilityHelper.formatTimeSpoken(startMs)} to ${AccessibilityHelper.formatTimeSpoken(finishMs)}"
+                }
         ) {
             Icon(Icons.Default.Add, contentDescription = null)
             Spacer(Modifier.width(6.dp))
@@ -905,12 +940,19 @@ fun VideoMultiTrimPanel(
                         )
                     }
                     IconButton(
-                        onClick = { onUpdateMultiTrimClips(multiTrimClips.filterNot { it.id == clip.id }) },
+                        onClick = {
+                            onUpdateMultiTrimClips(multiTrimClips.filterNot { it.id == clip.id })
+                            AccessibilityHelper.announceAction(multiTrimView, null, "Removed clip ${idx + 1}")
+                        },
                         modifier = Modifier
                             .size(48.dp)
                             .testTag("btn_remove_multi_trim_clip_$idx")
+                            .semantics {
+                                role = Role.Button
+                                contentDescription = "Remove clip ${idx + 1}"
+                            }
                     ) {
-                        Icon(Icons.Default.Delete, contentDescription = "Remove clip ${idx + 1}")
+                        Icon(Icons.Default.Delete, contentDescription = null)
                     }
                 }
             }
@@ -1179,18 +1221,28 @@ fun VideoMultiDeletePanel(
             onEditFinishMs = { val (s, e) = VideoCutMath.clampEndCutMarker(startMs, it, safeDuration); startMs = s; finishMs = e }
         )
 
+        val multiDeleteView = LocalView.current
         Button(
             onClick = {
                 if (finishMs > startMs) {
                     val updated = (cutSegments + VideoCutSegment(startMs = startMs, endMs = finishMs))
                         .sortedBy { it.startMs }
                     onUpdateCutSegments(updated)
+                    AccessibilityHelper.announceAction(
+                        multiDeleteView,
+                        null,
+                        "Added part ${updated.size} for deletion from ${AccessibilityHelper.formatTimeSpoken(startMs)} to ${AccessibilityHelper.formatTimeSpoken(finishMs)}"
+                    )
                 }
             },
             modifier = Modifier
                 .fillMaxWidth()
                 .height(48.dp)
                 .testTag("btn_multi_delete_add_part")
+                .semantics(mergeDescendants = true) {
+                    role = Role.Button
+                    contentDescription = "Add part to remove from ${AccessibilityHelper.formatTimeSpoken(startMs)} to ${AccessibilityHelper.formatTimeSpoken(finishMs)}"
+                }
         ) {
             Icon(Icons.Default.ContentCut, contentDescription = null)
             Spacer(Modifier.width(6.dp))
@@ -1226,12 +1278,19 @@ fun VideoMultiDeletePanel(
                         )
                     }
                     IconButton(
-                        onClick = { onUpdateCutSegments(cutSegments.filterNot { it.id == part.id }) },
+                        onClick = {
+                            onUpdateCutSegments(cutSegments.filterNot { it.id == part.id })
+                            AccessibilityHelper.announceAction(multiDeleteView, null, "Removed part ${idx + 1}")
+                        },
                         modifier = Modifier
                             .size(48.dp)
                             .testTag("btn_remove_multi_delete_part_$idx")
+                            .semantics {
+                                role = Role.Button
+                                contentDescription = "Remove part ${idx + 1}"
+                            }
                     ) {
-                        Icon(Icons.Default.Delete, contentDescription = "Remove part ${idx + 1}")
+                        Icon(Icons.Default.Delete, contentDescription = null)
                     }
                 }
             }

@@ -41,11 +41,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.accessibility.AccessibilityHelper
+import com.example.accessibility.accessibleChipSemantics
+import com.example.accessibility.accessibleToggleRow
 import com.example.ui.theme.LocalHighContrast
 import com.example.video.BlurRegionConfig
 import com.example.video.ImageOverlayConfig
@@ -83,6 +90,7 @@ fun VideoOverlaysVfxPanel(
     initialFocusedFeature: VideoStudioFeatureButton? = null,
     showSectionFeatureButtons: Boolean = true
 ) {
+    val view = LocalView.current
     val isHighContrast = LocalHighContrast.current
     var focusedFeature by remember(initialFocusedFeature) { mutableStateOf(initialFocusedFeature) }
     var guideTopic by remember { mutableStateOf<FeatureGuideTopic?>(null) }
@@ -137,10 +145,15 @@ fun VideoOverlaysVfxPanel(
             Text("Animation Style:", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 TextAnimationStyle.values().forEach { style ->
+                    val selected = textAnimStyle == style
                     FilterChip(
-                        selected = textAnimStyle == style,
-                        onClick = { onSelectTextAnimStyle(style) },
-                        label = { Text(style.label) }
+                        selected = selected,
+                        onClick = {
+                            onSelectTextAnimStyle(style)
+                            AccessibilityHelper.announceSelection(view, "Animation style", style.label)
+                        },
+                        label = { Text(style.label) },
+                        modifier = Modifier.accessibleChipSemantics("Animation style ${style.label}", selected)
                     )
                 }
             }
@@ -148,10 +161,15 @@ fun VideoOverlaysVfxPanel(
             Text("Vertical Position:", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextOverlayPosition.values().forEach { pos ->
+                    val selected = textPosition == pos
                     FilterChip(
-                        selected = textPosition == pos,
-                        onClick = { onSelectTextPosition(pos) },
-                        label = { Text(pos.label) }
+                        selected = selected,
+                        onClick = {
+                            onSelectTextPosition(pos)
+                            AccessibilityHelper.announceSelection(view, "Text position", pos.label)
+                        },
+                        label = { Text(pos.label) },
+                        modifier = Modifier.accessibleChipSemantics("Vertical position ${pos.label}", selected)
                     )
                 }
             }
@@ -168,7 +186,11 @@ fun VideoOverlaysVfxPanel(
             featureGuideTag = "btn_feature_guide_blur_mosaic"
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .accessibleToggleRow(view, "Enable Video Blur Effect", blurConfig.enabled) {
+                        onUpdateBlurConfig(blurConfig.copy(enabled = it))
+                    },
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -178,21 +200,25 @@ fun VideoOverlaysVfxPanel(
                 }
                 Switch(
                     checked = blurConfig.enabled,
-                    onCheckedChange = { onUpdateBlurConfig(blurConfig.copy(enabled = it)) },
+                    onCheckedChange = null,
                     modifier = Modifier.testTag("switch_video_blur")
                 )
             }
 
             if (blurConfig.enabled) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .accessibleToggleRow(view, "Pixelated Mosaic Style", blurConfig.isMosaic) {
+                            onUpdateBlurConfig(blurConfig.copy(isMosaic = it))
+                        },
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(if (blurConfig.isMosaic) "Style: Pixelated Mosaic" else "Style: Soft Gaussian Blur", fontWeight = FontWeight.Bold)
                     Switch(
                         checked = blurConfig.isMosaic,
-                        onCheckedChange = { onUpdateBlurConfig(blurConfig.copy(isMosaic = it)) },
+                        onCheckedChange = null,
                         modifier = Modifier.testTag("switch_blur_mosaic_mode")
                     )
                 }
@@ -249,8 +275,18 @@ fun VideoOverlaysVfxPanel(
         ) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
-                    onClick = { imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
-                    modifier = Modifier.weight(1f).height(48.dp).testTag("btn_pick_image_overlay")
+                    onClick = {
+                        AccessibilityHelper.announceAction(view, null, "Selecting overlay image")
+                        imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("btn_pick_image_overlay")
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            contentDescription = if (imageOverlay.uri != null) "Change overlay image" else "Pick overlay image"
+                        }
                 ) {
                     Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
@@ -258,10 +294,19 @@ fun VideoOverlaysVfxPanel(
                 }
                 if (imageOverlay.uri != null) {
                     OutlinedButton(
-                        onClick = { onUpdateImageOverlay(ImageOverlayConfig()) },
-                        modifier = Modifier.height(48.dp).testTag("btn_clear_image_overlay")
+                        onClick = {
+                            onUpdateImageOverlay(ImageOverlayConfig())
+                            AccessibilityHelper.announceAction(view, null, "Removed image overlay")
+                        },
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("btn_clear_image_overlay")
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                contentDescription = "Remove image overlay"
+                            }
                     ) {
-                        Icon(Icons.Default.Clear, contentDescription = "Remove image overlay")
+                        Icon(Icons.Default.Clear, contentDescription = null)
                     }
                 }
             }
@@ -316,16 +361,37 @@ fun VideoOverlaysVfxPanel(
         ) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
-                    onClick = { subtitleFilePicker.launch(arrayOf("text/*", "application/x-subrip", "*/*")) },
-                    modifier = Modifier.weight(1f).height(48.dp).testTag("btn_import_srt_vtt")
+                    onClick = {
+                        AccessibilityHelper.announceAction(view, null, "Importing subtitle file")
+                        subtitleFilePicker.launch(arrayOf("text/*", "application/x-subrip", "*/*"))
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("btn_import_srt_vtt")
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            contentDescription = "Import SRT or VTT subtitle file"
+                        }
                 ) {
                     Icon(Icons.Default.Subtitles, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Import .SRT / .VTT", fontWeight = FontWeight.Bold)
                 }
                 OutlinedButton(
-                    onClick = { showInlineSrtBox = !showInlineSrtBox },
-                    modifier = Modifier.weight(1f).height(48.dp).testTag("btn_toggle_inline_srt")
+                    onClick = {
+                        val next = !showInlineSrtBox
+                        showInlineSrtBox = next
+                        AccessibilityHelper.announceAction(view, null, if (next) "Showing caption editor" else "Hidden caption editor")
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("btn_toggle_inline_srt")
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            contentDescription = if (showInlineSrtBox) "Hide caption editor" else "Edit captions inline"
+                        }
                 ) {
                     Text(if (showInlineSrtBox) "Hide Editor" else "Edit Captions", fontWeight = FontWeight.Bold)
                 }
@@ -341,8 +407,19 @@ fun VideoOverlaysVfxPanel(
                     modifier = Modifier.fillMaxWidth().testTag("input_inline_srt")
                 )
                 Button(
-                    onClick = { onLoadInlineSrtText(inlineSrtDraft); showInlineSrtBox = false },
-                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_apply_inline_srt")
+                    onClick = {
+                        onLoadInlineSrtText(inlineSrtDraft)
+                        showInlineSrtBox = false
+                        AccessibilityHelper.announceAction(view, null, "Loaded caption cues")
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("btn_apply_inline_srt")
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            contentDescription = "Load caption cues"
+                        }
                 ) {
                     Text("Load Caption Cues", fontWeight = FontWeight.Bold)
                 }
@@ -355,7 +432,18 @@ fun VideoOverlaysVfxPanel(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("${subtitleCues.size} timed subtitle cues loaded for burn-in", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                    OutlinedButton(onClick = onClearSubtitles, modifier = Modifier.height(48.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            onClearSubtitles()
+                            AccessibilityHelper.announceAction(view, null, "Cleared subtitles")
+                        },
+                        modifier = Modifier
+                            .height(48.dp)
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                contentDescription = "Clear loaded subtitles"
+                            }
+                    ) {
                         Text("Clear")
                     }
                 }
@@ -378,21 +466,35 @@ fun VideoOverlaysVfxPanel(
                     val isSelected = selectedFilter == filter
                     if (isSelected) {
                         Button(
-                            onClick = { onSelectFilter(filter) },
+                            onClick = {
+                                onSelectFilter(filter)
+                                AccessibilityHelper.announceSelection(view, "Color filter", filter.displayName)
+                            },
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
                                 .testTag("btn_video_filter_${filter.name.lowercase()}")
-                                .semantics { contentDescription = "${filter.displayName} filter button, selected" }
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    stateDescription = "Selected"
+                                    contentDescription = "${filter.displayName} filter button, selected"
+                                }
                         ) {
                             Text(filter.displayName, fontWeight = FontWeight.Bold)
                         }
                     } else {
                         OutlinedButton(
-                            onClick = { onSelectFilter(filter) },
+                            onClick = {
+                                onSelectFilter(filter)
+                                AccessibilityHelper.announceSelection(view, "Color filter", filter.displayName)
+                            },
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
                                 .testTag("btn_video_filter_${filter.name.lowercase()}")
-                                .semantics { contentDescription = "Apply ${filter.displayName} color filter" }
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    stateDescription = "Not selected"
+                                    contentDescription = "Apply ${filter.displayName} color filter"
+                                }
                         ) {
                             Text(filter.displayName, fontWeight = FontWeight.SemiBold)
                         }
@@ -417,21 +519,35 @@ fun VideoOverlaysVfxPanel(
                     val isSelected = selectedVfx == vfx
                     if (isSelected) {
                         Button(
-                            onClick = { onSelectVfx(vfx) },
+                            onClick = {
+                                onSelectVfx(vfx)
+                                AccessibilityHelper.announceSelection(view, "VFX effect", vfx.displayName)
+                            },
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
                                 .testTag("btn_video_vfx_${vfx.name.lowercase()}")
-                                .semantics { contentDescription = "${vfx.displayName} VFX button, selected" }
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    stateDescription = "Selected"
+                                    contentDescription = "${vfx.displayName} VFX button, selected"
+                                }
                         ) {
                             Text(vfx.displayName, fontWeight = FontWeight.Bold)
                         }
                     } else {
                         OutlinedButton(
-                            onClick = { onSelectVfx(vfx) },
+                            onClick = {
+                                onSelectVfx(vfx)
+                                AccessibilityHelper.announceSelection(view, "VFX effect", vfx.displayName)
+                            },
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
                                 .testTag("btn_video_vfx_${vfx.name.lowercase()}")
-                                .semantics { contentDescription = "Apply ${vfx.displayName} VFX effect" }
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    stateDescription = "Not selected"
+                                    contentDescription = "Apply ${vfx.displayName} VFX effect"
+                                }
                         ) {
                             Text(vfx.displayName, fontWeight = FontWeight.SemiBold)
                         }

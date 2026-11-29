@@ -43,12 +43,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.accessibility.AccessibilityHelper
+import com.example.accessibility.accessibleChipSemantics
 import com.example.audio.AudioEffectsProEngine
 import com.example.audio.StudioAudioProcessor
 import com.example.ui.theme.LocalHighContrast
@@ -80,6 +85,7 @@ fun AccessibleProSuiteSection(
     modifier: Modifier = Modifier
 ) {
     val isHighContrast = LocalHighContrast.current
+    val view = LocalView.current
     val categories = listOf("Effect", "Channels", "Filter", "Volume")
     var showProGuide by remember { mutableStateOf(false) }
 
@@ -158,10 +164,18 @@ fun AccessibleProSuiteSection(
                 modifier = Modifier.clip(RoundedCornerShape(10.dp))
             ) {
                 categories.forEachIndexed { idx, title ->
+                    val isTabSelected = selectedCategoryIndex == idx
                     Tab(
-                        selected = selectedCategoryIndex == idx,
-                        onClick = { onSelectCategoryIndex(idx) },
-                        modifier = Modifier.testTag("tab_pro_suite_${title.lowercase().replace(" ", "_")}"),
+                        selected = isTabSelected,
+                        onClick = {
+                            AccessibilityHelper.announceSelection(view, "Pro DSP category", title)
+                            onSelectCategoryIndex(idx)
+                        },
+                        modifier = Modifier
+                            .testTag("tab_pro_suite_${title.lowercase().replace(" ", "_")}")
+                            .semantics {
+                                contentDescription = "$title category tab. ${if (isTabSelected) "Selected" else "Tap to select"}"
+                            },
                         text = { Text(title, fontWeight = FontWeight.Bold, fontSize = 13.sp) }
                     )
                 }
@@ -232,6 +246,7 @@ private fun ProEffectCategoryContent(
     onApplyEcho: (() -> Unit)? = null,
     onApplyReverb: (() -> Unit)? = null
 ) {
+    val view = LocalView.current
     var censorMode by remember { mutableStateOf(AudioEffectsProEngine.CensorMode.BLEEP_1KHZ) }
     var pitchSemitones by remember { mutableFloatStateOf(2f) }
     var timeStretchRate by remember { mutableFloatStateOf(1.0f) }
@@ -248,22 +263,47 @@ private fun ProEffectCategoryContent(
         ) {
             Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Censor Selection", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+                EffectPresetDropdown(
+                    effectId = "pro_censor",
+                    effectTitle = "Censor Selection",
+                    currentValues = censorMode.name,
+                    presets = EffectPanelPresetsCatalog.censorPresets,
+                    defaultOption = EffectPanelPresetsCatalog.censorDefault,
+                    valuesEqual = { a, b -> a == b },
+                    onApplyPreset = { modeName ->
+                        censorMode = AudioEffectsProEngine.CensorMode.entries.find { it.name == modeName }
+                            ?: AudioEffectsProEngine.CensorMode.BLEEP_1KHZ
+                    }
+                )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     AudioEffectsProEngine.CensorMode.values().forEach { mode ->
+                        val isModeSelected = censorMode == mode
                         FilterChip(
-                            selected = censorMode == mode,
-                            onClick = { censorMode = mode },
-                            label = { Text(mode.displayName, fontSize = 11.sp) }
+                            selected = isModeSelected,
+                            onClick = {
+                                censorMode = mode
+                                AccessibilityHelper.announceSelection(view, "Censor sound", mode.displayName)
+                            },
+                            label = { Text(mode.displayName, fontSize = 11.sp) },
+                            modifier = Modifier.accessibleChipSemantics("${mode.displayName} censor sound", isModeSelected)
                         )
                     }
                 }
                 Button(
                     onClick = {
+                        AccessibilityHelper.announceAction(view, "Applying Censor ${censorMode.displayName}")
                         onApplyPcmTransform("Applied Censor (${censorMode.displayName}) across selection") { pcm ->
                             AudioEffectsProEngine.censorSelection(pcm, trimStartMs, trimEndMs, censorMode)
                         }
                     },
-                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_effect_censor")
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("btn_effect_censor")
+                        .semantics {
+                            role = Role.Button
+                            contentDescription = "Apply Censor ${censorMode.displayName}"
+                        }
                 ) {
                     Text("Apply Censor (${censorMode.displayName})", fontWeight = FontWeight.Bold)
                 }
@@ -278,6 +318,27 @@ private fun ProEffectCategoryContent(
         ) {
             Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Pitch, Time Stretch & Rate", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+                EffectPresetDropdown(
+                    effectId = "pro_pitch_time",
+                    effectTitle = "Pitch & Time Stretch",
+                    currentValues = EffectPanelPresetsCatalog.ProPitchTimeParams(
+                        pitchSemitones, timeStretchRate, currentSampleRate, currentPlaybackRate
+                    ),
+                    presets = EffectPanelPresetsCatalog.proPitchTimePresets,
+                    defaultOption = EffectPanelPresetsCatalog.proPitchTimeDefault,
+                    valuesEqual = { a, b ->
+                        EffectPresetResolver.approxEqual(a.pitchSt, b.pitchSt, 0.5f) &&
+                            EffectPresetResolver.approxEqual(a.timeRate, b.timeRate, 0.04f) &&
+                            a.sampleRate == b.sampleRate &&
+                            EffectPresetResolver.approxEqual(a.playbackRate, b.playbackRate, 0.04f)
+                    },
+                    onApplyPreset = { preset ->
+                        pitchSemitones = preset.pitchSt
+                        timeStretchRate = preset.timeRate
+                        onSetSampleRate(preset.sampleRate)
+                        onSetPlaybackRate(preset.playbackRate)
+                    }
+                )
                 AccessibleEffectSlider(
                     title = "Pitch Shift",
                     value = pitchSemitones,
@@ -301,42 +362,70 @@ private fun ProEffectCategoryContent(
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         onClick = {
+                            AccessibilityHelper.announceAction(view, "Applying Pitch Shift ${pitchSemitones.toInt()} semitones")
                             onApplyPcmTransform("Applied Pitch Shift ${pitchSemitones.toInt()} semitones") { pcm ->
                                 StudioAudioProcessor.applyPitchShift(pcm, pitchSemitones.toInt())
                             }
                         },
-                        modifier = Modifier.weight(1f).height(48.dp).testTag("btn_effect_pitch")
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("btn_effect_pitch")
+                            .semantics {
+                                role = Role.Button
+                                contentDescription = "Apply Pitch Shift ${pitchSemitones.toInt()} semitones"
+                            }
                     ) { Text("Pitch", fontWeight = FontWeight.Bold) }
 
                     Button(
                         onClick = {
+                            AccessibilityHelper.announceAction(view, "Applying Time Stretch ${"%.2f".format(timeStretchRate)} times")
                             onApplyPcmTransform("Applied Time Stretch ${"%.2f".format(timeStretchRate)}x preserving pitch") { pcm ->
                                 AudioEffectsProEngine.applyTimeStretchKeepPitch(pcm, timeStretchRate)
                             }
                         },
-                        modifier = Modifier.weight(1f).height(48.dp).testTag("btn_effect_time")
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("btn_effect_time")
+                            .semantics {
+                                role = Role.Button
+                                contentDescription = "Apply Time Stretch ${"%.2f".format(timeStretchRate)} times"
+                            }
                     ) { Text("Time", fontWeight = FontWeight.Bold) }
                 }
 
                 Text("Sampling Rate:", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(22050, 32000, 44100, 48000).forEach { sr ->
+                        val srSelected = currentSampleRate == sr
                         FilterChip(
-                            selected = currentSampleRate == sr,
-                            onClick = { onSetSampleRate(sr) },
+                            selected = srSelected,
+                            onClick = {
+                                AccessibilityHelper.announceSelection(view, "Sampling rate", "${sr / 1000.0} kilohertz")
+                                onSetSampleRate(sr)
+                            },
                             label = { Text("${sr / 1000.0} kHz", fontSize = 11.sp) },
-                            modifier = Modifier.testTag("chip_sr_$sr")
+                            modifier = Modifier
+                                .testTag("chip_sr_$sr")
+                                .accessibleChipSemantics("Sampling rate ${sr / 1000.0} kilohertz", srSelected)
                         )
                     }
                 }
                 Text("Playback Rate:", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f).forEach { r ->
+                        val rSelected = kotlin.math.abs(currentPlaybackRate - r) < 0.04f
                         FilterChip(
-                            selected = kotlin.math.abs(currentPlaybackRate - r) < 0.04f,
-                            onClick = { onSetPlaybackRate(r) },
+                            selected = rSelected,
+                            onClick = {
+                                AccessibilityHelper.announceSelection(view, "Playback rate", "${r} times")
+                                onSetPlaybackRate(r)
+                            },
                             label = { Text("${r}x", fontSize = 11.sp) },
-                            modifier = Modifier.testTag("chip_pr_$r")
+                            modifier = Modifier
+                                .testTag("chip_pr_$r")
+                                .accessibleChipSemantics("Playback rate ${r} times", rSelected)
                         )
                     }
                 }
@@ -365,11 +454,23 @@ private fun ProEffectCategoryContent(
                     enabled = hasClipboard && clipboardPcm != null,
                     onClick = {
                         val voice = clipboardPcm ?: return@Button
+                        AccessibilityHelper.announceAction(view, "Applying Voice Over at playhead")
                         onApplyPcmTransform("Mixed Voice Over with smart background ducking") { pcm ->
                             AudioEffectsProEngine.applyVoiceOverDuck(pcm, voice, currentPositionMs, voiceDuckLevel)
                         }
                     },
-                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_effect_voice_over")
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("btn_effect_voice_over")
+                        .semantics {
+                            role = Role.Button
+                            contentDescription = if (hasClipboard) {
+                                "Apply Voice Over at Playhead"
+                            } else {
+                                "Copy or record clip to clipboard for Voice Over"
+                            }
+                        }
                 ) {
                     Text(
                         if (hasClipboard) "Apply Voice Over at Playhead" else "Copy/Record Clip to Clipboard for Voice Over",
@@ -380,7 +481,22 @@ private fun ProEffectCategoryContent(
             }
         }
 
-        // Doppler & Offset Sliders
+        // Doppler & Offset Presets + Sliders
+        EffectPresetDropdown(
+            effectId = "pro_classic_fx",
+            effectTitle = "Doppler & DC Offset",
+            currentValues = EffectPanelPresetsCatalog.ProMotionOffsetParams(dopplerIntensity, offsetPct),
+            presets = EffectPanelPresetsCatalog.proMotionPresets,
+            defaultOption = EffectPanelPresetsCatalog.proMotionDefault,
+            valuesEqual = { a, b ->
+                EffectPresetResolver.approxEqual(a.doppler, b.doppler, 0.04f) &&
+                    EffectPresetResolver.approxEqual(a.offsetPct, b.offsetPct, 0.02f)
+            },
+            onApplyPreset = { preset ->
+                dopplerIntensity = preset.doppler
+                offsetPct = preset.offsetPct
+            }
+        )
         AccessibleEffectSlider(
             title = "Doppler Proximity Intensity",
             value = dopplerIntensity,
@@ -492,6 +608,29 @@ private fun ProChannelsCategoryContent(
     var bus2Gain by remember { mutableFloatStateOf(0.8f) }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        EffectPresetDropdown(
+            effectId = "pro_channels",
+            effectTitle = "Channels & Stereo",
+            currentValues = EffectPanelPresetsCatalog.ProChannelsParams(
+                leftGain, rightGain, panValue, centerWidth, bus1Gain, bus2Gain
+            ),
+            presets = EffectPanelPresetsCatalog.proChannelsPresets,
+            defaultOption = EffectPanelPresetsCatalog.proChannelsDefault,
+            valuesEqual = { a, b ->
+                EffectPresetResolver.approxEqual(a.leftGain, b.leftGain, 0.04f) &&
+                    EffectPresetResolver.approxEqual(a.rightGain, b.rightGain, 0.04f) &&
+                    EffectPresetResolver.approxEqual(a.pan, b.pan, 0.05f) &&
+                    EffectPresetResolver.approxEqual(a.centerWidth, b.centerWidth, 0.05f)
+            },
+            onApplyPreset = { preset ->
+                leftGain = preset.leftGain
+                rightGain = preset.rightGain
+                panValue = preset.pan
+                centerWidth = preset.centerWidth
+                bus1Gain = preset.bus1Gain
+                bus2Gain = preset.bus2Gain
+            }
+        )
         AccessibleEffectSlider(
             title = "Channel Mixer: Left Weight",
             value = leftGain,
@@ -612,6 +751,7 @@ private fun ProFilterCategoryContent(
     onApplyNoiseReduction: (() -> Unit)? = null,
     onApplyEqualizer: (() -> Unit)? = null
 ) {
+    val view = LocalView.current
     var isBandStop by remember { mutableStateOf(false) }
     var bandCenterHz by remember { mutableFloatStateOf(1500f) }
     var hpCutoffHz by remember { mutableFloatStateOf(120f) }
@@ -681,16 +821,47 @@ private fun ProFilterCategoryContent(
                 )
                 Button(
                     onClick = {
+                        AccessibilityHelper.announceAction(view, "Applying Parametric EQ at ${paramHz.toInt()} Hertz")
                         onApplyPcmTransform("Applied Parametric EQ at ${paramHz.toInt()} Hz (%+.1f dB)".format(paramGainDb)) { pcm ->
                             AudioEffectsProEngine.applyParametricEq(pcm, paramHz, paramQ, paramGainDb)
                         }
                     },
-                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_filter_parametric_eq")
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("btn_filter_parametric_eq")
+                        .semantics {
+                            role = Role.Button
+                            contentDescription = "Apply Parametric EQ"
+                        }
                 ) { Text("Apply Parametric EQ", fontWeight = FontWeight.Bold) }
             }
         }
 
         // Bandpass/stop & Low/Highpass controls
+        EffectPresetDropdown(
+            effectId = "pro_filter_sweep",
+            effectTitle = "Filters & Spectrum",
+            currentValues = EffectPanelPresetsCatalog.ProFilterSweepParams(
+                isBandStop, bandCenterHz, hpCutoffHz, lpCutoffHz, specHighDb
+            ),
+            presets = EffectPanelPresetsCatalog.proFilterSweepPresets,
+            defaultOption = EffectPanelPresetsCatalog.proFilterSweepDefault,
+            valuesEqual = { a, b ->
+                a.isBandStop == b.isBandStop &&
+                    EffectPresetResolver.approxEqual(a.bandCenterHz, b.bandCenterHz, 50f) &&
+                    EffectPresetResolver.approxEqual(a.hpCutoffHz, b.hpCutoffHz, 20f) &&
+                    EffectPresetResolver.approxEqual(a.lpCutoffHz, b.lpCutoffHz, 100f) &&
+                    EffectPresetResolver.approxEqual(a.specHighDb, b.specHighDb, 0.5f)
+            },
+            onApplyPreset = { preset ->
+                isBandStop = preset.isBandStop
+                bandCenterHz = preset.bandCenterHz
+                hpCutoffHz = preset.hpCutoffHz
+                lpCutoffHz = preset.lpCutoffHz
+                specHighDb = preset.specHighDb
+            }
+        )
         AccessibleEffectSlider(
             title = if (isBandStop) "Band-Stop (Notch) Center" else "Band-Pass Center",
             value = bandCenterHz,
@@ -749,8 +920,18 @@ private fun ProFilterCategoryContent(
                 }
             }
             OutlinedButton(
-                onClick = { isBandStop = !isBandStop },
-                modifier = Modifier.height(48.dp).testTag("btn_toggle_band_mode")
+                onClick = {
+                    val nextBandStop = !isBandStop
+                    isBandStop = nextBandStop
+                    AccessibilityHelper.announceSelection(view, "Filter mode", if (nextBandStop) "Band-Stop" else "Band-Pass")
+                },
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag("btn_toggle_band_mode")
+                    .semantics {
+                        role = Role.Button
+                        contentDescription = if (isBandStop) "Filter mode Band-Stop. Tap to switch to Band-Pass" else "Filter mode Band-Pass. Tap to switch to Band-Stop"
+                    }
             ) { Text(if (isBandStop) "Mode: Band-Stop" else "Mode: Band-Pass", fontSize = 12.sp) }
 
             ProActionButton("Equalizer", "btn_filter_equalizer") {
@@ -799,11 +980,32 @@ private fun ProVolumeCategoryContent(
     onApplyPcmTransform: (String, (ShortArray) -> ShortArray) -> Unit,
     onOpenGainDialog: () -> Unit
 ) {
+    val view = LocalView.current
     var selectedShape by remember { mutableStateOf(AudioEffectsProEngine.VolumeShapeType.ARCH_PEAK) }
     var loudnessBoostDb by remember { mutableFloatStateOf(4.0f) }
     var matchTargetDb by remember { mutableFloatStateOf(-16.0f) }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        EffectPresetDropdown(
+            effectId = "pro_volume",
+            effectTitle = "Volume & Loudness",
+            currentValues = EffectPanelPresetsCatalog.ProVolumeParams(
+                matchTargetDb, loudnessBoostDb, selectedShape.ordinal
+            ),
+            presets = EffectPanelPresetsCatalog.proVolumePresets,
+            defaultOption = EffectPanelPresetsCatalog.proVolumeDefault,
+            valuesEqual = { a, b ->
+                EffectPresetResolver.approxEqual(a.matchTargetDb, b.matchTargetDb, 0.5f) &&
+                    EffectPresetResolver.approxEqual(a.loudnessBoostDb, b.loudnessBoostDb, 0.5f)
+            },
+            onApplyPreset = { preset ->
+                matchTargetDb = preset.matchTargetDb
+                loudnessBoostDb = preset.loudnessBoostDb
+                selectedShape = AudioEffectsProEngine.VolumeShapeType.entries.getOrElse(preset.shapeOrdinal) {
+                    AudioEffectsProEngine.VolumeShapeType.ARCH_PEAK
+                }
+            }
+        )
         AccessibleEffectSlider(
             title = "Match Volume Target (RMS)",
             value = matchTargetDb,
@@ -828,10 +1030,15 @@ private fun ProVolumeCategoryContent(
         Text("Shape Volume Envelope:", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             AudioEffectsProEngine.VolumeShapeType.values().forEach { shape ->
+                val shapeSelected = selectedShape == shape
                 FilterChip(
-                    selected = selectedShape == shape,
-                    onClick = { selectedShape = shape },
-                    label = { Text(shape.displayName, fontSize = 11.sp) }
+                    selected = shapeSelected,
+                    onClick = {
+                        selectedShape = shape
+                        AccessibilityHelper.announceSelection(view, "Volume envelope shape", shape.displayName)
+                    },
+                    label = { Text(shape.displayName, fontSize = 11.sp) },
+                    modifier = Modifier.accessibleChipSemantics("${shape.displayName} volume envelope", shapeSelected)
                 )
             }
         }
@@ -888,12 +1095,19 @@ private fun ProActionButton(
     onClick: () -> Unit
 ) {
     val isHighContrast = LocalHighContrast.current
+    val view = LocalView.current
     OutlinedButton(
-        onClick = onClick,
+        onClick = {
+            AccessibilityHelper.announceAction(view, label)
+            onClick()
+        },
         modifier = Modifier
             .height(48.dp)
             .testTag(tag)
-            .semantics { contentDescription = "Apply $label" },
+            .semantics {
+                role = Role.Button
+                contentDescription = "Apply $label"
+            },
         border = BorderStroke(
             if (isHighContrast) 2.dp else 1.dp,
             if (isHighContrast) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary

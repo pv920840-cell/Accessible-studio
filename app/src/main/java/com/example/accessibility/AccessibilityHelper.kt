@@ -1,16 +1,29 @@
 package com.example.accessibility
 
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.os.Build
-import android.os.CombinedVibration
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.view.View
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
 import java.util.Locale
 
 object AccessibilityHelper {
+
+    private fun findActivity(context: Context): Activity? {
+        var current: Context? = context
+        var depth = 0
+        while (current is ContextWrapper && depth < 12) {
+            if (current is Activity) return current
+            current = current.baseContext
+            depth++
+        }
+        return current as? Activity
+    }
 
     fun vibrate(context: Context, type: VibrationType) {
         try {
@@ -45,30 +58,82 @@ object AccessibilityHelper {
     }
 
     /**
-     * Announces a message to screen readers (TalkBack) directly via view.post { view.announceForAccessibility(...) }
+     * Announces a message to screen readers (TalkBack) reliably using the attached root/window View
+     * so announcements survive dialog dismissals and immediate screen transitions.
      */
-    fun announceForAccessibility(view: android.view.View?, message: String) {
+    fun announceForAccessibility(view: View?, message: String) {
         if (message.isBlank() || view == null) return
         try {
-            view.post {
+            val targetView = view.rootView?.takeIf { it.isAttachedToWindow } ?: view
+            targetView.post {
                 try {
-                    view.announceForAccessibility(message)
+                    @Suppress("DEPRECATION")
+                    targetView.announceForAccessibility(message)
                 } catch (_: Throwable) {
-                    announceForAccessibility(view.context, message)
+                    announceForAccessibility(targetView.context, message)
                 }
             }
+        } catch (_: Throwable) {
+            announceForAccessibility(view.context, message)
+        }
+    }
+
+    /**
+     * Announces a Zoom In action clearly to screen readers (TalkBack), matching 1.5.4.0.1 behavior.
+     */
+    fun announceZoomIn(view: View?, detail: String = "") {
+        val msg = if (detail.isNotBlank()) "Zoom In, $detail" else "Zoom In"
+        announceForAccessibility(view, msg)
+    }
+
+    fun announceZoomIn(context: Context, detail: String = "") {
+        val msg = if (detail.isNotBlank()) "Zoom In, $detail" else "Zoom In"
+        announceForAccessibility(context, msg)
+    }
+
+    /**
+     * Announces a Zoom Out action clearly to screen readers (TalkBack), matching 1.5.4.0.1 behavior.
+     */
+    fun announceZoomOut(view: View?, detail: String = "") {
+        val msg = if (detail.isNotBlank()) "Zoom Out, $detail" else "Zoom Out"
+        announceForAccessibility(view, msg)
+    }
+
+    fun announceZoomOut(context: Context, detail: String = "") {
+        val msg = if (detail.isNotBlank()) "Zoom Out, $detail" else "Zoom Out"
+        announceForAccessibility(context, msg)
+    }
+
+    /**
+     * Announces a message to screen readers (TalkBack) using the hosting Activity's decorView when available,
+     * falling back to AccessibilityManager announcement event for non-Activity/headless contexts.
+     */
+    fun announceForAccessibility(context: Context, message: String) {
+        if (message.isBlank()) return
+        try {
+            val decorView = findActivity(context)?.window?.decorView
+            if (decorView != null && decorView.isAttachedToWindow) {
+                decorView.post {
+                    try {
+                        @Suppress("DEPRECATION")
+                        decorView.announceForAccessibility(message)
+                    } catch (_: Throwable) {
+                        sendManagerAnnouncement(context, message)
+                    }
+                }
+                return
+            }
+            sendManagerAnnouncement(context, message)
         } catch (_: Throwable) {
             // Ignore
         }
     }
 
-    /**
-     * Announces a message to screen readers (TalkBack) via accessibility event
-     */
-    fun announceForAccessibility(context: Context, message: String) {
+    private fun sendManagerAnnouncement(context: Context, message: String) {
         try {
             val accessibilityManager = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
             if (accessibilityManager?.isEnabled == true) {
+                @Suppress("DEPRECATION")
                 val event = AccessibilityEvent.obtain().apply {
                     eventType = AccessibilityEvent.TYPE_ANNOUNCEMENT
                     className = context.javaClass.name
@@ -80,6 +145,57 @@ object AccessibilityHelper {
         } catch (_: Throwable) {
             // Ignore
         }
+    }
+
+    /**
+     * Announces an interactive action reliably via the provided View or Context.
+     */
+    fun announceAction(view: View?, context: Context? = view?.context, message: String) {
+        if (message.isBlank()) return
+        if (view != null) {
+            announceForAccessibility(view, message)
+        } else if (context != null) {
+            announceForAccessibility(context, message)
+        }
+    }
+
+    fun announceClick(view: View?, label: String, context: Context? = view?.context) {
+        if (label.isBlank()) return
+        announceAction(view, context, label)
+    }
+
+    fun announceStateChange(view: View?, label: String, isEnabled: Boolean, context: Context? = view?.context) {
+        if (label.isBlank()) return
+        announceAction(view, context, "$label turned ${if (isEnabled) "on" else "off"}")
+    }
+
+    fun announceSelection(view: View?, category: String, selectionLabel: String, context: Context? = view?.context) {
+        if (selectionLabel.isBlank()) return
+        val msg = if (category.isNotBlank()) "$category: $selectionLabel selected" else "Selected $selectionLabel"
+        announceAction(view, context, msg)
+    }
+
+    fun announceSelection(view: View?, selectionLabel: String, context: Context? = view?.context) {
+        announceSelection(view, "", selectionLabel, context)
+    }
+
+    fun announceValue(view: View?, label: String, valueDescription: String, context: Context? = view?.context) {
+        if (valueDescription.isBlank()) return
+        val msg = if (label.isNotBlank()) "$label: $valueDescription" else valueDescription
+        announceAction(view, context, msg)
+    }
+
+    fun triggerFeedback(
+        view: View?,
+        context: Context,
+        message: String,
+        hapticsEnabled: Boolean = false,
+        vibrationType: VibrationType = VibrationType.CLICK
+    ) {
+        if (hapticsEnabled) {
+            vibrate(context, vibrationType)
+        }
+        announceAction(view, context, message)
     }
 
     /**

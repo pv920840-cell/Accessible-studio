@@ -445,6 +445,7 @@ fun VideoFeatureWorkspaceScreen(
                         .testTag("btn_video_workspace_play")
                         .semantics(mergeDescendants = true) {
                             role = Role.Button
+                            stateDescription = if (isPlaying) "Playing" else "Paused"
                             contentDescription = if (isPlaying) "Pause video preview" else "Play video preview"
                         }
                 ) {

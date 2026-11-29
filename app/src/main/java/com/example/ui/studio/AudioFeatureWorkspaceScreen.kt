@@ -59,6 +59,12 @@ import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Waves
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.PlaylistAdd
+import androidx.compose.material.icons.filled.Transform
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -71,6 +77,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -106,9 +113,12 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.example.accessibility.AccessibilityHelper
 import com.example.accessibility.VibrationType
+import com.example.accessibility.accessibleChipSemantics
+import com.example.accessibility.accessibleToggleRow
 import com.example.audio.AdaptiveSpectralDenoiser
 import com.example.audio.AudioEditSettings
 import com.example.audio.AudioEffectsProEngine
+import com.example.audio.AudioExportOptions
 import com.example.audio.AudioPlayerManager
 import com.example.audio.AudioRecorderManager
 import com.example.audio.CuePoint
@@ -126,6 +136,7 @@ import com.example.ui.components.EffectPresetResolver
 import com.example.ui.components.Eq7BandEffectCard
 import com.example.ui.components.FlangerEffectCard
 import com.example.ui.components.MixSyncOffsetControl
+import com.example.ui.components.PanelPresetOption
 import com.example.ui.components.PeakLimiterEffectCard
 import com.example.ui.components.PitchPolarityEffectCard
 import com.example.ui.components.ReverbParams
@@ -194,6 +205,8 @@ fun AudioFeatureWorkspaceScreen(
     onOpenBatchProcessing: () -> Unit,
     onSaveAndReturn: (AudioProjectSessionState) -> Unit,
     onCancelBack: () -> Unit,
+    onQueueEditAndReturn: ((AudioProjectSessionState, QueuedAudioEdit) -> Unit)? = null,
+    onApplyAllQueuedAndReturn: ((AudioProjectSessionState) -> Unit)? = null,
     visualModeEnabled: Boolean = true,
     showZoomControls: Boolean = true,
     showWaveformDisplay: Boolean = true,
@@ -212,6 +225,7 @@ fun AudioFeatureWorkspaceScreen(
     var editSettings by remember(session.projectId, tool) { mutableStateOf(session.editSettings) }
     var selectedEq by remember(session.projectId, tool) { mutableStateOf(session.selectedEq) }
     var localModified by remember(session.projectId, tool) { mutableStateOf(false) }
+    var didInlineApplyThisSession by remember(session.projectId, tool) { mutableStateOf(false) }
     var hasPendingTrimRange by remember(session.projectId, tool) {
         val totalMs = ((session.pcm.size.toDouble() / session.sampleRate.coerceAtLeast(8000)) * 1000.0).toLong()
         mutableStateOf(session.trimStartMs > 0L || (session.trimEndMs in 1L until totalMs))
@@ -225,6 +239,8 @@ fun AudioFeatureWorkspaceScreen(
     var showCuePointsDialog by remember { mutableStateOf(false) }
     var showGainDialog by remember { mutableStateOf(false) }
     var showStatsDialog by remember { mutableStateOf(false) }
+    var showInlineLoadAudioDialog by remember(session.projectId, tool) { mutableStateOf(false) }
+    val workspaceInlineExportedFiles by mediaRepository.exportedFiles.collectAsState()
     var currentAudioStats by remember { mutableStateOf<StudioAudioProcessor.AudioStats?>(null) }
     var showSpeedDeck by remember(session.projectId, tool) { mutableStateOf(false) }
     var visualMode by remember(session.projectId) { mutableStateOf(AudioVisualMode.WAVEFORM) }
@@ -236,6 +252,11 @@ fun AudioFeatureWorkspaceScreen(
     val redoHistory = remember(session.projectId, tool) { mutableStateListOf<ShortArray>() }
     var isApplyingTransform by remember(session.projectId, tool) { mutableStateOf(false) }
     var activeWorkspaceGuideTopic by remember { mutableStateOf<FeatureGuideTopic?>(null) }
+    val pendingTransformHolder = remember(session.projectId, tool) {
+        object {
+            var provider: (() -> Pair<String, (ShortArray, Int) -> ShortArray>?)? = null
+        }
+    }
 
     val isPlaying by playerManager.isPlaying.collectAsState()
     val durationMs by playerManager.durationMs.collectAsState()
@@ -304,6 +325,7 @@ fun AudioFeatureWorkspaceScreen(
                 pushUndoSnapshotSafely(current)
                 workingPcm = updated
                 localModified = true
+                didInlineApplyThisSession = true
                 val newDur = ((updated.size.toDouble() / sampleRate) * 1000.0).toLong()
                 if (!preserveSelection) {
                     trimStartMs = 0L
@@ -342,6 +364,26 @@ fun AudioFeatureWorkspaceScreen(
         playerManager.play(startFromMs = start, endLimitMs = end, loopSegment = loopSegment)
     }
 
+    fun buildCurrentSessionSnapshot(
+        overridePcm: ShortArray = workingPcm,
+        overrideTrimStart: Long = trimStartMs,
+        overrideTrimEnd: Long = trimEndMs,
+        overrideModified: Boolean = localModified
+    ): AudioProjectSessionState {
+        return session.copy(
+            title = workingTitle,
+            baseFileName = workingBaseName,
+            pcm = overridePcm,
+            trimStartMs = overrideTrimStart,
+            trimEndMs = overrideTrimEnd,
+            editSettings = editSettings.copy(eqPreset = selectedEq),
+            selectedEq = selectedEq,
+            clipboardPcm = clipboardPcm,
+            cuePoints = cuePoints,
+            hasUnsavedChanges = session.hasUnsavedChanges || overrideModified
+        )
+    }
+
     fun commitAndSave() {
         try {
             playerManager.stop()
@@ -373,17 +415,11 @@ fun AudioFeatureWorkspaceScreen(
         }
 
         onSaveAndReturn(
-            session.copy(
-                title = workingTitle,
-                baseFileName = workingBaseName,
-                pcm = finalPcm,
-                trimStartMs = finalTrimStart,
-                trimEndMs = finalTrimEnd,
-                editSettings = editSettings.copy(eqPreset = selectedEq),
-                selectedEq = selectedEq,
-                clipboardPcm = clipboardPcm,
-                cuePoints = cuePoints,
-                hasUnsavedChanges = session.hasUnsavedChanges || finalModified
+            buildCurrentSessionSnapshot(
+                overridePcm = finalPcm,
+                overrideTrimStart = finalTrimStart,
+                overrideTrimEnd = finalTrimEnd,
+                overrideModified = finalModified
             )
         )
     }
@@ -507,6 +543,88 @@ fun AudioFeatureWorkspaceScreen(
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth().testTag("progress_workspace_processing"))
             }
 
+            if (workingPcm.isEmpty() && tool !in setOf(AudioFeatureTool.RECORD_VOICE, AudioFeatureTool.TONE_GENERATOR)) {
+                Card(
+                    modifier = Modifier.fillMaxWidth().testTag("card_workspace_load_audio_inline"),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f)
+                    )
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "No Audio Loaded Yet",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Black
+                        )
+                        Text(
+                            text = "Load an audio file from your device or exports, or start a 5-second blank track to demonstrate or edit right here.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Button(
+                                onClick = { showInlineLoadAudioDialog = true },
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("btn_workspace_inline_pick_audio")
+                                    .semantics(mergeDescendants = true) {
+                                        role = Role.Button
+                                        contentDescription = "Load audio file into ${tool.title}"
+                                    }
+                            ) {
+                                Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Load Audio File", fontWeight = FontWeight.Bold)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    workingPcm = ShortArray(5 * sampleRate)
+                                    workingTitle = "Blank Audio (5s)"
+                                    workingBaseName = null
+                                    trimStartMs = 0L
+                                    trimEndMs = 5000L
+                                    hasPendingTrimRange = false
+                                    localModified = true
+                                    AccessibilityHelper.announceForAccessibility(view, "Started 5 second blank audio track")
+                                },
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("btn_workspace_inline_blank_audio")
+                                    .semantics(mergeDescendants = true) {
+                                        role = Role.Button
+                                        contentDescription = "Start 5 second blank audio canvas"
+                                    }
+                            ) {
+                                Text("Start 5s Blank Audio", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            } else if (workingPcm.isNotEmpty() && tool !in setOf(AudioFeatureTool.RECORD_VOICE, AudioFeatureTool.TONE_GENERATOR)) {
+                OutlinedButton(
+                    onClick = { showInlineLoadAudioDialog = true },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("btn_workspace_change_audio_file")
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            contentDescription = "Load a different audio file for ${tool.title}"
+                        }
+                ) {
+                    Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Load Different Audio File", fontWeight = FontWeight.Bold)
+                }
+            }
+
             AccessibleTimeReadout(
                 currentMs = 0L,
                 durationMs = durationMs,
@@ -526,12 +644,20 @@ fun AudioFeatureWorkspaceScreen(
                         if (workingPcm.isNotEmpty()) {
                             playerManager.toggleScrub(ScrubDirection.REWIND)
                             if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.CLICK)
+                            AccessibilityHelper.announceAction(
+                                view,
+                                context,
+                                if (isRewActive) "Resumed normal playback" else "Rewinding at $activeSpeedLabel"
+                            )
+                        } else {
+                            AccessibilityHelper.announceAction(view, context, "Audio track is empty")
                         }
                     },
                     modifier = buttonModifier
                         .heightIn(min = 48.dp)
                         .testTag("btn_workspace_rewind_scrub")
-                        .semantics {
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
                             contentDescription = if (isRewActive) {
                                 "Rewinding at $activeSpeedLabel speed. Press to resume normal playback."
                             } else {
@@ -559,18 +685,23 @@ fun AudioFeatureWorkspaceScreen(
                     onClick = {
                         if (isPlaying) {
                             playerManager.pause()
+                            AccessibilityHelper.announceAction(view, context, "Paused")
                         } else if (workingPcm.isNotEmpty()) {
                             if (isLoopSelection && trimEndMs > trimStartMs) {
                                 playSelectionRange(loopSegment = true)
                             } else {
                                 playerManager.play()
                             }
+                            AccessibilityHelper.announceAction(view, context, "Playing audio")
+                        } else {
+                            AccessibilityHelper.announceAction(view, context, "Audio track is empty")
                         }
                     },
                     modifier = buttonModifier
                         .heightIn(min = 48.dp)
                         .testTag("btn_workspace_play_pause")
-                        .semantics {
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
                             contentDescription = if (isPlaying) "Pause audio" else "Play audio"
                         }
                 ) {
@@ -587,12 +718,20 @@ fun AudioFeatureWorkspaceScreen(
                         if (workingPcm.isNotEmpty()) {
                             playerManager.toggleScrub(ScrubDirection.FORWARD)
                             if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.CLICK)
+                            AccessibilityHelper.announceAction(
+                                view,
+                                context,
+                                if (isFwdActive) "Resumed normal playback" else "Fast forwarding at $activeSpeedLabel"
+                            )
+                        } else {
+                            AccessibilityHelper.announceAction(view, context, "Audio track is empty")
                         }
                     },
                     modifier = buttonModifier
                         .heightIn(min = 48.dp)
                         .testTag("btn_workspace_forward_scrub")
-                        .semantics {
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
                             contentDescription = if (isFwdActive) {
                                 "Fast forwarding at $activeSpeedLabel speed. Press to resume normal playback."
                             } else {
@@ -620,11 +759,13 @@ fun AudioFeatureWorkspaceScreen(
                     onClick = {
                         playerManager.stop()
                         playerManager.seekTo(0L)
+                        AccessibilityHelper.announceAction(view, context, "Stopped audio")
                     },
                     modifier = buttonModifier
                         .heightIn(min = 48.dp)
                         .testTag("btn_workspace_stop")
-                        .semantics {
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
                             contentDescription = "Stop audio playback"
                         }
                 ) {
@@ -785,8 +926,19 @@ fun AudioFeatureWorkspaceScreen(
                     Text("End", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 }
                 OutlinedButton(
-                    onClick = { showSpeedDeck = !showSpeedDeck },
-                    modifier = Modifier.heightIn(min = 48.dp).testTag("btn_workspace_toggle_speed_deck")
+                    onClick = {
+                        val next = !showSpeedDeck
+                        showSpeedDeck = next
+                        AccessibilityHelper.announceStateChange(view, "Speed and Volume Deck", next)
+                    },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("btn_workspace_toggle_speed_deck")
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            stateDescription = if (showSpeedDeck) "Expanded" else "Collapsed"
+                            contentDescription = if (showSpeedDeck) "Hide Speed and Volume Deck" else "Show Speed and Volume Deck"
+                        }
                 ) {
                     Icon(Icons.Default.Speed, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
@@ -867,6 +1019,20 @@ fun AudioFeatureWorkspaceScreen(
 
             when (tool) {
                 AudioFeatureTool.TRIM_CUT -> {
+                    run {
+                        val totalDurMs = ((workingPcm.size.toDouble() / sampleRate) * 1000.0).toLong()
+                        val s = trimStartMs
+                        val e = trimEndMs
+                        pendingTransformHolder.provider = if (hasPendingTrimRange && workingPcm.isNotEmpty() && e > s && (s > 0L || e < totalDurMs)) {
+                            {
+                                "Trim ${AccessibilityHelper.formatTimeVisual(s)}–${AccessibilityHelper.formatTimeVisual(e)}" to { pcm, sr ->
+                                    StudioAudioProcessor.cropToSelection(pcm, s, e, sr)
+                                }
+                            }
+                        } else {
+                            null
+                        }
+                    }
                     FeatureGuideButton(
                         featureTitle = "Audio Trim & Cut",
                         onClick = { activeWorkspaceGuideTopic = FeatureGuideTopic.AUDIO_TRIM_CUT },
@@ -967,9 +1133,17 @@ fun AudioFeatureWorkspaceScreen(
                                 if (e > s) {
                                     hasPendingTrimRange = false
                                     pushUndoAndApply("Cropped audio to selection") { StudioAudioProcessor.cropToSelection(it, s, e, sampleRate) }
+                                } else {
+                                    AccessibilityHelper.announceAction(view, context, "Set trim start and end markers first")
                                 }
                             },
-                            modifier = Modifier.height(48.dp).testTag("btn_workspace_crop")
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("btn_workspace_crop")
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    contentDescription = "Crop Selection. Keeps only audio between trim start and end"
+                                }
                         ) {
                             Icon(Icons.Default.Crop, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
@@ -981,9 +1155,17 @@ fun AudioFeatureWorkspaceScreen(
                                 if (e > s) {
                                     hasPendingTrimRange = false
                                     pushUndoAndApply("Muted selected region", preserveSelection = true) { StudioAudioProcessor.muteSelection(it, s, e, sampleRate) }
+                                } else {
+                                    AccessibilityHelper.announceAction(view, context, "Set trim start and end markers first")
                                 }
                             },
-                            modifier = Modifier.height(48.dp).testTag("btn_workspace_mute_selection")
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("btn_workspace_mute_selection")
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    contentDescription = "Mute Selection. Silences selected audio region"
+                                }
                         ) {
                             Icon(Icons.AutoMirrored.Filled.VolumeOff, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
@@ -995,9 +1177,17 @@ fun AudioFeatureWorkspaceScreen(
                                 if (e > s) {
                                     hasPendingTrimRange = false
                                     pushUndoAndApply("Deleted selected region") { StudioAudioProcessor.deleteSelection(it, s, e) }
+                                } else {
+                                    AccessibilityHelper.announceAction(view, context, "Set trim start and end markers first")
                                 }
                             },
-                            modifier = Modifier.height(48.dp).testTag("btn_workspace_delete_selection")
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("btn_workspace_delete_selection")
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    contentDescription = "Delete Selection. Removes selected audio region"
+                                }
                         ) {
                             Icon(Icons.Default.ContentCut, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
@@ -1117,10 +1307,17 @@ fun AudioFeatureWorkspaceScreen(
                                                 StudioAudioProcessor.deleteSelection(it, s, e)
                                             }
                                         } else {
+                                            AccessibilityHelper.announceAction(view, context, "Select an audio range first")
                                             Toast.makeText(context, "Select an audio range first.", Toast.LENGTH_SHORT).show()
                                         }
                                     },
-                                    modifier = Modifier.height(48.dp).testTag("btn_workspace_cut")
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .testTag("btn_workspace_cut")
+                                        .semantics(mergeDescendants = true) {
+                                            role = Role.Button
+                                            contentDescription = "Cut selection to clipboard"
+                                        }
                                 ) {
                                     Icon(Icons.Default.ContentCut, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(6.dp))
@@ -1139,10 +1336,17 @@ fun AudioFeatureWorkspaceScreen(
                                                 Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                                             }
                                         } else {
+                                            AccessibilityHelper.announceAction(view, context, "Select an audio range first")
                                             Toast.makeText(context, "Select an audio range first.", Toast.LENGTH_SHORT).show()
                                         }
                                     },
-                                    modifier = Modifier.height(48.dp).testTag("btn_workspace_copy")
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .testTag("btn_workspace_copy")
+                                        .semantics(mergeDescendants = true) {
+                                            role = Role.Button
+                                            contentDescription = "Copy selection to clipboard"
+                                        }
                                 ) {
                                     Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(6.dp))
@@ -1152,6 +1356,7 @@ fun AudioFeatureWorkspaceScreen(
                                     onClick = {
                                         val clip = clipboardPcm
                                         if (clip == null || clip.isEmpty()) {
+                                            AccessibilityHelper.announceAction(view, context, "Clipboard is empty. Copy or Cut audio first")
                                             Toast.makeText(context, "Clipboard is empty. Copy or Cut audio first.", Toast.LENGTH_SHORT).show()
                                         } else {
                                             val cursorMs = playerManager.currentPositionMs.value
@@ -1165,7 +1370,13 @@ fun AudioFeatureWorkspaceScreen(
                                             }
                                         }
                                     },
-                                    modifier = Modifier.height(48.dp).testTag("btn_workspace_paste_cursor")
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .testTag("btn_workspace_paste_cursor")
+                                        .semantics(mergeDescendants = true) {
+                                            role = Role.Button
+                                            contentDescription = "Paste clipboard audio at playhead cursor"
+                                        }
                                 ) {
                                     Icon(Icons.Default.ContentPaste, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(6.dp))
@@ -1175,6 +1386,7 @@ fun AudioFeatureWorkspaceScreen(
                                     onClick = {
                                         val clip = clipboardPcm
                                         if (clip == null || clip.isEmpty()) {
+                                            AccessibilityHelper.announceAction(view, context, "Clipboard is empty. Copy or Cut audio first")
                                             Toast.makeText(context, "Clipboard is empty. Copy or Cut audio first.", Toast.LENGTH_SHORT).show()
                                         } else {
                                             pushUndoAndApply("Pasted clipboard at end", allowEmptyInput = true) { pcm ->
@@ -1185,7 +1397,13 @@ fun AudioFeatureWorkspaceScreen(
                                             }
                                         }
                                     },
-                                    modifier = Modifier.height(48.dp).testTag("btn_workspace_paste_end")
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .testTag("btn_workspace_paste_end")
+                                        .semantics(mergeDescendants = true) {
+                                            role = Role.Button
+                                            contentDescription = "Paste clipboard audio at end of track"
+                                        }
                                 ) {
                                     Text("Paste End", fontWeight = FontWeight.Bold)
                                 }
@@ -1193,6 +1411,7 @@ fun AudioFeatureWorkspaceScreen(
                                     onClick = {
                                         val clip = clipboardPcm
                                         if (clip == null || clip.isEmpty()) {
+                                            AccessibilityHelper.announceAction(view, context, "Clipboard is empty. Copy or Cut audio first")
                                             Toast.makeText(context, "Clipboard is empty. Copy or Cut audio first.", Toast.LENGTH_SHORT).show()
                                         } else {
                                             val cursorMs = playerManager.currentPositionMs.value
@@ -1209,21 +1428,45 @@ fun AudioFeatureWorkspaceScreen(
                                             }
                                         }
                                     },
-                                    modifier = Modifier.height(48.dp).testTag("btn_workspace_mix_paste")
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .testTag("btn_workspace_mix_paste")
+                                        .semantics(mergeDescendants = true) {
+                                            role = Role.Button
+                                            contentDescription = "Mix Paste clipboard audio at cursor"
+                                        }
                                 ) {
                                     Text("Mix Paste", fontWeight = FontWeight.Bold)
                                 }
                                 OutlinedButton(
-                                    onClick = { showInsertSilenceDialog = true },
-                                    modifier = Modifier.height(48.dp).testTag("btn_workspace_insert_silence")
+                                    onClick = {
+                                        showInsertSilenceDialog = true
+                                        AccessibilityHelper.announceAction(view, context, "Insert Silence options")
+                                    },
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .testTag("btn_workspace_insert_silence")
+                                        .semantics(mergeDescendants = true) {
+                                            role = Role.Button
+                                            contentDescription = "Insert Silence at cursor"
+                                        }
                                 ) {
                                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(4.dp))
                                     Text("Insert Silence", fontWeight = FontWeight.Bold)
                                 }
                                 OutlinedButton(
-                                    onClick = { showCuePointsDialog = true },
-                                    modifier = Modifier.height(48.dp).testTag("btn_workspace_cue_points")
+                                    onClick = {
+                                        showCuePointsDialog = true
+                                        AccessibilityHelper.announceAction(view, context, "Cue Points dialog")
+                                    },
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .testTag("btn_workspace_cue_points")
+                                        .semantics(mergeDescendants = true) {
+                                            role = Role.Button
+                                            contentDescription = "Cue Points, ${cuePoints.size} saved"
+                                        }
                                 ) {
                                     Icon(Icons.Default.BookmarkAdd, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(4.dp))
@@ -1355,8 +1598,18 @@ fun AudioFeatureWorkspaceScreen(
                                 )
                             }
                             OutlinedButton(
-                                onClick = { showMixAudioPickerDialog = true },
-                                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_mix_browse_file")
+                                onClick = {
+                                    showMixAudioPickerDialog = true
+                                    AccessibilityHelper.announceAction(view, context, "Choosing audio file to mix")
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("btn_mix_browse_file")
+                                    .semantics(mergeDescendants = true) {
+                                        role = Role.Button
+                                        contentDescription = mixOverlayTitle ?: "Browse Audio File to Mix"
+                                    }
                             ) {
                                 Icon(Icons.Default.FolderOpen, contentDescription = null)
                                 Spacer(Modifier.width(8.dp))
@@ -1370,7 +1623,14 @@ fun AudioFeatureWorkspaceScreen(
                                         mixOverlayTitle = "Clipboard Audio (${"%.1f".format(clipForMix.size.toFloat() / sampleRate)}s)"
                                         AccessibilityHelper.announceForAccessibility(context, "Loaded clipboard audio ready to mix")
                                     },
-                                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_mix_use_clipboard")
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("btn_mix_use_clipboard")
+                                        .semantics(mergeDescendants = true) {
+                                            role = Role.Button
+                                            contentDescription = "Use Clipboard Audio (${"%.1f".format(clipForMix.size.toFloat() / sampleRate)} seconds)"
+                                        }
                                 ) {
                                     Icon(Icons.Default.ContentPaste, contentDescription = null)
                                     Spacer(Modifier.width(8.dp))
@@ -1423,6 +1683,7 @@ fun AudioFeatureWorkspaceScreen(
                                         playerManager.stop()
                                         playerManager.loadPcmData(workingPcm, sampleRate)
                                         mixPreviewActive = false
+                                        AccessibilityHelper.announceAction(view, context, "Stopped mix preview")
                                     } else {
                                         scope.launch {
                                             playerManager.stop()
@@ -1441,10 +1702,18 @@ fun AudioFeatureWorkspaceScreen(
                                             playerManager.loadPcmData(previewPcm, sampleRate)
                                             playerManager.seekTo(if (startOffsetMs > 0L) (startOffsetMs - 500L).coerceAtLeast(0L) else 0L)
                                             playerManager.play()
+                                            AccessibilityHelper.announceAction(view, context, "Playing mix preview")
                                         }
                                     }
                                 },
-                                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_workspace_mix_preview")
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("btn_workspace_mix_preview")
+                                    .semantics(mergeDescendants = true) {
+                                        role = Role.Button
+                                        contentDescription = if (mixPreviewActive && isPlaying) "Stop Mix Preview" else "Preview Mix Sync"
+                                    }
                             ) {
                                 Icon(
                                     imageVector = if (mixPreviewActive && isPlaying) Icons.Default.Stop else Icons.Default.PlayArrow,
@@ -1457,17 +1726,35 @@ fun AudioFeatureWorkspaceScreen(
                                 )
                             }
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .accessibleToggleRow(
+                                        view = view,
+                                        label = "Anti-Clip Peak Limiter",
+                                        checked = limiterOn,
+                                        onToggle = { limiterOn = it }
+                                    ),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text("Anti-Clip Peak Limiter", fontWeight = FontWeight.Bold)
-                                Switch(checked = limiterOn, onCheckedChange = { limiterOn = it })
+                                Switch(
+                                    checked = limiterOn,
+                                    onCheckedChange = { next ->
+                                        limiterOn = next
+                                        AccessibilityHelper.announceStateChange(view, "Anti-Clip Peak Limiter", next)
+                                    },
+                                    modifier = Modifier.semantics {
+                                        stateDescription = if (limiterOn) "On" else "Off"
+                                        contentDescription = "Anti-Clip Peak Limiter"
+                                    }
+                                )
                             }
                             Button(
                                 onClick = {
                                     val overlay = mixOverlayPcm
                                     if (overlay == null || overlay.isEmpty()) {
+                                        AccessibilityHelper.announceAction(view, context, "Select an audio file to mix first")
                                         Toast.makeText(context, "Select an audio file to mix first.", Toast.LENGTH_SHORT).show()
                                     } else {
                                         if (mixPreviewActive) {
@@ -1487,11 +1774,39 @@ fun AudioFeatureWorkspaceScreen(
                                         }
                                     }
                                 },
-                                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_workspace_apply_mix")
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("btn_workspace_apply_mix")
+                                    .semantics(mergeDescendants = true) {
+                                        role = Role.Button
+                                        contentDescription = "Apply Mix to Track"
+                                    }
                             ) {
                                 Icon(Icons.Default.Layers, contentDescription = null)
                                 Spacer(Modifier.width(8.dp))
                                 Text("Apply Mix to Track", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+
+                    pendingTransformHolder.provider = mixOverlayPcm?.takeIf { it.isNotEmpty() }?.let { ov ->
+                        val off = startOffsetMs
+                        val mV = mainVol
+                        val oV = overlayVol
+                        val lim = limiterOn
+                        val ovTitle = mixOverlayTitle ?: "audio"
+                        {
+                            "Mix ($ovTitle)" to { pcm, sr ->
+                                StudioAudioProcessor.mixAudioTracks(
+                                    main = pcm,
+                                    overlay = ov,
+                                    startMs = off,
+                                    mainVolume = mV,
+                                    overlayVolume = oV,
+                                    applyPeakLimiter = lim,
+                                    sampleRate = sr
+                                )
                             }
                         }
                     }
@@ -1575,6 +1890,28 @@ fun AudioFeatureWorkspaceScreen(
                                     testTag = "btn_feature_guide_quick_effects"
                                 )
                             }
+                            var quickFxSelected by remember(session.projectId, tool) {
+                                mutableStateOf(EffectPanelPresetsCatalog.quickFxDefault.values)
+                            }
+                            EffectPresetDropdown(
+                                effectId = "quick_fx",
+                                effectTitle = "Quick Effects & Cleaning",
+                                currentValues = quickFxSelected,
+                                presets = EffectPanelPresetsCatalog.quickFxPresets,
+                                defaultOption = EffectPanelPresetsCatalog.quickFxDefault,
+                                valuesEqual = { a, b -> a.id == b.id },
+                                onApplyPreset = { preset ->
+                                    quickFxSelected = preset
+                                    when (preset.id) {
+                                        "auto_gain" -> pushUndoAndApply("Applied Auto Gain leveling") { StudioAudioProcessor.applyAutoGain(it) }
+                                        "normalize_peak" -> pushUndoAndApply("Normalized Peak (-0.1 dB)") { StudioAudioProcessor.normalize(it) }
+                                        "normalize_lufs" -> pushUndoAndApply("Normalized Integrated Loudness (-16 LUFS)") { StudioAudioProcessor.normalizeLufs(it, -16f, sampleRate) }
+                                        "de_hum_60" -> pushUndoAndApply("Removed 60 Hz hum") { StudioAudioProcessor.removeMainsHum(it, false) }
+                                        "de_click" -> pushUndoAndApply("Applied De-Click / De-Crackle") { StudioAudioProcessor.deClickDeCrackle(it) }
+                                        else -> Unit
+                                    }
+                                }
+                            )
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -1584,53 +1921,65 @@ fun AudioFeatureWorkspaceScreen(
                                     modifier = Modifier
                                         .height(48.dp)
                                         .testTag("btn_fx_auto_gain")
-                                        .semantics {
+                                        .semantics(mergeDescendants = true) {
+                                            role = Role.Button
                                             contentDescription = "Auto Gain. Automatically levels quiet and loud parts of the audio to an even volume."
                                         }
                                 ) { Text("Auto Gain", fontWeight = FontWeight.Black) }
                                 OutlinedButton(
                                     onClick = { pushUndoAndApply("Normalized Peak (-0.1 dB)") { StudioAudioProcessor.normalize(it) } },
                                     modifier = Modifier.height(48.dp).testTag("btn_fx_normalize")
+                                        .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Normalize Peak to minus 0.1 decibels" }
                                 ) { Text("Normalize Peak", fontWeight = FontWeight.Bold) }
                                 OutlinedButton(
                                     onClick = { pushUndoAndApply("Removed 60 Hz hum") { StudioAudioProcessor.removeMainsHum(it, false) } },
                                     modifier = Modifier.height(48.dp).testTag("btn_fx_dehum")
+                                        .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "De-Hum 60 Hertz mains hum filter" }
                                 ) { Text("De-Hum 60Hz", fontWeight = FontWeight.Bold) }
                                 OutlinedButton(
                                     onClick = { pushUndoAndApply("Applied Compressor & Limiter") { StudioAudioProcessor.applyCompressor(it, -18f, 4f, 4f, true) } },
                                     modifier = Modifier.height(48.dp).testTag("btn_fx_compressor")
+                                        .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Apply Quick Dynamics Compressor" }
                                 ) { Text("Compressor", fontWeight = FontWeight.Bold) }
                                 OutlinedButton(
                                     onClick = { pushUndoAndApply("Applied True Peak Limiter (-1 dB)") { StudioAudioProcessor.applyTruePeakLimiter(it, -1.0f) } },
                                     modifier = Modifier.height(48.dp).testTag("btn_fx_limiter")
+                                        .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Apply True Peak Limiter minus 1 decibel" }
                                 ) { Text("Peak Limiter", fontWeight = FontWeight.Bold) }
                                 OutlinedButton(
                                     onClick = { pushUndoAndApply("Boosted Gain +3 dB") { StudioAudioProcessor.applyGainDb(it, 3f) } },
                                     modifier = Modifier.height(48.dp).testTag("btn_fx_gain_up")
+                                        .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Boost Gain plus 3 decibels" }
                                 ) { Text("Gain +3 dB", fontWeight = FontWeight.Bold) }
                                 OutlinedButton(
                                     onClick = { pushUndoAndApply("Lowered Gain -3 dB") { StudioAudioProcessor.applyGainDb(it, -3f) } },
                                     modifier = Modifier.height(48.dp).testTag("btn_fx_gain_down")
+                                        .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Lower Gain minus 3 decibels" }
                                 ) { Text("Gain -3 dB", fontWeight = FontWeight.Bold) }
                                 OutlinedButton(
                                     onClick = { pushUndoAndApply("Applied Flanger effect") { StudioAudioProcessor.applyFlanger(it) } },
                                     modifier = Modifier.height(48.dp).testTag("btn_fx_flanger")
+                                        .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Apply Quick Flanger effect" }
                                 ) { Text("Flanger", fontWeight = FontWeight.Bold) }
                                 OutlinedButton(
                                     onClick = { pushUndoAndApply("Applied Chorus effect") { StudioAudioProcessor.applyChorus(it) } },
                                     modifier = Modifier.height(48.dp).testTag("btn_fx_chorus")
+                                        .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Apply Quick Chorus effect" }
                                 ) { Text("Chorus", fontWeight = FontWeight.Bold) }
                                 OutlinedButton(
                                     onClick = { pushUndoAndApply("Applied De-Click / De-Crackle") { StudioAudioProcessor.deClickDeCrackle(it) } },
                                     modifier = Modifier.height(48.dp).testTag("btn_fx_declick")
+                                        .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Apply De-Click and De-Crackle repair" }
                                 ) { Text("De-Click", fontWeight = FontWeight.Bold) }
                                 OutlinedButton(
                                     onClick = { pushUndoAndApply("Removed DC Offset") { StudioAudioProcessor.removeDcOffset(it) } },
                                     modifier = Modifier.height(48.dp).testTag("btn_fx_dc_offset")
+                                        .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Remove DC Offset" }
                                 ) { Text("DC Offset", fontWeight = FontWeight.Bold) }
                                 OutlinedButton(
                                     onClick = { pushUndoAndApply("Reversed Audio") { StudioAudioProcessor.reverseAudio(it) } },
                                     modifier = Modifier.height(48.dp).testTag("btn_fx_reverse")
+                                        .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Reverse Audio backwards" }
                                 ) { Text("Reverse", fontWeight = FontWeight.Bold) }
                                 OutlinedButton(
                                     onClick = {
@@ -1638,6 +1987,7 @@ fun AudioFeatureWorkspaceScreen(
                                         pushUndoAndApply("Applied Fade In") { StudioAudioProcessor.fadeInSelection(it, s, e) }
                                     },
                                     modifier = Modifier.height(48.dp).testTag("btn_fx_fade_in")
+                                        .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Apply smooth Fade In" }
                                 ) { Text("Fade In", fontWeight = FontWeight.Bold) }
                                 OutlinedButton(
                                     onClick = {
@@ -1645,14 +1995,20 @@ fun AudioFeatureWorkspaceScreen(
                                         pushUndoAndApply("Applied Fade Out") { StudioAudioProcessor.fadeOutSelection(it, s, e) }
                                     },
                                     modifier = Modifier.height(48.dp).testTag("btn_fx_fade_out")
+                                        .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Apply smooth Fade Out" }
                                 ) { Text("Fade Out", fontWeight = FontWeight.Bold) }
                                 OutlinedButton(
-                                    onClick = { showGainDialog = true },
+                                    onClick = {
+                                        showGainDialog = true
+                                        AccessibilityHelper.announceAction(view, context, "Custom Gain dialog")
+                                    },
                                     modifier = Modifier.height(48.dp).testTag("btn_fx_custom_gain")
+                                        .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Custom Gain plus or minus decibels" }
                                 ) { Text("Custom Gain ±dB", fontWeight = FontWeight.Bold) }
                                 OutlinedButton(
                                     onClick = { pushUndoAndApply("Normalized Loudness (-16 RMS)") { StudioAudioProcessor.normalizeRms(it, -16f) } },
                                     modifier = Modifier.height(48.dp).testTag("btn_fx_normalize_rms")
+                                        .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Normalize RMS loudness to minus 16 decibels" }
                                 ) { Text("Normalize RMS", fontWeight = FontWeight.Bold) }
                                 OutlinedButton(
                                     onClick = { pushUndoAndApply("Normalized Integrated Loudness (-16 LUFS)") { StudioAudioProcessor.normalizeLufs(it, -16f, sampleRate) } },
@@ -1667,22 +2023,27 @@ fun AudioFeatureWorkspaceScreen(
                                 OutlinedButton(
                                     onClick = { pushUndoAndApply("Applied Dynamic Expander") { StudioAudioProcessor.applyExpander(it, -28f, 2.0f) } },
                                     modifier = Modifier.height(48.dp).testTag("btn_fx_expander")
+                                        .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Apply Dynamic Expander" }
                                 ) { Text("Expander", fontWeight = FontWeight.Bold) }
                                 OutlinedButton(
                                     onClick = { pushUndoAndApply("Applied 300 Hz High-Pass Rumble Filter") { StudioAudioProcessor.applyHighPassFilter(it, 300f) } },
                                     modifier = Modifier.height(48.dp).testTag("btn_fx_highpass")
+                                        .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Apply 300 Hertz High-Pass Rumble Filter" }
                                 ) { Text("High-Pass 300Hz", fontWeight = FontWeight.Bold) }
                                 OutlinedButton(
                                     onClick = { pushUndoAndApply("Applied 3000 Hz Low-Pass Warm Filter") { StudioAudioProcessor.applyLowPassFilter(it, 3000f) } },
                                     modifier = Modifier.height(48.dp).testTag("btn_fx_lowpass")
+                                        .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Apply 3 kilohertz Low-Pass Warm Filter" }
                                 ) { Text("Low-Pass 3kHz", fontWeight = FontWeight.Bold) }
                                 OutlinedButton(
                                     onClick = { pushUndoAndApply("Applied Radio / Telephone Band-Pass") { StudioAudioProcessor.applyBandPassFilter(it, 1800f, 3000f) } },
                                     modifier = Modifier.height(48.dp).testTag("btn_fx_bandpass")
+                                        .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Apply Band-Pass Voice filter" }
                                 ) { Text("Band-Pass Voice", fontWeight = FontWeight.Bold) }
                                 OutlinedButton(
                                     onClick = { pushUndoAndApply("Applied Mechanize Robot Voice") { StudioAudioProcessor.applyMechanize(it, 120f, 0.85f) } },
                                     modifier = Modifier.height(48.dp).testTag("btn_fx_mechanize")
+                                        .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Apply Mechanize Robot Voice effect" }
                                 ) { Text("Mechanize Robot", fontWeight = FontWeight.Bold) }
                             }
 
@@ -1715,8 +2076,18 @@ fun AudioFeatureWorkspaceScreen(
                                     val tag = "btn_fx_tab_${key ?: "all"}"
                                     if (selected) {
                                         Button(
-                                            onClick = { focusedEffectPanel = null },
-                                            modifier = Modifier.heightIn(min = 48.dp).testTag(tag)
+                                            onClick = {
+                                                focusedEffectPanel = null
+                                                AccessibilityHelper.announceSelection(view, "Effect Panel", "All Effects")
+                                            },
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .testTag(tag)
+                                                .semantics(mergeDescendants = true) {
+                                                    role = Role.Button
+                                                    stateDescription = "Selected"
+                                                    contentDescription = "$title effect panel"
+                                                }
                                         ) { Text(title, fontWeight = FontWeight.Bold) }
                                     } else {
                                         OutlinedButton(
@@ -1728,8 +2099,16 @@ fun AudioFeatureWorkspaceScreen(
                                                     "pro_filter" -> fxProCategoryIndex = 2
                                                     "pro_volume" -> fxProCategoryIndex = 3
                                                 }
+                                                AccessibilityHelper.announceSelection(view, "Effect Panel", title)
                                             },
-                                            modifier = Modifier.heightIn(min = 48.dp).testTag(tag)
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .testTag(tag)
+                                                .semantics(mergeDescendants = true) {
+                                                    role = Role.Button
+                                                    stateDescription = "Not selected"
+                                                    contentDescription = "$title effect panel"
+                                                }
                                         ) { Text(title, fontWeight = FontWeight.SemiBold) }
                                     }
                                 }
@@ -1845,6 +2224,31 @@ fun AudioFeatureWorkspaceScreen(
                                         testTag = "btn_feature_guide_eq_presets"
                                     )
                                 }
+                                EffectPresetDropdown(
+                                    effectId = "eq_presets",
+                                    effectTitle = "EQ Presets",
+                                    currentValues = selectedEq,
+                                    presets = EqPreset.values().filter { it != EqPreset.NORMAL }.map { p ->
+                                        PanelPresetOption(
+                                            id = p.name.lowercase(),
+                                            label = p.displayName,
+                                            summary = "Equalizer preset: ${p.displayName}",
+                                            values = p
+                                        )
+                                    },
+                                    defaultOption = PanelPresetOption(
+                                        id = "normal",
+                                        label = EqPreset.NORMAL.displayName,
+                                        summary = "Flat normal response",
+                                        values = EqPreset.NORMAL
+                                    ),
+                                    valuesEqual = { a, b -> a == b },
+                                    onApplyPreset = { preset ->
+                                        selectedEq = preset
+                                        localModified = true
+                                        AccessibilityHelper.announceForAccessibility(view, "Selected EQ preset ${preset.displayName}")
+                                    }
+                                )
                                 FlowRow(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -1854,13 +2258,35 @@ fun AudioFeatureWorkspaceScreen(
                                         val tag = "btn_fx_eq_${preset.name.lowercase()}"
                                         if (isEqSelected) {
                                             Button(
-                                                onClick = { selectedEq = preset; localModified = true },
-                                                modifier = Modifier.height(48.dp).testTag(tag)
+                                                onClick = {
+                                                    selectedEq = preset
+                                                    localModified = true
+                                                    AccessibilityHelper.announceSelection(view, "EQ preset", preset.displayName)
+                                                },
+                                                modifier = Modifier
+                                                    .height(48.dp)
+                                                    .testTag(tag)
+                                                    .semantics(mergeDescendants = true) {
+                                                        role = Role.Button
+                                                        stateDescription = "Selected"
+                                                        contentDescription = "EQ preset ${preset.displayName}, selected"
+                                                    }
                                             ) { Text(preset.displayName, fontWeight = FontWeight.Bold) }
                                         } else {
                                             OutlinedButton(
-                                                onClick = { selectedEq = preset; localModified = true },
-                                                modifier = Modifier.height(48.dp).testTag(tag)
+                                                onClick = {
+                                                    selectedEq = preset
+                                                    localModified = true
+                                                    AccessibilityHelper.announceSelection(view, "EQ preset", preset.displayName)
+                                                },
+                                                modifier = Modifier
+                                                    .height(48.dp)
+                                                    .testTag(tag)
+                                                    .semantics(mergeDescendants = true) {
+                                                        role = Role.Button
+                                                        stateDescription = "Not selected"
+                                                        contentDescription = "Select EQ preset ${preset.displayName}"
+                                                    }
                                             ) { Text(preset.displayName, fontWeight = FontWeight.SemiBold) }
                                         }
                                     }
@@ -1869,11 +2295,19 @@ fun AudioFeatureWorkspaceScreen(
                                     onClick = {
                                         val eqOnlySettings = AudioEditSettings(eqPreset = selectedEq)
                                         editSettings = editSettings.copy(eqPreset = selectedEq)
+                                        AccessibilityHelper.announceAction(view, context, "Applying ${selectedEq.displayName} EQ", VibrationType.CLICK)
                                         pushUndoAndApply("Applied EQ: ${selectedEq.displayName}") { pcm ->
                                             audioProcessor.processPcm(pcm, eqOnlySettings, sampleRate)
                                         }
                                     },
-                                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_apply_eq_only")
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("btn_apply_eq_only")
+                                        .semantics(mergeDescendants = true) {
+                                            role = Role.Button
+                                            contentDescription = "Apply selected EQ preset ${selectedEq.displayName}"
+                                        }
                                 ) {
                                     Text("Apply Selected EQ (${selectedEq.displayName})", fontWeight = FontWeight.Bold)
                                 }
@@ -1964,6 +2398,7 @@ fun AudioFeatureWorkspaceScreen(
                                             echoFeedback = echoFeedback,
                                             echoMix = echoAmt
                                         )
+                                        AccessibilityHelper.announceAction(view, context, "Applying echo effect at ${(echoAmt * 100).toInt()} percent", VibrationType.CLICK)
                                         pushUndoAndApply("Applied Echo (${(echoAmt * 100).toInt()}%)") { pcm ->
                                             audioProcessor.processPcm(
                                                 pcm,
@@ -1977,7 +2412,14 @@ fun AudioFeatureWorkspaceScreen(
                                             )
                                         }
                                     },
-                                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_apply_echo_only")
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("btn_apply_echo_only")
+                                        .semantics(mergeDescendants = true) {
+                                            role = Role.Button
+                                            contentDescription = "Apply Echo at ${(echoMix * 100).toInt()} percent"
+                                        }
                                 ) {
                                     Text("Apply Echo (${(echoMix * 100).toInt()}%)", fontWeight = FontWeight.Bold)
                                 }
@@ -2068,6 +2510,7 @@ fun AudioFeatureWorkspaceScreen(
                                             reverbDamping = reverbDamping,
                                             reverbMix = revAmt
                                         )
+                                        AccessibilityHelper.announceAction(view, context, "Applying reverb effect at ${(revAmt * 100).toInt()} percent", VibrationType.CLICK)
                                         pushUndoAndApply("Applied Reverb (${(revAmt * 100).toInt()}%)") { pcm ->
                                             audioProcessor.processPcm(
                                                 pcm,
@@ -2081,7 +2524,14 @@ fun AudioFeatureWorkspaceScreen(
                                             )
                                         }
                                     },
-                                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_apply_reverb_only")
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("btn_apply_reverb_only")
+                                        .semantics(mergeDescendants = true) {
+                                            role = Role.Button
+                                            contentDescription = "Apply Reverb at ${(reverbMix * 100).toInt()} percent"
+                                        }
                                 ) {
                                     Text("Apply Reverb (${(reverbMix * 100).toInt()}%)", fontWeight = FontWeight.Bold)
                                 }
@@ -2355,6 +2805,7 @@ fun AudioFeatureWorkspaceScreen(
                     OutlinedButton(
                         onClick = {
                             if (workingPcm.isEmpty()) {
+                                AccessibilityHelper.announceAction(view, context, "Track is empty")
                                 Toast.makeText(context, "Track is empty.", Toast.LENGTH_SHORT).show()
                                 return@OutlinedButton
                             }
@@ -2380,13 +2831,20 @@ fun AudioFeatureWorkspaceScreen(
                                     }
                                     playerManager.loadPcmData(preview, sampleRate)
                                     playerManager.play()
-                                    AccessibilityHelper.announceForAccessibility(context, "Playing effects audition preview.")
+                                    AccessibilityHelper.announceAction(view, context, "Playing effects audition preview", VibrationType.CLICK)
                                 } catch (t: Throwable) {
                                     if (t is CancellationException) throw t
                                 }
                             }
                         },
-                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_workspace_audition_fx")
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("btn_workspace_audition_fx")
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                contentDescription = "Audition effects preview on current track"
+                            }
                     ) {
                         Icon(Icons.Default.Hearing, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
@@ -2420,6 +2878,7 @@ fun AudioFeatureWorkspaceScreen(
                                     studioFx = studioFxSettings
                                 )
                                 editSettings = newSettings
+                                AccessibilityHelper.announceAction(view, context, "Applying studio effects chain to track", VibrationType.CLICK)
                                 pushUndoAndApply("Applied Studio Effects Chain") { pcm ->
                                     val nrDone = if (newSettings.noiseReductionEnabled) {
                                         AdaptiveSpectralDenoiser.processOffline(
@@ -2435,11 +2894,68 @@ fun AudioFeatureWorkspaceScreen(
                                     audioProcessor.processPcm(nrDone, newSettings.copy(noiseReductionEnabled = false), sampleRate)
                                 }
                             },
-                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_workspace_apply_fx")
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("btn_workspace_apply_fx")
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    contentDescription = "Apply all configured effects to track"
+                                }
                         ) {
                             Icon(Icons.Default.GraphicEq, contentDescription = null)
                             Spacer(Modifier.width(8.dp))
                             Text("Apply Effects to Track", fontWeight = FontWeight.Bold)
+                        }
+                    }
+
+                    run {
+                        val snapEq = selectedEq
+                        val snapDenoise = denoiseParams.copy(bypass = false).clamped()
+                        val snapProfile = learnedNoiseProfile
+                        val snapSettings = editSettings.copy(
+                            eqPreset = snapEq,
+                            noiseReductionEnabled = snapDenoise.reductionDb >= 0.5f && editSettings.noiseReductionEnabled,
+                            noiseThresholdDb = snapDenoise.thresholdDb,
+                            noiseReductionDb = snapDenoise.reductionDb,
+                            noiseSmoothing = snapDenoise.smoothing,
+                            noiseVoiceFocus = snapDenoise.voiceDialogueFocus,
+                            noiseBypass = false,
+                            noiseFftSize = snapDenoise.fftSize,
+                            echoEnabled = echoEnabled || echoMix > 0.05f,
+                            echoDelayMs = echoDelayMs,
+                            echoFeedback = echoFeedback,
+                            echoMix = echoMix,
+                            reverbEnabled = reverbEnabled || reverbMix > 0.05f,
+                            reverbRoomSize = reverbRoomSize,
+                            reverbDamping = reverbDamping,
+                            reverbMix = reverbMix,
+                            studioFx = studioFxSettings
+                        )
+                        val hasPendingFx = snapEq != EqPreset.NORMAL ||
+                            snapSettings.echoEnabled ||
+                            snapSettings.reverbEnabled ||
+                            snapSettings.noiseReductionEnabled ||
+                            snapSettings.studioFx != StudioFxSettings()
+                        pendingTransformHolder.provider = if (hasPendingFx) {
+                            {
+                                "Effects (${snapEq.displayName})" to { pcm, sr ->
+                                    val nrDone = if (snapSettings.noiseReductionEnabled) {
+                                        AdaptiveSpectralDenoiser.processOffline(
+                                            samples = pcm,
+                                            sampleRate = sr,
+                                            channels = 1,
+                                            params = snapDenoise,
+                                            noiseProfile = snapProfile
+                                        )
+                                    } else {
+                                        pcm
+                                    }
+                                    audioProcessor.processPcm(nrDone, snapSettings.copy(noiseReductionEnabled = false), sr)
+                                }
+                            }
+                        } else {
+                            null
                         }
                     }
                 }
@@ -2529,18 +3045,30 @@ fun AudioFeatureWorkspaceScreen(
                                 modifier = Modifier.testTag("txt_workspace_rec_profile")
                             )
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .accessibleToggleRow(
+                                        view = view,
+                                        label = "Auto-Gain and Anti-Crackle",
+                                        checked = autoGain
+                                    ) { newVal ->
+                                        autoGain = newVal
+                                        recorderManager.autoGainEnabled = newVal
+                                        if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.CLICK)
+                                    },
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text("Auto-Gain & Anti-Crackle", fontWeight = FontWeight.Bold)
                                 Switch(
                                     checked = autoGain,
-                                    onCheckedChange = {
-                                        autoGain = it
-                                        recorderManager.autoGainEnabled = it
-                                    },
-                                    modifier = Modifier.testTag("switch_workspace_rec_auto_gain")
+                                    onCheckedChange = null,
+                                    modifier = Modifier
+                                        .testTag("switch_workspace_rec_auto_gain")
+                                        .semantics {
+                                            stateDescription = if (autoGain) "On" else "Off"
+                                            contentDescription = "Auto-Gain & Anti-Crackle"
+                                        }
                                 )
                             }
                             if (isRecording) {
@@ -2576,26 +3104,36 @@ fun AudioFeatureWorkspaceScreen(
                                                     System.arraycopy(cleaned, 0, merged, sIdx, cleaned.size)
                                                     System.arraycopy(workingPcm, eIdx, merged, sIdx + cleaned.size, workingPcm.size - eIdx)
                                                     workingPcm = merged
-                                                    AccessibilityHelper.announceForAccessibility(context, "Punch-in recording spliced into track.")
+                                                    AccessibilityHelper.announceAction(view, context, "Punch-in recording spliced into track", VibrationType.SUCCESS)
                                                 }
                                                 recordMode == "append" && workingPcm.isNotEmpty() -> {
                                                     val combined = ShortArray(workingPcm.size + cleaned.size)
                                                     System.arraycopy(workingPcm, 0, combined, 0, workingPcm.size)
                                                     System.arraycopy(cleaned, 0, combined, workingPcm.size, cleaned.size)
                                                     workingPcm = combined
-                                                    AccessibilityHelper.announceForAccessibility(context, "Appended recording to track end.")
+                                                    AccessibilityHelper.announceAction(view, context, "Appended recording to track end", VibrationType.SUCCESS)
                                                 }
                                                 else -> {
                                                     workingPcm = cleaned
                                                     workingTitle = "Voice Recording (${AccessibilityHelper.formatTimeVisual(recDurMs)})"
-                                                    AccessibilityHelper.announceForAccessibility(context, "Recorded new voice track cleanly.")
+                                                    AccessibilityHelper.announceAction(view, context, "Recorded new voice track cleanly", VibrationType.SUCCESS)
                                                 }
                                             }
                                             localModified = true
-                                            if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.SUCCESS)
                                         }
                                     },
-                                    modifier = Modifier.fillMaxWidth().height(52.dp).testTag("btn_workspace_stop_record"),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(52.dp)
+                                        .testTag("btn_workspace_stop_record")
+                                        .semantics(mergeDescendants = true) {
+                                            role = Role.Button
+                                            contentDescription = when (recordMode) {
+                                                "punch_in" -> "Stop Punch-In recording"
+                                                "append" -> "Stop Append recording"
+                                                else -> "Stop voice recording"
+                                            }
+                                        },
                                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
                                 ) {
                                     Icon(Icons.Default.Stop, contentDescription = null)
@@ -2612,7 +3150,14 @@ fun AudioFeatureWorkspaceScreen(
                             } else {
                                 Button(
                                     onClick = { startWorkspaceRecording("replace") },
-                                    modifier = Modifier.fillMaxWidth().height(52.dp).testTag("btn_workspace_start_record")
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(52.dp)
+                                        .testTag("btn_workspace_start_record")
+                                        .semantics(mergeDescendants = true) {
+                                            role = Role.Button
+                                            contentDescription = "Start new or replace voice recording"
+                                        }
                                 ) {
                                     Icon(Icons.Default.Mic, contentDescription = null)
                                     Spacer(Modifier.width(8.dp))
@@ -2624,13 +3169,27 @@ fun AudioFeatureWorkspaceScreen(
                                 ) {
                                     OutlinedButton(
                                         onClick = { startWorkspaceRecording("append") },
-                                        modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_workspace_append_record")
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
+                                            .testTag("btn_workspace_append_record")
+                                            .semantics(mergeDescendants = true) {
+                                                role = Role.Button
+                                                contentDescription = "Record and append to end of track"
+                                            }
                                     ) {
                                         Text("Append to End", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                                     }
                                     OutlinedButton(
                                         onClick = { startWorkspaceRecording("punch_in") },
-                                        modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_workspace_punch_in_record")
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
+                                            .testTag("btn_workspace_punch_in_record")
+                                            .semantics(mergeDescendants = true) {
+                                                role = Role.Button
+                                                contentDescription = "Record punch-in over selected range"
+                                            }
                                     ) {
                                         Text("Punch-In Range", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                                     }
@@ -2650,14 +3209,18 @@ fun AudioFeatureWorkspaceScreen(
                                     modifier = Modifier.align(Alignment.CenterVertically)
                                 )
                                 listOf(1024, 2048, 4096).forEach { size ->
+                                    val bufferSelected = micBufferSize == size
                                     FilterChip(
-                                        selected = micBufferSize == size,
+                                        selected = bufferSelected,
                                         onClick = {
                                             micBufferSize = size
                                             recorderManager.bufferSizeOption = size
+                                            AccessibilityHelper.announceSelection(view, "Mic buffer", "$size samples")
                                         },
                                         label = { Text(if (size == 2048) "$size (Default)" else "$size", fontSize = 11.sp) },
-                                        modifier = Modifier.testTag("chip_workspace_buffer_$size")
+                                        modifier = Modifier
+                                            .testTag("chip_workspace_buffer_$size")
+                                            .accessibleChipSemantics("Mic buffer $size samples", bufferSelected)
                                     )
                                 }
                             }
@@ -2925,8 +3488,18 @@ fun AudioFeatureWorkspaceScreen(
                             }
 
                             OutlinedButton(
-                                onClick = { showVoPickerDialog = true },
-                                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_vo_workspace_pick_audio")
+                                onClick = {
+                                    AccessibilityHelper.announceAction(view, context, "Opening audio file browser")
+                                    showVoPickerDialog = true
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("btn_vo_workspace_pick_audio")
+                                    .semantics(mergeDescendants = true) {
+                                        role = Role.Button
+                                        contentDescription = pickedVoTitle ?: "Browse Audio File for Music or Voice Clip"
+                                    }
                             ) {
                                 Icon(Icons.Default.FolderOpen, contentDescription = null)
                                 Spacer(Modifier.width(8.dp))
@@ -2935,26 +3508,48 @@ fun AudioFeatureWorkspaceScreen(
 
                             if (pickedVoPcm != null) {
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    val roleMusicSelected = sourceChoice == VoiceOverSourceChoice.ADD_AUDIO_AS_MUSIC
                                     FilterChip(
-                                        selected = sourceChoice == VoiceOverSourceChoice.ADD_AUDIO_AS_MUSIC,
-                                        onClick = { sourceChoice = VoiceOverSourceChoice.ADD_AUDIO_AS_MUSIC },
+                                        selected = roleMusicSelected,
+                                        onClick = {
+                                            sourceChoice = VoiceOverSourceChoice.ADD_AUDIO_AS_MUSIC
+                                            AccessibilityHelper.announceSelection(view, "Voice-over track role", "As Background Music")
+                                        },
                                         label = { Text("As Background Music") },
-                                        modifier = Modifier.testTag("chip_vo_workspace_role_music")
+                                        modifier = Modifier
+                                            .testTag("chip_vo_workspace_role_music")
+                                            .accessibleChipSemantics("Use audio as background music", roleMusicSelected)
                                     )
+                                    val roleClipSelected = sourceChoice == VoiceOverSourceChoice.ADD_AUDIO_AS_CLIP
                                     FilterChip(
-                                        selected = sourceChoice == VoiceOverSourceChoice.ADD_AUDIO_AS_CLIP,
-                                        onClick = { sourceChoice = VoiceOverSourceChoice.ADD_AUDIO_AS_CLIP },
+                                        selected = roleClipSelected,
+                                        onClick = {
+                                            sourceChoice = VoiceOverSourceChoice.ADD_AUDIO_AS_CLIP
+                                            AccessibilityHelper.announceSelection(view, "Voice-over track role", "Insert Voice Clip")
+                                        },
                                         label = { Text("Insert Voice Clip") },
-                                        modifier = Modifier.testTag("chip_vo_workspace_role_clip")
+                                        modifier = Modifier
+                                            .testTag("chip_vo_workspace_role_clip")
+                                            .accessibleChipSemantics("Insert audio as voice clip", roleClipSelected)
                                     )
                                 }
                             }
 
                             val voClip = clipboardPcm
                             OutlinedButton(
-                                onClick = { sourceChoice = VoiceOverSourceChoice.CLIPBOARD_CLIP },
+                                onClick = {
+                                    sourceChoice = VoiceOverSourceChoice.CLIPBOARD_CLIP
+                                    AccessibilityHelper.announceSelection(view, "Voice-over source", "Clipboard Audio")
+                                },
                                 enabled = voClip != null && voClip.isNotEmpty(),
-                                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_vo_workspace_use_clipboard")
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("btn_vo_workspace_use_clipboard")
+                                    .semantics(mergeDescendants = true) {
+                                        role = Role.Button
+                                        contentDescription = if (voClip != null && voClip.isNotEmpty()) "Use Clipboard Audio" else "Clipboard Empty"
+                                    }
                             ) {
                                 Icon(Icons.Default.ContentPaste, contentDescription = null)
                                 Spacer(Modifier.width(8.dp))
@@ -2975,23 +3570,34 @@ fun AudioFeatureWorkspaceScreen(
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 AudioEffectsProEngine.VoiceOverPreset.values().forEach { preset ->
+                                    val presetSelected = selectedPreset == preset
                                     FilterChip(
-                                        selected = selectedPreset == preset,
+                                        selected = presetSelected,
                                         onClick = {
                                             selectedPreset = preset
                                             voiceGain = preset.voiceGain
                                             musicVolume = preset.musicVolume
                                             duckFactor = preset.duckFactor
                                             autoDuckEnabled = preset.autoDuckEnabled
+                                            AccessibilityHelper.announceSelection(view, "Voice-over preset", preset.displayName)
                                         },
                                         label = { Text(preset.displayName, fontWeight = FontWeight.Bold) },
-                                        modifier = Modifier.testTag("chip_vo_workspace_preset_${preset.name}")
+                                        modifier = Modifier
+                                            .testTag("chip_vo_workspace_preset_${preset.name}")
+                                            .accessibleChipSemantics("Voice-over preset ${preset.displayName}", presetSelected)
                                     )
                                 }
                             }
 
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .accessibleToggleRow(
+                                        view = view,
+                                        label = "Auto-Ducking",
+                                        checked = autoDuckEnabled,
+                                        description = "Automatically dips background music during speech"
+                                    ) { autoDuckEnabled = it },
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -3005,8 +3611,13 @@ fun AudioFeatureWorkspaceScreen(
                                 }
                                 Switch(
                                     checked = autoDuckEnabled,
-                                    onCheckedChange = { autoDuckEnabled = it },
-                                    modifier = Modifier.testTag("switch_vo_workspace_auto_duck")
+                                    onCheckedChange = null,
+                                    modifier = Modifier
+                                        .testTag("switch_vo_workspace_auto_duck")
+                                        .semantics {
+                                            stateDescription = if (autoDuckEnabled) "On" else "Off"
+                                            contentDescription = "Auto-Ducking"
+                                        }
                                 )
                             }
 
@@ -3046,15 +3657,26 @@ fun AudioFeatureWorkspaceScreen(
                                     testTag = "slider_vo_workspace_music_vol"
                                 )
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .accessibleToggleRow(
+                                            view = view,
+                                            label = "Loop Music to Match Voice",
+                                            checked = loopMusic
+                                        ) { loopMusic = it },
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text("Loop Music to Match Voice", fontWeight = FontWeight.Bold)
                                     Switch(
                                         checked = loopMusic,
-                                        onCheckedChange = { loopMusic = it },
-                                        modifier = Modifier.testTag("switch_vo_workspace_loop")
+                                        onCheckedChange = null,
+                                        modifier = Modifier
+                                            .testTag("switch_vo_workspace_loop")
+                                            .semantics {
+                                                stateDescription = if (loopMusic) "On" else "Off"
+                                                contentDescription = "Loop Music to Match Voice"
+                                            }
                                     )
                                 }
                             }
@@ -3071,9 +3693,11 @@ fun AudioFeatureWorkspaceScreen(
                             OutlinedButton(
                                 onClick = {
                                     if (workingPcm.isEmpty()) {
+                                        AccessibilityHelper.announceAction(view, context, "Track is empty")
                                         Toast.makeText(context, "Track is empty.", Toast.LENGTH_SHORT).show()
                                     } else {
                                         val curPos = playerManager.currentPositionMs.value
+                                        AccessibilityHelper.announceAction(view, context, "Previewing voice over", VibrationType.CLICK)
                                         scope.launch {
                                             try {
                                                 playerManager.stop()
@@ -3088,7 +3712,14 @@ fun AudioFeatureWorkspaceScreen(
                                         }
                                     }
                                 },
-                                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_vo_workspace_preview")
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("btn_vo_workspace_preview")
+                                    .semantics(mergeDescendants = true) {
+                                        role = Role.Button
+                                        contentDescription = "Preview Voice Over"
+                                    }
                             ) {
                                 Icon(Icons.Default.PlayArrow, contentDescription = null)
                                 Spacer(Modifier.width(8.dp))
@@ -3098,11 +3729,19 @@ fun AudioFeatureWorkspaceScreen(
                             Button(
                                 onClick = {
                                     val curPos = playerManager.currentPositionMs.value
+                                    AccessibilityHelper.announceAction(view, context, "Applying ${selectedPreset.displayName} voice over", VibrationType.CLICK)
                                     pushUndoAndApply("Applied ${selectedPreset.displayName} Voice Over") { pcm ->
                                         buildVoiceOverResult(pcm, curPos)
                                     }
                                 },
-                                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_vo_workspace_apply")
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("btn_vo_workspace_apply")
+                                    .semantics(mergeDescendants = true) {
+                                        role = Role.Button
+                                        contentDescription = "Apply Voice Over"
+                                    }
                             ) {
                                 Icon(Icons.Default.RecordVoiceOver, contentDescription = null)
                                 Spacer(Modifier.width(8.dp))
@@ -3110,12 +3749,39 @@ fun AudioFeatureWorkspaceScreen(
                             }
                         }
                     }
+
+                    pendingTransformHolder.provider = run {
+                        val voPresetName = selectedPreset.displayName
+                        val curPos = playerManager.currentPositionMs.value
+                        val choiceSnap = sourceChoice
+                        val pickedSnap = pickedVoPcm
+                        val clipSnap = clipboardPcm
+                        val hasSource = (pickedSnap != null && pickedSnap.isNotEmpty()) ||
+                            (choiceSnap == VoiceOverSourceChoice.CLIPBOARD_CLIP && clipSnap != null && clipSnap.isNotEmpty()) ||
+                            hasPendingTrimRange
+                        if (hasSource) {
+                            {
+                                "Voice Over ($voPresetName)" to { pcm, sr ->
+                                    if (sr == sampleRate) buildVoiceOverResult(pcm, curPos)
+                                    else buildVoiceOverResult(pcm, curPos)
+                                }
+                            }
+                        } else null
+                    }
                 }
 
                 AudioFeatureTool.TONE_GENERATOR -> {
                     var toneType by remember(session.projectId, tool) { mutableStateOf("Sine") }
                     var frequencyHz by remember(session.projectId, tool) { mutableFloatStateOf(440f) }
                     var durationSec by remember(session.projectId, tool) { mutableIntStateOf(5) }
+                    pendingTransformHolder.provider = run {
+                        val tType = toneType; val fHz = frequencyHz; val dSec = durationSec
+                        {
+                            "Tone $tType (${dSec}s)" to { _, _ ->
+                                StudioAudioProcessor.generateTone(tType, fHz, dSec)
+                            }
+                        }
+                    }
                     Card(
                         modifier = Modifier.fillMaxWidth().testTag("card_workspace_tone_generator"),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
@@ -3142,11 +3808,17 @@ fun AudioFeatureWorkspaceScreen(
                             Text("Waveform Type:", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 listOf("Sine", "Square", "Noise").forEach { type ->
+                                    val toneSelected = toneType == type
                                     FilterChip(
-                                        selected = toneType == type,
-                                        onClick = { toneType = type },
+                                        selected = toneSelected,
+                                        onClick = {
+                                            toneType = type
+                                            AccessibilityHelper.announceSelection(view, "Waveform type", type)
+                                        },
                                         label = { Text(type, fontWeight = FontWeight.Bold) },
-                                        modifier = Modifier.testTag("chip_tone_type_${type.lowercase()}")
+                                        modifier = Modifier
+                                            .testTag("chip_tone_type_${type.lowercase()}")
+                                            .accessibleChipSemantics("$type waveform", toneSelected)
                                     )
                                 }
                             }
@@ -3165,8 +3837,16 @@ fun AudioFeatureWorkspaceScreen(
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     listOf(220f, 440f, 880f, 1000f).forEach { freq ->
                                         OutlinedButton(
-                                            onClick = { frequencyHz = freq },
-                                            modifier = Modifier.heightIn(min = 48.dp)
+                                            onClick = {
+                                                frequencyHz = freq
+                                                AccessibilityHelper.announceSelection(view, "Frequency", "${freq.toInt()} Hertz")
+                                            },
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .semantics(mergeDescendants = true) {
+                                                    role = Role.Button
+                                                    contentDescription = "Set frequency to ${freq.toInt()} Hertz"
+                                                }
                                         ) {
                                             Text("%.0f Hz".format(freq), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                         }
@@ -3187,13 +3867,21 @@ fun AudioFeatureWorkspaceScreen(
 
                             Button(
                                 onClick = {
+                                    AccessibilityHelper.announceAction(view, context, "Synthesizing $toneType for $durationSec seconds", VibrationType.CLICK)
                                     pushUndoAndApply("Synthesized $toneType (${durationSec}s)", allowEmptyInput = true) { _ ->
                                         StudioAudioProcessor.generateTone(toneType, frequencyHz, durationSec)
                                     }
                                     workingTitle = "Generated: $toneType (${durationSec}s)"
                                     workingBaseName = null
                                 },
-                                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_tools_tone_generator")
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("btn_tools_tone_generator")
+                                    .semantics(mergeDescendants = true) {
+                                        role = Role.Button
+                                        contentDescription = "Synthesize $toneType for $durationSec seconds"
+                                    }
                             ) {
                                 Icon(Icons.Default.Waves, contentDescription = null)
                                 Spacer(Modifier.width(8.dp))
@@ -3205,6 +3893,15 @@ fun AudioFeatureWorkspaceScreen(
 
                 AudioFeatureTool.INSERT_SILENCE -> {
                     var selectedSilenceSeconds by remember(session.projectId, tool) { mutableIntStateOf(2) }
+                    pendingTransformHolder.provider = run {
+                        val posMs = playerManager.currentPositionMs.value
+                        val sec = selectedSilenceSeconds
+                        {
+                            "Insert ${sec}s Silence" to { pcm, _ ->
+                                StudioAudioProcessor.insertSilence(pcm, posMs, sec)
+                            }
+                        }
+                    }
                     Card(
                         modifier = Modifier.fillMaxWidth().testTag("card_workspace_insert_silence"),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
@@ -3236,11 +3933,17 @@ fun AudioFeatureWorkspaceScreen(
 
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 listOf(1, 2, 3, 5, 10).forEach { sec ->
+                                    val secSelected = selectedSilenceSeconds == sec
                                     FilterChip(
-                                        selected = selectedSilenceSeconds == sec,
-                                        onClick = { selectedSilenceSeconds = sec },
+                                        selected = secSelected,
+                                        onClick = {
+                                            selectedSilenceSeconds = sec
+                                            AccessibilityHelper.announceSelection(view, "Silence duration", "$sec seconds")
+                                        },
                                         label = { Text("${sec}s", fontWeight = FontWeight.Bold) },
-                                        modifier = Modifier.testTag("chip_silence_sec_$sec")
+                                        modifier = Modifier
+                                            .testTag("chip_silence_sec_$sec")
+                                            .accessibleChipSemantics("$sec seconds of silence", secSelected)
                                     )
                                 }
                             }
@@ -3259,11 +3962,19 @@ fun AudioFeatureWorkspaceScreen(
                             Button(
                                 onClick = {
                                     val silenceInsertPosMs = playerManager.currentPositionMs.value
+                                    AccessibilityHelper.announceAction(view, context, "Inserting $selectedSilenceSeconds seconds of silence", VibrationType.CLICK)
                                     pushUndoAndApply("Inserted $selectedSilenceSeconds seconds of silence", allowEmptyInput = true) { pcm ->
                                         StudioAudioProcessor.insertSilence(pcm, silenceInsertPosMs, selectedSilenceSeconds)
                                     }
                                 },
-                                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_tools_insert_silence")
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("btn_tools_insert_silence")
+                                    .semantics(mergeDescendants = true) {
+                                        role = Role.Button
+                                        contentDescription = "Insert $selectedSilenceSeconds seconds of digital silence at playhead"
+                                    }
                             ) {
                                 Icon(Icons.Default.Add, contentDescription = null)
                                 Spacer(Modifier.width(8.dp))
@@ -3311,10 +4022,15 @@ fun AudioFeatureWorkspaceScreen(
                                         )
                                         cuePoints = (cuePoints + newCue).sortedBy { it.positionMs }
                                         localModified = true
-                                        if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.SUCCESS)
-                                        AccessibilityHelper.announceForAccessibility(context, "Dropped cue point $cueNum")
+                                        AccessibilityHelper.announceAction(view, context, "Dropped cue point $cueNum", VibrationType.SUCCESS)
                                     },
-                                    modifier = Modifier.height(48.dp).testTag("btn_tools_drop_cue")
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .testTag("btn_tools_drop_cue")
+                                        .semantics(mergeDescendants = true) {
+                                            role = Role.Button
+                                            contentDescription = "Drop cue marker at current playhead"
+                                        }
                                 ) {
                                     Icon(Icons.Default.BookmarkAdd, contentDescription = null)
                                     Spacer(Modifier.width(6.dp))
@@ -3323,28 +4039,56 @@ fun AudioFeatureWorkspaceScreen(
                                 OutlinedButton(
                                     onClick = {
                                         val posMs = playerManager.currentPositionMs.value
-                                        cuePoints.filter { it.positionMs < posMs - 150L }.maxByOrNull { it.positionMs }?.let { prev ->
+                                        val prev = cuePoints.filter { it.positionMs < posMs - 150L }.maxByOrNull { it.positionMs }
+                                        if (prev != null) {
                                             playerManager.seekTo(prev.positionMs)
-                                            AccessibilityHelper.announceForAccessibility(context, "Jumped to ${prev.name}")
+                                            AccessibilityHelper.announceAction(view, context, "Jumped to ${prev.name}", VibrationType.TICK)
+                                        } else {
+                                            AccessibilityHelper.announceAction(view, context, "No previous cue point")
                                         }
                                     },
-                                    modifier = Modifier.height(48.dp).testTag("btn_tools_prev_cue")
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .testTag("btn_tools_prev_cue")
+                                        .semantics(mergeDescendants = true) {
+                                            role = Role.Button
+                                            contentDescription = "Jump to previous cue point"
+                                        }
                                 ) { Text("Prev Cue", fontWeight = FontWeight.Bold) }
                                 OutlinedButton(
                                     onClick = {
                                         val posMs = playerManager.currentPositionMs.value
-                                        cuePoints.filter { it.positionMs > posMs + 150L }.minByOrNull { it.positionMs }?.let { next ->
+                                        val next = cuePoints.filter { it.positionMs > posMs + 150L }.minByOrNull { it.positionMs }
+                                        if (next != null) {
                                             playerManager.seekTo(next.positionMs)
-                                            AccessibilityHelper.announceForAccessibility(context, "Jumped to ${next.name}")
+                                            AccessibilityHelper.announceAction(view, context, "Jumped to ${next.name}", VibrationType.TICK)
+                                        } else {
+                                            AccessibilityHelper.announceAction(view, context, "No next cue point")
                                         }
                                     },
-                                    modifier = Modifier.height(48.dp).testTag("btn_tools_next_cue")
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .testTag("btn_tools_next_cue")
+                                        .semantics(mergeDescendants = true) {
+                                            role = Role.Button
+                                            contentDescription = "Jump to next cue point"
+                                        }
                                 ) { Text("Next Cue", fontWeight = FontWeight.Bold) }
                             }
 
                             OutlinedButton(
-                                onClick = { showCuePointsDialog = true },
-                                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_tools_cue_points")
+                                onClick = {
+                                    AccessibilityHelper.announceAction(view, context, "Opening cue points manager")
+                                    showCuePointsDialog = true
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("btn_tools_cue_points")
+                                    .semantics(mergeDescendants = true) {
+                                        role = Role.Button
+                                        contentDescription = "Manage Cue Points and Bookmarks (${cuePoints.size})"
+                                    }
                             ) {
                                 Icon(Icons.Default.BookmarkAdd, contentDescription = null)
                                 Spacer(Modifier.width(8.dp))
@@ -3373,19 +4117,27 @@ fun AudioFeatureWorkspaceScreen(
                                         OutlinedButton(
                                             onClick = {
                                                 playerManager.seekTo(cue.positionMs)
-                                                AccessibilityHelper.announceForAccessibility(context, "Seeked to ${cue.name}")
+                                                AccessibilityHelper.announceAction(view, context, "Seeked to ${cue.name}", VibrationType.TICK)
                                             },
-                                            modifier = Modifier.heightIn(min = 48.dp)
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .semantics(mergeDescendants = true) {
+                                                    role = Role.Button
+                                                    contentDescription = "Seek to ${cue.name}"
+                                                }
                                         ) { Text("Seek") }
                                         IconButton(
                                             onClick = {
                                                 cuePoints = cuePoints.filter { it.id != cue.id }
                                                 localModified = true
-                                                AccessibilityHelper.announceForAccessibility(context, "Deleted ${cue.name}")
+                                                AccessibilityHelper.announceAction(view, context, "Deleted ${cue.name}", VibrationType.CLICK)
                                             },
                                             modifier = Modifier
                                                 .size(48.dp)
-                                                .semantics { contentDescription = "Delete ${cue.name}" }
+                                                .semantics {
+                                                    role = Role.Button
+                                                    contentDescription = "Delete ${cue.name}"
+                                                }
                                         ) {
                                             Icon(Icons.Default.Close, contentDescription = null, tint = MaterialTheme.colorScheme.error)
                                         }
@@ -3440,6 +4192,7 @@ fun AudioFeatureWorkspaceScreen(
                             Button(
                                 onClick = {
                                     if (workingPcm.isEmpty()) {
+                                        AccessibilityHelper.announceAction(view, context, "Track is empty")
                                         Toast.makeText(context, "Track is empty.", Toast.LENGTH_SHORT).show()
                                     } else {
                                         val computed = StudioAudioProcessor.computeStatistics(workingPcm)
@@ -3451,7 +4204,14 @@ fun AudioFeatureWorkspaceScreen(
                                         )
                                     }
                                 },
-                                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_tools_audio_stats")
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("btn_tools_audio_stats")
+                                    .semantics(mergeDescendants = true) {
+                                        role = Role.Button
+                                        contentDescription = "Inspect Peak Level and RMS Statistics"
+                                    }
                             ) {
                                 Icon(Icons.Default.Tune, contentDescription = null)
                                 Spacer(Modifier.width(8.dp))
@@ -3461,9 +4221,1446 @@ fun AudioFeatureWorkspaceScreen(
                     }
                 }
 
+                AudioFeatureTool.MULTI_TRIM -> {
+                    val multiTrimClips = remember(session.projectId, tool) {
+                        mutableStateListOf<Pair<Long, Long>>()
+                    }
+                    var clipStartMs by remember(session.projectId, tool) { mutableLongStateOf(0L) }
+                    var clipEndMs by remember(session.projectId, tool) {
+                        mutableLongStateOf(((session.pcm.size.toDouble() / sampleRate) * 1000.0).toLong().coerceAtLeast(500L))
+                    }
+                    LaunchedEffect(durationMs) {
+                        if (durationMs > 0L && clipEndMs > durationMs) clipEndMs = durationMs
+                    }
+                    val multiTrimSnapshot = multiTrimClips.toList()
+                    pendingTransformHolder.provider = if (multiTrimSnapshot.isNotEmpty()) {
+                        {
+                            "Multi Trim (${multiTrimSnapshot.size} clips)" to { pcm, sr ->
+                                StudioAudioProcessor.multiTrimKeepRanges(pcm, multiTrimSnapshot, sr)
+                            }
+                        }
+                    } else null
+
+                    Card(
+                        modifier = Modifier.fillMaxWidth().testTag("card_workspace_multi_trim"),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "Multi Trim (${multiTrimClips.size} Highlights)",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Black,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                FeatureGuideButton(
+                                    featureTitle = "Multi Trim",
+                                    onClick = { activeWorkspaceGuideTopic = FeatureGuideTopic.AUDIO_MULTI_TRIM },
+                                    testTag = "btn_feature_guide_multi_trim"
+                                )
+                            }
+                            Text(
+                                "Mark multiple keep segments using playhead or sliders, preview each clip or stitched result, then Apply.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            val maxSec = (durationMs / 1000f).coerceAtLeast(1f)
+                            AccessibleEffectSlider(
+                                title = "Clip Start",
+                                value = (clipStartMs / 1000f).coerceIn(0f, maxSec),
+                                onValueChange = {
+                                    clipStartMs = (it * 1000L).toLong().coerceIn(0L, durationMs)
+                                    if (clipEndMs <= clipStartMs) clipEndMs = (clipStartMs + 250L).coerceAtMost(durationMs)
+                                },
+                                valueRange = 0f..maxSec,
+                                step = 0.1f,
+                                displayValue = AccessibilityHelper.formatTimeVisual(clipStartMs),
+                                spokenDescription = "Multi trim clip start ${AccessibilityHelper.formatTimeSpoken(clipStartMs)}",
+                                testTag = "slider_multi_trim_start"
+                            )
+                            AccessibleEffectSlider(
+                                title = "Clip End",
+                                value = (clipEndMs / 1000f).coerceIn(0f, maxSec),
+                                onValueChange = {
+                                    clipEndMs = (it * 1000L).toLong().coerceIn(clipStartMs + 100L, durationMs.coerceAtLeast(clipStartMs + 100L))
+                                },
+                                valueRange = 0f..maxSec,
+                                step = 0.1f,
+                                displayValue = AccessibilityHelper.formatTimeVisual(clipEndMs),
+                                spokenDescription = "Multi trim clip end ${AccessibilityHelper.formatTimeSpoken(clipEndMs)}",
+                                testTag = "slider_multi_trim_end"
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = {
+                                        val pos = playerManager.currentPositionMs.value
+                                        clipStartMs = pos.coerceIn(0L, durationMs)
+                                        if (clipEndMs <= clipStartMs) clipEndMs = durationMs
+                                        AccessibilityHelper.announceAction(view, context, "Clip start set to ${AccessibilityHelper.formatTimeSpoken(clipStartMs)}", VibrationType.TICK)
+                                    },
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("btn_multi_trim_set_start")
+                                        .semantics(mergeDescendants = true) {
+                                            role = Role.Button
+                                            contentDescription = "Set multi-trim clip start at playhead"
+                                        }
+                                ) { Text("Start at Playhead", fontWeight = FontWeight.Bold) }
+                                OutlinedButton(
+                                    onClick = {
+                                        val pos = playerManager.currentPositionMs.value
+                                        clipEndMs = pos.coerceIn(clipStartMs + 50L, durationMs.coerceAtLeast(clipStartMs + 50L))
+                                        AccessibilityHelper.announceAction(view, context, "Clip end set to ${AccessibilityHelper.formatTimeSpoken(clipEndMs)}", VibrationType.TICK)
+                                    },
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("btn_multi_trim_set_end")
+                                        .semantics(mergeDescendants = true) {
+                                            role = Role.Button
+                                            contentDescription = "Set multi-trim clip end at playhead"
+                                        }
+                                ) { Text("End at Playhead", fontWeight = FontWeight.Bold) }
+                                Button(
+                                    onClick = {
+                                        val s = clipStartMs.coerceIn(0L, durationMs)
+                                        val e = clipEndMs.coerceIn(s, durationMs)
+                                        if (e > s) {
+                                            multiTrimClips.add(s to e)
+                                            AccessibilityHelper.announceAction(
+                                                view,
+                                                context,
+                                                "Added clip ${multiTrimClips.size}: ${AccessibilityHelper.formatTimeSpoken(s)} to ${AccessibilityHelper.formatTimeSpoken(e)}",
+                                                VibrationType.SUCCESS
+                                            )
+                                        }
+                                    },
+                                    enabled = workingPcm.isNotEmpty() && clipEndMs > clipStartMs,
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("btn_multi_trim_add_clip")
+                                        .semantics(mergeDescendants = true) {
+                                            role = Role.Button
+                                            contentDescription = "Add highlight clip to multi-trim list"
+                                        }
+                                ) {
+                                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Add Highlight Clip", fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            multiTrimClips.forEachIndexed { idx, (s, e) ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = "Clip ${idx + 1}: ${AccessibilityHelper.formatTimeVisual(s)} – ${AccessibilityHelper.formatTimeVisual(e)}",
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    OutlinedButton(
+                                        onClick = {
+                                            playerManager.stop()
+                                            playerManager.seekTo(s)
+                                            playerManager.play(startFromMs = s, endLimitMs = e)
+                                            AccessibilityHelper.announceAction(view, context, "Playing clip ${idx + 1}", VibrationType.CLICK)
+                                        },
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("btn_multi_trim_play_$idx")
+                                            .semantics(mergeDescendants = true) {
+                                                role = Role.Button
+                                                contentDescription = "Play highlight clip ${idx + 1}"
+                                            }
+                                    ) { Text("Play") }
+                                    IconButton(
+                                        onClick = {
+                                            multiTrimClips.removeAt(idx)
+                                            AccessibilityHelper.announceAction(view, context, "Removed clip ${idx + 1}", VibrationType.CLICK)
+                                        },
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .testTag("btn_multi_trim_remove_$idx")
+                                            .semantics {
+                                                role = Role.Button
+                                                contentDescription = "Remove clip ${idx + 1}"
+                                            }
+                                    ) {
+                                        Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                                    }
+                                }
+                            }
+                            if (multiTrimClips.isNotEmpty()) {
+                                OutlinedButton(
+                                    onClick = {
+                                        AccessibilityHelper.announceAction(view, context, "Previewing stitched highlights", VibrationType.CLICK)
+                                        scope.launch {
+                                            playerManager.stop()
+                                            val preview = withContext(Dispatchers.Default) {
+                                                StudioAudioProcessor.multiTrimKeepRanges(workingPcm, multiTrimClips.toList(), sampleRate)
+                                            }
+                                            playerManager.loadPcmData(preview, sampleRate)
+                                            playerManager.play()
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("btn_multi_trim_preview")
+                                        .semantics(mergeDescendants = true) {
+                                            role = Role.Button
+                                            contentDescription = "Preview stitched highlight clips"
+                                        }
+                                ) {
+                                    Icon(Icons.Default.PlayArrow, contentDescription = null)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Preview Stitched Highlights", fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                AudioFeatureTool.DELETE_PART_MULTI -> {
+                    val deleteRanges = remember(session.projectId, tool) {
+                        mutableStateListOf<Pair<Long, Long>>()
+                    }
+                    var delStartMs by remember(session.projectId, tool) { mutableLongStateOf(0L) }
+                    var delEndMs by remember(session.projectId, tool) { mutableLongStateOf(500L) }
+                    LaunchedEffect(durationMs) {
+                        if (durationMs > 0L && delEndMs > durationMs) delEndMs = (durationMs / 2L).coerceAtLeast(100L)
+                    }
+                    val deleteRangesSnapshot = deleteRanges.toList()
+                    pendingTransformHolder.provider = if (deleteRangesSnapshot.isNotEmpty()) {
+                        {
+                            "Delete ${deleteRangesSnapshot.size} part(s)" to { pcm, sr ->
+                                StudioAudioProcessor.deleteMultipleRanges(pcm, deleteRangesSnapshot, sr)
+                            }
+                        }
+                    } else null
+
+                    Card(
+                        modifier = Modifier.fillMaxWidth().testTag("card_workspace_delete_part_multi"),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "Delete Part / Multi Delete (${deleteRanges.size} Ranges)",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Black,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                FeatureGuideButton(
+                                    featureTitle = "Delete Part / Multi Delete",
+                                    onClick = { activeWorkspaceGuideTopic = FeatureGuideTopic.AUDIO_DELETE_PART_MULTI },
+                                    testTag = "btn_feature_guide_delete_part_multi"
+                                )
+                            }
+                            Text(
+                                "Mark one or more unwanted sections (coughs, mistakes, long gaps) and remove all of them seamlessly.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            val maxSec = (durationMs / 1000f).coerceAtLeast(1f)
+                            AccessibleEffectSlider(
+                                title = "Delete Start",
+                                value = (delStartMs / 1000f).coerceIn(0f, maxSec),
+                                onValueChange = {
+                                    delStartMs = (it * 1000L).toLong().coerceIn(0L, durationMs)
+                                    if (delEndMs <= delStartMs) delEndMs = (delStartMs + 250L).coerceAtMost(durationMs)
+                                },
+                                valueRange = 0f..maxSec,
+                                step = 0.1f,
+                                displayValue = AccessibilityHelper.formatTimeVisual(delStartMs),
+                                spokenDescription = "Delete range start ${AccessibilityHelper.formatTimeSpoken(delStartMs)}",
+                                testTag = "slider_delete_multi_start"
+                            )
+                            AccessibleEffectSlider(
+                                title = "Delete End",
+                                value = (delEndMs / 1000f).coerceIn(0f, maxSec),
+                                onValueChange = {
+                                    delEndMs = (it * 1000L).toLong().coerceIn(delStartMs + 50L, durationMs.coerceAtLeast(delStartMs + 50L))
+                                },
+                                valueRange = 0f..maxSec,
+                                step = 0.1f,
+                                displayValue = AccessibilityHelper.formatTimeVisual(delEndMs),
+                                spokenDescription = "Delete range end ${AccessibilityHelper.formatTimeSpoken(delEndMs)}",
+                                testTag = "slider_delete_multi_end"
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = {
+                                        delStartMs = playerManager.currentPositionMs.value.coerceIn(0L, durationMs)
+                                        if (delEndMs <= delStartMs) delEndMs = durationMs
+                                        AccessibilityHelper.announceAction(view, context, "Delete start set to ${AccessibilityHelper.formatTimeSpoken(delStartMs)}", VibrationType.TICK)
+                                    },
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("btn_delete_multi_set_start")
+                                        .semantics(mergeDescendants = true) {
+                                            role = Role.Button
+                                            contentDescription = "Set delete range start at playhead"
+                                        }
+                                ) { Text("Start at Playhead", fontWeight = FontWeight.Bold) }
+                                OutlinedButton(
+                                    onClick = {
+                                        delEndMs = playerManager.currentPositionMs.value.coerceIn(delStartMs + 50L, durationMs.coerceAtLeast(delStartMs + 50L))
+                                        AccessibilityHelper.announceAction(view, context, "Delete end set to ${AccessibilityHelper.formatTimeSpoken(delEndMs)}", VibrationType.TICK)
+                                    },
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("btn_delete_multi_set_end")
+                                        .semantics(mergeDescendants = true) {
+                                            role = Role.Button
+                                            contentDescription = "Set delete range end at playhead"
+                                        }
+                                ) { Text("End at Playhead", fontWeight = FontWeight.Bold) }
+                                Button(
+                                    onClick = {
+                                        val s = delStartMs.coerceIn(0L, durationMs)
+                                        val e = delEndMs.coerceIn(s, durationMs)
+                                        if (e > s) {
+                                            deleteRanges.add(s to e)
+                                            AccessibilityHelper.announceAction(
+                                                view,
+                                                context,
+                                                "Marked delete range ${deleteRanges.size}: ${AccessibilityHelper.formatTimeSpoken(s)} to ${AccessibilityHelper.formatTimeSpoken(e)}",
+                                                VibrationType.SUCCESS
+                                            )
+                                        }
+                                    },
+                                    enabled = workingPcm.isNotEmpty() && delEndMs > delStartMs,
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("btn_delete_multi_add_range")
+                                        .semantics(mergeDescendants = true) {
+                                            role = Role.Button
+                                            contentDescription = "Add part to delete list"
+                                        }
+                                ) {
+                                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Add Part to Delete", fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            deleteRanges.forEachIndexed { idx, (s, e) ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = "Remove ${idx + 1}: ${AccessibilityHelper.formatTimeVisual(s)} – ${AccessibilityHelper.formatTimeVisual(e)}",
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    OutlinedButton(
+                                        onClick = {
+                                            playerManager.stop()
+                                            playerManager.seekTo(s)
+                                            playerManager.play(startFromMs = s, endLimitMs = e)
+                                            AccessibilityHelper.announceAction(view, context, "Playing delete range ${idx + 1}", VibrationType.CLICK)
+                                        },
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("btn_delete_multi_audition_$idx")
+                                            .semantics(mergeDescendants = true) {
+                                                role = Role.Button
+                                                contentDescription = "Play marked delete range ${idx + 1}"
+                                            }
+                                    ) { Text("Play") }
+                                    IconButton(
+                                        onClick = {
+                                            deleteRanges.removeAt(idx)
+                                            AccessibilityHelper.announceAction(view, context, "Removed delete mark ${idx + 1}", VibrationType.CLICK)
+                                        },
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .testTag("btn_delete_multi_remove_$idx")
+                                            .semantics {
+                                                role = Role.Button
+                                                contentDescription = "Remove delete mark ${idx + 1}"
+                                            }
+                                    ) {
+                                        Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                                    }
+                                }
+                            }
+                            if (deleteRanges.isNotEmpty()) {
+                                OutlinedButton(
+                                    onClick = {
+                                        AccessibilityHelper.announceAction(view, context, "Previewing remaining track after delete", VibrationType.CLICK)
+                                        scope.launch {
+                                            playerManager.stop()
+                                            val preview = withContext(Dispatchers.Default) {
+                                                StudioAudioProcessor.deleteMultipleRanges(workingPcm, deleteRanges.toList(), sampleRate)
+                                            }
+                                            playerManager.loadPcmData(preview, sampleRate)
+                                            playerManager.play()
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("btn_delete_multi_preview")
+                                        .semantics(mergeDescendants = true) {
+                                            role = Role.Button
+                                            contentDescription = "Preview track with marked parts removed"
+                                        }
+                                ) {
+                                    Icon(Icons.Default.PlayArrow, contentDescription = null)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Preview Remaining Track", fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                AudioFeatureTool.SPLITTER -> {
+                    val splitMarkersMs = remember(session.projectId, tool) { mutableStateListOf<Long>() }
+                    val splitParts = remember(workingPcm, splitMarkersMs.toList()) {
+                        if (workingPcm.isEmpty()) emptyList()
+                        else StudioAudioProcessor.splitAtPoints(workingPcm, splitMarkersMs.toList(), sampleRate)
+                    }
+                    pendingTransformHolder.provider = null
+
+                    Card(
+                        modifier = Modifier.fillMaxWidth().testTag("card_workspace_splitter"),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "Audio Splitter (${splitParts.size} Parts)",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Black,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                FeatureGuideButton(
+                                    featureTitle = "Splitter",
+                                    onClick = { activeWorkspaceGuideTopic = FeatureGuideTopic.AUDIO_SPLITTER },
+                                    testTag = "btn_feature_guide_splitter"
+                                )
+                            }
+                            Text(
+                                "Play or scrub to any point and tap Add Split Point to divide the track into numbered parts.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(
+                                    onClick = {
+                                        val pos = playerManager.currentPositionMs.value.coerceIn(1L, (durationMs - 1L).coerceAtLeast(1L))
+                                        if (!splitMarkersMs.contains(pos)) {
+                                            splitMarkersMs.add(pos)
+                                            splitMarkersMs.sort()
+                                            AccessibilityHelper.announceAction(view, context, "Added split marker at ${AccessibilityHelper.formatTimeSpoken(pos)}", VibrationType.SUCCESS)
+                                        }
+                                    },
+                                    enabled = workingPcm.isNotEmpty() && durationMs > 200L,
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("btn_splitter_add_point")
+                                        .semantics(mergeDescendants = true) {
+                                            role = Role.Button
+                                            contentDescription = "Add split point at current playhead"
+                                        }
+                                ) {
+                                    Icon(Icons.Default.ContentCut, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Add Split Point (${AccessibilityHelper.formatTimeVisual(currentPositionMs)})", fontWeight = FontWeight.Bold)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        splitMarkersMs.clear()
+                                        AccessibilityHelper.announceAction(view, context, "Cleared all split points", VibrationType.CLICK)
+                                    },
+                                    enabled = splitMarkersMs.isNotEmpty(),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("btn_splitter_clear_points")
+                                        .semantics(mergeDescendants = true) {
+                                            role = Role.Button
+                                            contentDescription = "Clear all split markers"
+                                        }
+                                ) { Text("Clear Points", fontWeight = FontWeight.Bold) }
+                            }
+                            splitParts.forEachIndexed { idx, (sMs, eMs, partPcm) ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = "Part ${idx + 1}: ${AccessibilityHelper.formatTimeVisual(sMs)} – ${AccessibilityHelper.formatTimeVisual(eMs)}",
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    OutlinedButton(
+                                        onClick = {
+                                            playerManager.stop()
+                                            playerManager.loadPcmData(partPcm, sampleRate)
+                                            playerManager.play()
+                                            AccessibilityHelper.announceAction(view, context, "Playing split part ${idx + 1}", VibrationType.CLICK)
+                                        },
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("btn_split_play_part_$idx")
+                                            .semantics(mergeDescendants = true) {
+                                                role = Role.Button
+                                                contentDescription = "Play split part ${idx + 1}"
+                                            }
+                                    ) {
+                                        Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Play Part")
+                                    }
+                                }
+                            }
+                            Button(
+                                onClick = {
+                                    if (splitParts.isNotEmpty() && !isApplyingTransform) {
+                                        isApplyingTransform = true
+                                        AccessibilityHelper.announceAction(view, context, "Exporting ${splitParts.size} split parts")
+                                        scope.launch {
+                                            try {
+                                                val base = workingBaseName?.takeIf { it.isNotBlank() } ?: "SplitTrack"
+                                                splitParts.forEachIndexed { index, (_, _, partPcm) ->
+                                                    audioProcessor.exportSingleAudioFile(
+                                                        mainPcm = partPcm,
+                                                        bgTrackConfig = null,
+                                                        bgPcm = null,
+                                                        settings = AudioEditSettings(eqPreset = selectedEq),
+                                                        outputFileName = "${base}_Part_${index + 1}",
+                                                        format = defaultExportFormat,
+                                                        exportOptions = AudioExportOptions(sampleRate = sampleRate, bitDepth = 16, stereoOutput = false)
+                                                    ) {}
+                                                }
+                                                mediaRepository.refreshExports()
+                                                localModified = true
+                                                AccessibilityHelper.announceAction(view, context, "Exported ${splitParts.size} split parts", VibrationType.SUCCESS)
+                                                Toast.makeText(context, "Saved ${splitParts.size} split parts to Exports", Toast.LENGTH_LONG).show()
+                                            } catch (t: Throwable) {
+                                                if (t is CancellationException) throw t
+                                                Toast.makeText(context, "Split export failed: ${t.localizedMessage ?: "Error"}", Toast.LENGTH_LONG).show()
+                                            } finally {
+                                                isApplyingTransform = false
+                                            }
+                                        }
+                                    }
+                                },
+                                enabled = splitParts.size >= 2 && !isApplyingTransform,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("btn_splitter_export_parts")
+                                    .semantics(mergeDescendants = true) {
+                                        role = Role.Button
+                                        contentDescription = "Export all ${splitParts.size} split parts"
+                                    }
+                            ) {
+                                Text("Export All ${splitParts.size} Split Parts", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+
+                AudioFeatureTool.AUTO_SPLITTER -> {
+                    var autoSplitMode by remember(session.projectId, tool) { mutableIntStateOf(0) } // 0=Interval, 1=Count, 2=Silence
+                    var intervalSeconds by remember(session.projectId, tool) { mutableIntStateOf(15) }
+                    var equalPartCount by remember(session.projectId, tool) { mutableIntStateOf(4) }
+                    var silenceThreshDb by remember(session.projectId, tool) { mutableFloatStateOf(-38f) }
+                    val autoParts = remember(workingPcm, autoSplitMode, intervalSeconds, equalPartCount, silenceThreshDb) {
+                        if (workingPcm.isEmpty()) emptyList()
+                        else when (autoSplitMode) {
+                            0 -> StudioAudioProcessor.autoSplitByIntervalOrCount(workingPcm, sampleRate, intervalMs = intervalSeconds * 1000L, partCount = null)
+                            1 -> StudioAudioProcessor.autoSplitByIntervalOrCount(workingPcm, sampleRate, intervalMs = null, partCount = equalPartCount)
+                            else -> StudioAudioProcessor.autoSplitBySilence(workingPcm, thresholdDb = silenceThreshDb, minSilenceMs = 500L, sampleRate = sampleRate)
+                        }
+                    }
+                    pendingTransformHolder.provider = null
+
+                    Card(
+                        modifier = Modifier.fillMaxWidth().testTag("card_workspace_auto_splitter"),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "Auto Splitter (${autoParts.size} Parts)",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Black,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                FeatureGuideButton(
+                                    featureTitle = "Auto Splitter",
+                                    onClick = { activeWorkspaceGuideTopic = FeatureGuideTopic.AUDIO_AUTO_SPLITTER },
+                                    testTag = "btn_feature_guide_auto_splitter"
+                                )
+                            }
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                listOf(0 to "By Interval", 1 to "Equal Parts", 2 to "By Silence").forEach { (mode, label) ->
+                                    val modeSelected = autoSplitMode == mode
+                                    FilterChip(
+                                        selected = modeSelected,
+                                        onClick = {
+                                            autoSplitMode = mode
+                                            AccessibilityHelper.announceSelection(view, "Auto split mode", label)
+                                        },
+                                        label = { Text(label, fontWeight = FontWeight.Bold) },
+                                        modifier = Modifier
+                                            .testTag("chip_auto_split_mode_$mode")
+                                            .accessibleChipSemantics("Auto split $label", modeSelected)
+                                    )
+                                }
+                            }
+                            when (autoSplitMode) {
+                                0 -> AccessibleEffectSlider(
+                                    title = "Chunk Interval (sec)",
+                                    value = intervalSeconds.toFloat(),
+                                    onValueChange = { intervalSeconds = it.toInt().coerceIn(2, 120) },
+                                    valueRange = 2f..120f,
+                                    step = 1f,
+                                    displayValue = "${intervalSeconds}s",
+                                    spokenDescription = "Split every $intervalSeconds seconds",
+                                    testTag = "slider_auto_split_interval"
+                                )
+                                1 -> AccessibleEffectSlider(
+                                    title = "Number of Equal Parts",
+                                    value = equalPartCount.toFloat(),
+                                    onValueChange = { equalPartCount = it.toInt().coerceIn(2, 12) },
+                                    valueRange = 2f..12f,
+                                    step = 1f,
+                                    displayValue = "$equalPartCount parts",
+                                    spokenDescription = "Split into $equalPartCount equal parts",
+                                    testTag = "slider_auto_split_count"
+                                )
+                                else -> AccessibleEffectSlider(
+                                    title = "Silence Detection Threshold",
+                                    value = silenceThreshDb,
+                                    onValueChange = { silenceThreshDb = it },
+                                    valueRange = -55f..-20f,
+                                    step = 1f,
+                                    displayValue = "${silenceThreshDb.toInt()} dB",
+                                    spokenDescription = "Split at silence pauses quieter than ${silenceThreshDb.toInt()} decibels",
+                                    testTag = "slider_auto_split_silence_db"
+                                )
+                            }
+                            autoParts.take(12).forEachIndexed { idx, (sMs, eMs, partPcm) ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = "Part ${idx + 1}: ${AccessibilityHelper.formatTimeVisual(sMs)} – ${AccessibilityHelper.formatTimeVisual(eMs)}",
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    OutlinedButton(
+                                        onClick = {
+                                            playerManager.stop()
+                                            playerManager.loadPcmData(partPcm, sampleRate)
+                                            playerManager.play()
+                                            AccessibilityHelper.announceAction(view, context, "Playing auto-split part ${idx + 1}", VibrationType.CLICK)
+                                        },
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("btn_auto_split_play_part_$idx")
+                                            .semantics(mergeDescendants = true) {
+                                                role = Role.Button
+                                                contentDescription = "Play auto-split part ${idx + 1}"
+                                            }
+                                    ) {
+                                        Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Play Part")
+                                    }
+                                }
+                            }
+                            Button(
+                                onClick = {
+                                    if (autoParts.isNotEmpty() && !isApplyingTransform) {
+                                        isApplyingTransform = true
+                                        AccessibilityHelper.announceAction(view, context, "Exporting ${autoParts.size} auto-split parts")
+                                        scope.launch {
+                                            try {
+                                                val base = workingBaseName?.takeIf { it.isNotBlank() } ?: "AutoSplit"
+                                                autoParts.forEachIndexed { index, (_, _, partPcm) ->
+                                                    audioProcessor.exportSingleAudioFile(
+                                                        mainPcm = partPcm,
+                                                        bgTrackConfig = null,
+                                                        bgPcm = null,
+                                                        settings = AudioEditSettings(eqPreset = selectedEq),
+                                                        outputFileName = "${base}_AutoPart_${index + 1}",
+                                                        format = defaultExportFormat,
+                                                        exportOptions = AudioExportOptions(sampleRate = sampleRate, bitDepth = 16, stereoOutput = false)
+                                                    ) {}
+                                                }
+                                                mediaRepository.refreshExports()
+                                                localModified = true
+                                                AccessibilityHelper.announceAction(view, context, "Exported ${autoParts.size} auto-split parts", VibrationType.SUCCESS)
+                                                Toast.makeText(context, "Saved ${autoParts.size} auto-split files", Toast.LENGTH_LONG).show()
+                                            } catch (t: Throwable) {
+                                                if (t is CancellationException) throw t
+                                                Toast.makeText(context, "Auto-split export error: ${t.localizedMessage ?: "Error"}", Toast.LENGTH_LONG).show()
+                                            } finally {
+                                                isApplyingTransform = false
+                                            }
+                                        }
+                                    }
+                                },
+                                enabled = autoParts.isNotEmpty() && !isApplyingTransform,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("btn_auto_splitter_export_parts")
+                                    .semantics(mergeDescendants = true) {
+                                        role = Role.Button
+                                        contentDescription = "Export all ${autoParts.size} auto-split parts"
+                                    }
+                            ) {
+                                Text("Export All ${autoParts.size} Auto-Split Parts", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+
+                AudioFeatureTool.JOIN_MERGE_AUDIO -> {
+                    val joinExtraTracks = remember(session.projectId, tool) {
+                        mutableStateListOf<Pair<String, ShortArray>>()
+                    }
+                    var crossfadeMs by remember(session.projectId, tool) { mutableLongStateOf(20L) }
+                    var showJoinPicker by remember { mutableStateOf(false) }
+                    val joinExported by mediaRepository.exportedFiles.collectAsState()
+
+                    if (showJoinPicker) {
+                        AccessibleAudioPickerDialog(
+                            exportedAudios = joinExported,
+                            onSelectAudio = { uri, title ->
+                                showJoinPicker = false
+                                scope.launch {
+                                    try {
+                                        val decodedRaw = audioProcessor.decodeUriToPcm(uri)
+                                        val decoded = if (decodedRaw.isNotEmpty() && sampleRate != 44100) {
+                                            StudioAudioProcessor.resamplePcmLinear(decodedRaw, 44100, sampleRate)
+                                        } else decodedRaw
+                                        if (decoded.isNotEmpty()) {
+                                            val name = title?.takeIf { it.isNotBlank() }
+                                                ?: audioProcessor.queryAudioDisplayName(uri)
+                                                ?: "Added Track ${joinExtraTracks.size + 1}"
+                                            joinExtraTracks.add(name to decoded)
+                                            AccessibilityHelper.announceForAccessibility(view, "Added $name to join list")
+                                        }
+                                    } catch (t: Throwable) {
+                                        if (t is CancellationException) throw t
+                                        Toast.makeText(context, "Join load error: ${t.localizedMessage ?: "Unsupported"}", Toast.LENGTH_LONG).show()
+                                    }
+                                }
+                            },
+                            onDismiss = { showJoinPicker = false }
+                        )
+                    }
+
+                    pendingTransformHolder.provider = if (joinExtraTracks.isNotEmpty()) {
+                        val extras = joinExtraTracks.map { it.second }
+                        val cf = crossfadeMs
+                        {
+                            "Join ${extras.size + 1} Tracks (${cf}ms crossfade)" to { pcm, sr ->
+                                StudioAudioProcessor.joinAudioTracks(listOf(pcm) + extras, cf, sr)
+                            }
+                        }
+                    } else null
+
+                    Card(
+                        modifier = Modifier.fillMaxWidth().testTag("card_workspace_join_merge"),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "Join / Merge Audio (${joinExtraTracks.size + if (workingPcm.isNotEmpty()) 1 else 0} Tracks)",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Black,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                FeatureGuideButton(
+                                    featureTitle = "Join / Merge Audio",
+                                    onClick = { activeWorkspaceGuideTopic = FeatureGuideTopic.AUDIO_JOIN_MERGE },
+                                    testTag = "btn_feature_guide_join_merge"
+                                )
+                            }
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(
+                                    onClick = {
+                                        AccessibilityHelper.announceAction(view, context, "Opening audio file browser to join")
+                                        showJoinPicker = true
+                                    },
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("btn_join_add_audio_file")
+                                        .semantics(mergeDescendants = true) {
+                                            role = Role.Button
+                                            contentDescription = "Add audio file to join list"
+                                        }
+                                ) {
+                                    Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Add Audio File to Join", fontWeight = FontWeight.Bold)
+                                }
+                                val clip = clipboardPcm
+                                OutlinedButton(
+                                    onClick = {
+                                        if (clip != null && clip.isNotEmpty()) {
+                                            joinExtraTracks.add("Clipboard Clip" to clip)
+                                            AccessibilityHelper.announceAction(view, context, "Added clipboard clip to join list", VibrationType.SUCCESS)
+                                        }
+                                    },
+                                    enabled = clip != null && clip.isNotEmpty(),
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("btn_join_add_clipboard")
+                                        .semantics(mergeDescendants = true) {
+                                            role = Role.Button
+                                            contentDescription = "Add clipboard clip to join list"
+                                        }
+                                ) { Text("Add Clipboard Clip", fontWeight = FontWeight.Bold) }
+                            }
+                            if (workingPcm.isNotEmpty()) {
+                                Text("1. Base Track: $workingTitle", fontWeight = FontWeight.Bold)
+                            }
+                            joinExtraTracks.forEachIndexed { idx, (name, trackPcm) ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = "${idx + 2}. $name (${"%.1f".format(trackPcm.size.toFloat() / sampleRate)}s)",
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    IconButton(
+                                        onClick = {
+                                            if (idx > 0) {
+                                                val item = joinExtraTracks.removeAt(idx)
+                                                joinExtraTracks.add(idx - 1, item)
+                                                AccessibilityHelper.announceAction(view, context, "Moved $name up to position ${idx + 1}", VibrationType.TICK)
+                                            }
+                                        },
+                                        enabled = idx > 0,
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .testTag("btn_join_move_up_$idx")
+                                            .semantics {
+                                                role = Role.Button
+                                                contentDescription = "Move $name up"
+                                            }
+                                    ) { Icon(Icons.Default.KeyboardArrowUp, contentDescription = null) }
+                                    IconButton(
+                                        onClick = {
+                                            if (idx < joinExtraTracks.lastIndex) {
+                                                val item = joinExtraTracks.removeAt(idx)
+                                                joinExtraTracks.add(idx + 1, item)
+                                                AccessibilityHelper.announceAction(view, context, "Moved $name down to position ${idx + 3}", VibrationType.TICK)
+                                            }
+                                        },
+                                        enabled = idx < joinExtraTracks.lastIndex,
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .testTag("btn_join_move_down_$idx")
+                                            .semantics {
+                                                role = Role.Button
+                                                contentDescription = "Move $name down"
+                                            }
+                                    ) { Icon(Icons.Default.KeyboardArrowDown, contentDescription = null) }
+                                    IconButton(
+                                        onClick = {
+                                            joinExtraTracks.removeAt(idx)
+                                            AccessibilityHelper.announceAction(view, context, "Removed $name from join list", VibrationType.CLICK)
+                                        },
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .testTag("btn_join_remove_$idx")
+                                            .semantics {
+                                                role = Role.Button
+                                                contentDescription = "Remove $name"
+                                            }
+                                    ) { Icon(Icons.Default.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.error) }
+                                }
+                            }
+                            AccessibleEffectSlider(
+                                title = "Crossfade Join Smoothness",
+                                value = crossfadeMs.toFloat(),
+                                onValueChange = { crossfadeMs = it.toLong().coerceIn(0L, 250L) },
+                                valueRange = 0f..250f,
+                                step = 10f,
+                                displayValue = "${crossfadeMs} ms",
+                                spokenDescription = "Crossfade join duration $crossfadeMs milliseconds",
+                                testTag = "slider_join_crossfade_ms"
+                            )
+                            if (joinExtraTracks.isNotEmpty()) {
+                                OutlinedButton(
+                                    onClick = {
+                                        AccessibilityHelper.announceAction(view, context, "Previewing joined audio track", VibrationType.CLICK)
+                                        scope.launch {
+                                            playerManager.stop()
+                                            val preview = withContext(Dispatchers.Default) {
+                                                StudioAudioProcessor.joinAudioTracks(
+                                                    listOf(workingPcm) + joinExtraTracks.map { it.second },
+                                                    crossfadeMs,
+                                                    sampleRate
+                                                )
+                                            }
+                                            playerManager.loadPcmData(preview, sampleRate)
+                                            playerManager.play()
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("btn_join_preview")
+                                        .semantics(mergeDescendants = true) {
+                                            role = Role.Button
+                                            contentDescription = "Preview joined audio track"
+                                        }
+                                ) {
+                                    Icon(Icons.Default.PlayArrow, contentDescription = null)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Preview Joined Track", fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                AudioFeatureTool.SILENCE_TRIMMER -> {
+                    var stripMode by remember(session.projectId, tool) { mutableIntStateOf(1) } // 0=Edges, 1=Strip All
+                    var thresholdDb by remember(session.projectId, tool) { mutableFloatStateOf(-40f) }
+                    var minSilenceMs by remember(session.projectId, tool) { mutableFloatStateOf(450f) }
+                    var targetGapMs by remember(session.projectId, tool) { mutableFloatStateOf(160f) }
+
+                    run {
+                        val m = stripMode; val th = thresholdDb; val minS = minSilenceMs.toLong(); val gap = targetGapMs.toLong()
+                        pendingTransformHolder.provider = {
+                            if (m == 0) {
+                                "Trim Start/End Silence (${th.toInt()} dB)" to { pcm, sr ->
+                                    StudioAudioProcessor.trimLeadingTrailingSilence(pcm, th, 50L, sr)
+                                }
+                            } else {
+                                "Strip All Silence Gaps (${gap}ms)" to { pcm, sr ->
+                                    StudioAudioProcessor.truncateSilence(pcm, th, minS, gap, sr)
+                                }
+                            }
+                        }
+                    }
+
+                    Card(
+                        modifier = Modifier.fillMaxWidth().testTag("card_workspace_silence_trimmer"),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "Silence Trimmer / Strip Silence",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Black,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                FeatureGuideButton(
+                                    featureTitle = "Silence Trimmer / Strip Silence",
+                                    onClick = { activeWorkspaceGuideTopic = FeatureGuideTopic.AUDIO_SILENCE_TRIMMER },
+                                    testTag = "btn_feature_guide_silence_trimmer"
+                                )
+                            }
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                val trimEdgesSelected = stripMode == 0
+                                FilterChip(
+                                    selected = trimEdgesSelected,
+                                    onClick = {
+                                        stripMode = 0
+                                        AccessibilityHelper.announceSelection(view, "Silence trimmer mode", "Trim Start and End Only")
+                                    },
+                                    label = { Text("Trim Start & End Only", fontWeight = FontWeight.Bold) },
+                                    modifier = Modifier
+                                        .testTag("chip_silence_trim_edges")
+                                        .accessibleChipSemantics("Trim start and end silence only", trimEdgesSelected)
+                                )
+                                val stripAllSelected = stripMode == 1
+                                FilterChip(
+                                    selected = stripAllSelected,
+                                    onClick = {
+                                        stripMode = 1
+                                        AccessibilityHelper.announceSelection(view, "Silence trimmer mode", "Strip All Internal Gaps")
+                                    },
+                                    label = { Text("Strip All Internal Gaps", fontWeight = FontWeight.Bold) },
+                                    modifier = Modifier
+                                        .testTag("chip_silence_strip_all")
+                                        .accessibleChipSemantics("Strip all internal silence gaps", stripAllSelected)
+                                )
+                            }
+                            AccessibleEffectSlider(
+                                title = "Silence Threshold",
+                                value = thresholdDb,
+                                onValueChange = { thresholdDb = it },
+                                valueRange = -55f..-20f,
+                                step = 1f,
+                                displayValue = "${thresholdDb.toInt()} dB",
+                                spokenDescription = "Silence threshold ${thresholdDb.toInt()} decibels",
+                                testTag = "slider_silence_threshold_db"
+                            )
+                            if (stripMode == 1) {
+                                AccessibleEffectSlider(
+                                    title = "Minimum Pause to Strip",
+                                    value = minSilenceMs,
+                                    onValueChange = { minSilenceMs = it },
+                                    valueRange = 200f..1500f,
+                                    step = 50f,
+                                    displayValue = "${minSilenceMs.toInt()} ms",
+                                    spokenDescription = "Minimum pause ${minSilenceMs.toInt()} milliseconds",
+                                    testTag = "slider_silence_min_ms"
+                                )
+                                AccessibleEffectSlider(
+                                    title = "Target Remaining Gap",
+                                    value = targetGapMs,
+                                    onValueChange = { targetGapMs = it },
+                                    valueRange = 60f..600f,
+                                    step = 20f,
+                                    displayValue = "${targetGapMs.toInt()} ms",
+                                    spokenDescription = "Target pause length ${targetGapMs.toInt()} milliseconds",
+                                    testTag = "slider_silence_target_gap_ms"
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    if (workingPcm.isNotEmpty()) {
+                                        AccessibilityHelper.announceAction(view, context, "Previewing tightened audio", VibrationType.CLICK)
+                                        scope.launch {
+                                            playerManager.stop()
+                                            val preview = withContext(Dispatchers.Default) {
+                                                if (stripMode == 0) {
+                                                    StudioAudioProcessor.trimLeadingTrailingSilence(workingPcm, thresholdDb, 50L, sampleRate)
+                                                } else {
+                                                    StudioAudioProcessor.truncateSilence(
+                                                        workingPcm,
+                                                        thresholdDb,
+                                                        minSilenceMs.toLong(),
+                                                        targetGapMs.toLong(),
+                                                        sampleRate
+                                                    )
+                                                }
+                                            }
+                                            playerManager.loadPcmData(preview, sampleRate)
+                                            playerManager.play()
+                                        }
+                                    }
+                                },
+                                enabled = workingPcm.isNotEmpty(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("btn_silence_trimmer_preview")
+                                    .semantics(mergeDescendants = true) {
+                                        role = Role.Button
+                                        contentDescription = "Preview tightened audio with silence removed"
+                                    }
+                            ) {
+                                Icon(Icons.Default.PlayArrow, contentDescription = null)
+                                Spacer(Modifier.width(6.dp))
+                                Text("Preview Tightened Audio", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+
+                AudioFeatureTool.FORMAT_CONVERTER -> {
+                    var targetFormat by remember(session.projectId, tool) { mutableStateOf(defaultExportFormat.uppercase().ifBlank { "MP3" }) }
+                    var targetRate by remember(session.projectId, tool) { mutableIntStateOf(44100) }
+                    var targetBitDepth by remember(session.projectId, tool) { mutableIntStateOf(16) }
+                    var targetStereo by remember(session.projectId, tool) { mutableStateOf(false) }
+                    var customOutputName by remember(session.projectId, tool) {
+                        mutableStateOf((workingBaseName ?: workingTitle.substringBeforeLast('.')).ifBlank { "Converted_Audio" })
+                    }
+                    pendingTransformHolder.provider = null
+
+                    Card(
+                        modifier = Modifier.fillMaxWidth().testTag("card_workspace_format_converter"),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "Offline Audio Format Converter",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Black,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                FeatureGuideButton(
+                                    featureTitle = "Format Converter",
+                                    onClick = { activeWorkspaceGuideTopic = FeatureGuideTopic.AUDIO_FORMAT_CONVERTER },
+                                    testTag = "btn_feature_guide_format_converter"
+                                )
+                            }
+                            OutlinedTextField(
+                                value = customOutputName,
+                                onValueChange = { customOutputName = it },
+                                label = { Text("Output File Name") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth().testTag("input_format_converter_name")
+                            )
+                            Text("Target Format", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                listOf("WAV", "MP3", "FLAC", "AAC", "OPUS", "M4A").forEach { fmt ->
+                                    val fmtSelected = targetFormat == fmt
+                                    FilterChip(
+                                        selected = fmtSelected,
+                                        onClick = {
+                                            targetFormat = fmt
+                                            AccessibilityHelper.announceSelection(view, "Target audio format", fmt)
+                                        },
+                                        label = { Text(fmt, fontWeight = FontWeight.Bold) },
+                                        modifier = Modifier
+                                            .testTag("chip_convert_fmt_${fmt.lowercase()}")
+                                            .accessibleChipSemantics("$fmt target format", fmtSelected)
+                                    )
+                                }
+                            }
+                            Text("Sample Rate & Bit Depth", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                listOf(22050, 44100, 48000).forEach { rate ->
+                                    val rateSelected = targetRate == rate
+                                    FilterChip(
+                                        selected = rateSelected,
+                                        onClick = {
+                                            targetRate = rate
+                                            AccessibilityHelper.announceSelection(view, "Sample rate", "${rate / 1000.0} kilohertz")
+                                        },
+                                        label = { Text("${rate / 1000.0} kHz", fontWeight = FontWeight.Bold) },
+                                        modifier = Modifier
+                                            .testTag("chip_convert_rate_$rate")
+                                            .accessibleChipSemantics("${rate / 1000.0} kilohertz sample rate", rateSelected)
+                                    )
+                                }
+                                listOf(16, 24).forEach { bits ->
+                                    val bitsSelected = targetBitDepth == bits
+                                    FilterChip(
+                                        selected = bitsSelected,
+                                        onClick = {
+                                            targetBitDepth = bits
+                                            AccessibilityHelper.announceSelection(view, "Bit depth", "$bits-bit")
+                                        },
+                                        label = { Text("$bits-bit", fontWeight = FontWeight.Bold) },
+                                        modifier = Modifier
+                                            .testTag("chip_convert_bits_$bits")
+                                            .accessibleChipSemantics("$bits bit depth", bitsSelected)
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .accessibleToggleRow(
+                                        view = view,
+                                        label = "Stereo Channels",
+                                        checked = targetStereo
+                                    ) { targetStereo = it },
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Stereo Channels", fontWeight = FontWeight.Bold)
+                                Switch(
+                                    checked = targetStereo,
+                                    onCheckedChange = null,
+                                    modifier = Modifier
+                                        .testTag("switch_convert_stereo")
+                                        .semantics {
+                                            stateDescription = if (targetStereo) "On" else "Off"
+                                            contentDescription = "Stereo Channels"
+                                        }
+                                )
+                            }
+                            Button(
+                                onClick = {
+                                    if (workingPcm.isNotEmpty() && !isApplyingTransform) {
+                                        isApplyingTransform = true
+                                        AccessibilityHelper.announceAction(view, context, "Converting and saving $targetFormat file")
+                                        scope.launch {
+                                            try {
+                                                val outFile = audioProcessor.exportSingleAudioFile(
+                                                    mainPcm = workingPcm,
+                                                    bgTrackConfig = null,
+                                                    bgPcm = null,
+                                                    settings = editSettings.copy(
+                                                        trimStartMs = trimStartMs,
+                                                        trimEndMs = trimEndMs,
+                                                        eqPreset = selectedEq
+                                                    ),
+                                                    outputFileName = customOutputName.ifBlank { "Converted_Audio" },
+                                                    format = targetFormat,
+                                                    exportOptions = AudioExportOptions(
+                                                        sampleRate = targetRate,
+                                                        bitDepth = targetBitDepth,
+                                                        stereoOutput = targetStereo
+                                                    )
+                                                ) {}
+                                                mediaRepository.refreshExports()
+                                                localModified = true
+                                                AccessibilityHelper.announceAction(view, context, "Converted and saved ${outFile.name}", VibrationType.SUCCESS)
+                                                Toast.makeText(context, "Saved ${outFile.name}", Toast.LENGTH_LONG).show()
+                                            } catch (t: Throwable) {
+                                                if (t is CancellationException) throw t
+                                                Toast.makeText(context, "Conversion error: ${t.localizedMessage ?: "Error"}", Toast.LENGTH_LONG).show()
+                                            } finally {
+                                                isApplyingTransform = false
+                                            }
+                                        }
+                                    }
+                                },
+                                enabled = workingPcm.isNotEmpty() && !isApplyingTransform,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("btn_format_convert_save")
+                                    .semantics(mergeDescendants = true) {
+                                        role = Role.Button
+                                        contentDescription = "Convert and save $targetFormat file"
+                                    }
+                            ) {
+                                Icon(Icons.Default.Transform, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("Convert & Save $targetFormat File", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+
                 AudioFeatureTool.FULL_DAW_STUDIO -> Unit
             }
         }
+
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            color = if (isHighContrast) Color.Black else MaterialTheme.colorScheme.surface,
+            border = BorderStroke(
+                1.dp,
+                if (isHighContrast) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+            )
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 760.dp)
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth().testTag("row_workspace_apply_actions"),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = {
+                            val pending = if (!didInlineApplyThisSession) pendingTransformHolder.provider?.invoke() else null
+                            if (pending != null && (workingPcm.isNotEmpty() || tool == AudioFeatureTool.TONE_GENERATOR || tool == AudioFeatureTool.INSERT_SILENCE)) {
+                                if (!isApplyingTransform) {
+                                    isApplyingTransform = true
+                                    scope.launch(Dispatchers.Main) {
+                                        try {
+                                            playerManager.stop()
+                                            val updated = withContext(Dispatchers.Default) {
+                                                pending.second(workingPcm, sampleRate)
+                                            }
+                                            workingPcm = updated
+                                            localModified = true
+                                            hasPendingTrimRange = false
+                                            val newDur = ((updated.size.toDouble() / sampleRate) * 1000.0).toLong()
+                                            trimStartMs = 0L
+                                            trimEndMs = newDur
+                                            commitAndSave()
+                                        } catch (t: Throwable) {
+                                            if (t is CancellationException) throw t
+                                            Toast.makeText(context, "Apply error: ${t.localizedMessage ?: "Failed"}", Toast.LENGTH_LONG).show()
+                                        } finally {
+                                            isApplyingTransform = false
+                                        }
+                                    }
+                                }
+                            } else {
+                                commitAndSave()
+                            }
+                        },
+                        enabled = !isApplyingTransform,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("btn_workspace_apply")
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                contentDescription = "Apply ${tool.title} and return for Save Project or Export"
+                            }
+                    ) {
+                        Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Apply", fontWeight = FontWeight.Black)
+                    }
+
+                    if (onQueueEditAndReturn != null && tool !in setOf(
+                            AudioFeatureTool.SPLITTER,
+                            AudioFeatureTool.AUTO_SPLITTER,
+                            AudioFeatureTool.FORMAT_CONVERTER,
+                            AudioFeatureTool.CUE_POINTS,
+                            AudioFeatureTool.AUDIO_STATS,
+                            AudioFeatureTool.RECORD_VOICE
+                        )
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                val pending = pendingTransformHolder.provider?.invoke()
+                                if (pending != null) {
+                                    onQueueEditAndReturn(
+                                        buildCurrentSessionSnapshot(),
+                                        QueuedAudioEdit(
+                                            toolTitle = tool.title,
+                                            summary = pending.first,
+                                            transform = pending.second
+                                        )
+                                    )
+                                } else {
+                                    Toast.makeText(context, "Set a range or effect parameter first, or tap Apply.", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            enabled = !isApplyingTransform,
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("btn_workspace_queue_edit")
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    contentDescription = "Queue this edit to combine later with Apply to All Edits"
+                                }
+                        ) {
+                            Icon(Icons.Default.PlaylistAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Queue Edit", fontWeight = FontWeight.Bold)
+                        }
+                    }
+
+                    if (session.queuedEdits.isNotEmpty() && onApplyAllQueuedAndReturn != null) {
+                        Button(
+                            onClick = { onApplyAllQueuedAndReturn(buildCurrentSessionSnapshot()) },
+                            enabled = !isApplyingTransform,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.secondary,
+                                contentColor = MaterialTheme.colorScheme.onSecondary
+                            ),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("btn_workspace_apply_all_edits")
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    contentDescription = "Apply to All Edits. Renders all ${session.queuedEdits.size} queued edits into the final audio track"
+                                }
+                        ) {
+                            Icon(Icons.Default.DoneAll, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Apply to All Edits (${session.queuedEdits.size})", fontWeight = FontWeight.Black)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showInlineLoadAudioDialog && tool != AudioFeatureTool.RECORD_VOICE) {
+        AccessibleAudioPickerDialog(
+            exportedAudios = workspaceInlineExportedFiles,
+            onSelectAudio = { uri, title ->
+                showInlineLoadAudioDialog = false
+                scope.launch {
+                    try {
+                        val decodedRaw = audioProcessor.decodeUriToPcm(uri)
+                        val decoded = if (decodedRaw.isNotEmpty() && sampleRate != 44100) {
+                            StudioAudioProcessor.resamplePcmLinear(decodedRaw, 44100, sampleRate)
+                        } else {
+                            decodedRaw
+                        }
+                        if (decoded.isNotEmpty()) {
+                            pushUndoSnapshotSafely(workingPcm)
+                            workingPcm = decoded
+                            workingTitle = title?.takeIf { it.isNotBlank() }
+                                ?: audioProcessor.queryAudioDisplayName(uri)
+                                ?: "Loaded Audio"
+                            workingBaseName = workingTitle.substringBeforeLast('.').ifBlank { null }
+                            val newDur = ((decoded.size.toDouble() / sampleRate) * 1000.0).toLong()
+                            trimStartMs = 0L
+                            trimEndMs = newDur
+                            hasPendingTrimRange = false
+                            localModified = true
+                            AccessibilityHelper.announceForAccessibility(view, "Loaded audio $workingTitle")
+                        } else {
+                            Toast.makeText(context, "Could not decode selected audio.", Toast.LENGTH_SHORT).show()
+                        }
+                    } catch (t: Throwable) {
+                        if (t is CancellationException) throw t
+                        Toast.makeText(context, "Load error: ${t.localizedMessage ?: "Unsupported file"}", Toast.LENGTH_LONG).show()
+                    }
+                }
+            },
+            onDismiss = { showInlineLoadAudioDialog = false }
+        )
     }
 
     if (showInsertSilenceDialog) {
@@ -3576,6 +5773,7 @@ fun WorkspaceHeaderBar(
     onHelp: (() -> Unit)? = null
 ) {
     val isHighContrast = LocalHighContrast.current
+    val view = LocalView.current
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = if (isHighContrast) Color.Black else MaterialTheme.colorScheme.surface,
@@ -3592,11 +5790,17 @@ fun WorkspaceHeaderBar(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             IconButton(
-                onClick = onBack,
+                onClick = {
+                    AccessibilityHelper.announceAction(view, message = "Returning from $title")
+                    onBack()
+                },
                 modifier = Modifier
                     .size(48.dp)
                     .testTag("btn_workspace_back")
-                    .semantics { contentDescription = "Back to Project Hub without discarding project" }
+                    .semantics {
+                        role = Role.Button
+                        contentDescription = "Back to Project Hub without discarding project"
+                    }
             ) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
             }
@@ -3623,7 +5827,10 @@ fun WorkspaceHeaderBar(
 
             if (onHelp != null) {
                 IconButton(
-                    onClick = onHelp,
+                    onClick = {
+                        AccessibilityHelper.announceAction(view, message = "Feature Guide")
+                        onHelp()
+                    },
                     modifier = Modifier
                         .size(48.dp)
                         .testTag("btn_workspace_guide")
@@ -3638,11 +5845,17 @@ fun WorkspaceHeaderBar(
 
             if (canUndo) {
                 IconButton(
-                    onClick = onUndo,
+                    onClick = {
+                        AccessibilityHelper.announceAction(view, message = "Undid last change")
+                        onUndo()
+                    },
                     modifier = Modifier
                         .size(48.dp)
                         .testTag("btn_workspace_undo")
-                        .semantics { contentDescription = "Undo last change in workspace" }
+                        .semantics {
+                            role = Role.Button
+                            contentDescription = "Undo last change in workspace"
+                        }
                 ) {
                     Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = null)
                 }
@@ -3650,22 +5863,34 @@ fun WorkspaceHeaderBar(
 
             if (canRedo) {
                 IconButton(
-                    onClick = onRedo,
+                    onClick = {
+                        AccessibilityHelper.announceAction(view, message = "Redid last change")
+                        onRedo()
+                    },
                     modifier = Modifier
                         .size(48.dp)
                         .testTag("btn_workspace_redo")
-                        .semantics { contentDescription = "Redo last undone change in workspace" }
+                        .semantics {
+                            role = Role.Button
+                            contentDescription = "Redo last undone change in workspace"
+                        }
                 ) {
                     Icon(Icons.AutoMirrored.Filled.Redo, contentDescription = null)
                 }
             }
 
             Button(
-                onClick = onSave,
+                onClick = {
+                    AccessibilityHelper.announceAction(view, message = "Saving changes")
+                    onSave()
+                },
                 modifier = Modifier
                     .height(48.dp)
                     .testTag("btn_workspace_save")
-                    .semantics { contentDescription = "Save changes and return to Main Project Screen" },
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        contentDescription = "Save changes and return to Main Project Screen"
+                    },
                 shape = RoundedCornerShape(12.dp)
             ) {
                 Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))

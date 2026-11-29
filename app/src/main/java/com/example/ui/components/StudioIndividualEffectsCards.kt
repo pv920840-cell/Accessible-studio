@@ -29,12 +29,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.accessibility.AccessibilityHelper
+import com.example.accessibility.accessibleToggleRow
 import com.example.audio.StudioFxSettings
 import com.example.ui.theme.LocalHighContrast
 
@@ -67,6 +73,7 @@ fun StudioSingleEffectButtonsGrid(
     modifier: Modifier = Modifier
 ) {
     val isHighContrast = LocalHighContrast.current
+    val view = LocalView.current
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -88,12 +95,16 @@ fun StudioSingleEffectButtonsGrid(
                 val tag = "btn_effects_item_${effectKey.tag}"
                 if (isSelected) {
                     Button(
-                        onClick = { onSelectEffect(null) },
+                        onClick = {
+                            AccessibilityHelper.announceAction(view, message = "Closed ${effectKey.title}, showing tab view")
+                            onSelectEffect(null)
+                        },
                         modifier = Modifier
                             .heightIn(min = 48.dp)
                             .testTag(tag)
-                            .semantics {
-                                contentDescription = "${effectKey.title}, currently open. Tap to return to tab view."
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                contentDescription = "${effectKey.title}, currently selected. Tap to return to tab view."
                             },
                         shape = RoundedCornerShape(10.dp)
                     ) {
@@ -101,12 +112,16 @@ fun StudioSingleEffectButtonsGrid(
                     }
                 } else {
                     OutlinedButton(
-                        onClick = { onSelectEffect(effectKey) },
+                        onClick = {
+                            AccessibilityHelper.announceAction(view, message = "Selected ${effectKey.title}")
+                            onSelectEffect(effectKey)
+                        },
                         modifier = Modifier
                             .heightIn(min = 48.dp)
                             .testTag(tag)
-                            .semantics {
-                                contentDescription = "Open ${effectKey.title} controls"
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                contentDescription = "Select ${effectKey.title} controls"
                             },
                         border = BorderStroke(
                             if (isHighContrast) 2.dp else 1.dp,
@@ -137,6 +152,7 @@ fun EchoEffectCard(
     modifier: Modifier = Modifier
 ) {
     val isHighContrast = LocalHighContrast.current
+    val view = LocalView.current
     var showGuide by remember { mutableStateOf(false) }
     Card(
         colors = CardDefaults.cardColors(containerColor = if (isHighContrast) Color(0xFF141414) else MaterialTheme.colorScheme.surfaceVariant),
@@ -146,15 +162,23 @@ fun EchoEffectCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { onEchoEnabledChange(!echoEnabled) },
+                    .accessibleToggleRow(view, "Echo Delay", echoEnabled) { onEchoEnabledChange(it) },
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("Echo (Delay)", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                 Switch(
                     checked = echoEnabled,
-                    onCheckedChange = onEchoEnabledChange,
-                    modifier = Modifier.testTag("switch_echo_enabled")
+                    onCheckedChange = { checked ->
+                        AccessibilityHelper.announceStateChange(view, "Echo Delay", checked)
+                        onEchoEnabledChange(checked)
+                    },
+                    modifier = Modifier
+                        .testTag("switch_echo_enabled")
+                        .semantics {
+                            stateDescription = if (echoEnabled) "On" else "Off"
+                            contentDescription = "Echo Delay switch"
+                        }
                 )
             }
             FeatureGuideButton(
@@ -214,8 +238,18 @@ fun EchoEffectCard(
                     if (onApplySingleEffect != null) {
                         Spacer(Modifier.height(2.dp))
                         Button(
-                            onClick = onApplySingleEffect,
-                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_apply_single_effect_echo")
+                            onClick = {
+                                AccessibilityHelper.announceAction(view, message = "Applying Echo Delay")
+                                onApplySingleEffect()
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("btn_apply_single_effect_echo")
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    contentDescription = "Apply Echo Delay"
+                                }
                         ) {
                             Text("Apply Echo (Delay)", fontWeight = FontWeight.Bold)
                         }
@@ -247,6 +281,7 @@ fun ReverbEffectCard(
     modifier: Modifier = Modifier
 ) {
     val isHighContrast = LocalHighContrast.current
+    val view = LocalView.current
     var showGuide by remember { mutableStateOf(false) }
     Card(
         colors = CardDefaults.cardColors(containerColor = if (isHighContrast) Color(0xFF141414) else MaterialTheme.colorScheme.surfaceVariant),
@@ -256,15 +291,23 @@ fun ReverbEffectCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { onReverbEnabledChange(!reverbEnabled) },
+                    .accessibleToggleRow(view, "Reverb Acoustic Space", reverbEnabled) { onReverbEnabledChange(it) },
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("Reverb (Acoustic Space)", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                 Switch(
                     checked = reverbEnabled,
-                    onCheckedChange = onReverbEnabledChange,
-                    modifier = Modifier.testTag("switch_reverb_enabled")
+                    onCheckedChange = { checked ->
+                        AccessibilityHelper.announceStateChange(view, "Reverb Acoustic Space", checked)
+                        onReverbEnabledChange(checked)
+                    },
+                    modifier = Modifier
+                        .testTag("switch_reverb_enabled")
+                        .semantics {
+                            stateDescription = if (reverbEnabled) "On" else "Off"
+                            contentDescription = "Reverb Acoustic Space switch"
+                        }
                 )
             }
             FeatureGuideButton(
@@ -324,8 +367,18 @@ fun ReverbEffectCard(
                     if (onApplySingleEffect != null) {
                         Spacer(Modifier.height(2.dp))
                         Button(
-                            onClick = onApplySingleEffect,
-                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_apply_single_effect_reverb")
+                            onClick = {
+                                AccessibilityHelper.announceAction(view, message = "Applying Reverb")
+                                onApplySingleEffect()
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("btn_apply_single_effect_reverb")
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    contentDescription = "Apply Reverb Acoustic Space"
+                                }
                         ) {
                             Text("Apply Reverb (Acoustic Space)", fontWeight = FontWeight.Bold)
                         }
@@ -351,6 +404,7 @@ fun CompressorEffectCard(
     modifier: Modifier = Modifier
 ) {
     val isHighContrast = LocalHighContrast.current
+    val view = LocalView.current
     var showGuide by remember { mutableStateOf(false) }
     Card(
         colors = CardDefaults.cardColors(containerColor = if (isHighContrast) Color(0xFF141414) else MaterialTheme.colorScheme.surfaceVariant),
@@ -360,7 +414,12 @@ fun CompressorEffectCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { onSettingsChanged(settings.copy(compressorEnabled = !settings.compressorEnabled)) },
+                    .accessibleToggleRow(
+                        view,
+                        "Dynamics Compressor",
+                        settings.compressorEnabled,
+                        "Studio Master peak leveling and punch"
+                    ) { onSettingsChanged(settings.copy(compressorEnabled = it)) },
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -370,8 +429,16 @@ fun CompressorEffectCard(
                 }
                 Switch(
                     checked = settings.compressorEnabled,
-                    onCheckedChange = { onSettingsChanged(settings.copy(compressorEnabled = it)) },
-                    modifier = Modifier.testTag("switch_compressor_enabled")
+                    onCheckedChange = { checked ->
+                        AccessibilityHelper.announceStateChange(view, "Dynamics Compressor", checked)
+                        onSettingsChanged(settings.copy(compressorEnabled = checked))
+                    },
+                    modifier = Modifier
+                        .testTag("switch_compressor_enabled")
+                        .semantics {
+                            stateDescription = if (settings.compressorEnabled) "On" else "Off"
+                            contentDescription = "Dynamics Compressor switch"
+                        }
                 )
             }
             FeatureGuideButton(
@@ -439,8 +506,18 @@ fun CompressorEffectCard(
                     )
                     if (onApplySingleEffect != null) {
                         Button(
-                            onClick = onApplySingleEffect,
-                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_apply_single_effect_compressor")
+                            onClick = {
+                                AccessibilityHelper.announceAction(view, message = "Applying Dynamics Compressor")
+                                onApplySingleEffect()
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("btn_apply_single_effect_compressor")
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    contentDescription = "Apply Dynamics Compressor"
+                                }
                         ) {
                             Text("Apply Dynamics Compressor", fontWeight = FontWeight.Bold)
                         }
@@ -466,6 +543,7 @@ fun PeakLimiterEffectCard(
     modifier: Modifier = Modifier
 ) {
     val isHighContrast = LocalHighContrast.current
+    val view = LocalView.current
     var showGuide by remember { mutableStateOf(false) }
     Card(
         colors = CardDefaults.cardColors(containerColor = if (isHighContrast) Color(0xFF141414) else MaterialTheme.colorScheme.surfaceVariant),
@@ -475,7 +553,12 @@ fun PeakLimiterEffectCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { onSettingsChanged(settings.copy(peakLimiterEnabled = !settings.peakLimiterEnabled)) },
+                    .accessibleToggleRow(
+                        view,
+                        "Peak Limiter",
+                        settings.peakLimiterEnabled,
+                        "Prevents digital clipping with brickwall ceiling"
+                    ) { onSettingsChanged(settings.copy(peakLimiterEnabled = it)) },
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -485,8 +568,16 @@ fun PeakLimiterEffectCard(
                 }
                 Switch(
                     checked = settings.peakLimiterEnabled,
-                    onCheckedChange = { onSettingsChanged(settings.copy(peakLimiterEnabled = it)) },
-                    modifier = Modifier.testTag("switch_limiter_enabled")
+                    onCheckedChange = { checked ->
+                        AccessibilityHelper.announceStateChange(view, "Peak Limiter", checked)
+                        onSettingsChanged(settings.copy(peakLimiterEnabled = checked))
+                    },
+                    modifier = Modifier
+                        .testTag("switch_limiter_enabled")
+                        .semantics {
+                            stateDescription = if (settings.peakLimiterEnabled) "On" else "Off"
+                            contentDescription = "Peak Limiter switch"
+                        }
                 )
             }
             FeatureGuideButton(
@@ -520,8 +611,18 @@ fun PeakLimiterEffectCard(
                     )
                     if (onApplySingleEffect != null) {
                         Button(
-                            onClick = onApplySingleEffect,
-                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_apply_single_effect_peak_limiter")
+                            onClick = {
+                                AccessibilityHelper.announceAction(view, message = "Applying Peak Limiter")
+                                onApplySingleEffect()
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("btn_apply_single_effect_peak_limiter")
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    contentDescription = "Apply Peak Limiter"
+                                }
                         ) {
                             Text("Apply Peak Limiter", fontWeight = FontWeight.Bold)
                         }
@@ -547,6 +648,7 @@ fun FlangerEffectCard(
     modifier: Modifier = Modifier
 ) {
     val isHighContrast = LocalHighContrast.current
+    val view = LocalView.current
     var showGuide by remember { mutableStateOf(false) }
     Card(
         colors = CardDefaults.cardColors(containerColor = if (isHighContrast) Color(0xFF141414) else MaterialTheme.colorScheme.surfaceVariant),
@@ -556,7 +658,12 @@ fun FlangerEffectCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { onSettingsChanged(settings.copy(flangerEnabled = !settings.flangerEnabled)) },
+                    .accessibleToggleRow(
+                        view,
+                        "Flanger",
+                        settings.flangerEnabled,
+                        "Sweeping jet comb filter effect"
+                    ) { onSettingsChanged(settings.copy(flangerEnabled = it)) },
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -566,8 +673,16 @@ fun FlangerEffectCard(
                 }
                 Switch(
                     checked = settings.flangerEnabled,
-                    onCheckedChange = { onSettingsChanged(settings.copy(flangerEnabled = it)) },
-                    modifier = Modifier.testTag("switch_flanger_enabled")
+                    onCheckedChange = { checked ->
+                        AccessibilityHelper.announceStateChange(view, "Flanger", checked)
+                        onSettingsChanged(settings.copy(flangerEnabled = checked))
+                    },
+                    modifier = Modifier
+                        .testTag("switch_flanger_enabled")
+                        .semantics {
+                            stateDescription = if (settings.flangerEnabled) "On" else "Off"
+                            contentDescription = "Flanger switch"
+                        }
                 )
             }
             FeatureGuideButton(
@@ -648,8 +763,18 @@ fun FlangerEffectCard(
                     )
                     if (onApplySingleEffect != null) {
                         Button(
-                            onClick = onApplySingleEffect,
-                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_apply_single_effect_flanger")
+                            onClick = {
+                                AccessibilityHelper.announceAction(view, message = "Applying Flanger")
+                                onApplySingleEffect()
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("btn_apply_single_effect_flanger")
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    contentDescription = "Apply Flanger"
+                                }
                         ) {
                             Text("Apply Flanger", fontWeight = FontWeight.Bold)
                         }
@@ -675,6 +800,7 @@ fun ChorusEffectCard(
     modifier: Modifier = Modifier
 ) {
     val isHighContrast = LocalHighContrast.current
+    val view = LocalView.current
     var showGuide by remember { mutableStateOf(false) }
     Card(
         colors = CardDefaults.cardColors(containerColor = if (isHighContrast) Color(0xFF141414) else MaterialTheme.colorScheme.surfaceVariant),
@@ -684,7 +810,12 @@ fun ChorusEffectCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { onSettingsChanged(settings.copy(chorusEnabled = !settings.chorusEnabled)) },
+                    .accessibleToggleRow(
+                        view,
+                        "Chorus Multi-Voice",
+                        settings.chorusEnabled,
+                        "Rich stereo vocal and acoustic doubling"
+                    ) { onSettingsChanged(settings.copy(chorusEnabled = it)) },
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -694,8 +825,16 @@ fun ChorusEffectCard(
                 }
                 Switch(
                     checked = settings.chorusEnabled,
-                    onCheckedChange = { onSettingsChanged(settings.copy(chorusEnabled = it)) },
-                    modifier = Modifier.testTag("switch_chorus_enabled")
+                    onCheckedChange = { checked ->
+                        AccessibilityHelper.announceStateChange(view, "Chorus Multi-Voice", checked)
+                        onSettingsChanged(settings.copy(chorusEnabled = checked))
+                    },
+                    modifier = Modifier
+                        .testTag("switch_chorus_enabled")
+                        .semantics {
+                            stateDescription = if (settings.chorusEnabled) "On" else "Off"
+                            contentDescription = "Chorus Multi-Voice switch"
+                        }
                 )
             }
             FeatureGuideButton(
@@ -763,8 +902,18 @@ fun ChorusEffectCard(
                     )
                     if (onApplySingleEffect != null) {
                         Button(
-                            onClick = onApplySingleEffect,
-                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_apply_single_effect_chorus")
+                            onClick = {
+                                AccessibilityHelper.announceAction(view, message = "Applying Chorus")
+                                onApplySingleEffect()
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("btn_apply_single_effect_chorus")
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    contentDescription = "Apply Chorus Multi-Voice"
+                                }
                         ) {
                             Text("Apply Chorus (Multi-Voice)", fontWeight = FontWeight.Bold)
                         }
@@ -790,6 +939,7 @@ fun DistortionEffectCard(
     modifier: Modifier = Modifier
 ) {
     val isHighContrast = LocalHighContrast.current
+    val view = LocalView.current
     var showGuide by remember { mutableStateOf(false) }
     Card(
         colors = CardDefaults.cardColors(containerColor = if (isHighContrast) Color(0xFF141414) else MaterialTheme.colorScheme.surfaceVariant),
@@ -799,7 +949,12 @@ fun DistortionEffectCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { onSettingsChanged(settings.copy(distortionEnabled = !settings.distortionEnabled)) },
+                    .accessibleToggleRow(
+                        view,
+                        "Overdrive and Distortion",
+                        settings.distortionEnabled,
+                        "Warm analog saturation and crunch"
+                    ) { onSettingsChanged(settings.copy(distortionEnabled = it)) },
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -809,8 +964,16 @@ fun DistortionEffectCard(
                 }
                 Switch(
                     checked = settings.distortionEnabled,
-                    onCheckedChange = { onSettingsChanged(settings.copy(distortionEnabled = it)) },
-                    modifier = Modifier.testTag("switch_distortion_enabled")
+                    onCheckedChange = { checked ->
+                        AccessibilityHelper.announceStateChange(view, "Overdrive and Distortion", checked)
+                        onSettingsChanged(settings.copy(distortionEnabled = checked))
+                    },
+                    modifier = Modifier
+                        .testTag("switch_distortion_enabled")
+                        .semantics {
+                            stateDescription = if (settings.distortionEnabled) "On" else "Off"
+                            contentDescription = "Overdrive and Distortion switch"
+                        }
                 )
             }
             FeatureGuideButton(
@@ -862,8 +1025,18 @@ fun DistortionEffectCard(
                     )
                     if (onApplySingleEffect != null) {
                         Button(
-                            onClick = onApplySingleEffect,
-                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_apply_single_effect_distortion")
+                            onClick = {
+                                AccessibilityHelper.announceAction(view, message = "Applying Overdrive and Distortion")
+                                onApplySingleEffect()
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("btn_apply_single_effect_distortion")
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    contentDescription = "Apply Overdrive and Distortion"
+                                }
                         ) {
                             Text("Apply Overdrive & Distortion", fontWeight = FontWeight.Bold)
                         }
@@ -889,6 +1062,7 @@ fun Eq7BandEffectCard(
     modifier: Modifier = Modifier
 ) {
     val isHighContrast = LocalHighContrast.current
+    val view = LocalView.current
     var showGuide by remember { mutableStateOf(false) }
     Card(
         colors = CardDefaults.cardColors(containerColor = if (isHighContrast) Color(0xFF141414) else MaterialTheme.colorScheme.surfaceVariant),
@@ -898,7 +1072,12 @@ fun Eq7BandEffectCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { onSettingsChanged(settings.copy(eq7BandEnabled = !settings.eq7BandEnabled)) },
+                    .accessibleToggleRow(
+                        view,
+                        "7-Band Graphic Equalizer",
+                        settings.eq7BandEnabled,
+                        "Precise frequency carving minus 12 to plus 12 decibels"
+                    ) { onSettingsChanged(settings.copy(eq7BandEnabled = it)) },
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -908,8 +1087,16 @@ fun Eq7BandEffectCard(
                 }
                 Switch(
                     checked = settings.eq7BandEnabled,
-                    onCheckedChange = { onSettingsChanged(settings.copy(eq7BandEnabled = it)) },
-                    modifier = Modifier.testTag("switch_eq7band_enabled")
+                    onCheckedChange = { checked ->
+                        AccessibilityHelper.announceStateChange(view, "7-Band Graphic Equalizer", checked)
+                        onSettingsChanged(settings.copy(eq7BandEnabled = checked))
+                    },
+                    modifier = Modifier
+                        .testTag("switch_eq7band_enabled")
+                        .semantics {
+                            stateDescription = if (settings.eq7BandEnabled) "On" else "Off"
+                            contentDescription = "7-Band Graphic Equalizer switch"
+                        }
                 )
             }
             FeatureGuideButton(
@@ -1030,8 +1217,18 @@ fun Eq7BandEffectCard(
                     )
                     if (onApplySingleEffect != null) {
                         Button(
-                            onClick = onApplySingleEffect,
-                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_apply_single_effect_eq7band")
+                            onClick = {
+                                AccessibilityHelper.announceAction(view, message = "Applying 7-Band Graphic Equalizer")
+                                onApplySingleEffect()
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("btn_apply_single_effect_eq7band")
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    contentDescription = "Apply 7-Band Graphic Equalizer"
+                                }
                         ) {
                             Text("Apply 7-Band Graphic EQ", fontWeight = FontWeight.Bold)
                         }
@@ -1056,6 +1253,7 @@ fun PitchPolarityEffectCard(
     modifier: Modifier = Modifier
 ) {
     val isHighContrast = LocalHighContrast.current
+    val view = LocalView.current
     var pitchExpanded by remember { mutableStateOf(true) }
     var showGuide by remember { mutableStateOf(false) }
 
@@ -1067,7 +1265,12 @@ fun PitchPolarityEffectCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { pitchExpanded = !pitchExpanded },
+                    .accessibleToggleRow(
+                        view,
+                        "Pitch Shifter and Polarity",
+                        pitchExpanded,
+                        "Transpose pitch semitones and phase invert"
+                    ) { pitchExpanded = it },
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -1077,8 +1280,16 @@ fun PitchPolarityEffectCard(
                 }
                 Switch(
                     checked = pitchExpanded,
-                    onCheckedChange = { pitchExpanded = it },
-                    modifier = Modifier.testTag("switch_pitch_expanded")
+                    onCheckedChange = { checked ->
+                        AccessibilityHelper.announceStateChange(view, "Pitch Shifter and Polarity", checked)
+                        pitchExpanded = checked
+                    },
+                    modifier = Modifier
+                        .testTag("switch_pitch_expanded")
+                        .semantics {
+                            stateDescription = if (pitchExpanded) "On" else "Off"
+                            contentDescription = "Pitch Shifter and Polarity switch"
+                        }
                 )
             }
             FeatureGuideButton(
@@ -1118,25 +1329,50 @@ fun PitchPolarityEffectCard(
                     )
 
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .accessibleToggleRow(
+                                view,
+                                "Invert Phase Polarity",
+                                settings.invertPhase,
+                                "Flips waveform 180 degrees"
+                            ) { onSettingsChanged(settings.copy(invertPhase = it)) },
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text("Invert Phase (Polarity)", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                             Text("Flips waveform 180 degrees", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Switch(
                             checked = settings.invertPhase,
-                            onCheckedChange = { onSettingsChanged(settings.copy(invertPhase = it)) },
-                            modifier = Modifier.testTag("switch_invert_phase")
+                            onCheckedChange = { checked ->
+                                AccessibilityHelper.announceStateChange(view, "Invert Phase Polarity", checked)
+                                onSettingsChanged(settings.copy(invertPhase = checked))
+                            },
+                            modifier = Modifier
+                                .testTag("switch_invert_phase")
+                                .semantics {
+                                    stateDescription = if (settings.invertPhase) "On" else "Off"
+                                    contentDescription = "Invert Phase Polarity switch"
+                                }
                         )
                     }
 
                     if (onApplySingleEffect != null) {
                         Button(
-                            onClick = onApplySingleEffect,
-                            modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_apply_single_effect_pitch_polarity")
+                            onClick = {
+                                AccessibilityHelper.announceAction(view, message = "Applying Pitch and Polarity")
+                                onApplySingleEffect()
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("btn_apply_single_effect_pitch_polarity")
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    contentDescription = "Apply Pitch and Polarity"
+                                }
                         ) {
                             Text("Apply Pitch & Polarity", fontWeight = FontWeight.Bold)
                         }

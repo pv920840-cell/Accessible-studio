@@ -21,16 +21,23 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.accessibility.AccessibilityHelper
 
 @Composable
 fun StudioSelectionMenuDialog(
     onCommand: (AudioStudioCommand) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val view = LocalView.current
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Selection Menu", fontWeight = FontWeight.Black) },
@@ -46,7 +53,18 @@ fun StudioSelectionMenuDialog(
                 MenuActionButton("Audition Selection (Play 1)", "menu_sel_play1") { onCommand(AudioStudioCommand.Play1Selection); onDismiss() }
             }
         },
-        confirmButton = { Button(onClick = onDismiss) { Text("Close") } }
+        confirmButton = {
+            Button(
+                onClick = {
+                    AccessibilityHelper.announceAction(view, "Closed Selection Menu")
+                    onDismiss()
+                },
+                modifier = Modifier.semantics {
+                    role = Role.Button
+                    contentDescription = "Close Selection Menu"
+                }
+            ) { Text("Close") }
+        }
     )
 }
 
@@ -55,6 +73,7 @@ fun StudioEffectMenuDialog(
     onCommand: (AudioStudioCommand) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val view = LocalView.current
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Effect Menu (100% Free DSP)", fontWeight = FontWeight.Black) },
@@ -78,7 +97,18 @@ fun StudioEffectMenuDialog(
                 }
             }
         },
-        confirmButton = { Button(onClick = onDismiss) { Text("Close") } }
+        confirmButton = {
+            Button(
+                onClick = {
+                    AccessibilityHelper.announceAction(view, "Closed Effect Menu")
+                    onDismiss()
+                },
+                modifier = Modifier.semantics {
+                    role = Role.Button
+                    contentDescription = "Close Effect Menu"
+                }
+            ) { Text("Close") }
+        }
     )
 }
 
@@ -90,6 +120,7 @@ fun StudioViewMenuDialog(
     onCommand: (AudioStudioCommand) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val view = LocalView.current
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("View Menu", fontWeight = FontWeight.Black) },
@@ -130,7 +161,18 @@ fun StudioViewMenuDialog(
                 }
             }
         },
-        confirmButton = { Button(onClick = onDismiss) { Text("Close") } }
+        confirmButton = {
+            Button(
+                onClick = {
+                    AccessibilityHelper.announceAction(view, "Closed View Menu")
+                    onDismiss()
+                },
+                modifier = Modifier.semantics {
+                    role = Role.Button
+                    contentDescription = "Close View Menu"
+                }
+            ) { Text("Close") }
+        }
     )
 }
 
@@ -154,6 +196,7 @@ fun StudioSpecifyViewDialog(
         mutableStateOf("%.2f".format(java.util.Locale.US, currentVerticalZoom))
     }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+    val view = LocalView.current
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -210,21 +253,34 @@ fun StudioSpecifyViewDialog(
                     val vz = vZoomText.trim().toFloatOrNull() ?: currentVerticalZoom
                     if (sSec == null || eSec == null || sSec < 0.0 || eSec <= sSec) {
                         errorMsg = "Enter valid start and end times (End > Start >= 0)."
+                        AccessibilityHelper.announceAction(view, errorMsg!!)
                     } else {
                         val sMs = (sSec * 1000.0).toLong().coerceIn(0L, durationMs.coerceAtLeast(100L))
                         val eMs = (eSec * 1000.0).toLong().coerceIn(sMs + 50L, durationMs.coerceAtLeast(sMs + 50L))
+                        AccessibilityHelper.announceAction(view, "Applied view range")
                         onConfirmView(sMs, eMs, vz.coerceIn(0.25f, 8.0f))
                     }
                 },
                 modifier = Modifier.height(48.dp).testTag("btn_confirm_specify_view")
+                    .semantics {
+                        role = Role.Button
+                        contentDescription = "Apply View"
+                    }
             ) {
                 Text("Apply View", fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
             OutlinedButton(
-                onClick = onDismiss,
+                onClick = {
+                    AccessibilityHelper.announceAction(view, "Cancelled Specify View Range")
+                    onDismiss()
+                },
                 modifier = Modifier.height(48.dp).testTag("btn_cancel_specify_view")
+                    .semantics {
+                        role = Role.Button
+                        contentDescription = "Cancel Specify View Range"
+                    }
             ) {
                 Text("Cancel")
             }
@@ -237,6 +293,7 @@ fun StudioControlMenuDialog(
     onCommand: (AudioStudioCommand) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val view = LocalView.current
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Control Menu", fontWeight = FontWeight.Black) },
@@ -256,7 +313,18 @@ fun StudioControlMenuDialog(
                 MenuActionButton("Record Selection (Punch-In)", "menu_ctrl_rec_sel") { onCommand(AudioStudioCommand.RecordSelection); onDismiss() }
             }
         },
-        confirmButton = { Button(onClick = onDismiss) { Text("Close") } }
+        confirmButton = {
+            Button(
+                onClick = {
+                    AccessibilityHelper.announceAction(view, "Closed Control Menu")
+                    onDismiss()
+                },
+                modifier = Modifier.semantics {
+                    role = Role.Button
+                    contentDescription = "Close Control Menu"
+                }
+            ) { Text("Close") }
+        }
     )
 }
 
@@ -266,9 +334,20 @@ private fun MenuActionButton(
     tag: String,
     onClick: () -> Unit
 ) {
+    val view = LocalView.current
     OutlinedButton(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth().height(48.dp).testTag(tag)
+        onClick = {
+            AccessibilityHelper.announceAction(view, text)
+            onClick()
+        },
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(48.dp)
+            .testTag(tag)
+            .semantics {
+                role = Role.Button
+                contentDescription = text
+            }
     ) {
         Text(text, fontWeight = FontWeight.Bold)
     }

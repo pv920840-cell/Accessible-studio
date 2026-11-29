@@ -40,16 +40,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.accessibility.AccessibilityHelper
+import com.example.accessibility.accessibleChipSemantics
 import com.example.audio.AndroidRecordingCapabilityProbe
 import com.example.audio.RecordingCapabilityProbe
 import com.example.audio.RecordingConfigValidator
@@ -144,6 +148,7 @@ private fun SettingsToggleRow(
     testTag: String,
     onCheckedChange: (Boolean) -> Unit
 ) {
+    val view = LocalView.current
     val stateText = if (checked) "On" else "Off"
     Row(
         modifier = Modifier
@@ -151,7 +156,11 @@ private fun SettingsToggleRow(
             .heightIn(min = 56.dp)
             .clickable(
                 role = Role.Switch,
-                onClick = { onCheckedChange(!checked) }
+                onClick = {
+                    val next = !checked
+                    AccessibilityHelper.announceStateChange(view, title, next)
+                    onCheckedChange(next)
+                }
             )
             .semantics(mergeDescendants = true) {
                 stateDescription = stateText
@@ -188,7 +197,10 @@ private fun SettingsToggleRow(
         Spacer(Modifier.width(8.dp))
         Switch(
             checked = checked,
-            onCheckedChange = onCheckedChange,
+            onCheckedChange = { next ->
+                AccessibilityHelper.announceStateChange(view, title, next)
+                onCheckedChange(next)
+            },
             modifier = Modifier
                 .testTag(testTag)
                 .semantics {
@@ -212,6 +224,7 @@ fun RecordingSettingsCard(
     onUpdateSettings: (StudioSettingsState) -> Unit,
     onResetRecordingDefaults: () -> Unit
 ) {
+    val view = LocalView.current
     val resolvedConfig = remember(settings, capabilityProbe) {
         RecordingConfigValidator.resolve(settings, capabilityProbe)
     }
@@ -533,12 +546,16 @@ fun RecordingSettingsCard(
 
             // 8. Reset Recording Defaults Action
             OutlinedButton(
-                onClick = onResetRecordingDefaults,
+                onClick = {
+                    AccessibilityHelper.announceAction(view, "Reset recording settings to defaults")
+                    onResetRecordingDefaults()
+                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 48.dp)
                     .testTag("btn_settings_reset_recording")
                     .semantics {
+                        role = Role.Button
                         contentDescription = "Reset Recording Defaults. Restores High quality, Auto format, Auto sample rate, Auto channel, Auto bitrate, Default audio source, Auto Gain On, and 100% input gain."
                     },
                 shape = RoundedCornerShape(12.dp),
@@ -585,9 +602,13 @@ private fun AccessibleSettingChip(
     spokenLabel: String,
     onClick: () -> Unit
 ) {
+    val view = LocalView.current
     FilterChip(
         selected = selected,
-        onClick = onClick,
+        onClick = {
+            AccessibilityHelper.announceSelection(view, spokenLabel, "selected")
+            onClick()
+        },
         label = {
             Text(
                 text = if (selected) "✓ $label" else label,
@@ -597,10 +618,7 @@ private fun AccessibleSettingChip(
         modifier = Modifier
             .heightIn(min = 48.dp)
             .testTag(testTag)
-            .semantics {
-                stateDescription = if (selected) "Selected" else "Not selected"
-                contentDescription = "$spokenLabel. ${if (selected) "Selected" else "Tap to select"}"
-            },
+            .accessibleChipSemantics(label = spokenLabel, selected = selected),
         colors = FilterChipDefaults.filterChipColors(
             selectedContainerColor = if (isHighContrast) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primaryContainer,
             selectedLabelColor = if (isHighContrast) Color.Black else MaterialTheme.colorScheme.onPrimaryContainer

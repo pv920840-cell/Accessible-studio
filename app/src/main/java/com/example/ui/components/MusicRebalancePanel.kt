@@ -42,11 +42,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.accessibility.AccessibilityHelper
 import com.example.audio.StemSeparationMode
 import com.example.ui.theme.LocalHighContrast
 import kotlin.math.roundToInt
@@ -75,6 +79,7 @@ fun MusicRebalancePanel(
     modifier: Modifier = Modifier
 ) {
     val isHighContrast = LocalHighContrast.current
+    val view = LocalView.current
     var vocalsGain by remember { mutableFloatStateOf(1.0f) }
     var bassGain by remember { mutableFloatStateOf(1.0f) }
     var percussionGain by remember { mutableFloatStateOf(1.0f) }
@@ -192,24 +197,38 @@ fun MusicRebalancePanel(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 OutlinedButton(
-                    onClick = { onPreviewRebalance(vocalsGain, bassGain, percussionGain, otherGain) },
+                    onClick = {
+                        AccessibilityHelper.announceAction(view, message = "Previewing music rebalance mix")
+                        onPreviewRebalance(vocalsGain, bassGain, percussionGain, otherGain)
+                    },
                     enabled = hasAudioLoaded && !isProcessing,
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
                         .testTag("btn_preview_music_rebalance")
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            contentDescription = "Preview Mix"
+                        }
                 ) {
                     Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
                     Text("Preview Mix")
                 }
                 Button(
-                    onClick = { onApplyRebalance(vocalsGain, bassGain, percussionGain, otherGain) },
+                    onClick = {
+                        AccessibilityHelper.announceAction(view, message = "Applying music rebalance")
+                        onApplyRebalance(vocalsGain, bassGain, percussionGain, otherGain)
+                    },
                     enabled = hasAudioLoaded && !isProcessing,
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
                         .testTag("btn_apply_music_rebalance")
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            contentDescription = "Apply Rebalance"
+                        }
                 ) {
                     Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
@@ -253,6 +272,7 @@ fun MusicRebalancePanel(
                             onClick = {
                                 onSelectStemMode(mode)
                                 dropdownExpanded = false
+                                AccessibilityHelper.announceSelection(view, "Stem separation mode", mode.dropdownLabel)
                             },
                             modifier = Modifier.testTag("dropdown_stem_option_${mode.stemCount}")
                         )
@@ -265,12 +285,19 @@ fun MusicRebalancePanel(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Button(
-                    onClick = { onSeparateStems(selectedStemMode) },
+                    onClick = {
+                        AccessibilityHelper.announceAction(view, message = "Separating ${selectedStemMode.stemCount} stems")
+                        onSeparateStems(selectedStemMode)
+                    },
                     enabled = hasAudioLoaded && !isProcessing,
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
                         .testTag("btn_separate_stems")
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            contentDescription = "Separate ${selectedStemMode.stemCount} Stems"
+                        }
                 ) {
                     Icon(Icons.Default.CallSplit, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
@@ -279,12 +306,19 @@ fun MusicRebalancePanel(
 
                 if (separatedStemNames.isNotEmpty()) {
                     OutlinedButton(
-                        onClick = { onExportStems(selectedStemMode) },
+                        onClick = {
+                            AccessibilityHelper.announceAction(view, message = "Saving separated stem files")
+                            onExportStems(selectedStemMode)
+                        },
                         enabled = !isProcessing,
                         modifier = Modifier
                             .weight(1f)
                             .height(48.dp)
                             .testTag("btn_export_separated_stems")
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                contentDescription = "Save Stem Files"
+                            }
                     ) {
                         Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
@@ -320,10 +354,17 @@ fun MusicRebalancePanel(
                                     fontWeight = FontWeight.Bold
                                 )
                                 OutlinedButton(
-                                    onClick = { onAuditionStem(stemName) },
+                                    onClick = {
+                                        AccessibilityHelper.announceAction(view, message = "Playing stem $stemName")
+                                        onAuditionStem(stemName)
+                                    },
                                     modifier = Modifier
                                         .height(48.dp)
                                         .testTag("btn_audition_stem_$idx")
+                                        .semantics(mergeDescendants = true) {
+                                            role = Role.Button
+                                            contentDescription = "Play $stemName stem"
+                                        }
                                 ) {
                                     Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(4.dp))

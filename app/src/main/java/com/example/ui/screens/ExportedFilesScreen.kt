@@ -52,8 +52,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -79,6 +82,7 @@ fun ExportedFilesScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val view = LocalView.current
     val scope = rememberCoroutineScope()
     val isHighContrast = LocalHighContrast.current
 
@@ -206,11 +210,18 @@ fun ExportedFilesScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Button(
-                            onClick = onNavigateToAudio,
+                            onClick = {
+                                AccessibilityHelper.announceAction(view, "Opening Audio Studio")
+                                onNavigateToAudio()
+                            },
                             modifier = Modifier
                                 .weight(1f)
                                 .height(48.dp)
-                                .testTag("btn_empty_go_audio"),
+                                .testTag("btn_empty_go_audio")
+                                .semantics {
+                                    role = Role.Button
+                                    contentDescription = "Go to Audio Studio"
+                                },
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = MaterialTheme.colorScheme.primary,
                                 contentColor = MaterialTheme.colorScheme.onPrimary
@@ -222,11 +233,18 @@ fun ExportedFilesScreen(
                         }
 
                         OutlinedButton(
-                            onClick = onNavigateToVideo,
+                            onClick = {
+                                AccessibilityHelper.announceAction(view, "Video Studio")
+                                onNavigateToVideo()
+                            },
                             modifier = Modifier
                                 .weight(1f)
                                 .height(48.dp)
-                                .testTag("btn_empty_go_video"),
+                                .testTag("btn_empty_go_video")
+                                .semantics {
+                                    role = Role.Button
+                                    contentDescription = "Go to Video Studio"
+                                },
                             border = BorderStroke(if (isHighContrast) 2.dp else 1.dp, MaterialTheme.colorScheme.secondary)
                         ) {
                             Icon(Icons.Default.Movie, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -285,17 +303,20 @@ fun ExportedFilesScreen(
                                         onClick = {
                                             if (isCurrentPlaying) {
                                                 playerManager.pause()
+                                                AccessibilityHelper.announceAction(view, "Paused ${item.title}")
                                             } else {
                                                 currentPlayingPath = item.filePath
                                                 playerManager.loadUri(Uri.fromFile(File(item.filePath)))
                                                 playerManager.play()
                                                 if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.CLICK)
+                                                AccessibilityHelper.announceAction(view, "Playing ${item.title}")
                                             }
                                         },
                                         modifier = Modifier
                                             .size(48.dp)
                                             .testTag("btn_play_item_${item.title}")
                                             .semantics {
+                                                role = Role.Button
                                                 contentDescription = if (isCurrentPlaying) "Pause playback of ${item.title}" else "Play preview of ${item.title}"
                                             },
                                         shape = CircleShape,
@@ -352,6 +373,7 @@ fun ExportedFilesScreen(
                                 ) {
                                     IconButton(
                                         onClick = {
+                                            AccessibilityHelper.announceAction(view, "Sharing ${item.title}")
                                             mediaRepository.shareExport(item)
                                             if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.CLICK)
                                         },
@@ -359,6 +381,7 @@ fun ExportedFilesScreen(
                                             .size(48.dp)
                                             .testTag("btn_share_${item.title}")
                                             .semantics {
+                                                role = Role.Button
                                                 contentDescription = "Share file ${item.title}"
                                             }
                                     ) {
@@ -370,11 +393,15 @@ fun ExportedFilesScreen(
                                     }
 
                                     IconButton(
-                                        onClick = { itemToDelete = item },
+                                        onClick = {
+                                            AccessibilityHelper.announceAction(view, "Confirm delete ${item.title}")
+                                            itemToDelete = item
+                                        },
                                         modifier = Modifier
                                             .size(48.dp)
                                             .testTag("btn_delete_${item.title}")
                                             .semantics {
+                                                role = Role.Button
                                                 contentDescription = "Delete file ${item.title}"
                                             }
                                     ) {
@@ -406,16 +433,29 @@ fun ExportedFilesScreen(
                             mediaRepository.deleteExport(target)
                             itemToDelete = null
                             if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.HEAVY_CLICK)
-                            AccessibilityHelper.announceForAccessibility(context, "File deleted: ${target.title}")
+                            AccessibilityHelper.announceAction(view, "File deleted: ${target.title}")
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier.semantics {
+                        role = Role.Button
+                        contentDescription = "Delete ${target.title}"
+                    }
                 ) {
                     Text("Delete")
                 }
             },
             dismissButton = {
-                OutlinedButton(onClick = { itemToDelete = null }) {
+                OutlinedButton(
+                    onClick = {
+                        AccessibilityHelper.announceAction(view, "Cancelled deleting ${target.title}")
+                        itemToDelete = null
+                    },
+                    modifier = Modifier.semantics {
+                        role = Role.Button
+                        contentDescription = "Cancel delete"
+                    }
+                ) {
                     Text("Cancel")
                 }
             }

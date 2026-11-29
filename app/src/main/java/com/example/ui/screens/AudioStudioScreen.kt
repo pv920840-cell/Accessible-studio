@@ -65,10 +65,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -78,6 +82,8 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import com.example.accessibility.AccessibilityHelper
 import com.example.accessibility.VibrationType
+import com.example.accessibility.accessibleChipSemantics
+import com.example.accessibility.accessibleToggleRow
 import com.example.audio.AdaptiveSpectralDenoiser
 import com.example.audio.AudioEditSettings
 import com.example.audio.AudioEffectsProEngine
@@ -172,6 +178,7 @@ fun AudioStudioScreen(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val view = LocalView.current
     val scope = rememberCoroutineScope()
     val isHighContrast = LocalHighContrast.current
 
@@ -1262,8 +1269,12 @@ fun AudioStudioScreen(
             AudioStudioCommand.ZoomIn -> {
                 val pos = playerManager.currentPositionMs.value
                 val resolved = WaveformViewportMath.resolveWindow(durationMs, viewWindowStartMs, viewWindowSpanMs, pos, followCursor)
-                applyTimeSpanWindow((resolved.spanMs / 2L).coerceAtLeast(50L), pos)
-                AccessibilityHelper.announceForAccessibility(context, "Zoomed in")
+                val nextSpan = (resolved.spanMs / 2L).coerceAtLeast(50L)
+                applyTimeSpanWindow(nextSpan, pos)
+                AccessibilityHelper.announceZoomIn(
+                    context,
+                    WaveformViewportMath.formatWindowLabel(nextSpan, durationMs.coerceAtLeast(100L))
+                )
             }
             AudioStudioCommand.ZoomOut -> {
                 val safeDur = durationMs.coerceAtLeast(100L)
@@ -1272,10 +1283,13 @@ fun AudioStudioScreen(
                 val nextSpan = resolved.spanMs * 2L
                 if (nextSpan >= safeDur) {
                     resetViewToAll(true)
-                    AccessibilityHelper.announceForAccessibility(context, "Zoomed out to fit all")
+                    AccessibilityHelper.announceZoomOut(context, "fit all")
                 } else {
                     applyTimeSpanWindow(nextSpan, pos)
-                    AccessibilityHelper.announceForAccessibility(context, "Zoomed out")
+                    AccessibilityHelper.announceZoomOut(
+                        context,
+                        WaveformViewportMath.formatWindowLabel(nextSpan, safeDur)
+                    )
                 }
             }
             AudioStudioCommand.Zoom10To1 -> {
@@ -1474,23 +1488,41 @@ fun AudioStudioScreen(
 
                     Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                         IconButton(
-                            onClick = { activeGuideTopic = FeatureGuideTopic.AUDIO_TRIM_CUT },
+                            onClick = {
+                                AccessibilityHelper.announceAction(view, context, "Opening Audio Trim and Cut Feature Guide")
+                                activeGuideTopic = FeatureGuideTopic.AUDIO_TRIM_CUT
+                            },
                             modifier = Modifier.size(48.dp).testTag("btn_header_audio_guide")
-                                .semantics { contentDescription = "Open Audio Trim and Cut Feature Guide" }
+                                .semantics {
+                                    role = Role.Button
+                                    contentDescription = "Open Audio Trim and Cut Feature Guide"
+                                }
                         ) {
                             Icon(Icons.AutoMirrored.Filled.HelpOutline, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         }
                         IconButton(
-                            onClick = { showOpenAudioDialog = true },
+                            onClick = {
+                                AccessibilityHelper.announceAction(view, context, "Opening audio file picker")
+                                showOpenAudioDialog = true
+                            },
                             modifier = Modifier.size(48.dp).testTag("btn_header_open_audio")
-                                .semantics { contentDescription = "Open or import audio file" }
+                                .semantics {
+                                    role = Role.Button
+                                    contentDescription = "Open or import audio file"
+                                }
                         ) {
                             Icon(Icons.Default.FolderOpen, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         }
                         IconButton(
-                            onClick = { openExportFlow(defaultExportFormat) },
+                            onClick = {
+                                AccessibilityHelper.announceAction(view, context, "Opening save and export options")
+                                openExportFlow(defaultExportFormat)
+                            },
                             modifier = Modifier.size(48.dp).testTag("btn_header_save_audio")
-                                .semantics { contentDescription = "Save or export audio" }
+                                .semantics {
+                                    role = Role.Button
+                                    contentDescription = "Save or export audio"
+                                }
                         ) {
                             Icon(Icons.Default.Save, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         }
@@ -1887,11 +1919,18 @@ fun AudioStudioScreen(
                         }
                         if (isRecording) {
                             Button(
-                                onClick = { stopMicRecording() },
+                                onClick = {
+                                    AccessibilityHelper.announceAction(view, context, "Stopping recording", VibrationType.CLICK)
+                                    stopMicRecording()
+                                },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(48.dp)
-                                    .testTag("btn_stop_record"),
+                                    .testTag("btn_stop_record")
+                                    .semantics(mergeDescendants = true) {
+                                        role = Role.Button
+                                        contentDescription = if (recordSelectionMode) "Stop punch-in recording" else "Stop voice recording"
+                                    },
                                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
                             ) {
                                 Icon(Icons.Default.Stop, contentDescription = null, modifier = Modifier.size(20.dp))
@@ -1927,8 +1966,18 @@ fun AudioStudioScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Button(
-                                    onClick = { startMicRecording(selectionMode = false) },
-                                    modifier = Modifier.weight(1f).height(48.dp).testTag("btn_record_audio"),
+                                    onClick = {
+                                        AccessibilityHelper.announceAction(view, context, "Starting microphone recording")
+                                        startMicRecording(selectionMode = false)
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("btn_record_audio")
+                                        .semantics(mergeDescendants = true) {
+                                            role = Role.Button
+                                            contentDescription = "Record audio with microphone"
+                                        },
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = MaterialTheme.colorScheme.errorContainer,
                                         contentColor = MaterialTheme.colorScheme.onErrorContainer
@@ -1940,17 +1989,39 @@ fun AudioStudioScreen(
                                 }
 
                                 OutlinedButton(
-                                    onClick = { startMicRecording(selectionMode = true) },
-                                    modifier = Modifier.weight(1f).height(48.dp).testTag("btn_record_selection")
-                                        .semantics { contentDescription = "Record Selection punch-in over trim range" }
+                                    onClick = {
+                                        AccessibilityHelper.announceAction(view, context, "Starting punch-in recording over selection")
+                                        startMicRecording(selectionMode = true)
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("btn_record_selection")
+                                        .semantics(mergeDescendants = true) {
+                                            role = Role.Button
+                                            contentDescription = "Record Selection punch-in over trim range"
+                                        }
                                 ) {
                                     Text("Punch-In", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                                 }
 
                                 IconButton(
-                                    onClick = { showMicAdvancedSettings = !showMicAdvancedSettings },
-                                    modifier = Modifier.size(48.dp).testTag("btn_toggle_mic_advanced")
-                                        .semantics { contentDescription = if (showMicAdvancedSettings) "Hide microphone settings" else "Show microphone buffer and volume settings" }
+                                    onClick = {
+                                        showMicAdvancedSettings = !showMicAdvancedSettings
+                                        AccessibilityHelper.announceStateChange(
+                                            view,
+                                            "Microphone settings",
+                                            if (showMicAdvancedSettings) "Expanded" else "Collapsed"
+                                        )
+                                    },
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .testTag("btn_toggle_mic_advanced")
+                                        .semantics {
+                                            role = Role.Button
+                                            stateDescription = if (showMicAdvancedSettings) "Expanded" else "Collapsed"
+                                            contentDescription = if (showMicAdvancedSettings) "Hide microphone settings" else "Show microphone buffer and volume settings"
+                                        }
                                 ) {
                                     Icon(Icons.Default.Tune, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                                 }
@@ -1958,7 +2029,17 @@ fun AudioStudioScreen(
                         }
 
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .accessibleToggleRow(
+                                    view = view,
+                                    label = "Auto-Gain and Anti-Crackle",
+                                    checked = micAutoGain
+                                ) { newVal ->
+                                    micAutoGain = newVal
+                                    recorderManager.autoGainEnabled = newVal
+                                    if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.CLICK)
+                                },
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -1969,12 +2050,13 @@ fun AudioStudioScreen(
                             )
                             Switch(
                                 checked = micAutoGain,
-                                onCheckedChange = {
-                                    micAutoGain = it
-                                    recorderManager.autoGainEnabled = it
-                                    if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.CLICK)
-                                },
-                                modifier = Modifier.testTag("switch_mic_auto_gain")
+                                onCheckedChange = null,
+                                modifier = Modifier
+                                    .testTag("switch_mic_auto_gain")
+                                    .semantics {
+                                        stateDescription = if (micAutoGain) "On" else "Off"
+                                        contentDescription = "Auto-Gain & Anti-Crackle"
+                                    }
                             )
                         }
 
@@ -1993,14 +2075,18 @@ fun AudioStudioScreen(
                                 ) {
                                     Text("Buffer:", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.CenterVertically))
                                     listOf(1024, 2048, 4096).forEach { size ->
+                                        val isBufSelected = micBufferSize == size
                                         FilterChip(
-                                            selected = micBufferSize == size,
+                                            selected = isBufSelected,
                                             onClick = {
                                                 micBufferSize = size
                                                 recorderManager.bufferSizeOption = size
+                                                AccessibilityHelper.announceSelection(view, "Mic buffer", "$size samples")
                                             },
                                             label = { Text(if (size == 2048) "$size (Default)" else "$size", fontSize = 11.sp) },
-                                            modifier = Modifier.testTag("chip_buffer_$size")
+                                            modifier = Modifier
+                                                .testTag("chip_buffer_$size")
+                                                .accessibleChipSemantics("Mic buffer $size samples", isBufSelected)
                                         )
                                     }
                                 }
@@ -2634,10 +2720,19 @@ fun AudioStudioScreen(
                             color = if (isHighContrast) Color.White else MaterialTheme.colorScheme.onBackground
                         )
                         IconButton(
-                            onClick = { showProSuiteDialog = false },
-                            modifier = Modifier.size(48.dp).testTag("btn_close_pro_suite_dialog")
+                            onClick = {
+                                AccessibilityHelper.announceAction(view, context, "Closed $currentTitle")
+                                showProSuiteDialog = false
+                            },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("btn_close_pro_suite_dialog")
+                                .semantics {
+                                    role = Role.Button
+                                    contentDescription = "Close $currentTitle"
+                                }
                         ) {
-                            Icon(Icons.Default.Close, contentDescription = "Close $currentTitle")
+                            Icon(Icons.Default.Close, contentDescription = null)
                         }
                     }
 
@@ -2711,8 +2806,17 @@ fun AudioStudioScreen(
                         horizontalArrangement = Arrangement.End
                     ) {
                         Button(
-                            onClick = { showProSuiteDialog = false },
-                            modifier = Modifier.height(48.dp).testTag("btn_done_pro_suite_dialog")
+                            onClick = {
+                                AccessibilityHelper.announceAction(view, context, "Closed $currentTitle")
+                                showProSuiteDialog = false
+                            },
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("btn_done_pro_suite_dialog")
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    contentDescription = "Done with $currentTitle"
+                                }
                         ) {
                             Text("Done", fontWeight = FontWeight.Bold)
                         }
@@ -2786,10 +2890,21 @@ fun AudioStudioScreen(
                             color = if (isHighContrast) Color.White else MaterialTheme.colorScheme.onBackground
                         )
                         IconButton(
-                            onClick = { if (!isStemBusy) showMusicRebalanceDialog = false },
-                            modifier = Modifier.size(48.dp).testTag("btn_close_music_rebalance")
+                            onClick = {
+                                if (!isStemBusy) {
+                                    AccessibilityHelper.announceAction(view, context, "Closed Music Rebalance")
+                                    showMusicRebalanceDialog = false
+                                }
+                            },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("btn_close_music_rebalance")
+                                .semantics {
+                                    role = Role.Button
+                                    contentDescription = "Close Music Rebalance"
+                                }
                         ) {
-                            Icon(Icons.Default.Close, contentDescription = "Close Music Rebalance")
+                            Icon(Icons.Default.Close, contentDescription = null)
                         }
                     }
 
@@ -2927,8 +3042,17 @@ fun AudioStudioScreen(
                     ) {
                         Button(
                             enabled = !isStemBusy,
-                            onClick = { showMusicRebalanceDialog = false },
-                            modifier = Modifier.height(48.dp).testTag("btn_done_music_rebalance")
+                            onClick = {
+                                AccessibilityHelper.announceAction(view, context, "Closed Music Rebalance")
+                                showMusicRebalanceDialog = false
+                            },
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("btn_done_music_rebalance")
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    contentDescription = "Done with Music Rebalance"
+                                }
                         ) {
                             Text("Done", fontWeight = FontWeight.Bold)
                         }

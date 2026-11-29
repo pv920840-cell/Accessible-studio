@@ -53,8 +53,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -62,6 +65,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.example.accessibility.AccessibilityHelper
+import com.example.accessibility.accessibleChipSemantics
+import com.example.accessibility.accessibleToggleRow
 import com.example.audio.SpectralDenoiseParams
 import com.example.ui.theme.LocalHighContrast
 import com.example.video.MusicLayerTrack
@@ -119,6 +124,7 @@ fun VideoAudioMusicPanel(
     showSectionFeatureButtons: Boolean = true
 ) {
     val context = LocalContext.current
+    val view = LocalView.current
     val isHighContrast = LocalHighContrast.current
     var focusedFeature by remember(initialFocusedFeature) { mutableStateOf(initialFocusedFeature) }
     var guideTopic by remember { mutableStateOf<FeatureGuideTopic?>(null) }
@@ -178,15 +184,29 @@ fun VideoAudioMusicPanel(
                 onClick = {
                     val hasPerm = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
                     if (hasPerm || isRecordingNarration) {
+                        AccessibilityHelper.announceAction(
+                            view,
+                            context,
+                            if (isRecordingNarration) "Stopped narration recording" else "Starting narration recording"
+                        )
                         onToggleRecordNarration()
                     } else {
+                        AccessibilityHelper.announceAction(view, context, "Requesting microphone permission")
                         micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
                     }
                 },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = if (isRecordingNarration) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
                 ),
-                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_video_record_narration")
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("btn_video_record_narration")
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        stateDescription = if (isRecordingNarration) "Recording" else "Idle"
+                        contentDescription = if (isRecordingNarration) "Stop narration recording" else "Record narration at playhead"
+                    }
             ) {
                 Icon(if (isRecordingNarration) Icons.Default.Stop else Icons.Default.Mic, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
@@ -220,8 +240,19 @@ fun VideoAudioMusicPanel(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("${seg.label} • starts ${AccessibilityHelper.formatTimeVisual(seg.startMs)} (${seg.durationMs / 1000}s)", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                    IconButton(onClick = { onDeleteNarration(seg.id) }, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.Default.Delete, contentDescription = "Delete ${seg.label}")
+                    IconButton(
+                        onClick = {
+                            AccessibilityHelper.announceAction(view, context, "Deleted ${seg.label}")
+                            onDeleteNarration(seg.id)
+                        },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .semantics {
+                                role = Role.Button
+                                contentDescription = "Delete ${seg.label}"
+                            }
+                    ) {
+                        Icon(Icons.Default.Delete, contentDescription = null)
                     }
                 }
             }
@@ -238,8 +269,18 @@ fun VideoAudioMusicPanel(
             featureGuideTag = "btn_feature_guide_multi_music"
         ) {
             OutlinedButton(
-                onClick = { musicPicker.launch("audio/*") },
-                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_add_multi_music")
+                onClick = {
+                    AccessibilityHelper.announceAction(view, context, "Selecting background music track")
+                    musicPicker.launch("audio/*")
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("btn_add_multi_music")
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        contentDescription = "Add background music track, ${musicTracks.size} added"
+                    }
             ) {
                 Icon(Icons.Default.LibraryMusic, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
@@ -247,7 +288,14 @@ fun VideoAudioMusicPanel(
             }
 
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .accessibleToggleRow(
+                        view = view,
+                        label = "Smart Ducking",
+                        checked = smartDucking,
+                        summary = "Auto-lowers music volume when voice or narration plays"
+                    ) { onToggleSmartDucking(it) },
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -257,16 +305,20 @@ fun VideoAudioMusicPanel(
                 }
                 Switch(
                     checked = smartDucking,
-                    onCheckedChange = onToggleSmartDucking,
-                    modifier = Modifier.testTag("switch_smart_ducking").semantics {
-                        contentDescription = "Smart Ducking"
-                        stateDescription = if (smartDucking) "On" else "Off"
-                    }
+                    onCheckedChange = null,
+                    modifier = Modifier.testTag("switch_smart_ducking")
                 )
             }
 
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .accessibleToggleRow(
+                        view = view,
+                        label = "Repeat and loop music",
+                        checked = defaultLoopNewTracks,
+                        summary = "Continuously repeats shorter music across the full video length"
+                    ) { onToggleDefaultLoopNewTracks(it) },
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -283,11 +335,8 @@ fun VideoAudioMusicPanel(
                 }
                 Switch(
                     checked = defaultLoopNewTracks,
-                    onCheckedChange = onToggleDefaultLoopNewTracks,
-                    modifier = Modifier.testTag("switch_multi_music_repeat_all").semantics {
-                        contentDescription = "Repeat and loop music for full video"
-                        stateDescription = if (defaultLoopNewTracks) "On" else "Off"
-                    }
+                    onCheckedChange = null,
+                    modifier = Modifier.testTag("switch_multi_music_repeat_all")
                 )
             }
 
@@ -342,12 +391,19 @@ fun VideoAudioMusicPanel(
                                 )
                             }
                             IconButton(
-                                onClick = { onRemoveMusicTrack(track.id) },
+                                onClick = {
+                                    AccessibilityHelper.announceAction(view, context, "Removed ${track.title}")
+                                    onRemoveMusicTrack(track.id)
+                                },
                                 modifier = Modifier
                                     .size(48.dp)
                                     .testTag("btn_remove_music_${track.id}")
+                                    .semantics {
+                                        role = Role.Button
+                                        contentDescription = "Remove ${track.title}"
+                                    }
                             ) {
-                                Icon(Icons.Default.Delete, contentDescription = "Remove ${track.title}")
+                                Icon(Icons.Default.Delete, contentDescription = null)
                             }
                         }
 
@@ -357,11 +413,20 @@ fun VideoAudioMusicPanel(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             OutlinedButton(
-                                onClick = { onTogglePreviewMusicTrack(track) },
+                                onClick = {
+                                    AccessibilityHelper.announceAction(
+                                        view,
+                                        context,
+                                        if (isPreviewing) "Stopped preview of ${track.title}" else "Playing preview of ${track.title}"
+                                    )
+                                    onTogglePreviewMusicTrack(track)
+                                },
                                 modifier = Modifier
                                     .heightIn(min = 48.dp)
                                     .testTag("btn_preview_music_${track.id}")
-                                    .semantics {
+                                    .semantics(mergeDescendants = true) {
+                                        role = Role.Button
+                                        stateDescription = if (isPreviewing) "Playing" else "Stopped"
                                         contentDescription = if (isPreviewing) "Stop preview of ${track.title}" else "Play preview of ${track.title}"
                                     }
                             ) {
@@ -376,18 +441,18 @@ fun VideoAudioMusicPanel(
 
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.accessibleToggleRow(
+                                    view = view,
+                                    label = "Repeat loop for ${track.title}",
+                                    checked = track.loop
+                                ) { onToggleMusicLoop(track.id, it) }
                             ) {
                                 Text("Repeat Loop", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                                 Switch(
                                     checked = track.loop,
-                                    onCheckedChange = { onToggleMusicLoop(track.id, it) },
-                                    modifier = Modifier
-                                        .testTag("switch_music_loop_${track.id}")
-                                        .semantics {
-                                            contentDescription = "Repeat loop for ${track.title}"
-                                            stateDescription = if (track.loop) "On" else "Off"
-                                        }
+                                    onCheckedChange = null,
+                                    modifier = Modifier.testTag("switch_music_loop_${track.id}")
                                 )
                             }
                         }
@@ -419,10 +484,15 @@ fun VideoAudioMusicPanel(
         ) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 SoundEffectPreset.values().filter { it != SoundEffectPreset.CUSTOM_FILE }.forEach { preset ->
+                    val selected = selectedPreset == preset
                     FilterChip(
-                        selected = selectedPreset == preset,
-                        onClick = { selectedPreset = preset },
-                        label = { Text(preset.displayName) }
+                        selected = selected,
+                        onClick = {
+                            selectedPreset = preset
+                            AccessibilityHelper.announceSelection(view, "Sound effect", preset.displayName)
+                        },
+                        label = { Text(preset.displayName) },
+                        modifier = Modifier.accessibleChipSemantics("Sound effect ${preset.displayName}", selected)
                     )
                 }
             }
@@ -439,18 +509,30 @@ fun VideoAudioMusicPanel(
             )
 
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .accessibleToggleRow(view, "Freeze Frame at Timestamp", sfxFreezeFrame) { sfxFreezeFrame = it },
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("Freeze Frame at Timestamp", fontWeight = FontWeight.Bold)
-                Switch(checked = sfxFreezeFrame, onCheckedChange = { sfxFreezeFrame = it }, modifier = Modifier.testTag("switch_sfx_freeze_frame"))
+                Switch(checked = sfxFreezeFrame, onCheckedChange = null, modifier = Modifier.testTag("switch_sfx_freeze_frame"))
             }
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
-                    onClick = { onAddSoundEffect(selectedPreset, null, sfxDurationMs, sfxFreezeFrame) },
-                    modifier = Modifier.weight(1f).height(48.dp).testTag("btn_insert_sfx_preset")
+                    onClick = {
+                        AccessibilityHelper.announceAction(view, context, "Inserted ${selectedPreset.displayName} sound effect")
+                        onAddSoundEffect(selectedPreset, null, sfxDurationMs, sfxFreezeFrame)
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("btn_insert_sfx_preset")
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            contentDescription = "Insert ${selectedPreset.displayName} sound effect at playhead"
+                        }
                 ) {
                     Icon(Icons.Default.MusicNote, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
@@ -463,8 +545,17 @@ fun VideoAudioMusicPanel(
                     )
                 }
                 OutlinedButton(
-                    onClick = { customSfxPicker.launch("audio/*") },
-                    modifier = Modifier.height(48.dp).testTag("btn_pick_custom_sfx")
+                    onClick = {
+                        AccessibilityHelper.announceAction(view, context, "Importing custom sound effect file")
+                        customSfxPicker.launch("audio/*")
+                    },
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("btn_pick_custom_sfx")
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            contentDescription = "Import custom sound effect audio"
+                        }
                 ) {
                     Text("Import SFX", fontWeight = FontWeight.Bold)
                 }
@@ -477,8 +568,19 @@ fun VideoAudioMusicPanel(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("${sfx.name} @ ${AccessibilityHelper.formatTimeVisual(sfx.timestampMs)} (${sfx.durationMs}ms${if (sfx.freezeFrameAtTimestamp) ", Freeze" else ""})", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                    IconButton(onClick = { onRemoveSoundEffect(sfx.id) }, modifier = Modifier.size(48.dp)) {
-                        Icon(Icons.Default.Delete, contentDescription = "Remove ${sfx.name}")
+                    IconButton(
+                        onClick = {
+                            AccessibilityHelper.announceAction(view, context, "Removed ${sfx.name}")
+                            onRemoveSoundEffect(sfx.id)
+                        },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .semantics {
+                                role = Role.Button
+                                contentDescription = "Remove ${sfx.name}"
+                            }
+                    ) {
+                        Icon(Icons.Default.Delete, contentDescription = null)
                     }
                 }
             }
@@ -497,18 +599,33 @@ fun VideoAudioMusicPanel(
         ) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 VideoAudioOption.values().forEach { opt ->
+                    val selected = audioOption == opt
                     FilterChip(
-                        selected = audioOption == opt,
-                        onClick = { onSelectAudioOption(opt) },
-                        label = { Text(opt.label) }
+                        selected = selected,
+                        onClick = {
+                            onSelectAudioOption(opt)
+                            AccessibilityHelper.announceSelection(view, "Video audio option", opt.label)
+                        },
+                        label = { Text(opt.label) },
+                        modifier = Modifier.accessibleChipSemantics(opt.label, selected)
                     )
                 }
             }
 
             if (audioOption == VideoAudioOption.REPLACE_WITH_STUDIO_AUDIO) {
                 OutlinedButton(
-                    onClick = { replaceAudioPicker.launch("audio/*") },
-                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_replace_video_audio")
+                    onClick = {
+                        AccessibilityHelper.announceAction(view, context, "Picking replacement audio file")
+                        replaceAudioPicker.launch("audio/*")
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("btn_replace_video_audio")
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            contentDescription = if (replacedAudioUri != null) "Change replacement audio file" else "Pick replacement audio file"
+                        }
                 ) {
                     Icon(Icons.Default.AudioFile, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
@@ -559,17 +676,32 @@ fun VideoAudioMusicPanel(
         ) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("MP3", "AAC", "M4A", "WAV", "FLAC").forEach { fmt ->
+                    val selected = extractAudioFormat == fmt
                     FilterChip(
-                        selected = extractAudioFormat == fmt,
-                        onClick = { extractAudioFormat = fmt },
-                        label = { Text(fmt) }
+                        selected = selected,
+                        onClick = {
+                            extractAudioFormat = fmt
+                            AccessibilityHelper.announceSelection(view, "Audio format", fmt)
+                        },
+                        label = { Text(fmt) },
+                        modifier = Modifier.accessibleChipSemantics("Audio format $fmt", selected)
                     )
                 }
             }
             Button(
-                onClick = { onExtractVideoToAudio(extractAudioFormat) },
+                onClick = {
+                    AccessibilityHelper.announceAction(view, context, "Extracting audio as $extractAudioFormat")
+                    onExtractVideoToAudio(extractAudioFormat)
+                },
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary),
-                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_video_to_audio")
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("btn_video_to_audio")
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        contentDescription = "Extract audio as $extractAudioFormat"
+                    }
             ) {
                 Icon(Icons.Default.GraphicEq, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))

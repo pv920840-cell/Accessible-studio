@@ -55,14 +55,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.accessibility.AccessibilityHelper
+import com.example.accessibility.accessibleToggleRow
 import com.example.audio.AndroidRecordingCapabilityProbe
 import com.example.audio.RecordingCapabilityProbe
 import com.example.data.StudioPreferences
@@ -92,10 +98,10 @@ fun AccessibleExportDialog(
     initialCompressorQuality: CompressorQuality = CompressorQuality.HIGH,
     onConfirmVideoExport: ((fileName: String, format: VideoFormatOption, resolution: VideoResolutionPreset, quality: CompressorQuality) -> Unit)? = null,
     initialAudioExportOptions: com.example.audio.AudioExportOptions = com.example.audio.AudioExportOptions(),
-    onConfirmAudioExportExtended: ((fileName: String, format: String, options: com.example.audio.AudioExportOptions) -> Unit)? = null,
-    onSaveAsRingtone: ((File) -> Unit)? = null
+    onConfirmAudioExportExtended: ((fileName: String, format: String, options: com.example.audio.AudioExportOptions) -> Unit)? = null
 ) {
     val isHighContrast = LocalHighContrast.current
+    val view = LocalView.current
     var fileName by remember(defaultFileName) { mutableStateOf(defaultFileName) }
     var selectedFormat by remember(initialFormat) { mutableStateOf(if (isVideo) initialVideoFormat.name else initialFormat) }
     var selectedVideoFormat by remember(initialVideoFormat) { mutableStateOf(initialVideoFormat) }
@@ -174,11 +180,18 @@ fun AccessibleExportDialog(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Button(
-                            onClick = { onPlayExported(exportedFile) },
+                            onClick = {
+                                AccessibilityHelper.announceAction(view, "Playing exported file ${exportedFile.name}")
+                                onPlayExported(exportedFile)
+                            },
                             modifier = Modifier
                                 .weight(1f)
                                 .height(48.dp)
-                                .testTag("btn_play_exported_result"),
+                                .testTag("btn_play_exported_result")
+                                .semantics {
+                                    role = Role.Button
+                                    contentDescription = "Play exported file ${exportedFile.name}"
+                                },
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = if (isHighContrast) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary,
                                 contentColor = if (isHighContrast) Color.Black else MaterialTheme.colorScheme.onPrimary
@@ -190,31 +203,23 @@ fun AccessibleExportDialog(
                         }
 
                         OutlinedButton(
-                            onClick = { onShareExported(exportedFile) },
+                            onClick = {
+                                AccessibilityHelper.announceAction(view, "Sharing exported file ${exportedFile.name}")
+                                onShareExported(exportedFile)
+                            },
                             modifier = Modifier
                                 .weight(1f)
                                 .height(48.dp)
-                                .testTag("btn_share_exported_result"),
+                                .testTag("btn_share_exported_result")
+                                .semantics {
+                                    role = Role.Button
+                                    contentDescription = "Share exported file ${exportedFile.name}"
+                                },
                             border = BorderStroke(if (isHighContrast) 2.dp else 1.dp, MaterialTheme.colorScheme.secondary)
                         ) {
                             Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(20.dp))
                             Spacer(Modifier.width(6.dp))
                             Text("Share")
-                        }
-                    }
-
-                    if (!isVideo && onSaveAsRingtone != null) {
-                        OutlinedButton(
-                            onClick = { onSaveAsRingtone(exportedFile) },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("btn_save_exported_ringtone")
-                                .semantics {
-                                    contentDescription = "Save audio to Ringtones folder"
-                                }
-                        ) {
-                            Text("Save to Ringtones Folder", fontWeight = FontWeight.Bold)
                         }
                     }
                 } else if (isExporting) {
@@ -275,12 +280,17 @@ fun AccessibleExportDialog(
                                     rowFormats.forEach { (fmt, spokenName) ->
                                         val isSelected = selectedFormat.equals(fmt, ignoreCase = true)
                                         OutlinedButton(
-                                            onClick = { selectedFormat = fmt },
+                                            onClick = {
+                                                selectedFormat = fmt
+                                                AccessibilityHelper.announceSelection(view, "Audio format", spokenName)
+                                            },
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .height(48.dp)
                                                 .testTag("btn_format_${fmt.lowercase()}")
                                                 .semantics {
+                                                    role = Role.Button
+                                                    stateDescription = if (isSelected) "Selected" else "Not selected"
                                                     contentDescription = "Format $spokenName. ${if (isSelected) "Selected" else "Not selected"}"
                                                 },
                                             colors = ButtonDefaults.outlinedButtonColors(
@@ -316,12 +326,17 @@ fun AccessibleExportDialog(
                                     listOf(22050, 44100, 48000).forEach { sr ->
                                         val isSelected = selectedSampleRate == sr
                                         OutlinedButton(
-                                            onClick = { selectedSampleRate = sr },
+                                            onClick = {
+                                                selectedSampleRate = sr
+                                                AccessibilityHelper.announceSelection(view, "Sample rate", "$sr Hertz")
+                                            },
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .height(48.dp)
                                                 .testTag("btn_export_sr_$sr")
                                                 .semantics {
+                                                    role = Role.Button
+                                                    stateDescription = if (isSelected) "Selected" else "Not selected"
                                                     contentDescription = "Sample rate $sr Hertz. ${if (isSelected) "Selected" else "Not selected"}"
                                                 },
                                             colors = ButtonDefaults.outlinedButtonColors(
@@ -343,12 +358,17 @@ fun AccessibleExportDialog(
                                     listOf(16 to "16-bit", 24 to "24-bit").forEach { (bits, label) ->
                                         val isSelected = selectedBitDepth == bits
                                         OutlinedButton(
-                                            onClick = { selectedBitDepth = bits },
+                                            onClick = {
+                                                selectedBitDepth = bits
+                                                AccessibilityHelper.announceSelection(view, "Bit depth", label)
+                                            },
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .height(48.dp)
                                                 .testTag("btn_export_bits_$bits")
                                                 .semantics {
+                                                    role = Role.Button
+                                                    stateDescription = if (isSelected) "Selected" else "Not selected"
                                                     contentDescription = "Bit depth $label. ${if (isSelected) "Selected" else "Not selected"}"
                                                 },
                                             colors = ButtonDefaults.outlinedButtonColors(
@@ -359,12 +379,22 @@ fun AccessibleExportDialog(
                                         }
                                     }
                                     OutlinedButton(
-                                        onClick = { selectedStereo = !selectedStereo },
+                                        onClick = {
+                                            val nextStereo = !selectedStereo
+                                            selectedStereo = nextStereo
+                                            AccessibilityHelper.announceSelection(
+                                                view,
+                                                "Output channels",
+                                                if (nextStereo) "Stereo" else "Mono"
+                                            )
+                                        },
                                         modifier = Modifier
                                             .weight(1f)
                                             .height(48.dp)
                                             .testTag("btn_export_channels")
                                             .semantics {
+                                                role = Role.Button
+                                                stateDescription = if (selectedStereo) "Stereo" else "Mono"
                                                 contentDescription = "Output channels: ${if (selectedStereo) "Stereo" else "Mono"}. Tap to toggle."
                                             },
                                         colors = ButtonDefaults.outlinedButtonColors(
@@ -375,11 +405,19 @@ fun AccessibleExportDialog(
                                     }
                                 }
                                 OutlinedButton(
-                                    onClick = { showAudioMetadata = !showAudioMetadata },
+                                    onClick = {
+                                        val nextShow = !showAudioMetadata
+                                        showAudioMetadata = nextShow
+                                        AccessibilityHelper.announceStateChange(view, "Metadata tags", nextShow)
+                                    },
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(48.dp)
                                         .testTag("btn_export_toggle_tags")
+                                        .semantics {
+                                            role = Role.Button
+                                            contentDescription = if (showAudioMetadata) "Hide ID3 and RIFF Tags" else "Edit Title, Artist and Album Tags"
+                                        }
                                 ) {
                                     Text(if (showAudioMetadata) "Hide ID3 / RIFF Tags" else "Edit Title, Artist & Album Tags")
                                 }
@@ -433,12 +471,15 @@ fun AccessibleExportDialog(
                                             onClick = {
                                                 selectedVideoFormat = fmt
                                                 selectedFormat = fmt.name
+                                                AccessibilityHelper.announceSelection(view, "Video format", fmt.label)
                                             },
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .height(48.dp)
                                                 .testTag("btn_video_format_${fmt.extension}")
                                                 .semantics {
+                                                    role = Role.Button
+                                                    stateDescription = if (isSelected) "Selected" else "Not selected"
                                                     contentDescription = "Video format ${fmt.label}. ${if (isSelected) "Selected" else "Not selected"}"
                                                 },
                                             colors = ButtonDefaults.outlinedButtonColors(
@@ -495,12 +536,15 @@ fun AccessibleExportDialog(
                                             onClick = {
                                                 selectedVideoResolution = resPreset
                                                 selectedCompressorQuality = compQuality
+                                                AccessibilityHelper.announceSelection(view, "Video quality", qLabel)
                                             },
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .height(48.dp)
                                                 .testTag("btn_video_quality_$qTag")
                                                 .semantics {
+                                                    role = Role.Button
+                                                    stateDescription = if (isSelected) "Selected" else "Not selected"
                                                     contentDescription = "Video quality $qLabel. ${if (isSelected) "Selected" else "Not selected"}"
                                                 },
                                             colors = ButtonDefaults.outlinedButtonColors(
@@ -543,8 +587,17 @@ fun AccessibleExportDialog(
         confirmButton = {
             if (exportedFile != null) {
                 Button(
-                    onClick = onDismiss,
-                    modifier = Modifier.testTag("btn_export_done")
+                    onClick = {
+                        AccessibilityHelper.announceAction(view, "Closed export dialog")
+                        onDismiss()
+                    },
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("btn_export_done")
+                        .semantics {
+                            role = Role.Button
+                            contentDescription = "Close export summary"
+                        }
                 ) {
                     Text("Close")
                 }
@@ -552,6 +605,11 @@ fun AccessibleExportDialog(
                 Button(
                     onClick = {
                         val base = fileName.trim().ifEmpty { defaultFileName }
+                        AccessibilityHelper.announceAction(
+                            view,
+                            if (isVideo) "Starting export of ${selectedVideoFormat.extension.uppercase()} video file $base"
+                            else "Starting export of $selectedFormat audio file $base"
+                        )
                         if (isVideo && onConfirmVideoExport != null) {
                             onConfirmVideoExport(
                                 base,
@@ -578,7 +636,15 @@ fun AccessibleExportDialog(
                     },
                     modifier = Modifier
                         .height(48.dp)
-                        .testTag("btn_confirm_export"),
+                        .testTag("btn_confirm_export")
+                        .semantics {
+                            role = Role.Button
+                            contentDescription = if (isVideo) {
+                                "Save ${selectedVideoFormat.extension.uppercase()} File"
+                            } else {
+                                "Save $selectedFormat File"
+                            }
+                        },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (isHighContrast) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary,
                         contentColor = if (isHighContrast) Color.Black else MaterialTheme.colorScheme.onPrimary
@@ -596,8 +662,17 @@ fun AccessibleExportDialog(
         dismissButton = {
             if (!isExporting && exportedFile == null) {
                 OutlinedButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.testTag("btn_cancel_export")
+                    onClick = {
+                        AccessibilityHelper.announceAction(view, "Cancelled export")
+                        onDismiss()
+                    },
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("btn_cancel_export")
+                        .semantics {
+                            role = Role.Button
+                            contentDescription = "Cancel export"
+                        }
                 ) {
                     Text("Cancel")
                 }
@@ -633,6 +708,7 @@ fun AccessibilitySettingsSheet(
     onDismiss: () -> Unit
 ) {
     val sheetContext = LocalContext.current
+    val view = LocalView.current
     val initialState = remember(
         currentSettings,
         isHighContrast,
@@ -711,10 +787,19 @@ fun AccessibilitySettingsSheet(
                     modifier = Modifier.weight(1f)
                 )
                 IconButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.size(48.dp).testTag("btn_close_settings_sheet")
+                    onClick = {
+                        AccessibilityHelper.announceAction(view, "Closed Settings")
+                        onDismiss()
+                    },
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("btn_close_settings_sheet")
+                        .semantics {
+                            role = Role.Button
+                            contentDescription = "Close Settings"
+                        }
                 ) {
-                    Icon(Icons.Default.Close, contentDescription = "Close Settings")
+                    Icon(Icons.Default.Close, contentDescription = null)
                 }
             }
 
@@ -772,12 +857,17 @@ fun AccessibilitySettingsSheet(
                             rowFormats.forEach { fmt ->
                                 val isSelected = draftExportFormat == fmt
                                 OutlinedButton(
-                                    onClick = { draftExportFormat = fmt },
+                                    onClick = {
+                                        draftExportFormat = fmt
+                                        AccessibilityHelper.announceSelection(view, "Default export format", fmt)
+                                    },
                                     modifier = Modifier
                                         .weight(1f)
                                         .height(48.dp)
                                         .testTag("btn_settings_format_${fmt.lowercase()}")
                                         .semantics {
+                                            role = Role.Button
+                                            stateDescription = if (isSelected) "Selected" else "Not selected"
                                             contentDescription = "Export Selection Format $fmt. ${if (isSelected) "Selected" else "Tap to select"}"
                                         },
                                     colors = ButtonDefaults.outlinedButtonColors(
@@ -814,6 +904,14 @@ fun AccessibilitySettingsSheet(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .accessibleToggleRow(
+                            label = "High Contrast Mode",
+                            checked = draftHighContrast,
+                            onToggle = { enabled ->
+                                draftHighContrast = enabled
+                                AccessibilityHelper.announceStateChange(view, "High Contrast Mode", enabled)
+                            }
+                        )
                         .padding(16.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
@@ -845,8 +943,16 @@ fun AccessibilitySettingsSheet(
                     }
                     Switch(
                         checked = draftHighContrast,
-                        onCheckedChange = { draftHighContrast = it },
-                        modifier = Modifier.testTag("switch_high_contrast"),
+                        onCheckedChange = { enabled ->
+                            draftHighContrast = enabled
+                            AccessibilityHelper.announceStateChange(view, "High Contrast Mode", enabled)
+                        },
+                        modifier = Modifier
+                            .testTag("switch_high_contrast")
+                            .semantics {
+                                stateDescription = if (draftHighContrast) "On" else "Off"
+                                contentDescription = "High Contrast Mode switch"
+                            },
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = Color.Black,
                             checkedTrackColor = MaterialTheme.colorScheme.secondary
@@ -869,6 +975,14 @@ fun AccessibilitySettingsSheet(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .accessibleToggleRow(
+                            label = "Tactile Haptic Feedback",
+                            checked = draftHapticsEnabled,
+                            onToggle = { enabled ->
+                                draftHapticsEnabled = enabled
+                                AccessibilityHelper.announceStateChange(view, "Tactile Haptic Feedback", enabled)
+                            }
+                        )
                         .padding(16.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
@@ -900,8 +1014,16 @@ fun AccessibilitySettingsSheet(
                     }
                     Switch(
                         checked = draftHapticsEnabled,
-                        onCheckedChange = { draftHapticsEnabled = it },
-                        modifier = Modifier.testTag("switch_haptics"),
+                        onCheckedChange = { enabled ->
+                            draftHapticsEnabled = enabled
+                            AccessibilityHelper.announceStateChange(view, "Tactile Haptic Feedback", enabled)
+                        },
+                        modifier = Modifier
+                            .testTag("switch_haptics")
+                            .semantics {
+                                stateDescription = if (draftHapticsEnabled) "On" else "Off"
+                                contentDescription = "Tactile Haptic Feedback switch"
+                            },
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = Color.Black,
                             checkedTrackColor = MaterialTheme.colorScheme.secondary
@@ -991,6 +1113,7 @@ fun AccessibilitySettingsSheet(
             Button(
                 onClick = {
                     val finalSettings = currentMergedSettings()
+                    AccessibilityHelper.announceAction(view, "Saved all settings with export format $draftExportFormat")
                     onSaveFullSettings?.invoke(finalSettings)
                     onSaveSettings(draftHighContrast, draftHapticsEnabled, draftExportFormat)
                 },
@@ -999,6 +1122,7 @@ fun AccessibilitySettingsSheet(
                     .height(52.dp)
                     .testTag("btn_save_settings")
                     .semantics {
+                        role = Role.Button
                         contentDescription = "Save all settings. Export format $draftExportFormat, High contrast ${if (draftHighContrast) "On" else "Off"}, Haptics ${if (draftHapticsEnabled) "On" else "Off"}, Visual mode ${if (draftStudioSettings.visualModeEnabled) "On" else "Off"}"
                     },
                 colors = ButtonDefaults.buttonColors(
@@ -1108,7 +1232,17 @@ fun AccessibilitySettingsSheet(
                             verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .accessibleToggleRow(
+                                        label = "Automatic Check for Updates",
+                                        checked = draftAutoCheckUpdates,
+                                        onToggle = { enabled ->
+                                            draftAutoCheckUpdates = enabled
+                                            AccessibilityHelper.announceStateChange(view, "Automatic Check for Updates", enabled)
+                                            onToggleAutoCheckUpdates?.invoke(enabled)
+                                        }
+                                    ),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -1142,11 +1276,13 @@ fun AccessibilitySettingsSheet(
                                     checked = draftAutoCheckUpdates,
                                     onCheckedChange = { enabled ->
                                         draftAutoCheckUpdates = enabled
+                                        AccessibilityHelper.announceStateChange(view, "Automatic Check for Updates", enabled)
                                         onToggleAutoCheckUpdates?.invoke(enabled)
                                     },
                                     modifier = Modifier
                                         .testTag("switch_auto_check_updates")
                                         .semantics {
+                                            stateDescription = if (draftAutoCheckUpdates) "On" else "Off"
                                             contentDescription = "Automatic Check for Updates. Currently ${if (draftAutoCheckUpdates) "enabled" else "disabled"}. Double tap to toggle."
                                         },
                                     colors = SwitchDefaults.colors(
@@ -1158,13 +1294,17 @@ fun AccessibilitySettingsSheet(
 
                             val isChecking = updateCheckState is UpdateCheckState.Checking
                             Button(
-                                onClick = { onCheckForUpdates?.invoke() },
+                                onClick = {
+                                    AccessibilityHelper.announceAction(view, "Checking for updates")
+                                    onCheckForUpdates?.invoke()
+                                },
                                 enabled = !isChecking && onCheckForUpdates != null,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(48.dp)
                                     .testTag("btn_about_check_updates")
                                     .semantics {
+                                        role = Role.Button
                                         contentDescription = if (isChecking) {
                                             "Checking for updates, please wait."
                                         } else {
@@ -1251,12 +1391,16 @@ fun AccessibilitySettingsSheet(
 
                                 if (updateCheckState is UpdateCheckState.UpdateAvailable) {
                                     Button(
-                                        onClick = { onDownloadUpdate?.invoke(updateCheckState.downloadUrl) },
+                                        onClick = {
+                                            AccessibilityHelper.announceAction(view, "Downloading Accessible Studio version ${updateCheckState.latestVersion}")
+                                            onDownloadUpdate?.invoke(updateCheckState.downloadUrl)
+                                        },
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .height(48.dp)
                                             .testTag("btn_about_download_update")
                                             .semantics {
+                                                role = Role.Button
                                                 contentDescription = "Download Accessible Studio version ${updateCheckState.latestVersion} APK update."
                                             },
                                         shape = RoundedCornerShape(10.dp)
@@ -1270,6 +1414,7 @@ fun AccessibilitySettingsSheet(
 
                             OutlinedButton(
                                 onClick = {
+                                    AccessibilityHelper.announceAction(view, "Sharing APK link and Accessible Studio details")
                                     if (onShareApkLink != null) {
                                         onShareApkLink()
                                     } else {
@@ -1284,6 +1429,7 @@ fun AccessibilitySettingsSheet(
                                     .height(48.dp)
                                     .testTag("btn_about_share_apk_link")
                                     .semantics {
+                                        role = Role.Button
                                         contentDescription = "Share APK Direct Link along with a detailed article about what Accessible Studio does and its special features"
                                     },
                                 shape = RoundedCornerShape(12.dp)
@@ -1309,6 +1455,7 @@ fun AccessibilitySettingsSheet(
                                     OutlinedButton(
                                         onClick = {
                                             draftUpdateProvider = StudioPreferences.UPDATE_PROVIDER_AUTO
+                                            AccessibilityHelper.announceSelection(view, "Update source", "App Server")
                                             onSaveGitHubSource(
                                                 StudioPreferences.UPDATE_PROVIDER_AUTO,
                                                 draftGithubOwner,
@@ -1320,6 +1467,8 @@ fun AccessibilitySettingsSheet(
                                             .height(48.dp)
                                             .testTag("btn_update_source_server")
                                             .semantics {
+                                                role = Role.Button
+                                                stateDescription = if (isServerSelected) "Selected" else "Not selected"
                                                 contentDescription = "Default App Server update source. ${if (isServerSelected) "Selected" else "Tap to select"}"
                                             },
                                         colors = ButtonDefaults.outlinedButtonColors(
@@ -1340,6 +1489,7 @@ fun AccessibilitySettingsSheet(
                                     OutlinedButton(
                                         onClick = {
                                             draftUpdateProvider = StudioPreferences.UPDATE_PROVIDER_GITHUB
+                                            AccessibilityHelper.announceSelection(view, "Update source", "GitHub Releases")
                                             onSaveGitHubSource(
                                                 StudioPreferences.UPDATE_PROVIDER_GITHUB,
                                                 draftGithubOwner,
@@ -1351,6 +1501,8 @@ fun AccessibilitySettingsSheet(
                                             .height(48.dp)
                                             .testTag("btn_update_source_github")
                                             .semantics {
+                                                role = Role.Button
+                                                stateDescription = if (isGitHubSelected) "Selected" else "Not selected"
                                                 contentDescription = "GitHub Releases update source. ${if (isGitHubSelected) "Selected" else "Tap to select"}"
                                             },
                                         colors = ButtonDefaults.outlinedButtonColors(
@@ -1397,6 +1549,7 @@ fun AccessibilitySettingsSheet(
                                     )
                                     OutlinedButton(
                                         onClick = {
+                                            AccessibilityHelper.announceAction(view, "Saved GitHub source and checking updates")
                                             onSaveGitHubSource(
                                                 StudioPreferences.UPDATE_PROVIDER_GITHUB,
                                                 draftGithubOwner,
@@ -1409,6 +1562,7 @@ fun AccessibilitySettingsSheet(
                                             .height(48.dp)
                                             .testTag("btn_save_github_source")
                                             .semantics {
+                                                role = Role.Button
                                                 contentDescription = "Save GitHub repository and check GitHub Releases for updates"
                                             },
                                         shape = RoundedCornerShape(10.dp)
@@ -1421,12 +1575,16 @@ fun AccessibilitySettingsSheet(
                     }
 
                     Button(
-                        onClick = onOpenUserGuide,
+                        onClick = {
+                            AccessibilityHelper.announceAction(view, "Showing User Guide")
+                            onOpenUserGuide()
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp)
                             .testTag("btn_about_user_guide")
                             .semantics {
+                                role = Role.Button
                                 contentDescription = "User Guide in English and Hindi. Tap to read complete app instructions."
                             },
                         shape = RoundedCornerShape(12.dp)
@@ -1436,12 +1594,16 @@ fun AccessibilitySettingsSheet(
                         Text("User Guide (English & हिंदी)", fontWeight = FontWeight.Black)
                     }
                     OutlinedButton(
-                        onClick = onOpenWhatsNew,
+                        onClick = {
+                            AccessibilityHelper.announceAction(view, "Showing What's New")
+                            onOpenWhatsNew()
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp)
                             .testTag("btn_about_whats_new")
                             .semantics {
+                                role = Role.Button
                                 contentDescription = "What's New. Tap to view recent updates and fixes in Version ${com.example.BuildConfig.VERSION_NAME}."
                             },
                         shape = RoundedCornerShape(12.dp),

@@ -66,13 +66,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.accessibility.AccessibilityHelper
+import com.example.accessibility.accessibleChipSemantics
 import com.example.audio.CuePoint
 import com.example.audio.StudioFxSettings
 import com.example.ui.theme.LocalHighContrast
@@ -118,6 +122,7 @@ fun StudioEditSection(
     modifier: Modifier = Modifier
 ) {
     val isHighContrast = LocalHighContrast.current
+    val view = LocalView.current
 
     Card(
         modifier = modifier
@@ -199,7 +204,10 @@ fun StudioEditSection(
             ) {
                 // Undo
                 Button(
-                    onClick = { onUndo?.invoke() },
+                    onClick = {
+                        AccessibilityHelper.announceAction(view, "Undo")
+                        onUndo?.invoke()
+                    },
                     enabled = canUndo,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (isHighContrast) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.secondaryContainer,
@@ -209,7 +217,10 @@ fun StudioEditSection(
                         .weight(1f)
                         .height(44.dp)
                         .testTag("btn_studio_undo")
-                        .semantics { contentDescription = if (canUndo) "Undo last edit action" else "Undo unavailable" }
+                        .semantics {
+                            role = Role.Button
+                            contentDescription = if (canUndo) "Undo last edit action" else "Undo unavailable"
+                        }
                 ) {
                     Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
@@ -218,7 +229,10 @@ fun StudioEditSection(
 
                 // Redo
                 Button(
-                    onClick = { onRedo?.invoke() },
+                    onClick = {
+                        AccessibilityHelper.announceAction(view, "Redo")
+                        onRedo?.invoke()
+                    },
                     enabled = canRedo,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (isHighContrast) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.secondaryContainer,
@@ -228,7 +242,10 @@ fun StudioEditSection(
                         .weight(1f)
                         .height(44.dp)
                         .testTag("btn_studio_redo")
-                        .semantics { contentDescription = if (canRedo) "Redo last undone action" else "Redo unavailable" }
+                        .semantics {
+                            role = Role.Button
+                            contentDescription = if (canRedo) "Redo last undone action" else "Redo unavailable"
+                        }
                 ) {
                     Icon(Icons.AutoMirrored.Filled.Redo, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
@@ -237,12 +254,18 @@ fun StudioEditSection(
 
                 // Select All
                 OutlinedButton(
-                    onClick = { onSelectAll?.invoke() },
+                    onClick = {
+                        AccessibilityHelper.announceAction(view, "Selected entire audio track")
+                        onSelectAll?.invoke()
+                    },
                     modifier = Modifier
                         .weight(1.2f)
                         .height(44.dp)
                         .testTag("btn_studio_select_all")
-                        .semantics { contentDescription = "Select entire audio track between 0 and end" }
+                        .semantics {
+                            role = Role.Button
+                            contentDescription = "Select entire audio track between 0 and end"
+                        }
                 ) {
                     Icon(Icons.Default.SelectAll, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
@@ -252,7 +275,10 @@ fun StudioEditSection(
 
             // MAXIMIZE / NORMALIZE (-0.1 dB)
             Button(
-                onClick = onNormalize,
+                onClick = {
+                    AccessibilityHelper.announceAction(view, "Maximizing peak volume")
+                    onNormalize()
+                },
                 colors = ButtonDefaults.buttonColors(
                     containerColor = if (isHighContrast) Color(0xFFFFD600) else MaterialTheme.colorScheme.primary,
                     contentColor = if (isHighContrast) Color.Black else MaterialTheme.colorScheme.onPrimary
@@ -261,7 +287,10 @@ fun StudioEditSection(
                     .fillMaxWidth()
                     .height(48.dp)
                     .testTag("btn_studio_maximize")
-                    .semantics { contentDescription = "Studio Maximize Volume. Normalizes peak audio amplitude to minus zero point one decibels" }
+                    .semantics {
+                        role = Role.Button
+                        contentDescription = "Studio Maximize Volume. Normalizes peak audio amplitude to minus zero point one decibels"
+                    }
             ) {
                 Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
@@ -283,11 +312,17 @@ fun StudioEditSection(
             ) {
                 // Cut
                 OutlinedButton(
-                    onClick = onCut,
+                    onClick = {
+                        AccessibilityHelper.announceAction(view, "Cut selected audio")
+                        onCut()
+                    },
                     enabled = hasSelection,
                     modifier = Modifier
                         .testTag("btn_studio_cut")
-                        .semantics { contentDescription = "Cut selected audio to clipboard and delete from track" }
+                        .semantics {
+                            role = Role.Button
+                            contentDescription = "Cut selected audio to clipboard and delete from track"
+                        }
                 ) {
                     Icon(Icons.Default.ContentCut, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
@@ -296,11 +331,17 @@ fun StudioEditSection(
 
                 // Copy
                 OutlinedButton(
-                    onClick = onCopy,
+                    onClick = {
+                        AccessibilityHelper.announceAction(view, "Copied selected audio to clipboard")
+                        onCopy()
+                    },
                     enabled = hasSelection,
                     modifier = Modifier
                         .testTag("btn_studio_copy")
-                        .semantics { contentDescription = "Copy selected audio range to clipboard" }
+                        .semantics {
+                            role = Role.Button
+                            contentDescription = "Copy selected audio range to clipboard"
+                        }
                 ) {
                     Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
@@ -309,11 +350,17 @@ fun StudioEditSection(
 
                 // Paste at Cursor
                 OutlinedButton(
-                    onClick = onPasteAtCursor,
+                    onClick = {
+                        AccessibilityHelper.announceAction(view, "Paste at cursor")
+                        onPasteAtCursor()
+                    },
                     enabled = clipboardSeconds != null,
                     modifier = Modifier
                         .testTag("btn_studio_paste_cursor")
-                        .semantics { contentDescription = "Paste clipboard audio at current playhead position" }
+                        .semantics {
+                            role = Role.Button
+                            contentDescription = "Paste clipboard audio at current playhead position"
+                        }
                 ) {
                     Icon(Icons.Default.ContentPaste, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
@@ -322,11 +369,17 @@ fun StudioEditSection(
 
                 // Paste at End
                 OutlinedButton(
-                    onClick = onPasteAtEnd,
+                    onClick = {
+                        AccessibilityHelper.announceAction(view, "Paste at end")
+                        onPasteAtEnd()
+                    },
                     enabled = clipboardSeconds != null,
                     modifier = Modifier
                         .testTag("btn_studio_paste_end")
-                        .semantics { contentDescription = "Paste clipboard audio at the end of track" }
+                        .semantics {
+                            role = Role.Button
+                            contentDescription = "Paste clipboard audio at the end of track"
+                        }
                 ) {
                     Icon(Icons.Default.ContentPaste, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
@@ -335,11 +388,17 @@ fun StudioEditSection(
 
                 // Mix Paste (Overdub)
                 OutlinedButton(
-                    onClick = onMixPaste,
+                    onClick = {
+                        AccessibilityHelper.announceAction(view, "Mix paste at cursor")
+                        onMixPaste()
+                    },
                     enabled = clipboardSeconds != null,
                     modifier = Modifier
                         .testTag("btn_studio_mix_paste")
-                        .semantics { contentDescription = "Mix Paste. Blends clipboard audio over existing audio at cursor" }
+                        .semantics {
+                            role = Role.Button
+                            contentDescription = "Mix Paste. Blends clipboard audio over existing audio at cursor"
+                        }
                 ) {
                     Icon(Icons.Default.Layers, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
@@ -348,11 +407,17 @@ fun StudioEditSection(
 
                 // Fade In
                 OutlinedButton(
-                    onClick = onFadeIn,
+                    onClick = {
+                        AccessibilityHelper.announceAction(view, "Applying fade in")
+                        onFadeIn()
+                    },
                     enabled = hasSelection,
                     modifier = Modifier
                         .testTag("btn_studio_fade_in")
-                        .semantics { contentDescription = "Fade In selection. Smooth linear ramp from silence to full volume" }
+                        .semantics {
+                            role = Role.Button
+                            contentDescription = "Fade In selection. Smooth linear ramp from silence to full volume"
+                        }
                 ) {
                     Icon(Icons.Default.TrendingUp, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
@@ -361,11 +426,17 @@ fun StudioEditSection(
 
                 // Fade Out
                 OutlinedButton(
-                    onClick = onFadeOut,
+                    onClick = {
+                        AccessibilityHelper.announceAction(view, "Applying fade out")
+                        onFadeOut()
+                    },
                     enabled = hasSelection,
                     modifier = Modifier
                         .testTag("btn_studio_fade_out")
-                        .semantics { contentDescription = "Fade Out selection. Smooth linear ramp down to silence" }
+                        .semantics {
+                            role = Role.Button
+                            contentDescription = "Fade Out selection. Smooth linear ramp down to silence"
+                        }
                 ) {
                     Icon(Icons.Default.TrendingDown, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
@@ -374,10 +445,16 @@ fun StudioEditSection(
 
                 // Change Gain / Volume dB
                 OutlinedButton(
-                    onClick = onOpenGainDialog,
+                    onClick = {
+                        AccessibilityHelper.announceAction(view, "Adjust Gain dialog")
+                        onOpenGainDialog()
+                    },
                     modifier = Modifier
                         .testTag("btn_studio_change_gain")
-                        .semantics { contentDescription = "Adjust Gain in decibels across selection or entire track" }
+                        .semantics {
+                            role = Role.Button
+                            contentDescription = "Adjust Gain in decibels across selection or entire track"
+                        }
                 ) {
                     Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
@@ -386,11 +463,17 @@ fun StudioEditSection(
 
                 // Mute Selection
                 OutlinedButton(
-                    onClick = onMuteSelection,
+                    onClick = {
+                        AccessibilityHelper.announceAction(view, "Muting selection")
+                        onMuteSelection()
+                    },
                     enabled = hasSelection,
                     modifier = Modifier
                         .testTag("btn_studio_mute_selection")
-                        .semantics { contentDescription = "Mute selection. Silences the selected section while keeping timing" }
+                        .semantics {
+                            role = Role.Button
+                            contentDescription = "Mute selection. Silences the selected section while keeping timing"
+                        }
                 ) {
                     Icon(Icons.AutoMirrored.Filled.VolumeMute, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
@@ -399,11 +482,17 @@ fun StudioEditSection(
 
                 // Delete Selection
                 OutlinedButton(
-                    onClick = onDeleteSelection,
+                    onClick = {
+                        AccessibilityHelper.announceAction(view, "Deleting selection")
+                        onDeleteSelection()
+                    },
                     enabled = hasSelection,
                     modifier = Modifier
                         .testTag("btn_studio_delete_selection")
-                        .semantics { contentDescription = "Delete selected audio segment and close gap" }
+                        .semantics {
+                            role = Role.Button
+                            contentDescription = "Delete selected audio segment and close gap"
+                        }
                 ) {
                     Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
@@ -412,11 +501,17 @@ fun StudioEditSection(
 
                 // Crop Selection
                 OutlinedButton(
-                    onClick = onCropSelection,
+                    onClick = {
+                        AccessibilityHelper.announceAction(view, "Cropping to selection")
+                        onCropSelection()
+                    },
                     enabled = hasSelection,
                     modifier = Modifier
                         .testTag("btn_studio_crop_selection")
-                        .semantics { contentDescription = "Crop to selection. Discards everything outside the trim markers" }
+                        .semantics {
+                            role = Role.Button
+                            contentDescription = "Crop to selection. Discards everything outside the trim markers"
+                        }
                 ) {
                     Icon(Icons.Default.Crop, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
@@ -425,10 +520,16 @@ fun StudioEditSection(
 
                 // Audio Statistics Inspection
                 OutlinedButton(
-                    onClick = onOpenStatsDialog,
+                    onClick = {
+                        AccessibilityHelper.announceAction(view, "Audio Statistics dialog")
+                        onOpenStatsDialog()
+                    },
                     modifier = Modifier
                         .testTag("btn_studio_audio_stats")
-                        .semantics { contentDescription = "Inspect Audio Statistics: Peak dBFS, RMS Level, Duration, Clipping" }
+                        .semantics {
+                            role = Role.Button
+                            contentDescription = "Inspect Audio Statistics: Peak dBFS, RMS Level, Duration, Clipping"
+                        }
                 ) {
                     Icon(Icons.Default.Analytics, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
@@ -437,10 +538,16 @@ fun StudioEditSection(
 
                 // Remove DC Offset
                 OutlinedButton(
-                    onClick = onRemoveDcOffset,
+                    onClick = {
+                        AccessibilityHelper.announceAction(view, "Removing DC offset")
+                        onRemoveDcOffset()
+                    },
                     modifier = Modifier
                         .testTag("btn_studio_remove_dc_offset")
-                        .semantics { contentDescription = "Remove DC Offset. Re-centers electrical waveform to zero" }
+                        .semantics {
+                            role = Role.Button
+                            contentDescription = "Remove DC Offset. Re-centers electrical waveform to zero"
+                        }
                 ) {
                     Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
@@ -450,10 +557,16 @@ fun StudioEditSection(
                 // High-Pass Filter (300 Hz)
                 if (onHighPassFilter != null) {
                     OutlinedButton(
-                        onClick = onHighPassFilter,
+                        onClick = {
+                            AccessibilityHelper.announceAction(view, "Applying High-Pass filter")
+                            onHighPassFilter()
+                        },
                         modifier = Modifier
                             .testTag("btn_studio_high_pass")
-                            .semantics { contentDescription = "Apply High-Pass filter to cut low rumble below 300 Hertz" }
+                            .semantics {
+                                role = Role.Button
+                                contentDescription = "Apply High-Pass filter to cut low rumble below 300 Hertz"
+                            }
                     ) {
                         Icon(Icons.Default.Waves, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
@@ -464,10 +577,16 @@ fun StudioEditSection(
                 // Low-Pass Filter (3000 Hz)
                 if (onLowPassFilter != null) {
                     OutlinedButton(
-                        onClick = onLowPassFilter,
+                        onClick = {
+                            AccessibilityHelper.announceAction(view, "Applying Low-Pass filter")
+                            onLowPassFilter()
+                        },
                         modifier = Modifier
                             .testTag("btn_studio_low_pass")
-                            .semantics { contentDescription = "Apply Low-Pass filter to soften harsh treble above 3000 Hertz" }
+                            .semantics {
+                                role = Role.Button
+                                contentDescription = "Apply Low-Pass filter to soften harsh treble above 3000 Hertz"
+                            }
                     ) {
                         Icon(Icons.Default.Waves, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
@@ -478,10 +597,16 @@ fun StudioEditSection(
                 // Reverse Audio
                 if (onReverseTrack != null) {
                     OutlinedButton(
-                        onClick = onReverseTrack,
+                        onClick = {
+                            AccessibilityHelper.announceAction(view, "Reversing audio track")
+                            onReverseTrack()
+                        },
                         modifier = Modifier
                             .testTag("btn_studio_reverse_track")
-                            .semantics { contentDescription = "Reverse audio track backward" }
+                            .semantics {
+                                role = Role.Button
+                                contentDescription = "Reverse audio track backward"
+                            }
                     ) {
                         Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
@@ -492,10 +617,16 @@ fun StudioEditSection(
                 // RMS Normalization
                 if (onNormalizeRms != null) {
                     OutlinedButton(
-                        onClick = onNormalizeRms,
+                        onClick = {
+                            AccessibilityHelper.announceAction(view, "Applying RMS normalization")
+                            onNormalizeRms()
+                        },
                         modifier = Modifier
                             .testTag("btn_studio_rms_norm")
-                            .semantics { contentDescription = "RMS Normalization: scale loudness to -16 dBFS" }
+                            .semantics {
+                                role = Role.Button
+                                contentDescription = "RMS Normalization: scale loudness to -16 dBFS"
+                            }
                     ) {
                         Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
@@ -506,10 +637,16 @@ fun StudioEditSection(
                 // Band-Pass Filter (Voice Band: 300 - 3400 Hz)
                 if (onBandPassFilter != null) {
                     OutlinedButton(
-                        onClick = onBandPassFilter,
+                        onClick = {
+                            AccessibilityHelper.announceAction(view, "Applying Band-Pass filter")
+                            onBandPassFilter()
+                        },
                         modifier = Modifier
                             .testTag("btn_studio_band_pass")
-                            .semantics { contentDescription = "Apply Band-Pass voice clarity filter (300 to 3400 Hertz)" }
+                            .semantics {
+                                role = Role.Button
+                                contentDescription = "Apply Band-Pass voice clarity filter (300 to 3400 Hertz)"
+                            }
                     ) {
                         Icon(Icons.Default.Waves, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
@@ -520,10 +657,16 @@ fun StudioEditSection(
                 // Mains Hum Removal (60 Hz Notch)
                 if (onHumRemoval != null) {
                     OutlinedButton(
-                        onClick = onHumRemoval,
+                        onClick = {
+                            AccessibilityHelper.announceAction(view, "Removing 60 Hertz mains hum")
+                            onHumRemoval()
+                        },
                         modifier = Modifier
                             .testTag("btn_studio_de_hum")
-                            .semantics { contentDescription = "Remove 60 Hertz electrical ground loop mains hum and harmonics" }
+                            .semantics {
+                                role = Role.Button
+                                contentDescription = "Remove 60 Hertz electrical ground loop mains hum and harmonics"
+                            }
                     ) {
                         Icon(Icons.Default.Waves, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
@@ -534,10 +677,16 @@ fun StudioEditSection(
                 // Mechanize / Ring Modulation
                 if (onMechanize != null) {
                     OutlinedButton(
-                        onClick = onMechanize,
+                        onClick = {
+                            AccessibilityHelper.announceAction(view, "Applying Mechanize effect")
+                            onMechanize()
+                        },
                         modifier = Modifier
                             .testTag("btn_studio_mechanize")
-                            .semantics { contentDescription = "Apply Mechanize ring modulation for metallic robot timbre" }
+                            .semantics {
+                                role = Role.Button
+                                contentDescription = "Apply Mechanize ring modulation for metallic robot timbre"
+                            }
                     ) {
                         Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
@@ -548,10 +697,16 @@ fun StudioEditSection(
                 // Dynamic Expander
                 if (onExpander != null) {
                     OutlinedButton(
-                        onClick = onExpander,
+                        onClick = {
+                            AccessibilityHelper.announceAction(view, "Applying Dynamic Expander")
+                            onExpander()
+                        },
                         modifier = Modifier
                             .testTag("btn_studio_expander")
-                            .semantics { contentDescription = "Apply Dynamic Expander for enhanced acoustic dynamic range" }
+                            .semantics {
+                                role = Role.Button
+                                contentDescription = "Apply Dynamic Expander for enhanced acoustic dynamic range"
+                            }
                     ) {
                         Icon(Icons.Default.GraphicEq, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
@@ -610,6 +765,7 @@ fun StudioCuePointsSection(
     modifier: Modifier = Modifier
 ) {
     val isHighContrast = LocalHighContrast.current
+    val view = LocalView.current
 
     Card(
         modifier = modifier
@@ -654,14 +810,20 @@ fun StudioCuePointsSection(
 
                 // Drop Cue Button
                 Button(
-                    onClick = onDropCue,
+                    onClick = {
+                        AccessibilityHelper.announceAction(view, "Dropped cue marker")
+                        onDropCue()
+                    },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (isHighContrast) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.secondaryContainer,
                         contentColor = if (isHighContrast) Color.Black else MaterialTheme.colorScheme.onSecondaryContainer
                     ),
                     modifier = Modifier
                         .testTag("btn_studio_drop_cue")
-                        .semantics { contentDescription = "Drop cue marker at current position: ${AccessibilityHelper.formatTimeSpoken(currentMs)}" }
+                        .semantics {
+                            role = Role.Button
+                            contentDescription = "Drop cue marker at current position: ${AccessibilityHelper.formatTimeSpoken(currentMs)}"
+                        }
                 ) {
                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
@@ -675,13 +837,19 @@ fun StudioCuePointsSection(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 OutlinedButton(
-                    onClick = onJumpPrevCue,
+                    onClick = {
+                        AccessibilityHelper.announceAction(view, "Previous cue marker")
+                        onJumpPrevCue()
+                    },
                     enabled = cuePoints.isNotEmpty(),
                     modifier = Modifier
                         .weight(1f)
                         .height(44.dp)
                         .testTag("btn_jump_prev_cue")
-                        .semantics { contentDescription = "Jump to previous cue marker" }
+                        .semantics {
+                            role = Role.Button
+                            contentDescription = "Jump to previous cue marker"
+                        }
                 ) {
                     Icon(Icons.Default.SkipPrevious, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
@@ -689,13 +857,19 @@ fun StudioCuePointsSection(
                 }
 
                 OutlinedButton(
-                    onClick = onJumpNextCue,
+                    onClick = {
+                        AccessibilityHelper.announceAction(view, "Next cue marker")
+                        onJumpNextCue()
+                    },
                     enabled = cuePoints.isNotEmpty(),
                     modifier = Modifier
                         .weight(1f)
                         .height(44.dp)
                         .testTag("btn_jump_next_cue")
-                        .semantics { contentDescription = "Jump to next cue marker" }
+                        .semantics {
+                            role = Role.Button
+                            contentDescription = "Jump to next cue marker"
+                        }
                 ) {
                     Text("Next Cue")
                     Spacer(Modifier.width(4.dp))
@@ -756,19 +930,31 @@ fun StudioCuePointsSection(
 
                             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Button(
-                                    onClick = { onSeekToCue(cue) },
+                                    onClick = {
+                                        AccessibilityHelper.announceAction(view, "Jumped to ${cue.name}")
+                                        onSeekToCue(cue)
+                                    },
                                     modifier = Modifier
                                         .height(36.dp)
-                                        .semantics { contentDescription = "Jump playhead to ${cue.name} at ${AccessibilityHelper.formatTimeSpoken(cue.positionMs)}" }
+                                        .semantics {
+                                            role = Role.Button
+                                            contentDescription = "Jump playhead to ${cue.name} at ${AccessibilityHelper.formatTimeSpoken(cue.positionMs)}"
+                                        }
                                 ) {
                                     Text("Seek", fontSize = 12.sp)
                                 }
 
                                 IconButton(
-                                    onClick = { onDeleteCue(cue) },
+                                    onClick = {
+                                        AccessibilityHelper.announceAction(view, "Deleted ${cue.name}")
+                                        onDeleteCue(cue)
+                                    },
                                     modifier = Modifier
                                         .size(36.dp)
-                                        .semantics { contentDescription = "Delete ${cue.name}" }
+                                        .semantics {
+                                            role = Role.Button
+                                            contentDescription = "Delete ${cue.name}"
+                                        }
                                 ) {
                                     Icon(Icons.Default.Close, contentDescription = null, tint = MaterialTheme.colorScheme.error)
                                 }
@@ -813,6 +999,7 @@ fun StudioInsertSilenceDialog(
     onDismiss: () -> Unit,
     onConfirmInsert: (seconds: Int) -> Unit
 ) {
+    val view = LocalView.current
     var selectedSeconds by remember { mutableIntStateOf(2) }
 
     AlertDialog(
@@ -833,10 +1020,15 @@ fun StudioInsertSilenceDialog(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     listOf(1, 2, 3, 5, 10).forEach { sec ->
+                        val isSecSelected = selectedSeconds == sec
                         FilterChip(
-                            selected = selectedSeconds == sec,
-                            onClick = { selectedSeconds = sec },
-                            label = { Text("${sec}s") }
+                            selected = isSecSelected,
+                            onClick = {
+                                selectedSeconds = sec
+                                AccessibilityHelper.announceSelection(view, "Silence duration", "$sec seconds")
+                            },
+                            label = { Text("${sec}s") },
+                            modifier = Modifier.accessibleChipSemantics("$sec seconds silence", isSecSelected)
                         )
                     }
                 }
@@ -844,14 +1036,31 @@ fun StudioInsertSilenceDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onConfirmInsert(selectedSeconds) },
-                modifier = Modifier.testTag("btn_confirm_insert_silence")
+                onClick = {
+                    AccessibilityHelper.announceAction(view, "Inserting $selectedSeconds seconds silence")
+                    onConfirmInsert(selectedSeconds)
+                },
+                modifier = Modifier
+                    .testTag("btn_confirm_insert_silence")
+                    .semantics {
+                        role = Role.Button
+                        contentDescription = "Insert $selectedSeconds seconds silence"
+                    }
             ) {
                 Text("Insert ${selectedSeconds}s Silence")
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = {
+                    AccessibilityHelper.announceAction(view, "Cancelled insert silence")
+                    onDismiss()
+                },
+                modifier = Modifier.semantics {
+                    role = Role.Button
+                    contentDescription = "Cancel insert silence"
+                }
+            ) {
                 Text("Cancel")
             }
         }
@@ -866,6 +1075,7 @@ fun StudioToneGeneratorDialog(
     onDismiss: () -> Unit,
     onConfirmGenerate: (type: String, frequencyHz: Float, durationSec: Int) -> Unit
 ) {
+    val view = LocalView.current
     var toneType by remember { mutableStateOf("Sine") }
     var frequencyHz by remember { mutableFloatStateOf(440f) }
     var durationSec by remember { mutableIntStateOf(5) }
@@ -880,10 +1090,15 @@ fun StudioToneGeneratorDialog(
                 Text("Waveform Type:", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("Sine", "Square", "Noise").forEach { type ->
+                        val isTypeSelected = toneType == type
                         FilterChip(
-                            selected = toneType == type,
-                            onClick = { toneType = type },
-                            label = { Text(type) }
+                            selected = isTypeSelected,
+                            onClick = {
+                                toneType = type
+                                AccessibilityHelper.announceSelection(view, "Waveform type", type)
+                            },
+                            label = { Text(type) },
+                            modifier = Modifier.accessibleChipSemantics("$type waveform", isTypeSelected)
                         )
                     }
                 }
@@ -904,8 +1119,16 @@ fun StudioToneGeneratorDialog(
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf(220f, 440f, 880f, 1000f).forEach { freq ->
                             OutlinedButton(
-                                onClick = { frequencyHz = freq },
-                                modifier = Modifier.height(34.dp)
+                                onClick = {
+                                    frequencyHz = freq
+                                    AccessibilityHelper.announceSelection(view, "Frequency", "${freq.toInt()} Hertz")
+                                },
+                                modifier = Modifier
+                                    .height(34.dp)
+                                    .semantics {
+                                        role = Role.Button
+                                        contentDescription = "Set frequency to ${freq.toInt()} Hertz"
+                                    }
                             ) {
                                 Text("%.0fHz".format(freq), fontSize = 11.sp)
                             }
@@ -927,14 +1150,31 @@ fun StudioToneGeneratorDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onConfirmGenerate(toneType, frequencyHz, durationSec) },
-                modifier = Modifier.testTag("btn_confirm_generate_tone")
+                onClick = {
+                    AccessibilityHelper.announceAction(view, "Synthesizing $toneType tone for $durationSec seconds")
+                    onConfirmGenerate(toneType, frequencyHz, durationSec)
+                },
+                modifier = Modifier
+                    .testTag("btn_confirm_generate_tone")
+                    .semantics {
+                        role = Role.Button
+                        contentDescription = "Synthesize $toneType"
+                    }
             ) {
                 Text("Synthesize $toneType")
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = {
+                    AccessibilityHelper.announceAction(view, "Cancelled tone synthesis")
+                    onDismiss()
+                },
+                modifier = Modifier.semantics {
+                    role = Role.Button
+                    contentDescription = "Cancel tone synthesis"
+                }
+            ) {
                 Text("Cancel")
             }
         }
@@ -951,6 +1191,7 @@ fun StudioBlankProjectDialog(
     onDismiss: () -> Unit,
     onConfirmCreate: (durationSec: Int) -> Unit
 ) {
+    val view = LocalView.current
     var selectedSeconds by remember { mutableIntStateOf(10) }
 
     AlertDialog(
@@ -977,11 +1218,17 @@ fun StudioBlankProjectDialog(
                             sec >= 60 -> "${sec / 60}m"
                             else -> "${sec}s"
                         }
+                        val isDurSelected = selectedSeconds == sec
                         FilterChip(
-                            selected = selectedSeconds == sec,
-                            onClick = { selectedSeconds = sec },
+                            selected = isDurSelected,
+                            onClick = {
+                                selectedSeconds = sec
+                                AccessibilityHelper.announceSelection(view, "Blank canvas duration", labelText)
+                            },
                             label = { Text(labelText) },
-                            modifier = Modifier.testTag("chip_blank_duration_${sec}s")
+                            modifier = Modifier
+                                .testTag("chip_blank_duration_${sec}s")
+                                .accessibleChipSemantics("Canvas duration $labelText", isDurSelected)
                         )
                     }
                 }
@@ -989,14 +1236,31 @@ fun StudioBlankProjectDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onConfirmCreate(selectedSeconds) },
-                modifier = Modifier.testTag("btn_confirm_blank_project")
+                onClick = {
+                    AccessibilityHelper.announceAction(view, "Creating blank project")
+                    onConfirmCreate(selectedSeconds)
+                },
+                modifier = Modifier
+                    .testTag("btn_confirm_blank_project")
+                    .semantics {
+                        role = Role.Button
+                        contentDescription = if (selectedSeconds == 0) "Create Empty 0 seconds blank project" else "Create Blank $selectedSeconds seconds project"
+                    }
             ) {
                 Text(if (selectedSeconds == 0) "Create Empty (0s)" else "Create Blank (${selectedSeconds}s)")
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = {
+                    AccessibilityHelper.announceAction(view, "Cancelled blank project")
+                    onDismiss()
+                },
+                modifier = Modifier.semantics {
+                    role = Role.Button
+                    contentDescription = "Cancel blank project"
+                }
+            ) {
                 Text("Cancel")
             }
         }
@@ -1011,6 +1275,7 @@ fun StudioGainDialog(
     onDismiss: () -> Unit,
     onConfirmGain: (gainDb: Float) -> Unit
 ) {
+    val view = LocalView.current
     var gainDb by remember { mutableFloatStateOf(3.0f) }
 
     AlertDialog(
@@ -1039,8 +1304,16 @@ fun StudioGainDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(-6f, -3f, 0f, 3f, 6f, 12f).forEach { g ->
                         OutlinedButton(
-                            onClick = { gainDb = g },
-                            modifier = Modifier.height(34.dp)
+                            onClick = {
+                                gainDb = g
+                                AccessibilityHelper.announceSelection(view, "Gain", "%+.0f decibels".format(g))
+                            },
+                            modifier = Modifier
+                                .height(34.dp)
+                                .semantics {
+                                    role = Role.Button
+                                    contentDescription = "Set gain to %+.0f decibels".format(g)
+                                }
                         ) {
                             Text("%+.0fdB".format(g), fontSize = 11.sp)
                         }
@@ -1050,14 +1323,31 @@ fun StudioGainDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onConfirmGain(gainDb) },
-                modifier = Modifier.testTag("btn_confirm_gain_adjust")
+                onClick = {
+                    AccessibilityHelper.announceAction(view, "Applying %+.1f decibels gain".format(gainDb))
+                    onConfirmGain(gainDb)
+                },
+                modifier = Modifier
+                    .testTag("btn_confirm_gain_adjust")
+                    .semantics {
+                        role = Role.Button
+                        contentDescription = "Apply %+.1f decibels gain".format(gainDb)
+                    }
             ) {
                 Text("Apply %+.1f dB".format(gainDb))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = {
+                    AccessibilityHelper.announceAction(view, "Cancelled gain adjust")
+                    onDismiss()
+                },
+                modifier = Modifier.semantics {
+                    role = Role.Button
+                    contentDescription = "Cancel gain adjust"
+                }
+            ) {
                 Text("Cancel")
             }
         }
@@ -1072,6 +1362,7 @@ fun StudioAudioStatsDialog(
     stats: com.example.audio.StudioAudioProcessor.AudioStats,
     onDismiss: () -> Unit
 ) {
+    val view = LocalView.current
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -1100,7 +1391,16 @@ fun StudioAudioStatsDialog(
             }
         },
         confirmButton = {
-            Button(onClick = onDismiss) {
+            Button(
+                onClick = {
+                    AccessibilityHelper.announceAction(view, "Closed Audio Statistics")
+                    onDismiss()
+                },
+                modifier = Modifier.semantics {
+                    role = Role.Button
+                    contentDescription = "Done, close Audio Statistics"
+                }
+            ) {
                 Text("Done")
             }
         }
@@ -1120,6 +1420,7 @@ fun StudioAudioPropertiesDialog(
     fileSizeBytes: Long = 0L,
     onDismiss: () -> Unit
 ) {
+    val view = LocalView.current
     val isHighContrast = LocalHighContrast.current
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1161,8 +1462,16 @@ fun StudioAudioPropertiesDialog(
         },
         confirmButton = {
             Button(
-                onClick = onDismiss,
-                modifier = Modifier.testTag("btn_close_audio_properties")
+                onClick = {
+                    AccessibilityHelper.announceAction(view, "Closed Audio File Properties")
+                    onDismiss()
+                },
+                modifier = Modifier
+                    .testTag("btn_close_audio_properties")
+                    .semantics {
+                        role = Role.Button
+                        contentDescription = "Close Audio File Properties"
+                    }
             ) {
                 Text("Close")
             }

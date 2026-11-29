@@ -60,8 +60,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -70,6 +73,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import com.example.accessibility.AccessibilityHelper
+import com.example.accessibility.accessibleActionCard
+import com.example.accessibility.accessibleChipSemantics
 import com.example.data.ExportedMedia
 import com.example.storage.StorageExportManager
 import com.example.ui.theme.LocalHighContrast
@@ -112,6 +117,7 @@ fun AccessibleVideoPickerDialog(
     preloadedVideos: List<AccessibleVideoItem>? = null
 ) {
     val context = LocalContext.current
+    val view = LocalView.current
     val isHighContrast = LocalHighContrast.current
 
     var activeTab by remember { mutableStateOf(VideoPickerBrowseTab.ALL_FILES) }
@@ -224,11 +230,17 @@ fun AccessibleVideoPickerDialog(
                         modifier = Modifier.testTag("txt_video_picker_title")
                     )
                     IconButton(
-                        onClick = onDismiss,
+                        onClick = {
+                            AccessibilityHelper.announceAction(view, "Closed Choose video")
+                            onDismiss()
+                        },
                         modifier = Modifier
                             .size(48.dp)
                             .testTag("btn_video_picker_close")
-                            .semantics { contentDescription = "Close Choose video" }
+                            .semantics {
+                                role = Role.Button
+                                contentDescription = "Close Choose video"
+                            }
                     ) {
                         Icon(Icons.Default.Close, contentDescription = null)
                     }
@@ -244,10 +256,18 @@ fun AccessibleVideoPickerDialog(
                     trailingIcon = {
                         if (searchQuery.isNotEmpty()) {
                             IconButton(
-                                onClick = { searchQuery = "" },
-                                modifier = Modifier.size(48.dp)
+                                onClick = {
+                                    searchQuery = ""
+                                    AccessibilityHelper.announceAction(view, "Cleared video search")
+                                },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .semantics {
+                                        role = Role.Button
+                                        contentDescription = "Clear search"
+                                    }
                             ) {
-                                Icon(Icons.Default.Close, contentDescription = "Clear search")
+                                Icon(Icons.Default.Close, contentDescription = null)
                             }
                         }
                     },
@@ -263,35 +283,47 @@ fun AccessibleVideoPickerDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val allFilesSelected = activeTab == VideoPickerBrowseTab.ALL_FILES
                     FilterChip(
-                        selected = activeTab == VideoPickerBrowseTab.ALL_FILES,
+                        selected = allFilesSelected,
                         onClick = {
                             activeTab = VideoPickerBrowseTab.ALL_FILES
                             selectedFolder = null
+                            AccessibilityHelper.announceSelection(view, "Browse tab", "All files")
                         },
                         label = { Text("All files", fontWeight = FontWeight.Bold) },
                         modifier = Modifier
                             .heightIn(min = 48.dp)
                             .testTag("tab_video_picker_all_files")
+                            .accessibleChipSemantics("All files tab", allFilesSelected)
                     )
+                    val foldersSelected = activeTab == VideoPickerBrowseTab.FOLDERS
                     FilterChip(
-                        selected = activeTab == VideoPickerBrowseTab.FOLDERS,
-                        onClick = { activeTab = VideoPickerBrowseTab.FOLDERS },
+                        selected = foldersSelected,
+                        onClick = {
+                            activeTab = VideoPickerBrowseTab.FOLDERS
+                            AccessibilityHelper.announceSelection(view, "Browse tab", "Folders")
+                        },
                         label = { Text("Folders", fontWeight = FontWeight.Bold) },
                         modifier = Modifier
                             .heightIn(min = 48.dp)
                             .testTag("tab_video_picker_folders")
+                            .accessibleChipSemantics("Folders tab", foldersSelected)
                     )
 
                     Spacer(Modifier.weight(1f))
 
                     Box {
                         OutlinedButton(
-                            onClick = { sortMenuExpanded = true },
+                            onClick = {
+                                sortMenuExpanded = true
+                                AccessibilityHelper.announceAction(view, "Sort menu expanded")
+                            },
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
                                 .testTag("btn_video_picker_sort")
                                 .semantics {
+                                    role = Role.Button
                                     contentDescription = "Sort videos. Current order: ${sortOrder.label}"
                                 }
                         ) {
@@ -309,21 +341,28 @@ fun AccessibleVideoPickerDialog(
                                     onClick = {
                                         sortOrder = order
                                         sortMenuExpanded = false
+                                        AccessibilityHelper.announceSelection(view, "Sort order", order.label)
                                     },
-                                    modifier = Modifier.testTag("menu_video_sort_${order.name.lowercase()}")
+                                    modifier = Modifier
+                                        .testTag("menu_video_sort_${order.name.lowercase()}")
+                                        .semantics {
+                                            role = Role.Button
+                                            contentDescription = "Sort by ${order.label}"
+                                        }
                                 )
                             }
                         }
                     }
                 }
 
-                // Open file manager (zero-permission system picker)
+                // Device file manager (zero-permission system picker)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Button(
                         onClick = {
+                            AccessibilityHelper.announceAction(view, "Browsing device video files")
                             try {
                                 openDocumentLauncher.launch(arrayOf("video/*"))
                             } catch (_: Throwable) {
@@ -334,6 +373,10 @@ fun AccessibleVideoPickerDialog(
                             .weight(1f)
                             .height(48.dp)
                             .testTag("btn_video_picker_open_file_manager")
+                            .semantics {
+                                role = Role.Button
+                                contentDescription = "Browse device files to choose a video"
+                            }
                     ) {
                         Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
@@ -341,11 +384,16 @@ fun AccessibleVideoPickerDialog(
                     }
                     OutlinedButton(
                         onClick = {
+                            AccessibilityHelper.announceAction(view, "Browsing video gallery")
                             photoPickerLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
                         },
                         modifier = Modifier
                             .height(48.dp)
                             .testTag("btn_video_picker_gallery")
+                            .semantics {
+                                role = Role.Button
+                                contentDescription = "Choose video from Gallery"
+                            }
                     ) {
                         Text("Gallery", fontWeight = FontWeight.SemiBold)
                     }
@@ -391,7 +439,13 @@ fun AccessibleVideoPickerDialog(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .testTag("card_video_folder_$idx")
-                                        .clickable { selectedFolder = group.key },
+                                        .accessibleActionCard(
+                                            description = "Folder ${group.key}, ${group.value.size} videos",
+                                            onClick = {
+                                                selectedFolder = group.key
+                                                AccessibilityHelper.announceSelection(view, "Folder", group.key)
+                                            }
+                                        ),
                                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
                                 ) {
                                     Row(
@@ -429,8 +483,16 @@ fun AccessibleVideoPickerDialog(
                                 fontWeight = FontWeight.Bold
                             )
                             OutlinedButton(
-                                onClick = { selectedFolder = null },
-                                modifier = Modifier.height(48.dp)
+                                onClick = {
+                                    selectedFolder = null
+                                    AccessibilityHelper.announceAction(view, "Showing all folders")
+                                },
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .semantics {
+                                        role = Role.Button
+                                        contentDescription = "Show all folders"
+                                    }
                             ) {
                                 Text("All folders")
                             }
@@ -455,11 +517,20 @@ fun AccessibleVideoPickerDialog(
                             }
                         } else {
                             itemsIndexed(filteredVideos, key = { _, item -> item.id }) { idx, item ->
+                                val durPart = if (item.durationMs > 0L) {
+                                    " • ${AccessibilityHelper.formatTimeVisual(item.durationMs)}"
+                                } else ""
                                 Card(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .testTag("card_video_picker_item_$idx")
-                                        .clickable { onSelectVideo(item.uri, item.title) },
+                                        .accessibleActionCard(
+                                            description = "Video file ${item.title}, folder ${item.folderName}$durPart",
+                                            onClick = {
+                                                AccessibilityHelper.announceSelection(view, "Selected video", item.title)
+                                                onSelectVideo(item.uri, item.title)
+                                            }
+                                        ),
                                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
                                 ) {
                                     Row(
@@ -478,9 +549,6 @@ fun AccessibleVideoPickerDialog(
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
-                                            val durPart = if (item.durationMs > 0L) {
-                                                " • ${AccessibilityHelper.formatTimeVisual(item.durationMs)}"
-                                            } else ""
                                             Text(
                                                 text = "${item.folderName}$durPart",
                                                 style = MaterialTheme.typography.bodySmall,

@@ -58,10 +58,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -91,6 +95,7 @@ fun StudioHomeScreen(
     onResumeActiveProject: () -> Unit = {}
 ) {
     val isHighContrast = LocalHighContrast.current
+    val view = LocalView.current
     var showExistingProjects by remember { mutableStateOf(true) }
 
     Box(
@@ -158,12 +163,16 @@ fun StudioHomeScreen(
 
                             // Prominent Create Project Primary CTA
                             Button(
-                                onClick = onCreateNewProject,
+                                onClick = {
+                                    AccessibilityHelper.announceAction(view, message = "Create Project")
+                                    onCreateNewProject()
+                                },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .heightIn(min = 48.dp)
                                     .testTag("btn_home_create_project")
-                                    .semantics {
+                                    .semantics(mergeDescendants = true) {
+                                        role = Role.Button
                                         contentDescription = "Create Project. Start a new audio or video editing project."
                                     },
                                 shape = RoundedCornerShape(12.dp),
@@ -221,12 +230,16 @@ fun StudioHomeScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Button(
-                            onClick = onSaveActiveProject,
+                            onClick = {
+                                AccessibilityHelper.announceAction(view, message = "Saving project ${activeProjectTitle ?: ""}".trim())
+                                onSaveActiveProject()
+                            },
                             modifier = Modifier
                                 .weight(1f)
                                 .heightIn(min = 48.dp)
                                 .testTag("btn_home_save_project")
-                                .semantics {
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
                                     contentDescription = "Save Project ${activeProjectTitle ?: ""}".trim()
                                 },
                             shape = RoundedCornerShape(12.dp)
@@ -236,12 +249,16 @@ fun StudioHomeScreen(
                             Text("Save Project", fontWeight = FontWeight.Black, maxLines = 1)
                         }
                         OutlinedButton(
-                            onClick = onResumeActiveProject,
+                            onClick = {
+                                AccessibilityHelper.announceAction(view, message = "Resuming ${activeProjectTitle ?: "active project"}")
+                                onResumeActiveProject()
+                            },
                             modifier = Modifier
                                 .weight(1f)
                                 .heightIn(min = 48.dp)
                                 .testTag("btn_home_resume_project")
-                                .semantics {
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
                                     contentDescription = "Resume active project ${activeProjectTitle ?: ""}".trim()
                                 },
                             shape = RoundedCornerShape(12.dp)
@@ -285,13 +302,22 @@ fun StudioHomeScreen(
             item(key = "home_existing_projects_toggle") {
                 // Button-Based Existing Projects Toggle Header (Not Plain Heading Alone)
                 Surface(
-                    onClick = { showExistingProjects = !showExistingProjects },
+                    onClick = {
+                        val next = !showExistingProjects
+                        showExistingProjects = next
+                        AccessibilityHelper.announceAction(
+                            view,
+                            message = "Existing Projects ${if (next) "expanded" else "collapsed"}"
+                        )
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
                         .testTag("btn_home_existing_projects")
-                        .semantics {
-                            contentDescription = "Existing Projects, ${projects.size} items. ${if (showExistingProjects) "Expanded, double tap to collapse" else "Collapsed, double tap to expand"}"
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            stateDescription = if (showExistingProjects) "Expanded" else "Collapsed"
+                            contentDescription = "Existing Projects, ${projects.size} items. ${if (showExistingProjects) "Double tap to collapse" else "Double tap to expand"}"
                         },
                     shape = RoundedCornerShape(12.dp),
                     color = if (isHighContrast) Color.Black else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
@@ -388,12 +414,17 @@ private fun HomeCategoryButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val view = LocalView.current
     Surface(
-        onClick = onClick,
+        onClick = {
+            AccessibilityHelper.announceAction(view, message = title)
+            onClick()
+        },
         modifier = modifier
             .heightIn(min = 56.dp)
             .testTag(tag)
             .semantics(mergeDescendants = true) {
+                role = Role.Button
                 contentDescription = spokenDescription
             },
         shape = RoundedCornerShape(14.dp),
@@ -454,12 +485,19 @@ private fun HomeSecondaryNavButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val view = LocalView.current
     Surface(
-        onClick = onClick,
+        onClick = {
+            AccessibilityHelper.announceAction(view, message = label)
+            onClick()
+        },
         modifier = modifier
             .heightIn(min = 48.dp)
             .testTag(tag)
-            .semantics { contentDescription = label },
+            .semantics(mergeDescendants = true) {
+                role = Role.Button
+                contentDescription = label
+            },
         shape = RoundedCornerShape(12.dp),
         color = if (isHighContrast) Color.Black else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
         border = BorderStroke(
@@ -504,14 +542,19 @@ private fun ProjectSummaryCard(
         "Ready"
     }
 
+    val view = LocalView.current
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 72.dp)
             .testTag("project_card_${project.id}")
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClickLabel = "Load project ${project.title}") {
+                AccessibilityHelper.announceAction(view, message = "Selected ${project.title}")
+                onClick()
+            }
             .semantics(mergeDescendants = true) {
-                contentDescription = "${project.mediaType.label} project ${project.title}, duration $formattedDur, status ${project.statusBadge}. Tap to open."
+                role = Role.Button
+                contentDescription = "${project.mediaType.label} project ${project.title}, duration $formattedDur, status ${project.statusBadge}. Double tap to load."
             },
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
@@ -610,6 +653,7 @@ fun CreateProjectScreen(
     modifier: Modifier = Modifier
 ) {
     val isHighContrast = LocalHighContrast.current
+    val view = LocalView.current
 
     Column(
         modifier = modifier
@@ -632,11 +676,17 @@ fun CreateProjectScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 IconButton(
-                    onClick = onBack,
+                    onClick = {
+                        AccessibilityHelper.announceAction(view, message = "Returning to Home Screen")
+                        onBack()
+                    },
                     modifier = Modifier
                         .size(48.dp)
                         .testTag("btn_create_back")
-                        .semantics { contentDescription = "Go back to Home Screen" }
+                        .semantics {
+                            role = Role.Button
+                            contentDescription = "Go back to Home Screen"
+                        }
                 ) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
                 }
@@ -744,12 +794,16 @@ fun CreateProjectScreen(
                             }
                         } else {
                             Button(
-                                onClick = onBrowseAndSelectFile,
+                                onClick = {
+                                    AccessibilityHelper.announceAction(view, message = "Browse and select ${selectedType.label} file")
+                                    onBrowseAndSelectFile()
+                                },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(54.dp)
                                     .testTag("btn_create_browse_file")
-                                    .semantics {
+                                    .semantics(mergeDescendants = true) {
+                                        role = Role.Button
                                         contentDescription = "Browse and Select ${selectedType.label} File from your device"
                                     },
                                 shape = RoundedCornerShape(12.dp)
@@ -764,11 +818,27 @@ fun CreateProjectScreen(
                             }
 
                             OutlinedButton(
-                                onClick = onStartQuickBlankOrDemo,
+                                onClick = {
+                                    val quickLabel = if (selectedType == ProjectMediaType.AUDIO) {
+                                        "Starting blank audio canvas"
+                                    } else {
+                                        "Starting sample demo video clip"
+                                    }
+                                    AccessibilityHelper.announceAction(view, message = quickLabel)
+                                    onStartQuickBlankOrDemo()
+                                },
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(48.dp)
-                                    .testTag("btn_create_quick_start"),
+                                    .testTag("btn_create_quick_start")
+                                    .semantics(mergeDescendants = true) {
+                                        role = Role.Button
+                                        contentDescription = if (selectedType == ProjectMediaType.AUDIO) {
+                                            "Start Blank Audio Canvas, Record or Paste"
+                                        } else {
+                                            "Start With Sample Demo Video Clip"
+                                        }
+                                    },
                                 shape = RoundedCornerShape(12.dp)
                             ) {
                                 Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -801,12 +871,18 @@ private fun MediaTypeChoiceCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val view = LocalView.current
     Card(
         modifier = modifier
             .heightIn(min = 148.dp)
             .testTag(tag)
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClickLabel = title) {
+                AccessibilityHelper.announceSelection(view, "Project type", title)
+                onClick()
+            }
             .semantics(mergeDescendants = true) {
+                role = Role.Button
+                stateDescription = if (selected) "Selected" else "Not selected"
                 contentDescription = "$title. $description. ${if (selected) "Selected" else "Double tap to select"}"
             },
         shape = RoundedCornerShape(18.dp),

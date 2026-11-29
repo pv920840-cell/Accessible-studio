@@ -67,10 +67,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -152,6 +156,7 @@ fun VideoStudioScreen(
     initialFeature: VideoStudioFeatureButton? = null
 ) {
     val context = LocalContext.current
+    val view = LocalView.current
     val scope = rememberCoroutineScope()
     val isHighContrast = LocalHighContrast.current
 
@@ -511,6 +516,7 @@ fun VideoStudioScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(
                             onClick = {
+                                AccessibilityHelper.announceAction(view, context, "Showing Feature Guide")
                                 activeGuideTopic = focusedFeature?.let { FeatureGuideCatalog.forVideoFeature(it) }
                                     ?: when (activeSection) {
                                         VideoToolSection.TIMELINE -> FeatureGuideTopic.VIDEO_TRIMMER
@@ -520,14 +526,29 @@ fun VideoStudioScreen(
                                         VideoToolSection.TOOLS -> FeatureGuideTopic.VIDEO_COMPRESSOR
                                     }
                             },
-                            modifier = Modifier.size(48.dp).testTag("btn_video_studio_guide")
-                                .semantics { contentDescription = "Feature Guide" }
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("btn_video_studio_guide")
+                                .semantics {
+                                    role = Role.Button
+                                    contentDescription = "Feature Guide"
+                                }
                         ) {
                             Icon(Icons.AutoMirrored.Filled.HelpOutline, contentDescription = null)
                         }
                         Button(
-                            onClick = { exportedFileResult = null; showExportDialog = true },
-                            modifier = Modifier.height(48.dp).testTag("btn_video_export_single_file")
+                            onClick = {
+                                AccessibilityHelper.announceAction(view, context, "Showing video export options")
+                                exportedFileResult = null
+                                showExportDialog = true
+                            },
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("btn_video_export_single_file")
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    contentDescription = "Export video"
+                                }
                         ) {
                             Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
@@ -538,8 +559,18 @@ fun VideoStudioScreen(
 
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
-                        onClick = { showVideoPickerDialog = true },
-                        modifier = Modifier.weight(1f).height(48.dp).testTag("btn_select_video"),
+                        onClick = {
+                            AccessibilityHelper.announceAction(view, context, "Selecting video file")
+                            showVideoPickerDialog = true
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("btn_select_video")
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                contentDescription = "Pick video file"
+                            },
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondaryContainer, contentColor = MaterialTheme.colorScheme.onSecondaryContainer)
                     ) {
                         Icon(Icons.Default.VideoFile, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -547,8 +578,18 @@ fun VideoStudioScreen(
                         Text("Pick Video", fontWeight = FontWeight.Bold)
                     }
                     OutlinedButton(
-                        onClick = { loadCustomDemoClip() },
-                        modifier = Modifier.weight(1f).height(48.dp).testTag("btn_load_demo_video")
+                        onClick = {
+                            AccessibilityHelper.announceAction(view, context, "Loading demo clip")
+                            loadCustomDemoClip()
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("btn_load_demo_video")
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                contentDescription = "Load demo video clip"
+                            }
                     ) {
                         Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
@@ -765,15 +806,22 @@ fun VideoStudioScreen(
             modifier = Modifier.clip(RoundedCornerShape(12.dp)).testTag("video_tool_sections_tabs")
         ) {
             sections.forEach { sec ->
+                val selected = activeSection == sec
                 Tab(
-                    selected = activeSection == sec,
+                    selected = selected,
                     onClick = {
                         activeSection = sec
                         focusedFeature = null
                         if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.TICK)
-                        AccessibilityHelper.announceForAccessibility(context, sec.spokenSummary)
+                        AccessibilityHelper.announceAction(view, context, sec.spokenSummary)
                     },
-                    text = { Text(sec.title, fontWeight = FontWeight.Bold, fontSize = 13.sp) }
+                    text = { Text(sec.title, fontWeight = FontWeight.Bold, fontSize = 13.sp) },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .semantics {
+                            contentDescription = "${sec.title} section tab"
+                            stateDescription = if (selected) "Selected" else "Not selected"
+                        }
                 )
             }
         }
@@ -806,21 +854,35 @@ fun VideoStudioScreen(
                 ) {
                     if (focusedFeature == null) {
                         Button(
-                            onClick = { focusedFeature = null },
+                            onClick = {
+                                focusedFeature = null
+                                AccessibilityHelper.announceSelection(view, "Video features", "All in tab", context)
+                            },
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
                                 .testTag("btn_studio_video_feat_all")
-                                .semantics { contentDescription = "Show all features in current tab" }
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    stateDescription = "Selected"
+                                    contentDescription = "Show all features in current tab"
+                                }
                         ) {
                             Text("All in Tab", fontWeight = FontWeight.Bold)
                         }
                     } else {
                         OutlinedButton(
-                            onClick = { focusedFeature = null },
+                            onClick = {
+                                focusedFeature = null
+                                AccessibilityHelper.announceSelection(view, "Video features", "All in tab", context)
+                            },
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
                                 .testTag("btn_studio_video_feat_all")
-                                .semantics { contentDescription = "Show all features in current tab" }
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    stateDescription = "Not selected"
+                                    contentDescription = "Show all features in current tab"
+                                }
                         ) {
                             Text("All in Tab", fontWeight = FontWeight.Bold)
                         }
@@ -831,7 +893,11 @@ fun VideoStudioScreen(
                             activeSection = feat.section
                             focusedFeature = if (isSelected) null else feat
                             if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.TICK)
-                            AccessibilityHelper.announceForAccessibility(context, "Showing ${feat.title}")
+                            AccessibilityHelper.announceAction(
+                                view,
+                                context,
+                                if (isSelected) "Showing all features in ${feat.section.title}" else "Showing ${feat.title}"
+                            )
                         }
                         if (isSelected) {
                             Button(
@@ -839,7 +905,11 @@ fun VideoStudioScreen(
                                 modifier = Modifier
                                     .heightIn(min = 48.dp)
                                     .testTag("btn_studio_video_feat_${feat.tag}")
-                                    .semantics { contentDescription = "${feat.title} selected" }
+                                    .semantics(mergeDescendants = true) {
+                                        role = Role.Button
+                                        stateDescription = "Selected"
+                                        contentDescription = "${feat.title} selected"
+                                    }
                             ) {
                                 Text(feat.title, fontWeight = FontWeight.Bold)
                             }
@@ -849,7 +919,11 @@ fun VideoStudioScreen(
                                 modifier = Modifier
                                     .heightIn(min = 48.dp)
                                     .testTag("btn_studio_video_feat_${feat.tag}")
-                                    .semantics { contentDescription = "${feat.title} video tool" }
+                                    .semantics(mergeDescendants = true) {
+                                        role = Role.Button
+                                        stateDescription = "Not selected"
+                                        contentDescription = "${feat.title} video tool"
+                                    }
                             ) {
                                 Text(feat.title, fontWeight = FontWeight.SemiBold)
                             }

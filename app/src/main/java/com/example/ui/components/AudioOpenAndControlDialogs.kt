@@ -42,12 +42,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.accessibility.AccessibilityHelper
+import com.example.accessibility.accessibleChipSemantics
+import com.example.accessibility.accessibleToggleRow
 import com.example.data.ExportedMedia
 import com.example.ui.theme.LocalHighContrast
 
@@ -171,6 +178,7 @@ fun AudioOpenDialog(
     onHelp: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val view = LocalView.current
     val audioExports = savedExports.filter {
         val lower = it.title.lowercase()
         !it.isVideo && (lower.endsWith(".wav") || lower.endsWith(".mp3") || lower.endsWith(".m4a") || lower.endsWith(".flac") || lower.endsWith(".aac"))
@@ -217,7 +225,17 @@ fun AudioOpenDialog(
 
                 if (onOpenInNewTabChange != null) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .accessibleToggleRow(
+                                label = "Open in New Project Tab",
+                                checked = openInNewTab,
+                                enabled = !isImporting,
+                                onToggle = { enabled ->
+                                    AccessibilityHelper.announceStateChange(view, "Open in New Project Tab", enabled)
+                                    onOpenInNewTabChange(enabled)
+                                }
+                            ),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -227,19 +245,33 @@ fun AudioOpenDialog(
                         }
                         androidx.compose.material3.Switch(
                             checked = openInNewTab,
-                            onCheckedChange = onOpenInNewTabChange,
+                            onCheckedChange = { enabled ->
+                                AccessibilityHelper.announceStateChange(view, "Open in New Project Tab", enabled)
+                                onOpenInNewTabChange(enabled)
+                            },
                             enabled = !isImporting,
-                            modifier = Modifier.testTag("switch_open_in_new_tab")
+                            modifier = Modifier
+                                .testTag("switch_open_in_new_tab")
+                                .semantics {
+                                    stateDescription = if (openInNewTab) "On" else "Off"
+                                    contentDescription = "Open in New Project Tab switch"
+                                }
                         )
                     }
                     HorizontalDivider()
                 }
                 // Primary OS Import buttons
                 Button(
-                    onClick = { onImportFromOs() },
+                    onClick = {
+                        AccessibilityHelper.announceAction(view, "Import From OS document browser")
+                        onImportFromOs()
+                    },
                     enabled = !isImporting,
                     modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_open_import_from_os")
-                        .semantics { contentDescription = "Import From OS document browser" }
+                        .semantics {
+                            role = Role.Button
+                            contentDescription = "Import From OS document browser"
+                        }
                 ) {
                     Icon(Icons.Default.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
@@ -248,10 +280,16 @@ fun AudioOpenDialog(
 
                 if (onImportMultipleFiles != null) {
                     Button(
-                        onClick = { onImportMultipleFiles() },
+                        onClick = {
+                            AccessibilityHelper.announceAction(view, "Import multiple audio files")
+                            onImportMultipleFiles()
+                        },
                         enabled = !isImporting,
                         modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_open_import_multiple")
-                            .semantics { contentDescription = "Import multiple audio files into separate tabs at once" },
+                            .semantics {
+                                role = Role.Button
+                                contentDescription = "Import multiple audio files into separate tabs at once"
+                            },
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary)
                     ) {
                         Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -261,10 +299,16 @@ fun AudioOpenDialog(
                 }
 
                 Button(
-                    onClick = { onImportFile() },
+                    onClick = {
+                        AccessibilityHelper.announceAction(view, "Import file from media library")
+                        onImportFile()
+                    },
                     enabled = !isImporting,
                     modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_open_import_file")
-                        .semantics { contentDescription = "Import File from media library" },
+                        .semantics {
+                            role = Role.Button
+                            contentDescription = "Import File from media library"
+                        },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary)
                 ) {
                     Icon(Icons.Default.Audiotrack, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -273,10 +317,16 @@ fun AudioOpenDialog(
                 }
 
                 OutlinedButton(
-                    onClick = { onBrowseOsFolder() },
+                    onClick = {
+                        AccessibilityHelper.announceAction(view, "Browse OS Folders")
+                        onBrowseOsFolder()
+                    },
                     enabled = !isImporting,
                     modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_open_os_folders")
-                        .semantics { contentDescription = "Browse OS Folders for audio tracks" }
+                        .semantics {
+                            role = Role.Button
+                            contentDescription = "Browse OS Folders for audio tracks"
+                        }
                 ) {
                     Icon(Icons.Default.CreateNewFolder, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
@@ -296,8 +346,17 @@ fun AudioOpenDialog(
                 } else {
                     audioExports.take(6).forEach { file ->
                         OutlinedButton(
-                            onClick = { onOpenExportedFile(file) },
-                            modifier = Modifier.fillMaxWidth().height(48.dp)
+                            onClick = {
+                                AccessibilityHelper.announceAction(view, "Opening ${file.title}")
+                                onOpenExportedFile(file)
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .semantics {
+                                    role = Role.Button
+                                    contentDescription = "Open exported track ${file.title}"
+                                }
                         ) {
                             Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
@@ -319,24 +378,54 @@ fun AudioOpenDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     OutlinedButton(
-                        onClick = onClearRecent,
-                        modifier = Modifier.weight(1f).height(48.dp).testTag("btn_open_clear")
+                        onClick = {
+                            AccessibilityHelper.announceAction(view, "Cleared recent activity")
+                            onClearRecent()
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("btn_open_clear")
+                            .semantics {
+                                role = Role.Button
+                                contentDescription = "Clear recent files"
+                            }
                     ) {
                         Icon(Icons.Default.Clear, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("Clear", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                     OutlinedButton(
-                        onClick = onGoHome,
-                        modifier = Modifier.weight(1f).height(48.dp).testTag("btn_open_home")
+                        onClick = {
+                            AccessibilityHelper.announceAction(view, "Navigating Home")
+                            onGoHome()
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("btn_open_home")
+                            .semantics {
+                                role = Role.Button
+                                contentDescription = "Go to Home screen"
+                            }
                     ) {
                         Icon(Icons.Default.Home, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("Home", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                     OutlinedButton(
-                        onClick = onHelp,
-                        modifier = Modifier.weight(1f).height(48.dp).testTag("btn_open_help")
+                        onClick = {
+                            AccessibilityHelper.announceAction(view, "Showing help")
+                            onHelp()
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("btn_open_help")
+                            .semantics {
+                                role = Role.Button
+                                contentDescription = "Help"
+                            }
                     ) {
                         Icon(Icons.AutoMirrored.Filled.Help, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
@@ -347,8 +436,17 @@ fun AudioOpenDialog(
         },
         confirmButton = {
             Button(
-                onClick = onDismiss,
-                modifier = Modifier.height(48.dp).testTag("btn_open_cancel")
+                onClick = {
+                    AccessibilityHelper.announceAction(view, "Cancelled open audio")
+                    onDismiss()
+                },
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag("btn_open_cancel")
+                    .semantics {
+                        role = Role.Button
+                        contentDescription = "Cancel"
+                    }
             ) {
                 Text("Cancel", fontWeight = FontWeight.Bold)
             }
@@ -369,6 +467,7 @@ fun AudioControlDeckCard(
     modifier: Modifier = Modifier
 ) {
     val isHighContrast = LocalHighContrast.current
+    val view = LocalView.current
     Card(
         modifier = modifier.fillMaxWidth().testTag("card_control_deck"),
         colors = CardDefaults.cardColors(
@@ -400,11 +499,18 @@ fun AudioControlDeckCard(
 
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f).forEach { spd ->
+                    val isSpdSelected = kotlin.math.abs(playbackRate - spd) < 0.04f
                     FilterChip(
-                        selected = kotlin.math.abs(playbackRate - spd) < 0.04f,
-                        onClick = { onPlaybackRateChange(spd) },
+                        selected = isSpdSelected,
+                        onClick = {
+                            AccessibilityHelper.announceSelection(view, "Live playback speed", "${spd} times")
+                            onPlaybackRateChange(spd)
+                        },
                         label = { Text("${spd}x", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
-                        modifier = Modifier.height(34.dp).testTag("chip_live_speed_$spd")
+                        modifier = Modifier
+                            .height(34.dp)
+                            .testTag("chip_live_speed_$spd")
+                            .accessibleChipSemantics("Live playback speed ${spd} times", isSpdSelected)
                     )
                 }
             }

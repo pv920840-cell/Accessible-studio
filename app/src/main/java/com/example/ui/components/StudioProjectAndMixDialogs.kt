@@ -54,16 +54,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.accessibility.AccessibilityHelper
+import com.example.accessibility.accessibleChipSemantics
+import com.example.accessibility.accessibleToggleRow
 import com.example.audio.CuePoint
 import com.example.audio.StudioAudioProcessor
 import com.example.audio.WavAudioProcessor
@@ -97,6 +103,7 @@ fun OpenProjectsTabBar(
     modifier: Modifier = Modifier
 ) {
     val isHighContrast = LocalHighContrast.current
+    val view = LocalView.current
     Surface(
         modifier = modifier
             .fillMaxWidth()
@@ -127,24 +134,36 @@ fun OpenProjectsTabBar(
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedButton(
-                        onClick = onNewBlankProject,
+                        onClick = {
+                            AccessibilityHelper.announceAction(view, "Creating blank project tab")
+                            onNewBlankProject()
+                        },
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         modifier = Modifier
                             .height(48.dp)
                             .testTag("btn_quick_new_blank")
-                            .semantics { contentDescription = "Create a new blank project tab" }
+                            .semantics {
+                                role = Role.Button
+                                contentDescription = "Create a new blank project tab"
+                            }
                     ) {
                         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("Blank Tab", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                     OutlinedButton(
-                        onClick = onOpenMixDialog,
+                        onClick = {
+                            AccessibilityHelper.announceAction(view, "Mix Audio studio")
+                            onOpenMixDialog()
+                        },
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         modifier = Modifier
                             .height(48.dp)
                             .testTag("btn_quick_mix_audio")
-                            .semantics { contentDescription = "Open Mix Audio studio to blend another file or clipboard track" }
+                            .semantics {
+                                role = Role.Button
+                                contentDescription = "Open Mix Audio studio to blend another file or clipboard track"
+                            }
                     ) {
                         Icon(Icons.Default.Layers, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
@@ -161,7 +180,10 @@ fun OpenProjectsTabBar(
                     val isSelected = idx == activeIndex
                     val durMs = if (proj.sampleRate > 0) ((proj.pcm.size.toDouble() / proj.sampleRate) * 1000.0).toLong() else 0L
                     Surface(
-                        onClick = { onSelectProject(idx) },
+                        onClick = {
+                            AccessibilityHelper.announceSelection(view, "Active file tab", proj.title)
+                            onSelectProject(idx)
+                        },
                         shape = RoundedCornerShape(10.dp),
                         color = when {
                             isSelected && isHighContrast -> MaterialTheme.colorScheme.primary
@@ -177,6 +199,8 @@ fun OpenProjectsTabBar(
                             .heightIn(min = 48.dp)
                             .testTag("project_tab_$idx")
                             .semantics {
+                                role = Role.Button
+                                stateDescription = if (isSelected) "Active" else "Inactive"
                                 contentDescription = "File tab ${idx + 1} of ${projects.size}: ${proj.title}, duration ${AccessibilityHelper.formatTimeSpoken(durMs)}" +
                                     if (isSelected) ", active" else ", tap to switch"
                             }
@@ -209,11 +233,17 @@ fun OpenProjectsTabBar(
                             }
                             if (projects.size > 1) {
                                 IconButton(
-                                    onClick = { onCloseProject(idx) },
+                                    onClick = {
+                                        AccessibilityHelper.announceAction(view, "Closed tab ${proj.title}")
+                                        onCloseProject(idx)
+                                    },
                                     modifier = Modifier
                                         .size(48.dp)
                                         .testTag("btn_close_project_tab_$idx")
-                                        .semantics { contentDescription = "Close tab ${proj.title}" }
+                                        .semantics {
+                                            role = Role.Button
+                                            contentDescription = "Close tab ${proj.title}"
+                                        }
                                 ) {
                                     Icon(
                                         Icons.Default.Close,
@@ -256,6 +286,7 @@ fun MixSyncOffsetControl(
     title: String = "Sync Timing Adjust (Increase / Decrease)",
     modifier: Modifier = Modifier
 ) {
+    val view = LocalView.current
     val stepOptions = listOf(50L, 100L, 250L, 500L, 1000L, 5000L)
     var stepMs by remember { mutableLongStateOf(250L) }
     val stepLabel = formatStepChipLabel(stepMs)
@@ -321,16 +352,18 @@ fun MixSyncOffsetControl(
             ) {
                 stepOptions.forEach { optionMs ->
                     val label = formatStepChipLabel(optionMs)
+                    val isStepSelected = stepMs == optionMs
                     FilterChip(
-                        selected = stepMs == optionMs,
-                        onClick = { stepMs = optionMs },
+                        selected = isStepSelected,
+                        onClick = {
+                            stepMs = optionMs
+                            AccessibilityHelper.announceSelection(view, "Sync adjust step", label)
+                        },
                         label = { Text(label, fontSize = 11.sp, fontWeight = FontWeight.Bold) },
                         modifier = Modifier
                             .heightIn(min = 48.dp)
                             .testTag("chip_mix_step_$optionMs")
-                            .semantics {
-                                contentDescription = "Sync adjust step $label"
-                            }
+                            .accessibleChipSemantics("Sync adjust step $label", isStepSelected)
                     )
                 }
             }
@@ -341,13 +374,16 @@ fun MixSyncOffsetControl(
             ) {
                 OutlinedButton(
                     onClick = {
-                        onOffsetChange((offsetMs - stepMs).coerceIn(minOffsetMs, maxOffsetMs))
+                        val nextOffset = (offsetMs - stepMs).coerceIn(minOffsetMs, maxOffsetMs)
+                        onOffsetChange(nextOffset)
+                        AccessibilityHelper.announceAction(view, "Mix offset ${formatSignedSyncMs(nextOffset)}")
                     },
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp)
                         .testTag("btn_mix_time_decrease")
                         .semantics {
+                            role = Role.Button
                             contentDescription = "Decrease mix start time by $stepLabel to shift added audio earlier"
                         }
                 ) {
@@ -355,12 +391,16 @@ fun MixSyncOffsetControl(
                 }
 
                 OutlinedButton(
-                    onClick = { onOffsetChange(0L) },
+                    onClick = {
+                        onOffsetChange(0L)
+                        AccessibilityHelper.announceAction(view, "Reset mix sync offset to zero")
+                    },
                     enabled = offsetMs != 0L,
                     modifier = Modifier
                         .heightIn(min = 48.dp)
                         .testTag("btn_mix_time_reset")
                         .semantics {
+                            role = Role.Button
                             contentDescription = "Reset mix sync offset to zero"
                         }
                 ) {
@@ -371,13 +411,16 @@ fun MixSyncOffsetControl(
 
                 Button(
                     onClick = {
-                        onOffsetChange((offsetMs + stepMs).coerceIn(minOffsetMs, maxOffsetMs))
+                        val nextOffset = (offsetMs + stepMs).coerceIn(minOffsetMs, maxOffsetMs)
+                        onOffsetChange(nextOffset)
+                        AccessibilityHelper.announceAction(view, "Mix offset ${formatSignedSyncMs(nextOffset)}")
                     },
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp)
                         .testTag("btn_mix_time_increase")
                         .semantics {
+                            role = Role.Button
                             contentDescription = "Increase mix start time by $stepLabel to shift added audio later"
                         }
                 ) {
@@ -418,6 +461,7 @@ fun StudioMixAudioDialog(
     ) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val view = LocalView.current
     // Source mode: 0 = Clipboard, 1 = Open Tab, 2 = Picked File
     val hasClipboard = clipboardPcm != null && clipboardPcm.isNotEmpty()
     val hasOtherTabs = otherProjects.isNotEmpty()
@@ -487,29 +531,45 @@ fun StudioMixAudioDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    val clipLabel = if (hasClipboard) "Clipboard Audio" else "Clipboard Empty"
                     FilterChip(
                         selected = sourceMode == 0,
                         enabled = hasClipboard,
-                        onClick = { sourceMode = 0 },
+                        onClick = {
+                            sourceMode = 0
+                            AccessibilityHelper.announceSelection(view, "Mix source", "Clipboard")
+                        },
                         label = {
                             val sec = (clipboardPcm?.size ?: 0).toFloat() / sampleRate.coerceAtLeast(8000)
                             Text(if (hasClipboard) "Clipboard (%.1fs)".format(sec) else "Clipboard (Empty)")
                         },
-                        modifier = Modifier.testTag("chip_mix_source_clipboard")
+                        modifier = Modifier
+                            .testTag("chip_mix_source_clipboard")
+                            .accessibleChipSemantics(clipLabel, sourceMode == 0)
                     )
                     if (hasOtherTabs) {
                         FilterChip(
                             selected = sourceMode == 1,
-                            onClick = { sourceMode = 1 },
+                            onClick = {
+                                sourceMode = 1
+                                AccessibilityHelper.announceSelection(view, "Mix source", "Open Tab")
+                            },
                             label = { Text("Open Tab (${otherProjects.size})") },
-                            modifier = Modifier.testTag("chip_mix_source_tab")
+                            modifier = Modifier
+                                .testTag("chip_mix_source_tab")
+                                .accessibleChipSemantics("Open Tab mix source", sourceMode == 1)
                         )
                     }
                     FilterChip(
                         selected = sourceMode == 2,
-                        onClick = { sourceMode = 2 },
+                        onClick = {
+                            sourceMode = 2
+                            AccessibilityHelper.announceSelection(view, "Mix source", "Audio File")
+                        },
                         label = { Text(if (hasPickedFile) "File Ready" else "Audio File") },
-                        modifier = Modifier.testTag("chip_mix_source_file")
+                        modifier = Modifier
+                            .testTag("chip_mix_source_file")
+                            .accessibleChipSemantics("Audio File mix source", sourceMode == 2)
                     )
                 }
 
@@ -520,11 +580,17 @@ fun StudioMixAudioDialog(
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         otherProjects.forEachIndexed { idx, tab ->
+                            val isTabSel = selectedTabIdx == idx
                             FilterChip(
-                                selected = selectedTabIdx == idx,
-                                onClick = { selectedTabIdx = idx },
+                                selected = isTabSel,
+                                onClick = {
+                                    selectedTabIdx = idx
+                                    AccessibilityHelper.announceSelection(view, "Mix project tab", tab.title)
+                                },
                                 label = { Text(tab.title, maxLines = 1, fontSize = 11.sp) },
-                                modifier = Modifier.testTag("chip_mix_tab_$idx")
+                                modifier = Modifier
+                                    .testTag("chip_mix_tab_$idx")
+                                    .accessibleChipSemantics(tab.title, isTabSel)
                             )
                         }
                     }
@@ -532,11 +598,18 @@ fun StudioMixAudioDialog(
 
                 if (sourceMode == 2) {
                     OutlinedButton(
-                        onClick = onPickFileToMix,
+                        onClick = {
+                            AccessibilityHelper.announceAction(view, "Picking audio file to mix")
+                            onPickFileToMix()
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp)
                             .testTag("btn_pick_file_to_mix")
+                            .semantics {
+                                role = Role.Button
+                                contentDescription = if (pickedMixTitle != null) "Change picked mix file $pickedMixTitle" else "Pick Audio File to Mix"
+                            }
                     ) {
                         Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
@@ -577,15 +650,25 @@ fun StudioMixAudioDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
                         selected = !mixAtCursor,
-                        onClick = { mixAtCursor = false },
+                        onClick = {
+                            mixAtCursor = false
+                            AccessibilityHelper.announceSelection(view, "Mix start position", "Start 0:00")
+                        },
                         label = { Text("Start (0:00)") },
-                        modifier = Modifier.testTag("chip_mix_pos_start")
+                        modifier = Modifier
+                            .testTag("chip_mix_pos_start")
+                            .accessibleChipSemantics("Start at 0:00", !mixAtCursor)
                     )
                     FilterChip(
                         selected = mixAtCursor,
-                        onClick = { mixAtCursor = true },
+                        onClick = {
+                            mixAtCursor = true
+                            AccessibilityHelper.announceSelection(view, "Mix start position", "At Cursor")
+                        },
                         label = { Text("At Cursor (${AccessibilityHelper.formatTimeVisual(currentCursorMs)})") },
-                        modifier = Modifier.testTag("chip_mix_pos_cursor")
+                        modifier = Modifier
+                            .testTag("chip_mix_pos_cursor")
+                            .accessibleChipSemantics("At Cursor", mixAtCursor)
                     )
                 }
 
@@ -601,8 +684,10 @@ fun StudioMixAudioDialog(
                         enabled = readyPreviewPcm != null && readyPreviewPcm.isNotEmpty(),
                         onClick = {
                             if (isPreviewPlaying) {
+                                AccessibilityHelper.announceAction(view, "Stopped mix preview")
                                 onStopPreview?.invoke()
                             } else if (readyPreviewPcm != null && readyPreviewPcm.isNotEmpty()) {
+                                AccessibilityHelper.announceAction(view, "Playing mix preview")
                                 onPreviewMix(
                                     readyPreviewPcm,
                                     effectiveStartMs,
@@ -616,6 +701,10 @@ fun StudioMixAudioDialog(
                             .fillMaxWidth()
                             .height(48.dp)
                             .testTag("btn_mix_preview_sync")
+                            .semantics {
+                                role = Role.Button
+                                contentDescription = if (isPreviewPlaying) "Stop Mix Preview" else "Preview Mix Sync"
+                            }
                     ) {
                         Icon(
                             imageVector = if (isPreviewPlaying) Icons.Default.Stop else Icons.Default.PlayArrow,
@@ -631,7 +720,16 @@ fun StudioMixAudioDialog(
                 }
 
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .accessibleToggleRow(
+                            label = "Peak Limiter",
+                            checked = applyPeakLimiter,
+                            onToggle = { enabled ->
+                                applyPeakLimiter = enabled
+                                AccessibilityHelper.announceStateChange(view, "Peak Limiter", enabled)
+                            }
+                        ),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -641,8 +739,16 @@ fun StudioMixAudioDialog(
                     }
                     Switch(
                         checked = applyPeakLimiter,
-                        onCheckedChange = { applyPeakLimiter = it },
-                        modifier = Modifier.testTag("switch_mix_limiter")
+                        onCheckedChange = { enabled ->
+                            applyPeakLimiter = enabled
+                            AccessibilityHelper.announceStateChange(view, "Peak Limiter", enabled)
+                        },
+                        modifier = Modifier
+                            .testTag("switch_mix_limiter")
+                            .semantics {
+                                stateDescription = if (applyPeakLimiter) "On" else "Off"
+                                contentDescription = "Peak Limiter switch"
+                            }
                     )
                 }
             }
@@ -653,6 +759,7 @@ fun StudioMixAudioDialog(
                 enabled = readyPcm != null && readyPcm.isNotEmpty(),
                 onClick = {
                     val pcm = readyPcm ?: return@Button
+                    AccessibilityHelper.announceAction(view, "Mixing audio tracks now")
                     onConfirmMix(
                         pcm,
                         activeOverlayInfo.first,
@@ -662,13 +769,27 @@ fun StudioMixAudioDialog(
                         applyPeakLimiter
                     )
                 },
-                modifier = Modifier.testTag("btn_confirm_mix_audio")
+                modifier = Modifier
+                    .testTag("btn_confirm_mix_audio")
+                    .semantics {
+                        role = Role.Button
+                        contentDescription = "Mix Audio Now"
+                    }
             ) {
                 Text("Mix Audio Now", fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(
+                onClick = {
+                    AccessibilityHelper.announceAction(view, "Cancelled mix audio")
+                    onDismiss()
+                },
+                modifier = Modifier.semantics {
+                    role = Role.Button
+                    contentDescription = "Cancel mix audio"
+                }
+            ) {
                 Text("Cancel")
             }
         }

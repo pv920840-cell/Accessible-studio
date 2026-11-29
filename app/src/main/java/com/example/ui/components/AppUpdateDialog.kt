@@ -35,15 +35,19 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import com.example.accessibility.AccessibilityHelper
 import com.example.ui.theme.LocalHighContrast
 import com.example.update.UpdateCheckState
 import java.io.File
@@ -73,6 +77,7 @@ fun AppUpdateAvailableDialog(
     onOpenAppInfoForUninstall: () -> Unit = {}
 ) {
     val isHighContrast = LocalHighContrast.current
+    val view = LocalView.current
     val isDownloading = flowState is InAppUpdateFlowState.Downloading
 
     AlertDialog(
@@ -260,12 +265,16 @@ fun AppUpdateAvailableDialog(
                                 )
                                 if (flowState.apkFile != null) {
                                     OutlinedButton(
-                                        onClick = { onSaveApkToDownloads(flowState.apkFile) },
+                                        onClick = {
+                                            AccessibilityHelper.announceAction(view, "Saving APK to Downloads")
+                                            onSaveApkToDownloads(flowState.apkFile)
+                                        },
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .heightIn(min = 48.dp)
                                             .testTag("btn_dialog_save_apk_downloads")
                                             .semantics {
+                                                role = Role.Button
                                                 contentDescription = "Save update APK to Downloads folder before uninstalling the old build"
                                             },
                                         shape = RoundedCornerShape(10.dp)
@@ -276,12 +285,16 @@ fun AppUpdateAvailableDialog(
                                     }
                                 }
                                 OutlinedButton(
-                                    onClick = onOpenAppInfoForUninstall,
+                                    onClick = {
+                                        AccessibilityHelper.announceAction(view, "Opening Android App Info")
+                                        onOpenAppInfoForUninstall()
+                                    },
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .heightIn(min = 48.dp)
                                         .testTag("btn_dialog_open_app_info_uninstall")
                                         .semantics {
+                                            role = Role.Button
                                             contentDescription = "Open Android App Info to uninstall the older build manually"
                                         },
                                     shape = RoundedCornerShape(10.dp)
@@ -312,12 +325,16 @@ fun AppUpdateAvailableDialog(
                                     modifier = Modifier.testTag("txt_update_download_error")
                                 )
                                 OutlinedButton(
-                                    onClick = onOpenReleasesPage,
+                                    onClick = {
+                                        AccessibilityHelper.announceAction(view, "Opening releases page")
+                                        onOpenReleasesPage()
+                                    },
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .heightIn(min = 48.dp)
                                         .testTag("btn_dialog_open_releases_page")
                                         .semantics {
+                                            role = Role.Button
                                             contentDescription = "Open Releases Page in browser to download Accessible Studio APK manually."
                                         },
                                     shape = RoundedCornerShape(10.dp)
@@ -334,13 +351,17 @@ fun AppUpdateAvailableDialog(
                 }
 
                 OutlinedButton(
-                    onClick = onShareApkLink,
+                    onClick = {
+                        AccessibilityHelper.announceAction(view, "Sharing APK link")
+                        onShareApkLink()
+                    },
                     enabled = !isDownloading,
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
                         .testTag("btn_dialog_share_apk_link")
                         .semantics {
+                            role = Role.Button
                             contentDescription = "Share APK Direct Link and full Accessible Studio feature article for version ${update.latestVersion}"
                         },
                     shape = RoundedCornerShape(10.dp)
@@ -353,12 +374,16 @@ fun AppUpdateAvailableDialog(
         },
         dismissButton = {
             OutlinedButton(
-                onClick = onLater,
+                onClick = {
+                    AccessibilityHelper.announceAction(view, "Update postponed")
+                    onLater()
+                },
                 enabled = !isDownloading,
                 modifier = Modifier
                     .heightIn(min = 48.dp)
                     .testTag("btn_dialog_update_later")
                     .semantics {
+                        role = Role.Button
                         contentDescription = "Later. Dismiss this update prompt for now."
                     }
             ) {
@@ -369,11 +394,15 @@ fun AppUpdateAvailableDialog(
             when (flowState) {
                 is InAppUpdateFlowState.NeedsUnknownAppsPermission -> {
                     Button(
-                        onClick = onOpenInstallPermissionSettings,
+                        onClick = {
+                            AccessibilityHelper.announceAction(view, "Opening install permission settings")
+                            onOpenInstallPermissionSettings()
+                        },
                         modifier = Modifier
                             .heightIn(min = 48.dp)
                             .testTag("btn_dialog_open_install_settings")
                             .semantics {
+                                role = Role.Button
                                 contentDescription = "Open Settings to allow installing unknown apps for Accessible Studio."
                             }
                     ) {
@@ -387,11 +416,15 @@ fun AppUpdateAvailableDialog(
 
                 is InAppUpdateFlowState.PackageConflict -> {
                     Button(
-                        onClick = onUninstallCurrentApp,
+                        onClick = {
+                            AccessibilityHelper.announceAction(view, "Uninstalling old build")
+                            onUninstallCurrentApp()
+                        },
                         modifier = Modifier
                             .heightIn(min = 48.dp)
                             .testTag("btn_dialog_uninstall_existing")
                             .semantics {
+                                role = Role.Button
                                 contentDescription = "Uninstall Old Build. Removes the older conflicting version so you can install the new update."
                             }
                     ) {
@@ -405,11 +438,15 @@ fun AppUpdateAvailableDialog(
 
                 is InAppUpdateFlowState.ReadyToInstall -> {
                     Button(
-                        onClick = { onInstallDownloadedApk(flowState.apkFile) },
+                        onClick = {
+                            AccessibilityHelper.announceAction(view, "Installing update")
+                            onInstallDownloadedApk(flowState.apkFile)
+                        },
                         modifier = Modifier
                             .heightIn(min = 48.dp)
                             .testTag("btn_dialog_install_apk")
                             .semantics {
+                                role = Role.Button
                                 contentDescription = "Install downloaded Accessible Studio version ${update.latestVersion} APK."
                             }
                     ) {
@@ -423,12 +460,16 @@ fun AppUpdateAvailableDialog(
 
                 else -> {
                     Button(
-                        onClick = onUpdateNow,
+                        onClick = {
+                            AccessibilityHelper.announceAction(view, "Starting update download")
+                            onUpdateNow()
+                        },
                         enabled = !isDownloading,
                         modifier = Modifier
                             .heightIn(min = 48.dp)
                             .testTag("btn_dialog_update_now")
                             .semantics {
+                                role = Role.Button
                                 contentDescription = "Update Now. Download and install Accessible Studio version ${update.latestVersion}."
                             }
                     ) {

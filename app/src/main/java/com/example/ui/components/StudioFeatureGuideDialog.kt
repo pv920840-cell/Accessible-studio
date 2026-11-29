@@ -29,12 +29,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.accessibility.AccessibilityHelper
 import com.example.ui.studio.AudioFeatureTool
 import com.example.ui.theme.LocalHighContrast
 import com.example.video.VideoStudioFeatureButton
@@ -84,6 +88,7 @@ fun StudioFeatureGuideDialog(
     onDismiss: () -> Unit
 ) {
     val isHighContrast = LocalHighContrast.current
+    val view = LocalView.current
     AlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier
@@ -157,8 +162,16 @@ fun StudioFeatureGuideDialog(
         },
         confirmButton = {
             Button(
-                onClick = onDismiss,
-                modifier = Modifier.testTag("btn_close_feature_guide")
+                onClick = {
+                    AccessibilityHelper.announceAction(view, "Closed Feature Guide")
+                    onDismiss()
+                },
+                modifier = Modifier
+                    .testTag("btn_close_feature_guide")
+                    .semantics {
+                        role = Role.Button
+                        contentDescription = "Got It, close Feature Guide"
+                    }
             ) {
                 Text("Got It")
             }
@@ -234,7 +247,14 @@ enum class FeatureGuideTopic {
     AUDIO_INSERT_SILENCE,
     AUDIO_CUE_POINTS,
     AUDIO_STATS_INSPECTOR,
-    AUDIO_BATCH_PROCESSING
+    AUDIO_BATCH_PROCESSING,
+    AUDIO_MULTI_TRIM,
+    AUDIO_DELETE_PART_MULTI,
+    AUDIO_SPLITTER,
+    AUDIO_AUTO_SPLITTER,
+    AUDIO_JOIN_MERGE,
+    AUDIO_SILENCE_TRIMMER,
+    AUDIO_FORMAT_CONVERTER
 }
 
 data class SingleFeatureGuideContent(
@@ -283,6 +303,13 @@ object FeatureGuideCatalog {
 
     fun forAudioTool(tool: AudioFeatureTool): FeatureGuideTopic = when (tool) {
         AudioFeatureTool.TRIM_CUT -> FeatureGuideTopic.AUDIO_TRIM_CUT
+        AudioFeatureTool.MULTI_TRIM -> FeatureGuideTopic.AUDIO_MULTI_TRIM
+        AudioFeatureTool.DELETE_PART_MULTI -> FeatureGuideTopic.AUDIO_DELETE_PART_MULTI
+        AudioFeatureTool.SPLITTER -> FeatureGuideTopic.AUDIO_SPLITTER
+        AudioFeatureTool.AUTO_SPLITTER -> FeatureGuideTopic.AUDIO_AUTO_SPLITTER
+        AudioFeatureTool.JOIN_MERGE_AUDIO -> FeatureGuideTopic.AUDIO_JOIN_MERGE
+        AudioFeatureTool.SILENCE_TRIMMER -> FeatureGuideTopic.AUDIO_SILENCE_TRIMMER
+        AudioFeatureTool.FORMAT_CONVERTER -> FeatureGuideTopic.AUDIO_FORMAT_CONVERTER
         AudioFeatureTool.MIX_TRACKS -> FeatureGuideTopic.AUDIO_MIX_OVERDUB
         AudioFeatureTool.VOICE_OVER -> FeatureGuideTopic.AUDIO_VOICE_OVER
         AudioFeatureTool.EFFECTS_CLEANING -> FeatureGuideTopic.AUDIO_EFFECTS_CLEANING
@@ -994,6 +1021,90 @@ object FeatureGuideCatalog {
             keyControls = "Add Files queue controls, Batch DSP options, Start/Cancel Batch Process, Per-file status.",
             studioTip = "Test your settings on a single short file first before running a large batch queue."
         )
+
+        FeatureGuideTopic.AUDIO_MULTI_TRIM -> SingleFeatureGuideContent(
+            title = "Multi Trim",
+            overview = "Collects multiple highlight sections across a recording and stitches only those kept ranges into a clean output track.",
+            steps = listOf(
+                "1. Play or scrub to locate the start and end of a section you want to keep.",
+                "2. Tap \"Add Highlight Clip\" to append that range to your Clip List.",
+                "3. Preview the combined result, remove any unwanted clip, and tap Apply (or Queue Edit)."
+            ),
+            keyControls = "Start/End range controls, Add Highlight Clip button, Clip list, Preview, Apply & Queue Edit.",
+            studioTip = "Multi Trim automatically applies gentle 12 ms crossfades between kept highlights so transitions sound seamless."
+        )
+
+        FeatureGuideTopic.AUDIO_DELETE_PART_MULTI -> SingleFeatureGuideContent(
+            title = "Delete Part / Multi Delete",
+            overview = "Marks one or multiple unwanted mistakes, coughs, or pauses and deletes all marked ranges together cleanly.",
+            steps = listOf(
+                "1. Set the Start and End of an unwanted segment using playback or sliders.",
+                "2. Tap \"Add Part to Delete\" to queue that segment in the removal list.",
+                "3. Tap \"Preview Audio After Removal\" to audition the flow, then tap Apply (or Queue Edit)."
+            ),
+            keyControls = "Start/End controls, Add Part to Delete, Delete List, Preview Remaining, Apply & Queue Edit.",
+            studioTip = "Removing multiple pauses at once lets you tighten interviews without losing your original timing references."
+        )
+
+        FeatureGuideTopic.AUDIO_SPLITTER -> SingleFeatureGuideContent(
+            title = "Splitter",
+            overview = "Places split point markers anywhere along your audio so you can preview and export sequential chapters or segments.",
+            steps = listOf(
+                "1. Scrub or play to where a new part should begin and tap \"Add Split Point at Playhead\".",
+                "2. Review the resulting parts list and tap Play on any part to check its start and end.",
+                "3. Tap \"Export Split Parts\" to save each numbered segment to Music/Audio Studio."
+            ),
+            keyControls = "Add Split Point at Playhead, Split Markers list, Play Part preview, Export Split Parts.",
+            studioTip = "Drop split markers at chapter transitions before exporting audiobooks or multi-part lessons."
+        )
+
+        FeatureGuideTopic.AUDIO_AUTO_SPLITTER -> SingleFeatureGuideContent(
+            title = "Auto Splitter",
+            overview = "Automatically divides long audio into equal time intervals, a fixed number of parts, or natural silence breaks.",
+            steps = listOf(
+                "1. Choose By Interval (seconds), By Equal Parts (count), or By Silence Pauses.",
+                "2. Adjust interval seconds, part count, or silence threshold, then inspect the live part preview list.",
+                "3. Play any previewed part, then tap \"Export Auto-Split Parts\"."
+            ),
+            keyControls = "Split Mode chips, Interval/Count/Threshold sliders, Part preview list, Export Auto-Split Parts.",
+            studioTip = "Use By Silence Pauses around -38 dB to automatically separate spoken flashcards or voice memos."
+        )
+
+        FeatureGuideTopic.AUDIO_JOIN_MERGE -> SingleFeatureGuideContent(
+            title = "Join / Merge Audio",
+            overview = "Combines multiple audio files and your active project or clipboard sequentially with adjustable crossfades.",
+            steps = listOf(
+                "1. Keep your active track in the list and/or tap \"Add Audio File to Join\" to append additional tracks.",
+                "2. Reorder tracks using Move Up and Move Down arrows and adjust Crossfade (0–250 ms).",
+                "3. Tap Preview Joined Track to listen, then tap Apply (or Queue Edit) to update your project."
+            ),
+            keyControls = "Add Audio File button, Up/Down reorder buttons, Crossfade slider, Preview & Apply.",
+            studioTip = "A 25–60 ms crossfade joins separate spoken takes smoothly without awkward silence clicks."
+        )
+
+        FeatureGuideTopic.AUDIO_SILENCE_TRIMMER -> SingleFeatureGuideContent(
+            title = "Silence Trimmer / Strip Silence",
+            overview = "Removes dead silence at track boundaries or tightens all silent pauses throughout your audio.",
+            steps = listOf(
+                "1. Choose \"Trim Start & End\" or \"Strip All Gaps\".",
+                "2. Set the Silence Threshold (dB), Min Silence duration, and Max Kept Pause length.",
+                "3. Tap Preview Result to hear how crisp your pacing sounds, then tap Apply (or Queue Edit)."
+            ),
+            keyControls = "Trim vs Strip All chips, Threshold dB slider, Min Silence & Target Pause sliders, Preview & Apply.",
+            studioTip = "Around -38 dB to -42 dB safely catches dead room air without clipping soft breaths."
+        )
+
+        FeatureGuideTopic.AUDIO_FORMAT_CONVERTER -> SingleFeatureGuideContent(
+            title = "Format Converter",
+            overview = "Converts your active track or any chosen audio file completely offline to WAV, MP3, FLAC, AAC, OPUS, or M4A.",
+            steps = listOf(
+                "1. Pick a target format (WAV, MP3, FLAC, AAC, OPUS, or M4A), Sample Rate, Bit Depth, and Channel Mode.",
+                "2. Tap Play Preview to check your audio before converting.",
+                "3. Tap \"Convert & Save File\" to write the converted audio into Music/Audio Studio and Exports."
+            ),
+            keyControls = "Target Format chips, Sample Rate & Bit Depth selectors, Mono/Stereo toggle, Convert & Save button.",
+            studioTip = "Use WAV or FLAC for lossless editing masters, and OPUS, M4A, or MP3 for compact mobile sharing."
+        )
     }
 }
 
@@ -1004,13 +1115,18 @@ fun FeatureGuideButton(
     modifier: Modifier = Modifier,
     testTag: String = "btn_feature_guide"
 ) {
+    val view = LocalView.current
     OutlinedButton(
-        onClick = onClick,
+        onClick = {
+            AccessibilityHelper.announceAction(view, "Feature Guide for $featureTitle")
+            onClick()
+        },
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
         modifier = modifier
             .heightIn(min = 48.dp)
             .testTag(testTag)
             .semantics {
+                role = Role.Button
                 contentDescription = "Feature Guide for $featureTitle"
             }
     ) {
@@ -1030,6 +1146,7 @@ fun SingleFeatureGuideDialog(
     onDismiss: () -> Unit
 ) {
     val isHighContrast = LocalHighContrast.current
+    val view = LocalView.current
     val guide = FeatureGuideCatalog.forTopic(topic)
 
     AlertDialog(
@@ -1115,10 +1232,17 @@ fun SingleFeatureGuideDialog(
         },
         confirmButton = {
             Button(
-                onClick = onDismiss,
+                onClick = {
+                    AccessibilityHelper.announceAction(view, "Closed ${guide.title} Guide")
+                    onDismiss()
+                },
                 modifier = Modifier
                     .heightIn(min = 48.dp)
                     .testTag("btn_close_single_feature_guide")
+                    .semantics {
+                        role = Role.Button
+                        contentDescription = "Got It, close ${guide.title} Guide"
+                    }
             ) {
                 Text("Got It")
             }

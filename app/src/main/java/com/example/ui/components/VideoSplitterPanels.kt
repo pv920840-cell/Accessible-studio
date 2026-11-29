@@ -382,11 +382,20 @@ fun VideoSplitterPanel(
                 val clamped = pointMs.coerceIn(1L, (safeDuration - 1L).coerceAtLeast(1L))
                 val updated = (splitPointsMs + clamped).distinct().sorted()
                 onUpdateSplitPoints(updated)
+                AccessibilityHelper.announceAction(
+                    view,
+                    null,
+                    "Added split point at ${AccessibilityHelper.formatTimeSpoken(clamped)}, total ${updated.size} points"
+                )
             },
             modifier = Modifier
                 .fillMaxWidth()
                 .height(48.dp)
                 .testTag("btn_splitter_add_point")
+                .semantics(mergeDescendants = true) {
+                    role = Role.Button
+                    contentDescription = "Add split point at ${AccessibilityHelper.formatTimeSpoken(pointMs)}"
+                }
         ) {
             Icon(Icons.Default.CallSplit, contentDescription = null)
             Spacer(Modifier.width(6.dp))
@@ -434,11 +443,17 @@ fun VideoSplitterPanel(
                             )
                         }
                         IconButton(
-                            onClick = { onUpdateSplitPoints(splitPointsMs.filterNot { it == pt }) },
+                            onClick = {
+                                onUpdateSplitPoints(splitPointsMs.filterNot { it == pt })
+                                AccessibilityHelper.announceAction(view, null, "Removed split point ${idx + 1}")
+                            },
                             modifier = Modifier
                                 .size(48.dp)
                                 .testTag("btn_remove_split_point_$idx")
-                                .semantics { contentDescription = "Remove split point ${idx + 1}" }
+                                .semantics {
+                                    role = Role.Button
+                                    contentDescription = "Remove split point ${idx + 1}"
+                                }
                         ) {
                             Icon(Icons.Default.Delete, contentDescription = null)
                         }
@@ -893,6 +908,7 @@ private fun AutoSplitCustomDialog(
     onDismiss: () -> Unit,
     onConfirm: (AutoSplitMode, Long, Int, Float) -> Unit
 ) {
+    val dialogView = LocalView.current
     var mode by remember { mutableStateOf(initialMode) }
     var lengthSecondsText by remember { mutableStateOf((initialIntervalMs / 1000L).coerceAtLeast(1L).toString()) }
     var countText by remember { mutableStateOf(initialFileCount.coerceAtLeast(1).toString()) }
@@ -905,20 +921,29 @@ private fun AutoSplitCustomDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 AutoSplitMode.entries.forEach { entry ->
+                    val selected = mode == entry
                     OutlinedButton(
-                        onClick = { mode = entry },
+                        onClick = {
+                            mode = entry
+                            AccessibilityHelper.announceSelection(dialogView, "Split mode", entry.label)
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp)
-                            .testTag("btn_auto_split_mode_${entry.name.lowercase()}"),
+                            .testTag("btn_auto_split_mode_${entry.name.lowercase()}")
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                stateDescription = if (selected) "Selected" else "Not selected"
+                                contentDescription = "${entry.label}, ${if (selected) "selected" else "not selected"}"
+                            },
                         border = BorderStroke(
-                            if (mode == entry) 2.dp else 1.dp,
-                            if (mode == entry) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                            if (selected) 2.dp else 1.dp,
+                            if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
                         )
                     ) {
                         Text(
-                            text = if (mode == entry) "✓ ${entry.label}" else entry.label,
-                            fontWeight = if (mode == entry) FontWeight.Bold else FontWeight.Normal
+                            text = if (selected) "✓ ${entry.label}" else entry.label,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
                         )
                     }
                 }
@@ -963,15 +988,33 @@ private fun AutoSplitCustomDialog(
                     val sec = (lengthSecondsText.toLongOrNull() ?: 30L).coerceIn(1L, 36_000L)
                     val cnt = (countText.toIntOrNull() ?: 2).coerceIn(1, 200)
                     val mb = (sizeMbText.toFloatOrNull() ?: 25f).coerceIn(1f, 4096f)
+                    AccessibilityHelper.announceAction(dialogView, null, "Applied custom split configuration")
                     onConfirm(mode, sec * 1000L, cnt, mb)
                 },
-                modifier = Modifier.testTag("btn_confirm_auto_split_custom")
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("btn_confirm_auto_split_custom")
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        contentDescription = "Apply custom split configuration"
+                    }
             ) {
                 Text("Apply")
             }
         },
         dismissButton = {
-            OutlinedButton(onClick = onDismiss) {
+            OutlinedButton(
+                onClick = {
+                    AccessibilityHelper.announceAction(dialogView, null, "Cancelled custom split")
+                    onDismiss()
+                },
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        contentDescription = "Cancel custom split"
+                    }
+            ) {
                 Text("Cancel")
             }
         }

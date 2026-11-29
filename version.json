@@ -1,10 +1,10 @@
 {
   "appName": "Accessible Studio",
-  "versionCode": 31,
-  "versionName": "1.5.4.0.1",
-  "apkUrl": "https://github.com/pv920840-cell/Accessible-studio/releases/download/v1.5.4.0.1/AccessibleStudio_V1.5.4.0.1.apk",
+  "versionCode": 32,
+  "versionName": "1.5.4.0.2",
+  "apkUrl": "https://github.com/pv920840-cell/Accessible-studio/releases/download/v1.5.4.0.2/AccessibleStudio_V1.5.4.0.2.apk",
   "pageUrl": "https://github.com/pv920840-cell/Accessible-studio/releases/latest",
-  "apkSizeBytes": 22376751,
-  "changelog": "Upgraded to 1.5.4.0.1: Consolidated all Speed/Pitch/Time Stretch/Channels/Filters/Volume/Pro DSP effects directly inside Audio Effects, split Tone & Noise Generator, Insert Silence, Cue Points & Bookmarks, and Peak & RMS Stats into separate buttons, and kept all 31 Video Editor tools, TalkBack fixes, Save Project & Final Export intact.",
-  "releaseNotes": "Upgraded to 1.5.4.0.1: Consolidated all Speed/Pitch/Time Stretch/Channels/Filters/Volume/Pro DSP effects directly inside Audio Effects, split Tone & Noise Generator, Insert Silence, Cue Points & Bookmarks, and Peak & RMS Stats into separate buttons, and kept all 31 Video Editor tools, TalkBack fixes, Save Project & Final Export intact."
+  "apkSizeBytes": 21831026,
+  "changelog": "Upgraded to 1.5.4.0.2: Added Multi Trim, Delete Part / Multi Delete, Splitter, Auto Splitter, Join / Merge Audio, Silence Trimmer / Strip Silence, and Format Converter outside Trim; direct feature entry without Create Project gate and direct Voice Recorder opening; single-feature Apply (auto-close) and multi-step Apply to All Edits; Presets buttons across every effect; clear Zoom In / Zoom Out accessibility announcements; removed Ringtone export; kept Save Project, Final Export, per-feature guides, and all 31 Video Editor tools intact.",
+  "releaseNotes": "Upgraded to 1.5.4.0.2: Added 7 accessible non-effect audio tools (Multi Trim, Delete Part / Multi Delete, Splitter, Auto Splitter, Join / Merge Audio, Silence Trimmer / Strip Silence, Format Converter), direct feature entry without Create Project blocking, single-feature Apply + multi-step Apply to All Edits, Presets buttons across all effects, Zoom In/Out announcements, and clean single Audio Export (no Ringtone export)."
 }

@@ -59,8 +59,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -69,6 +72,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import com.example.accessibility.AccessibilityHelper
+import com.example.accessibility.accessibleActionCard
+import com.example.accessibility.accessibleChipSemantics
 import com.example.data.ExportedMedia
 import com.example.storage.StorageExportManager
 import com.example.ui.theme.LocalHighContrast
@@ -111,6 +116,7 @@ fun AccessibleAudioPickerDialog(
     preloadedAudios: List<AccessibleAudioItem>? = null
 ) {
     val context = LocalContext.current
+    val view = LocalView.current
     val isHighContrast = LocalHighContrast.current
 
     var activeTab by remember { mutableStateOf(AudioPickerBrowseTab.ALL_FILES) }
@@ -229,11 +235,17 @@ fun AccessibleAudioPickerDialog(
                         modifier = Modifier.testTag("txt_audio_picker_title")
                     )
                     IconButton(
-                        onClick = onDismiss,
+                        onClick = {
+                            AccessibilityHelper.announceAction(view, "Closed Choose audio")
+                            onDismiss()
+                        },
                         modifier = Modifier
                             .size(48.dp)
                             .testTag("btn_audio_picker_close")
-                            .semantics { contentDescription = "Close Choose audio" }
+                            .semantics {
+                                role = Role.Button
+                                contentDescription = "Close Choose audio"
+                            }
                     ) {
                         Icon(Icons.Default.Close, contentDescription = null)
                     }
@@ -249,10 +261,18 @@ fun AccessibleAudioPickerDialog(
                     trailingIcon = {
                         if (searchQuery.isNotEmpty()) {
                             IconButton(
-                                onClick = { searchQuery = "" },
-                                modifier = Modifier.size(48.dp)
+                                onClick = {
+                                    searchQuery = ""
+                                    AccessibilityHelper.announceAction(view, "Cleared audio search")
+                                },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .semantics {
+                                        role = Role.Button
+                                        contentDescription = "Clear search"
+                                    }
                             ) {
-                                Icon(Icons.Default.Close, contentDescription = "Clear search")
+                                Icon(Icons.Default.Close, contentDescription = null)
                             }
                         }
                     },
@@ -268,35 +288,47 @@ fun AccessibleAudioPickerDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val allFilesSelected = activeTab == AudioPickerBrowseTab.ALL_FILES
                     FilterChip(
-                        selected = activeTab == AudioPickerBrowseTab.ALL_FILES,
+                        selected = allFilesSelected,
                         onClick = {
                             activeTab = AudioPickerBrowseTab.ALL_FILES
                             selectedFolder = null
+                            AccessibilityHelper.announceSelection(view, "Browse tab", "All files")
                         },
                         label = { Text("All files", fontWeight = FontWeight.Bold) },
                         modifier = Modifier
                             .heightIn(min = 48.dp)
                             .testTag("tab_audio_picker_all_files")
+                            .accessibleChipSemantics("All files tab", allFilesSelected)
                     )
+                    val foldersSelected = activeTab == AudioPickerBrowseTab.FOLDERS
                     FilterChip(
-                        selected = activeTab == AudioPickerBrowseTab.FOLDERS,
-                        onClick = { activeTab = AudioPickerBrowseTab.FOLDERS },
+                        selected = foldersSelected,
+                        onClick = {
+                            activeTab = AudioPickerBrowseTab.FOLDERS
+                            AccessibilityHelper.announceSelection(view, "Browse tab", "Folders")
+                        },
                         label = { Text("Folders", fontWeight = FontWeight.Bold) },
                         modifier = Modifier
                             .heightIn(min = 48.dp)
                             .testTag("tab_audio_picker_folders")
+                            .accessibleChipSemantics("Folders tab", foldersSelected)
                     )
 
                     Spacer(Modifier.weight(1f))
 
                     Box {
                         OutlinedButton(
-                            onClick = { sortMenuExpanded = true },
+                            onClick = {
+                                sortMenuExpanded = true
+                                AccessibilityHelper.announceAction(view, "Sort menu expanded")
+                            },
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
                                 .testTag("btn_audio_picker_sort")
                                 .semantics {
+                                    role = Role.Button
                                     contentDescription = "Sort audio files. Current order: ${sortOrder.label}"
                                 }
                         ) {
@@ -314,8 +346,14 @@ fun AccessibleAudioPickerDialog(
                                     onClick = {
                                         sortOrder = order
                                         sortMenuExpanded = false
+                                        AccessibilityHelper.announceSelection(view, "Sort order", order.label)
                                     },
-                                    modifier = Modifier.testTag("menu_audio_sort_${order.name.lowercase()}")
+                                    modifier = Modifier
+                                        .testTag("menu_audio_sort_${order.name.lowercase()}")
+                                        .semantics {
+                                            role = Role.Button
+                                            contentDescription = "Sort by ${order.label}"
+                                        }
                                 )
                             }
                         }
@@ -329,6 +367,7 @@ fun AccessibleAudioPickerDialog(
                 ) {
                     Button(
                         onClick = {
+                            AccessibilityHelper.announceAction(view, "Launching system audio file manager")
                             try {
                                 openDocumentLauncher.launch(arrayOf("audio/*", "application/ogg"))
                             } catch (_: Throwable) {
@@ -339,6 +378,10 @@ fun AccessibleAudioPickerDialog(
                             .weight(1f)
                             .height(48.dp)
                             .testTag("btn_audio_picker_open_file_manager")
+                            .semantics {
+                                role = Role.Button
+                                contentDescription = "Open file manager to select any audio file"
+                            }
                     ) {
                         Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
@@ -386,7 +429,13 @@ fun AccessibleAudioPickerDialog(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .testTag("card_audio_folder_$idx")
-                                        .clickable { selectedFolder = group.key },
+                                        .accessibleActionCard(
+                                            description = "Folder ${group.key}, ${group.value.size} audio files",
+                                            onClick = {
+                                                selectedFolder = group.key
+                                                AccessibilityHelper.announceSelection(view, "Folder", group.key)
+                                            }
+                                        ),
                                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
                                 ) {
                                     Row(
@@ -424,8 +473,16 @@ fun AccessibleAudioPickerDialog(
                                 fontWeight = FontWeight.Bold
                             )
                             OutlinedButton(
-                                onClick = { selectedFolder = null },
-                                modifier = Modifier.height(48.dp)
+                                onClick = {
+                                    selectedFolder = null
+                                    AccessibilityHelper.announceAction(view, "Showing all folders")
+                                },
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .semantics {
+                                        role = Role.Button
+                                        contentDescription = "Show all folders"
+                                    }
                             ) {
                                 Text("All folders")
                             }
@@ -450,11 +507,20 @@ fun AccessibleAudioPickerDialog(
                             }
                         } else {
                             itemsIndexed(filteredAudios, key = { _, item -> item.id }) { idx, item ->
+                                val durPart = if (item.durationMs > 0L) {
+                                    " • ${AccessibilityHelper.formatTimeVisual(item.durationMs)}"
+                                } else ""
                                 Card(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .testTag("card_audio_picker_item_$idx")
-                                        .clickable { onSelectAudio(item.uri, item.title) },
+                                        .accessibleActionCard(
+                                            description = "Audio file ${item.title}, folder ${item.folderName}$durPart",
+                                            onClick = {
+                                                AccessibilityHelper.announceSelection(view, "Selected audio", item.title)
+                                                onSelectAudio(item.uri, item.title)
+                                            }
+                                        ),
                                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
                                 ) {
                                     Row(
@@ -473,9 +539,6 @@ fun AccessibleAudioPickerDialog(
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
-                                            val durPart = if (item.durationMs > 0L) {
-                                                " • ${AccessibilityHelper.formatTimeVisual(item.durationMs)}"
-                                            } else ""
                                             Text(
                                                 text = "${item.folderName}$durPart",
                                                 style = MaterialTheme.typography.bodySmall,

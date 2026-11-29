@@ -95,6 +95,18 @@ class HomeCategoryNavigationTest {
         composeRule.onNodeWithTag("btn_audio_editor_cue_points").assertExists()
         composeRule.onNodeWithTag("audio_editor_tools_list").performScrollToNode(hasTestTag("btn_audio_editor_stats"))
         composeRule.onNodeWithTag("btn_audio_editor_stats").assertExists()
+        listOf(
+            "btn_audio_editor_multi_trim",
+            "btn_audio_editor_delete_part_multi",
+            "btn_audio_editor_splitter",
+            "btn_audio_editor_auto_splitter",
+            "btn_audio_editor_join_merge",
+            "btn_audio_editor_silence_trimmer",
+            "btn_audio_editor_format_converter"
+        ).forEach { tag ->
+            composeRule.onNodeWithTag("audio_editor_tools_list").performScrollToNode(hasTestTag(tag))
+            composeRule.onNodeWithTag(tag).assertExists()
+        }
         composeRule.onNodeWithTag("btn_audio_editor_tools").assertDoesNotExist()
         assertTrue(composeRule.onAllNodesWithText("Tone, Silence, Cues & Stats", substring = true, ignoreCase = true).fetchSemanticsNodes().isEmpty())
 
@@ -152,15 +164,16 @@ class HomeCategoryNavigationTest {
         }
         composeRule.waitForIdle()
 
-        // Navigate Home -> Audio Editor -> Effects -> Start Blank Audio Canvas
+        // Navigate Home -> Audio Editor -> Effects directly (no Create Project dialog gate)
         composeRule.onNodeWithTag("btn_home_audio_editor").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("audio_editor_tools_list").performScrollToNode(hasTestTag("btn_audio_editor_effects"))
         composeRule.onNodeWithTag("btn_audio_editor_effects").performClick()
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("dialog_audio_source_prompt").assertExists()
-        composeRule.onNodeWithTag("btn_prompt_blank_audio").performClick()
+        composeRule.onNodeWithTag("dialog_audio_source_prompt").assertDoesNotExist()
+        composeRule.onNodeWithTag("card_workspace_load_audio_inline").assertExists()
+        composeRule.onNodeWithTag("btn_workspace_inline_blank_audio").performClick()
         composeRule.waitForIdle()
 
         // Directly inside Effects workspace! Tap Save to return to ProjectHub
@@ -191,10 +204,12 @@ class HomeCategoryNavigationTest {
         assertTrue(composeRule.onAllNodesWithText("Tone, Silence, Cues & Stats", substring = true).fetchSemanticsNodes().isEmpty())
         assertTrue(composeRule.onAllNodesWithText("Full DAW Timeline", substring = true).fetchSemanticsNodes().isEmpty())
 
-        // Final audio export dialog still opens and stays intact
+        // Final audio export dialog opens and has NO Ringtone export button
         composeRule.onNodeWithTag("btn_hub_export").assertExists().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("accessible_export_dialog").assertExists()
+        composeRule.onNodeWithTag("btn_save_exported_ringtone").assertDoesNotExist()
+        assertTrue(composeRule.onAllNodesWithText("Ringtones", substring = true, ignoreCase = true).fetchSemanticsNodes().isEmpty())
     }
 
     @Test

@@ -54,6 +54,41 @@ enum class AudioFeatureTool(
         subtitle = "Set start/end markers, crop, cut, copy, paste, mute, silence & loop preview",
         tag = "hub_feature_audio_trim"
     ),
+    MULTI_TRIM(
+        title = "Multi Trim",
+        subtitle = "Mark multiple highlight clips and stitch them seamlessly into one track",
+        tag = "hub_feature_audio_multi_trim"
+    ),
+    DELETE_PART_MULTI(
+        title = "Delete Part / Multi Delete",
+        subtitle = "Mark one or more unwanted ranges and remove all of them cleanly",
+        tag = "hub_feature_audio_delete_part_multi"
+    ),
+    SPLITTER(
+        title = "Splitter",
+        subtitle = "Place split markers anywhere to divide audio into sequential parts",
+        tag = "hub_feature_audio_splitter"
+    ),
+    AUTO_SPLITTER(
+        title = "Auto Splitter",
+        subtitle = "Auto-split by interval seconds, equal part count, or silence pauses",
+        tag = "hub_feature_audio_auto_splitter"
+    ),
+    JOIN_MERGE_AUDIO(
+        title = "Join / Merge Audio",
+        subtitle = "Combine multiple audio files and clips sequentially with smooth crossfade",
+        tag = "hub_feature_audio_join_merge"
+    ),
+    SILENCE_TRIMMER(
+        title = "Silence Trimmer / Strip Silence",
+        subtitle = "Trim dead air at start/end or shorten internal pauses with threshold & gap control",
+        tag = "hub_feature_audio_silence_trimmer"
+    ),
+    FORMAT_CONVERTER(
+        title = "Format Converter",
+        subtitle = "Convert audio offline to WAV, MP3, FLAC, AAC, OPUS, or M4A with custom rate & bit depth",
+        tag = "hub_feature_audio_format_converter"
+    ),
     MIX_TRACKS(
         title = "Mix",
         subtitle = "Blend another audio track or clipboard with volume balance & peak limiter",
@@ -108,6 +143,13 @@ enum class AudioFeatureTool(
 
 fun accessibleAudioTools(): List<AudioFeatureTool> = listOf(
     AudioFeatureTool.TRIM_CUT,
+    AudioFeatureTool.MULTI_TRIM,
+    AudioFeatureTool.DELETE_PART_MULTI,
+    AudioFeatureTool.SPLITTER,
+    AudioFeatureTool.AUTO_SPLITTER,
+    AudioFeatureTool.JOIN_MERGE_AUDIO,
+    AudioFeatureTool.SILENCE_TRIMMER,
+    AudioFeatureTool.FORMAT_CONVERTER,
     AudioFeatureTool.MIX_TRACKS,
     AudioFeatureTool.VOICE_OVER,
     AudioFeatureTool.EFFECTS_CLEANING,
@@ -192,6 +234,13 @@ data class StudioProjectSummary(
     val statusBadge: String = "Ready"
 )
 
+data class QueuedAudioEdit(
+    val id: String = java.util.UUID.randomUUID().toString(),
+    val toolTitle: String,
+    val summary: String,
+    val transform: (ShortArray, Int) -> ShortArray
+)
+
 data class AudioProjectSessionState(
     val projectId: String,
     val title: String,
@@ -206,6 +255,7 @@ data class AudioProjectSessionState(
     val appliedQuickEffects: List<String> = emptyList(),
     val clipboardPcm: ShortArray? = null,
     val cuePoints: List<com.example.audio.CuePoint> = emptyList(),
+    val queuedEdits: List<QueuedAudioEdit> = emptyList(),
     val hasUnsavedChanges: Boolean = false
 )
 

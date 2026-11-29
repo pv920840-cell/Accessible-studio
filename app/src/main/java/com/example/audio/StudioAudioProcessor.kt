@@ -1251,4 +1251,192 @@ object StudioAudioProcessor {
         }
         return applyTruePeakLimiter(scaled, -1.0f)
     }
+
+    /**
+     * Multi Trim: keeps the specified [startMs, endMs] highlight ranges sorted chronologically
+     * and stitches them with short 12ms crossfades to avoid clicks.
+     */
+    fun multiTrimKeepRanges(
+        samples: ShortArray,
+        rangesMs: List<Pair<Long, Long>>,
+        sampleRate: Int = SAMPLE_RATE,
+        crossfadeMs: Long = 12L
+    ): ShortArray {
+        if (samples.isEmpty() || rangesMs.isEmpty()) return samples
+        val totalMs = ((samples.size.toDouble() / sampleRate.coerceAtLeast(8000).toDouble()) * 1000.0).toLong()
+        val normalized = rangesMs
+            .map { (s, e) -> s.coerceIn(0L, totalMs) to e.coerceIn(0L, totalMs) }
+            .filter { (s, e) -> e > s }
+            .sortedBy { it.first }
+        if (normalized.isEmpty()) return samples
+
+        var acc = ShortArray(0)
+        for ((startMs, endMs) in normalized) {
+            val sIdx = ((startMs.toDouble() / 1000.0) * sampleRate).toInt().coerceIn(0, samples.size)
+            val eIdx = ((endMs.toDouble() / 1000.0) * sampleRate).toInt().coerceIn(sIdx, samples.size)
+            if (eIdx <= sIdx) continue
+            val chunk = samples.copyOfRange(sIdx, eIdx)
+            acc = if (acc.isEmpty()) chunk else crossfadeJoin(acc, chunk, crossfadeMs, sampleRate)
+        }
+        return if (acc.isEmpty()) samples else acc
+    }
+
+    /**
+     * Delete Part / Multi Delete: removes one or more [startMs, endMs] sections and stitches
+     * all remaining segments seamlessly.
+     */
+    fun deleteMultipleRanges(
+        samples: ShortArray,
+        deleteRangesMs: List<Pair<Long, Long>>,
+        sampleRate: Int = SAMPLE_RATE,
+        crossfadeMs: Long = 12L
+    ): ShortArray {
+        if (samples.isEmpty() || deleteRangesMs.isEmpty()) return samples
+        val totalMs = ((samples.size.toDouble() / sampleRate.coerceAtLeast(8000).toDouble()) * 1000.0).toLong()
+        val sortedMergedDeletes = mutableListOf<Pair<Long, Long>>()
+        deleteRangesMs
+            .map { (s, e) -> s.coerceIn(0L, totalMs) to e.coerceIn(0L, totalMs) }
+            .filter { (s, e) -> e > s }
+            .sortedBy { it.first }
+            .forEach { (s, e) ->
+                if (sortedMergedDeletes.isEmpty() || s > sortedMergedDeletes.last().second) {
+                    sortedMergedDeletes.add(s to e)
+                } else {
+                    val last = sortedMergedDeletes.removeAt(sortedMergedDeletes.lastIndex)
+                    sortedMergedDeletes.add(last.first to maxOf(last.second, e))
+                }
+            }
+        if (sortedMergedDeletes.isEmpty()) return samples
+
+        val keepRanges = mutableListOf<Pair<Long, Long>>()
+        var cursor = 0L
+        for ((delStart, delEnd) in sortedMergedDeletes) {
+            if (delStart > cursor) {
+                keepRanges.add(cursor to delStart)
+            }
+            cursor = maxOf(cursor, delEnd)
+        }
+        if (cursor < totalMs) {
+            keepRanges.add(cursor to totalMs)
+        }
+        if (keepRanges.isEmpty()) return ShortArray(0)
+        return multiTrimKeepRanges(samples, keepRanges, sampleRate, crossfadeMs)
+    }
+
+    /**
+     * Splitter: splits PCM audio at the provided sorted split marker timestamps (in milliseconds)
+     * returning an ordered list of (startMs, endMs, ShortArray) parts.
+     */
+    fun splitAtPoints(
+        samples: ShortArray,
+        splitPointsMs: List<Long>,
+        sampleRate: Int = SAMPLE_RATE
+    ): List<Triple<Long, Long, ShortArray>> {
+        if (samples.isEmpty()) return emptyList()
+        val sr = sampleRate.coerceAtLeast(8000)
+        val totalMs = ((samples.size.toDouble() / sr.toDouble()) * 1000.0).toLong().coerceAtLeast(1L)
+        val boundaries = (listOf(0L, totalMs) + splitPointsMs.map { it.coerceIn(1L, (totalMs - 1L).coerceAtLeast(1L)) })
+            .distinct()
+            .sorted()
+        val parts = mutableListOf<Triple<Long, Long, ShortArray>>()
+        for (i in 0 until boundaries.lastIndex) {
+            val sMs = boundaries[i]
+            val eMs = boundaries[i + 1]
+            if (eMs <= sMs) continue
+            val sIdx = ((sMs.toDouble() / 1000.0) * sr).toInt().coerceIn(0, samples.size)
+            val eIdx = ((eMs.toDouble() / 1000.0) * sr).toInt().coerceIn(sIdx, samples.size)
+            if (eIdx > sIdx) {
+                parts.add(Triple(sMs, eMs, samples.copyOfRange(sIdx, eIdx)))
+            }
+        }
+        return parts
+    }
+
+    /**
+     * Auto Splitter by fixed interval (ms) or equal part count.
+     */
+    fun autoSplitByIntervalOrCount(
+        samples: ShortArray,
+        sampleRate: Int = SAMPLE_RATE,
+        intervalMs: Long? = null,
+        partCount: Int? = null
+    ): List<Triple<Long, Long, ShortArray>> {
+        if (samples.isEmpty()) return emptyList()
+        val sr = sampleRate.coerceAtLeast(8000)
+        val totalMs = ((samples.size.toDouble() / sr.toDouble()) * 1000.0).toLong().coerceAtLeast(1L)
+        val splitPoints = mutableListOf<Long>()
+        if (partCount != null && partCount >= 2) {
+            val count = partCount.coerceIn(2, 24)
+            val step = (totalMs / count).coerceAtLeast(100L)
+            for (k in 1 until count) {
+                val pt = k * step
+                if (pt < totalMs) splitPoints.add(pt)
+            }
+        } else {
+            val step = (intervalMs ?: 10_000L).coerceAtLeast(500L)
+            var pt = step
+            while (pt < totalMs - 100L) {
+                splitPoints.add(pt)
+                pt += step
+            }
+        }
+        return splitAtPoints(samples, splitPoints, sr)
+    }
+
+    /**
+     * Auto Splitter by Silence gaps: detects pauses longer than minSilenceMs below thresholdDb
+     * and splits cleanly at the midpoint of each silence pause.
+     */
+    fun autoSplitBySilence(
+        samples: ShortArray,
+        thresholdDb: Float = -38f,
+        minSilenceMs: Long = 500L,
+        sampleRate: Int = SAMPLE_RATE
+    ): List<Triple<Long, Long, ShortArray>> {
+        if (samples.isEmpty()) return emptyList()
+        val sr = sampleRate.coerceAtLeast(8000)
+        val threshAmp = (32767.0 * 10.0.pow((thresholdDb / 20.0).toDouble())).toInt().coerceIn(20, 16000)
+        val minSilentSamples = ((minSilenceMs.toDouble() / 1000.0) * sr).toInt().coerceAtLeast(128)
+        val totalMs = ((samples.size.toDouble() / sr.toDouble()) * 1000.0).toLong()
+        val points = mutableListOf<Long>()
+        var i = 0
+        while (i < samples.size) {
+            if (abs(samples[i].toInt()) < threshAmp) {
+                val s = i
+                while (i < samples.size && abs(samples[i].toInt()) < threshAmp) i++
+                val len = i - s
+                if (len >= minSilentSamples && s > sr / 4 && i < samples.size - sr / 4) {
+                    val midIdx = s + len / 2
+                    val midMs = ((midIdx.toDouble() / sr.toDouble()) * 1000.0).toLong()
+                    if (midMs in 200L until (totalMs - 200L)) {
+                        points.add(midMs)
+                    }
+                }
+            } else {
+                i++
+            }
+        }
+        return splitAtPoints(samples, points, sr)
+    }
+
+    /**
+     * Join / Merge multiple PCM buffers sequentially with optional crossfade (0..250 ms).
+     */
+    fun joinAudioTracks(
+        tracks: List<ShortArray>,
+        crossfadeMs: Long = 20L,
+        sampleRate: Int = SAMPLE_RATE
+    ): ShortArray {
+        val valid = tracks.filter { it.isNotEmpty() }
+        if (valid.isEmpty()) return ShortArray(0)
+        var acc = valid.first().copyOf()
+        for (i in 1 until valid.size) {
+            acc = if (crossfadeMs <= 0L) {
+                acc + valid[i]
+            } else {
+                crossfadeJoin(acc, valid[i], crossfadeMs, sampleRate)
+            }
+        }
+        return acc
+    }
 }

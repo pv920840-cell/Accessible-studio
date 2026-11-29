@@ -52,15 +52,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.accessibility.AccessibilityHelper
+import com.example.accessibility.accessibleChipSemantics
+import com.example.accessibility.accessibleToggleRow
 import com.example.audio.CuePoint
 import com.example.audio.EqPreset
 import com.example.audio.SpectralDenoiseParams
@@ -125,6 +131,7 @@ fun StudioEffectsRackDialog(
     onDismiss: () -> Unit
 ) {
     val isHighContrast = LocalHighContrast.current
+    val view = LocalView.current
     val effectTabs = listOf("Echo & Reverb", "Noise Reduction", "Tone & EQ", "Speed & Reverse", "Studio Pro Rack")
     var selectedSingleEffect by remember(initialSingleEffect) { mutableStateOf(initialSingleEffect) }
     var activeRackGuideTopic by remember { mutableStateOf<FeatureGuideTopic?>(null) }
@@ -168,11 +175,17 @@ fun StudioEffectsRackDialog(
                     }
 
                     Button(
-                        onClick = onAudition,
+                        onClick = {
+                            AccessibilityHelper.announceAction(view, "Auditioning live effects")
+                            onAudition()
+                        },
                         modifier = Modifier
                             .height(48.dp)
                             .testTag("btn_audition_effects")
-                            .semantics { contentDescription = "Audition and apply effects live" }
+                            .semantics {
+                                role = Role.Button
+                                contentDescription = "Audition and apply effects live"
+                            }
                     ) {
                         Icon(Icons.Default.Hearing, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
@@ -182,10 +195,19 @@ fun StudioEffectsRackDialog(
                     Spacer(Modifier.width(4.dp))
 
                     IconButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.size(48.dp).testTag("btn_close_effects_dialog")
+                        onClick = {
+                            AccessibilityHelper.announceAction(view, "Closed Effects Studio")
+                            onDismiss()
+                        },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("btn_close_effects_dialog")
+                            .semantics {
+                                role = Role.Button
+                                contentDescription = "Close Effects Studio"
+                            }
                     ) {
-                        Icon(Icons.Default.Close, contentDescription = "Close Effects Studio")
+                        Icon(Icons.Default.Close, contentDescription = null)
                     }
                 }
 
@@ -198,11 +220,16 @@ fun StudioEffectsRackDialog(
                         .clip(RoundedCornerShape(10.dp))
                 ) {
                     effectTabs.forEachIndexed { idx, title ->
+                        val isTabSelected = selectedSingleEffect == null && selectedTabIndex == idx
                         Tab(
-                            selected = selectedSingleEffect == null && selectedTabIndex == idx,
+                            selected = isTabSelected,
                             onClick = {
                                 selectedSingleEffect = null
+                                AccessibilityHelper.announceSelection(view, "Effects tab", title)
                                 onSelectTabIndex(idx)
+                            },
+                            modifier = Modifier.semantics {
+                                contentDescription = "$title tab. ${if (isTabSelected) "Selected" else "Tap to select"}"
                             },
                             text = { Text(title, fontWeight = FontWeight.Bold, fontSize = 12.sp) }
                         )
@@ -328,7 +355,14 @@ fun StudioEffectsRackDialog(
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clickable { onNoiseGateEnabledChange(!noiseGateEnabled) },
+                                            .accessibleToggleRow(
+                                                label = "Noise Gate",
+                                                checked = noiseGateEnabled,
+                                                onToggle = { enabled ->
+                                                    AccessibilityHelper.announceStateChange(view, "Noise Gate", enabled)
+                                                    onNoiseGateEnabledChange(enabled)
+                                                }
+                                            ),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
@@ -338,8 +372,16 @@ fun StudioEffectsRackDialog(
                                         }
                                         Switch(
                                             checked = noiseGateEnabled,
-                                            onCheckedChange = onNoiseGateEnabledChange,
-                                            modifier = Modifier.testTag("switch_noise_gate_enabled")
+                                            onCheckedChange = { enabled ->
+                                                AccessibilityHelper.announceStateChange(view, "Noise Gate", enabled)
+                                                onNoiseGateEnabledChange(enabled)
+                                            },
+                                            modifier = Modifier
+                                                .testTag("switch_noise_gate_enabled")
+                                                .semantics {
+                                                    stateDescription = if (noiseGateEnabled) "On" else "Off"
+                                                    contentDescription = "Noise Gate switch"
+                                                }
                                         )
                                     }
                                     FeatureGuideButton(
@@ -384,7 +426,14 @@ fun StudioEffectsRackDialog(
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clickable { toneExpanded = !toneExpanded },
+                                            .accessibleToggleRow(
+                                                label = "Equalizer and Tone Shaping",
+                                                checked = toneExpanded,
+                                                onToggle = { expanded ->
+                                                    toneExpanded = expanded
+                                                    AccessibilityHelper.announceStateChange(view, "Equalizer controls", expanded)
+                                                }
+                                            ),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
@@ -394,8 +443,16 @@ fun StudioEffectsRackDialog(
                                         }
                                         Switch(
                                             checked = toneExpanded,
-                                            onCheckedChange = { toneExpanded = it },
-                                            modifier = Modifier.testTag("switch_tone_eq_expanded")
+                                            onCheckedChange = { expanded ->
+                                                toneExpanded = expanded
+                                                AccessibilityHelper.announceStateChange(view, "Equalizer controls", expanded)
+                                            },
+                                            modifier = Modifier
+                                                .testTag("switch_tone_eq_expanded")
+                                                .semantics {
+                                                    stateDescription = if (toneExpanded) "On" else "Off"
+                                                    contentDescription = "Equalizer and Tone Shaping controls switch"
+                                                }
                                         )
                                     }
                                     FeatureGuideButton(
@@ -445,10 +502,18 @@ fun StudioEffectsRackDialog(
                                             Text("Equalizer Profile:", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                                 EqPreset.values().forEach { eq ->
+                                                    val eqSelected = selectedEq == eq
                                                     FilterChip(
-                                                        selected = selectedEq == eq,
-                                                        onClick = { onSelectEq(eq) },
-                                                        label = { Text(eq.displayName) }
+                                                        selected = eqSelected,
+                                                        onClick = {
+                                                            onSelectEq(eq)
+                                                            AccessibilityHelper.announceSelection(view, "Equalizer profile", eq.displayName)
+                                                        },
+                                                        label = { Text(eq.displayName) },
+                                                        modifier = Modifier.accessibleChipSemantics(
+                                                            label = "${eq.displayName} equalizer profile",
+                                                            selected = eqSelected
+                                                        )
                                                     )
                                                 }
                                             }
@@ -468,7 +533,14 @@ fun StudioEffectsRackDialog(
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clickable { speedExpanded = !speedExpanded },
+                                            .accessibleToggleRow(
+                                                label = "Playback Speed and Reverse",
+                                                checked = speedExpanded,
+                                                onToggle = { expanded ->
+                                                    speedExpanded = expanded
+                                                    AccessibilityHelper.announceStateChange(view, "Playback Speed and Reverse controls", expanded)
+                                                }
+                                            ),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
@@ -478,8 +550,16 @@ fun StudioEffectsRackDialog(
                                         }
                                         Switch(
                                             checked = speedExpanded,
-                                            onCheckedChange = { speedExpanded = it },
-                                            modifier = Modifier.testTag("switch_speed_expanded")
+                                            onCheckedChange = { expanded ->
+                                                speedExpanded = expanded
+                                                AccessibilityHelper.announceStateChange(view, "Playback Speed and Reverse controls", expanded)
+                                            },
+                                            modifier = Modifier
+                                                .testTag("switch_speed_expanded")
+                                                .semantics {
+                                                    stateDescription = if (speedExpanded) "On" else "Off"
+                                                    contentDescription = "Playback Speed and Reverse controls switch"
+                                                }
                                         )
                                     }
                                     FeatureGuideButton(
@@ -516,15 +596,33 @@ fun StudioEffectsRackDialog(
                                             )
                                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                                 listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f).forEach { spd ->
+                                                    val spdSelected = kotlin.math.abs(speedMultiplier - spd) < 0.02f
                                                     FilterChip(
-                                                        selected = kotlin.math.abs(speedMultiplier - spd) < 0.02f,
-                                                        onClick = { onSpeedMultiplierChange(spd) },
-                                                        label = { Text("${spd}x") }
+                                                        selected = spdSelected,
+                                                        onClick = {
+                                                            onSpeedMultiplierChange(spd)
+                                                            AccessibilityHelper.announceSelection(view, "Playback speed", "${spd} times")
+                                                        },
+                                                        label = { Text("${spd}x") },
+                                                        modifier = Modifier.accessibleChipSemantics(
+                                                            label = "Playback speed ${spd} times",
+                                                            selected = spdSelected
+                                                        )
                                                     )
                                                 }
                                             }
                                             Row(
-                                                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .accessibleToggleRow(
+                                                        label = "Reverse Audio",
+                                                        checked = isReversed,
+                                                        onToggle = { enabled ->
+                                                            AccessibilityHelper.announceStateChange(view, "Reverse Audio", enabled)
+                                                            onReversedChange(enabled)
+                                                        }
+                                                    )
+                                                    .padding(vertical = 6.dp),
                                                 horizontalArrangement = Arrangement.SpaceBetween,
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
@@ -534,8 +632,16 @@ fun StudioEffectsRackDialog(
                                                 }
                                                 Switch(
                                                     checked = isReversed,
-                                                    onCheckedChange = onReversedChange,
-                                                    modifier = Modifier.testTag("switch_reverse_audio")
+                                                    onCheckedChange = { enabled ->
+                                                        AccessibilityHelper.announceStateChange(view, "Reverse Audio", enabled)
+                                                        onReversedChange(enabled)
+                                                    },
+                                                    modifier = Modifier
+                                                        .testTag("switch_reverse_audio")
+                                                        .semantics {
+                                                            stateDescription = if (isReversed) "On" else "Off"
+                                                            contentDescription = "Reverse Audio switch"
+                                                        }
                                                 )
                                             }
                                         }
@@ -558,8 +664,17 @@ fun StudioEffectsRackDialog(
                     horizontalArrangement = Arrangement.End
                 ) {
                     Button(
-                        onClick = onDismiss,
-                        modifier = Modifier.height(48.dp).testTag("btn_done_effects_dialog")
+                        onClick = {
+                            AccessibilityHelper.announceAction(view, "Closed Effects Studio")
+                            onDismiss()
+                        },
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("btn_done_effects_dialog")
+                            .semantics {
+                                role = Role.Button
+                                contentDescription = "Done closing Effects Studio"
+                            }
                     ) {
                         Text("Done", fontWeight = FontWeight.Bold)
                     }
@@ -608,6 +723,7 @@ fun StudioVoiceOverDialog(
     onApplyVoiceOver: (VoiceOverApplyConfig) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val view = LocalView.current
     val hasPickedAudio = !pickedAudioTitle.isNullOrBlank()
     var selectedPreset by remember { mutableStateOf(com.example.audio.AudioEffectsProEngine.VoiceOverPreset.TUTORIAL) }
     var sourceChoice by remember(hasPickedAudio, hasClipboard) {
@@ -657,13 +773,17 @@ fun StudioVoiceOverDialog(
                         Text("Audio Source", fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleSmall)
 
                         Button(
-                            onClick = onPickAudioFile,
+                            onClick = {
+                                AccessibilityHelper.announceAction(view, "Choosing audio or music file for Voice Over")
+                                onPickAudioFile()
+                            },
                             enabled = !isDecodingAudio,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(48.dp)
                                 .testTag("btn_vo_add_audio")
                                 .semantics {
+                                    role = Role.Button
                                     contentDescription = "Add Audio or Music File from your device for Voice Over"
                                 },
                             shape = RoundedCornerShape(12.dp)
@@ -702,37 +822,70 @@ fun StudioVoiceOverDialog(
                                     )
                                 }
                                 IconButton(
-                                    onClick = onClearPickedAudio,
-                                    modifier = Modifier.size(48.dp).testTag("btn_vo_clear_picked")
+                                    onClick = {
+                                        AccessibilityHelper.announceAction(view, "Removed picked audio file")
+                                        onClearPickedAudio()
+                                    },
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .testTag("btn_vo_clear_picked")
+                                        .semantics {
+                                            role = Role.Button
+                                            contentDescription = "Remove picked audio file"
+                                        }
                                 ) {
-                                    Icon(Icons.Default.Close, contentDescription = "Remove picked audio file")
+                                    Icon(Icons.Default.Close, contentDescription = null)
                                 }
                             }
 
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                val musicRoleSelected = sourceChoice == VoiceOverSourceChoice.ADD_AUDIO_AS_MUSIC
                                 FilterChip(
-                                    selected = sourceChoice == VoiceOverSourceChoice.ADD_AUDIO_AS_MUSIC,
-                                    onClick = { sourceChoice = VoiceOverSourceChoice.ADD_AUDIO_AS_MUSIC },
+                                    selected = musicRoleSelected,
+                                    onClick = {
+                                        sourceChoice = VoiceOverSourceChoice.ADD_AUDIO_AS_MUSIC
+                                        AccessibilityHelper.announceSelection(view, "Voice over audio role", "As Background Music")
+                                    },
                                     label = { Text("As Background Music") },
-                                    modifier = Modifier.testTag("chip_vo_role_music")
+                                    modifier = Modifier
+                                        .testTag("chip_vo_role_music")
+                                        .accessibleChipSemantics("As Background Music", musicRoleSelected)
                                 )
+                                val clipRoleSelected = sourceChoice == VoiceOverSourceChoice.ADD_AUDIO_AS_CLIP
                                 FilterChip(
-                                    selected = sourceChoice == VoiceOverSourceChoice.ADD_AUDIO_AS_CLIP,
-                                    onClick = { sourceChoice = VoiceOverSourceChoice.ADD_AUDIO_AS_CLIP },
+                                    selected = clipRoleSelected,
+                                    onClick = {
+                                        sourceChoice = VoiceOverSourceChoice.ADD_AUDIO_AS_CLIP
+                                        AccessibilityHelper.announceSelection(view, "Voice over audio role", "Insert Voice Clip")
+                                    },
                                     label = { Text("Insert Voice Clip") },
-                                    modifier = Modifier.testTag("chip_vo_role_clip")
+                                    modifier = Modifier
+                                        .testTag("chip_vo_role_clip")
+                                        .accessibleChipSemantics("Insert Voice Clip", clipRoleSelected)
                                 )
                             }
                         }
 
                         // Clipboard source button preserved as requested
                         OutlinedButton(
-                            onClick = { sourceChoice = VoiceOverSourceChoice.CLIPBOARD_CLIP },
+                            onClick = {
+                                sourceChoice = VoiceOverSourceChoice.CLIPBOARD_CLIP
+                                AccessibilityHelper.announceSelection(view, "Voice over source", "Clipboard Audio")
+                            },
                             enabled = hasClipboard,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(48.dp)
-                                .testTag("btn_vo_use_clipboard"),
+                                .testTag("btn_vo_use_clipboard")
+                                .semantics {
+                                    role = Role.Button
+                                    stateDescription = if (sourceChoice == VoiceOverSourceChoice.CLIPBOARD_CLIP && hasClipboard) "Selected" else "Not selected"
+                                    contentDescription = if (hasClipboard) {
+                                        "Use Clipboard Audio. ${if (sourceChoice == VoiceOverSourceChoice.CLIPBOARD_CLIP) "Selected" else "Tap to select"}"
+                                    } else {
+                                        "Clipboard Empty. Copy audio first or Add File above"
+                                    }
+                                },
                             shape = RoundedCornerShape(12.dp),
                             border = if (sourceChoice == VoiceOverSourceChoice.CLIPBOARD_CLIP && hasClipboard) {
                                 BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
@@ -763,17 +916,21 @@ fun StudioVoiceOverDialog(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         com.example.audio.AudioEffectsProEngine.VoiceOverPreset.values().forEach { preset ->
+                            val presetSelected = selectedPreset == preset
                             FilterChip(
-                                selected = selectedPreset == preset,
+                                selected = presetSelected,
                                 onClick = {
                                     selectedPreset = preset
                                     voiceGain = preset.voiceGain
                                     musicVolume = preset.musicVolume
                                     duckFactor = preset.duckFactor
                                     autoDuckEnabled = preset.autoDuckEnabled
+                                    AccessibilityHelper.announceSelection(view, "Voice over preset", preset.displayName)
                                 },
                                 label = { Text(preset.displayName, fontWeight = FontWeight.Bold) },
-                                modifier = Modifier.testTag("chip_vo_preset_${preset.name}")
+                                modifier = Modifier
+                                    .testTag("chip_vo_preset_${preset.name}")
+                                    .accessibleChipSemantics("${preset.displayName} preset", presetSelected)
                             )
                         }
                     }
@@ -787,7 +944,16 @@ fun StudioVoiceOverDialog(
 
                 // 3. Auto-Ducking Option Switch + Sliders
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .accessibleToggleRow(
+                            label = "Auto-Ducking",
+                            checked = autoDuckEnabled,
+                            onToggle = { enabled ->
+                                autoDuckEnabled = enabled
+                                AccessibilityHelper.announceStateChange(view, "Auto-Ducking", enabled)
+                            }
+                        ),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -801,8 +967,16 @@ fun StudioVoiceOverDialog(
                     }
                     Switch(
                         checked = autoDuckEnabled,
-                        onCheckedChange = { autoDuckEnabled = it },
-                        modifier = Modifier.testTag("switch_vo_auto_duck")
+                        onCheckedChange = { enabled ->
+                            autoDuckEnabled = enabled
+                            AccessibilityHelper.announceStateChange(view, "Auto-Ducking", enabled)
+                        },
+                        modifier = Modifier
+                            .testTag("switch_vo_auto_duck")
+                            .semantics {
+                                stateDescription = if (autoDuckEnabled) "On" else "Off"
+                                contentDescription = "Auto-Ducking switch"
+                            }
                     )
                 }
 
@@ -843,15 +1017,32 @@ fun StudioVoiceOverDialog(
                     )
 
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .accessibleToggleRow(
+                                label = "Loop Music to Match Voice Length",
+                                checked = loopMusic,
+                                onToggle = { enabled ->
+                                    loopMusic = enabled
+                                    AccessibilityHelper.announceStateChange(view, "Loop Music", enabled)
+                                }
+                            ),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text("Loop Music to Match Voice Length", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
                         Switch(
                             checked = loopMusic,
-                            onCheckedChange = { loopMusic = it },
-                            modifier = Modifier.testTag("switch_vo_loop_music")
+                            onCheckedChange = { enabled ->
+                                loopMusic = enabled
+                                AccessibilityHelper.announceStateChange(view, "Loop Music to Match Voice Length", enabled)
+                            },
+                            modifier = Modifier
+                                .testTag("switch_vo_loop_music")
+                                .semantics {
+                                    stateDescription = if (loopMusic) "On" else "Off"
+                                    contentDescription = "Loop Music to Match Voice Length switch"
+                                }
                         )
                     }
                 }
@@ -884,6 +1075,7 @@ fun StudioVoiceOverDialog(
         confirmButton = {
             Button(
                 onClick = {
+                    AccessibilityHelper.announceAction(view, "Applying Voice Over")
                     onApplyVoiceOver(
                         VoiceOverApplyConfig(
                             sourceChoice = sourceChoice,
@@ -898,13 +1090,30 @@ fun StudioVoiceOverDialog(
                     )
                 },
                 enabled = !isDecodingAudio,
-                modifier = Modifier.height(48.dp).testTag("btn_confirm_voice_over")
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag("btn_confirm_voice_over")
+                    .semantics {
+                        role = Role.Button
+                        contentDescription = "Apply Voice Over"
+                    }
             ) {
                 Text("Apply Voice Over", fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, modifier = Modifier.height(48.dp)) {
+            TextButton(
+                onClick = {
+                    AccessibilityHelper.announceAction(view, "Cancelled Voice Over")
+                    onDismiss()
+                },
+                modifier = Modifier
+                    .height(48.dp)
+                    .semantics {
+                        role = Role.Button
+                        contentDescription = "Cancel Voice Over"
+                    }
+            ) {
                 Text("Cancel")
             }
         }
@@ -929,6 +1138,7 @@ fun StudioCuePointsDialog(
     onDeleteCue: (CuePoint) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val view = LocalView.current
     var showCueGuide by remember { mutableStateOf(false) }
 
     Dialog(
@@ -966,8 +1176,18 @@ fun StudioCuePointsDialog(
                     onDeleteCue = onDeleteCue
                 )
                 Button(
-                    onClick = onDismiss,
-                    modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_close_cues_dialog")
+                    onClick = {
+                        AccessibilityHelper.announceAction(view, "Closed Cue Points")
+                        onDismiss()
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("btn_close_cues_dialog")
+                        .semantics {
+                            role = Role.Button
+                            contentDescription = "Done closing Cue Points"
+                        }
                 ) {
                     Text("Done", fontWeight = FontWeight.Bold)
                 }

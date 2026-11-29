@@ -36,10 +36,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.accessibility.AccessibilityHelper
+import com.example.accessibility.accessibleChipSemantics
+import com.example.accessibility.accessibleToggleRow
 import com.example.ui.theme.LocalHighContrast
 import com.example.video.AspectRatioFitMode
 import com.example.video.CompressorQuality
@@ -80,6 +88,7 @@ fun VideoTransformPanel(
     initialFocusedFeature: VideoStudioFeatureButton? = null,
     showSectionFeatureButtons: Boolean = true
 ) {
+    val view = LocalView.current
     val isHighContrast = LocalHighContrast.current
     var focusedFeature by remember(initialFocusedFeature) { mutableStateOf(initialFocusedFeature) }
     var guideTopic by remember { mutableStateOf<FeatureGuideTopic?>(null) }
@@ -108,10 +117,15 @@ fun VideoTransformPanel(
         ) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf(0.25f, 0.5f, 0.75f, 1.0f, 1.5f, 2.0f, 3.0f, 4.0f).forEach { spd ->
+                    val selected = kotlin.math.abs(speed - spd) < 0.05f
                     FilterChip(
-                        selected = kotlin.math.abs(speed - spd) < 0.05f,
-                        onClick = { onChangeSpeed(spd) },
-                        label = { Text("${spd}x") }
+                        selected = selected,
+                        onClick = {
+                            onChangeSpeed(spd)
+                            AccessibilityHelper.announceSelection(view, "Playback speed", "${spd}x")
+                        },
+                        label = { Text("${spd}x") },
+                        modifier = Modifier.accessibleChipSemantics("${spd} times speed", selected)
                     )
                 }
             }
@@ -126,7 +140,14 @@ fun VideoTransformPanel(
                 testTag = "slider_video_speed"
             )
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .accessibleToggleRow(
+                        view = view,
+                        label = "Pitch Correction",
+                        checked = pitchCorrect,
+                        summary = "Keep voices natural without chipmunk or slow distortion"
+                    ) { onTogglePitchCorrect(it) },
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -134,7 +155,7 @@ fun VideoTransformPanel(
                     Text("Pitch Correction", fontWeight = FontWeight.Bold)
                     Text("Keep voices natural without chipmunk/slow distortion", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Switch(checked = pitchCorrect, onCheckedChange = onTogglePitchCorrect, modifier = Modifier.testTag("switch_speed_pitch_correct"))
+                Switch(checked = pitchCorrect, onCheckedChange = null, modifier = Modifier.testTag("switch_speed_pitch_correct"))
             }
         }
         }
@@ -150,21 +171,32 @@ fun VideoTransformPanel(
         ) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 VideoResolutionPreset.values().forEach { res ->
+                    val selected = resolutionPreset == res
                     FilterChip(
-                        selected = resolutionPreset == res,
-                        onClick = { onSelectResolution(res) },
-                        label = { Text(res.label) }
+                        selected = selected,
+                        onClick = {
+                            onSelectResolution(res)
+                            AccessibilityHelper.announceSelection(view, "Resolution", res.label)
+                        },
+                        label = { Text(res.label) },
+                        modifier = Modifier.accessibleChipSemantics("Resolution ${res.label}", selected)
                     )
                 }
             }
             if (resolutionPreset == VideoResolutionPreset.CUSTOM) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .accessibleToggleRow(
+                            view = view,
+                            label = "Lock Aspect Ratio 16 by 9",
+                            checked = lockAspectRatio
+                        ) { onToggleLockAspect(it) },
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("Lock Aspect Ratio (16:9)", fontWeight = FontWeight.Bold)
-                    Switch(checked = lockAspectRatio, onCheckedChange = onToggleLockAspect, modifier = Modifier.testTag("switch_lock_aspect"))
+                    Switch(checked = lockAspectRatio, onCheckedChange = null, modifier = Modifier.testTag("switch_lock_aspect"))
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
@@ -211,19 +243,29 @@ fun VideoTransformPanel(
         ) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 VideoAspectRatio.values().forEach { ratio ->
+                    val selected = aspectRatio == ratio
                     FilterChip(
-                        selected = aspectRatio == ratio,
-                        onClick = { onSelectAspectRatio(ratio) },
-                        label = { Text(ratio.label) }
+                        selected = selected,
+                        onClick = {
+                            onSelectAspectRatio(ratio)
+                            AccessibilityHelper.announceSelection(view, "Aspect ratio", ratio.label)
+                        },
+                        label = { Text(ratio.label) },
+                        modifier = Modifier.accessibleChipSemantics("Aspect ratio ${ratio.label}", selected)
                     )
                 }
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 AspectRatioFitMode.values().forEach { mode ->
+                    val selected = aspectFitMode == mode
                     FilterChip(
-                        selected = aspectFitMode == mode,
-                        onClick = { onSelectAspectFitMode(mode) },
-                        label = { Text(mode.label) }
+                        selected = selected,
+                        onClick = {
+                            onSelectAspectFitMode(mode)
+                            AccessibilityHelper.announceSelection(view, "Fit mode", mode.label)
+                        },
+                        label = { Text(mode.label) },
+                        modifier = Modifier.accessibleChipSemantics("Fit mode ${mode.label}", selected)
                     )
                 }
             }
@@ -241,27 +283,55 @@ fun VideoTransformPanel(
         ) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 VideoRotation.values().forEach { rot ->
+                    val selected = rotation == rot
                     FilterChip(
-                        selected = rotation == rot,
-                        onClick = { onSelectRotation(rot) },
-                        label = { Text(rot.label) }
+                        selected = selected,
+                        onClick = {
+                            onSelectRotation(rot)
+                            AccessibilityHelper.announceSelection(view, "Rotation", rot.label)
+                        },
+                        label = { Text(rot.label) },
+                        modifier = Modifier.accessibleChipSemantics("Rotation ${rot.label}", selected)
                     )
                 }
             }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .accessibleToggleRow(view, "Mirror Horizontal", flipHorizontal) { onToggleFlipH(it) },
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text("Mirror Horizontal", fontWeight = FontWeight.Bold)
-                Switch(checked = flipHorizontal, onCheckedChange = onToggleFlipH, modifier = Modifier.testTag("switch_flip_h"))
+                Switch(checked = flipHorizontal, onCheckedChange = null, modifier = Modifier.testTag("switch_flip_h"))
             }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .accessibleToggleRow(view, "Mirror Vertical", flipVertical) { onToggleFlipV(it) },
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text("Mirror Vertical", fontWeight = FontWeight.Bold)
-                Switch(checked = flipVertical, onCheckedChange = onToggleFlipV, modifier = Modifier.testTag("switch_flip_v"))
+                Switch(checked = flipVertical, onCheckedChange = null, modifier = Modifier.testTag("switch_flip_v"))
             }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .accessibleToggleRow(
+                        view = view,
+                        label = "Reverse Video and Audio",
+                        checked = reverseVideo,
+                        summary = "Play frames and audio completely backwards on export"
+                    ) { onToggleReverseVideo(it) },
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Reverse Video & Audio", fontWeight = FontWeight.Bold)
                     Text("Play frames and audio completely backwards on export", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Switch(checked = reverseVideo, onCheckedChange = onToggleReverseVideo, modifier = Modifier.testTag("switch_reverse_video"))
+                Switch(checked = reverseVideo, onCheckedChange = null, modifier = Modifier.testTag("switch_reverse_video"))
             }
         }
         }
@@ -295,6 +365,7 @@ fun VideoConvertAndMetaPanel(
     initialFocusedFeature: VideoStudioFeatureButton? = null,
     showSectionFeatureButtons: Boolean = true
 ) {
+    val view = LocalView.current
     val isHighContrast = LocalHighContrast.current
     var focusedFeature by remember(initialFocusedFeature) { mutableStateOf(initialFocusedFeature) }
     var guideTopic by remember { mutableStateOf<FeatureGuideTopic?>(null) }
@@ -338,8 +409,18 @@ fun VideoConvertAndMetaPanel(
                 testTag = "slider_silence_threshold"
             )
             Button(
-                onClick = { onRemoveSilenceNow(silenceThresholdDb) },
-                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_silence_remover")
+                onClick = {
+                    AccessibilityHelper.announceAction(view, null, "Removing silent pauses and exporting")
+                    onRemoveSilenceNow(silenceThresholdDb)
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("btn_silence_remover")
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        contentDescription = "Auto-cut silent pauses and export"
+                    }
             ) {
                 Icon(Icons.Default.VolumeOff, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
@@ -359,10 +440,15 @@ fun VideoConvertAndMetaPanel(
         ) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 CompressorQuality.values().forEach { q ->
+                    val selected = compressorQuality == q
                     FilterChip(
-                        selected = compressorQuality == q,
-                        onClick = { onSelectCompressor(q) },
-                        label = { Text("${q.label} (${q.crfLabel})") }
+                        selected = selected,
+                        onClick = {
+                            onSelectCompressor(q)
+                            AccessibilityHelper.announceSelection(view, "Compressor preset", q.label)
+                        },
+                        label = { Text("${q.label} (${q.crfLabel})") },
+                        modifier = Modifier.accessibleChipSemantics("${q.label} compression ${q.crfLabel}", selected)
                     )
                 }
             }
@@ -379,8 +465,18 @@ fun VideoConvertAndMetaPanel(
                 )
             }
             Button(
-                onClick = onCompressAndExport,
-                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_compress_video")
+                onClick = {
+                    AccessibilityHelper.announceAction(view, null, "Compressing and exporting video")
+                    onCompressAndExport()
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("btn_compress_video")
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        contentDescription = "Compress and export at ${compressorQuality.label} quality"
+                    }
             ) {
                 Icon(Icons.Default.Compress, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
@@ -400,16 +496,31 @@ fun VideoConvertAndMetaPanel(
         ) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 VideoFormatOption.values().forEach { fmt ->
+                    val selected = outputFormat == fmt
                     FilterChip(
-                        selected = outputFormat == fmt,
-                        onClick = { onSelectOutputFormat(fmt) },
-                        label = { Text(fmt.label) }
+                        selected = selected,
+                        onClick = {
+                            onSelectOutputFormat(fmt)
+                            AccessibilityHelper.announceSelection(view, "Video format", fmt.label)
+                        },
+                        label = { Text(fmt.label) },
+                        modifier = Modifier.accessibleChipSemantics("Video format ${fmt.label}", selected)
                     )
                 }
             }
             OutlinedButton(
-                onClick = onConvertFormatNow,
-                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_convert_video_format")
+                onClick = {
+                    AccessibilityHelper.announceAction(view, null, "Converting video as ${outputFormat.extension.uppercase()}")
+                    onConvertFormatNow()
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("btn_convert_video_format")
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        contentDescription = "Convert and save as ${outputFormat.extension.uppercase()}"
+                    }
             ) {
                 Icon(Icons.Default.SwapHoriz, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
@@ -438,9 +549,19 @@ fun VideoConvertAndMetaPanel(
                 testTag = "slider_gif_fps"
             )
             Button(
-                onClick = { onExportGifNow(gifFps) },
+                onClick = {
+                    AccessibilityHelper.announceAction(view, null, "Converting selection to animated GIF")
+                    onExportGifNow(gifFps)
+                },
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
-                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_video_to_gif")
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("btn_video_to_gif")
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        contentDescription = "Convert selection to animated GIF at $gifFps frames per second"
+                    }
             ) {
                 Icon(Icons.Default.Gif, contentDescription = null, modifier = Modifier.size(20.dp))
                 Spacer(Modifier.width(8.dp))
@@ -459,16 +580,36 @@ fun VideoConvertAndMetaPanel(
             )
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
-                    onClick = onExtractFrameAtPlayhead,
-                    modifier = Modifier.weight(1f).height(48.dp).testTag("btn_extract_single_frame")
+                    onClick = {
+                        AccessibilityHelper.announceAction(view, null, "Extracting frame JPEG at playhead")
+                        onExtractFrameAtPlayhead()
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("btn_extract_single_frame")
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            contentDescription = "Extract single frame JPEG at playhead"
+                        }
                 ) {
                     Icon(Icons.Default.PhotoCamera, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("1 Frame JPEG", fontWeight = FontWeight.Bold)
                 }
                 Button(
-                    onClick = { onBatchExtractFrames(frameIntervalSec) },
-                    modifier = Modifier.weight(1f).height(48.dp).testTag("btn_extract_batch_frames")
+                    onClick = {
+                        AccessibilityHelper.announceAction(view, null, "Extracting JPEG frames every $frameIntervalSec seconds")
+                        onBatchExtractFrames(frameIntervalSec)
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("btn_extract_batch_frames")
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            contentDescription = "Extract JPEG frames every $frameIntervalSec seconds"
+                        }
                 ) {
                     Text("Every ${frameIntervalSec}s JPEG", fontWeight = FontWeight.Bold)
                 }
@@ -500,8 +641,18 @@ fun VideoConvertAndMetaPanel(
                 OutlinedTextField(value = metaGenre, onValueChange = { metaGenre = it }, label = { Text("Genre") }, singleLine = true, modifier = Modifier.weight(1f).testTag("input_meta_genre"))
             }
             Button(
-                onClick = { onSaveMetadataTags(metaTitle, metaArtist, metaAlbum, metaGenre) },
-                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("btn_save_video_metadata")
+                onClick = {
+                    AccessibilityHelper.announceAction(view, null, "Saved video metadata tags")
+                    onSaveMetadataTags(metaTitle, metaArtist, metaAlbum, metaGenre)
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("btn_save_video_metadata")
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        contentDescription = "Save video metadata tags"
+                    }
             ) {
                 Text("Save Video Metadata Tags", fontWeight = FontWeight.Bold)
             }

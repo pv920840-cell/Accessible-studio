@@ -48,14 +48,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.accessibility.AccessibilityHelper
+import com.example.accessibility.accessibleChipSemantics
+import com.example.accessibility.accessibleToggleRow
 import com.example.audio.SpectralDenoiseParams
 import com.example.audio.SpectralNoiseProfile
 import com.example.ui.theme.LocalHighContrast
@@ -164,6 +170,7 @@ fun AdaptiveNoiseReductionPanel(
     onOpenGuide: (() -> Unit)? = null
 ) {
     val isHighContrast = LocalHighContrast.current
+    val view = LocalView.current
     val safeParams = params.clamped()
     var showLocalGuide by remember { mutableStateOf(false) }
 
@@ -192,7 +199,12 @@ fun AdaptiveNoiseReductionPanel(
                     .fillMaxWidth()
                     .let { base ->
                         if (onEnabledChange != null) {
-                            base.clickable { onEnabledChange(!isEnabled) }
+                            base.accessibleToggleRow(
+                                view,
+                                "Adaptive Spectral De-Noise",
+                                isEnabled,
+                                "Two-Step Wiener and Comb Suppressor"
+                            ) { onEnabledChange(it) }
                         } else {
                             base
                         }
@@ -217,7 +229,10 @@ fun AdaptiveNoiseReductionPanel(
                 if (onEnabledChange != null) {
                     Switch(
                         checked = isEnabled,
-                        onCheckedChange = onEnabledChange,
+                        onCheckedChange = { checked ->
+                            AccessibilityHelper.announceStateChange(view, "Adaptive Spectral De-Noise", checked)
+                            onEnabledChange(checked)
+                        },
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .testTag("switch_noise_reduction_enabled")
@@ -239,6 +254,36 @@ fun AdaptiveNoiseReductionPanel(
 
             AnimatedVisibility(visible = isEnabled) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    EffectPresetDropdown(
+                        effectId = "adaptive_denoise",
+                        effectTitle = "Adaptive Spectral De-Noise",
+                        currentValues = EffectPanelPresetsCatalog.DenoiseDropdownParams(
+                            thresholdDb = safeParams.thresholdDb,
+                            reductionDb = safeParams.reductionDb,
+                            smoothing = safeParams.smoothing,
+                            voiceDialogueFocus = safeParams.voiceDialogueFocus,
+                            fftSize = safeParams.fftSize
+                        ),
+                        presets = EffectPanelPresetsCatalog.adaptiveDenoisePresets,
+                        defaultOption = EffectPanelPresetsCatalog.adaptiveDenoiseDefault,
+                        valuesEqual = { a, b ->
+                            EffectPresetResolver.approxEqual(a.thresholdDb, b.thresholdDb, 1.0f) &&
+                                EffectPresetResolver.approxEqual(a.reductionDb, b.reductionDb, 1.0f) &&
+                                EffectPresetResolver.approxEqual(a.smoothing, b.smoothing, 0.04f) &&
+                                a.voiceDialogueFocus == b.voiceDialogueFocus
+                        },
+                        onApplyPreset = { preset ->
+                            onParamsChange(
+                                safeParams.copy(
+                                    thresholdDb = preset.thresholdDb,
+                                    reductionDb = preset.reductionDb,
+                                    smoothing = preset.smoothing,
+                                    voiceDialogueFocus = preset.voiceDialogueFocus,
+                                    fftSize = preset.fftSize
+                                )
+                            )
+                        }
+                    )
                     // Preset Selector Chips
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -255,6 +300,7 @@ fun AdaptiveNoiseReductionPanel(
                                             adaptiveMode = safeParams.adaptiveMode
                                         )
                                     )
+                                    AccessibilityHelper.announceSelection(view, "De-noise preset", preset.label)
                                 },
                                 label = {
                                     Text(
@@ -268,11 +314,8 @@ fun AdaptiveNoiseReductionPanel(
                                     selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
                                 ),
                                 modifier = Modifier
-                                    .heightIn(min = 48.dp)
                                     .testTag(preset.testTag)
-                                    .semantics {
-                                        contentDescription = "${preset.label} preset. ${preset.summary}"
-                                    }
+                                    .accessibleChipSemantics("${preset.label} preset. ${preset.summary}", isSelected)
                             )
                         }
                     }
@@ -326,11 +369,15 @@ fun AdaptiveNoiseReductionPanel(
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 OutlinedButton(
-                                    onClick = onLearnNoiseProfile,
+                                    onClick = {
+                                        AccessibilityHelper.announceAction(view, message = "Learning noise profile")
+                                        onLearnNoiseProfile()
+                                    },
                                     modifier = Modifier
                                         .heightIn(min = 48.dp)
                                         .testTag("btn_dn_learn_profile")
-                                        .semantics {
+                                        .semantics(mergeDescendants = true) {
+                                            role = Role.Button
                                             contentDescription = "Learn Noise Profile from selected noise-only audio region"
                                         }
                                 ) {
@@ -341,11 +388,15 @@ fun AdaptiveNoiseReductionPanel(
 
                                 if (learnedProfile != null) {
                                     OutlinedButton(
-                                        onClick = onClearNoiseProfile,
+                                        onClick = {
+                                            AccessibilityHelper.announceAction(view, message = "Switched to Auto Adaptive noise tracking")
+                                            onClearNoiseProfile()
+                                        },
                                         modifier = Modifier
                                             .heightIn(min = 48.dp)
                                             .testTag("btn_dn_clear_profile")
-                                            .semantics {
+                                            .semantics(mergeDescendants = true) {
+                                                role = Role.Button
                                                 contentDescription = "Clear learned noise profile and switch back to Auto Adaptive noise tracking"
                                             }
                                     ) {
@@ -365,7 +416,13 @@ fun AdaptiveNoiseReductionPanel(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Button(
-                            onClick = onToggleLivePreview,
+                            onClick = {
+                                AccessibilityHelper.announceAction(
+                                    view,
+                                    message = if (isPlayingLivePreview) "Live preview stopped" else "Playing live de-noise preview"
+                                )
+                                onToggleLivePreview()
+                            },
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = if (isPlayingLivePreview) {
                                     MaterialTheme.colorScheme.error
@@ -377,7 +434,8 @@ fun AdaptiveNoiseReductionPanel(
                                 .weight(1.1f)
                                 .heightIn(min = 48.dp)
                                 .testTag("btn_dn_live_preview")
-                                .semantics {
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
                                     contentDescription = if (isPlayingLivePreview) {
                                         "Stop real-time live de-noise preview"
                                     } else {
@@ -400,7 +458,15 @@ fun AdaptiveNoiseReductionPanel(
 
                         val isBypassed = safeParams.bypass
                         OutlinedButton(
-                            onClick = { onParamsChange(safeParams.copy(bypass = !isBypassed)) },
+                            onClick = {
+                                val nextBypass = !isBypassed
+                                onParamsChange(safeParams.copy(bypass = nextBypass))
+                                AccessibilityHelper.announceSelection(
+                                    view,
+                                    "A B compare",
+                                    if (nextBypass) "Original Audio" else "De-Noised Audio"
+                                )
+                            },
                             colors = ButtonDefaults.outlinedButtonColors(
                                 containerColor = if (isBypassed) {
                                     MaterialTheme.colorScheme.tertiaryContainer
@@ -416,7 +482,8 @@ fun AdaptiveNoiseReductionPanel(
                                 .weight(1f)
                                 .heightIn(min = 48.dp)
                                 .testTag("btn_dn_bypass_ab")
-                                .semantics {
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
                                     contentDescription = "A/B Compare Bypass toggle. Adjusts live between original audio and de-noised audio."
                                     stateDescription = if (isBypassed) "Bypassed Original Audio" else "De-Noise Active"
                                 }
@@ -477,9 +544,13 @@ fun AdaptiveNoiseReductionPanel(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .clickable {
-                                onParamsChange(safeParams.copy(voiceDialogueFocus = !safeParams.voiceDialogueFocus))
+                            .accessibleToggleRow(
+                                view,
+                                "Voice and Dialogue Focus",
+                                safeParams.voiceDialogueFocus,
+                                "Protects vocal formants while eliminating fan, motor and hum"
+                            ) { checked ->
+                                onParamsChange(safeParams.copy(voiceDialogueFocus = checked))
                             }
                             .padding(vertical = 4.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -504,6 +575,7 @@ fun AdaptiveNoiseReductionPanel(
                         Switch(
                             checked = safeParams.voiceDialogueFocus,
                             onCheckedChange = { checked ->
+                                AccessibilityHelper.announceStateChange(view, "Voice and Dialogue Focus", checked)
                                 onParamsChange(safeParams.copy(voiceDialogueFocus = checked))
                             },
                             modifier = Modifier
@@ -530,21 +602,25 @@ fun AdaptiveNoiseReductionPanel(
                         )
                         FilterChip(
                             selected = safeParams.fftSize == 2048,
-                            onClick = { onParamsChange(safeParams.copy(fftSize = 2048)) },
+                            onClick = {
+                                onParamsChange(safeParams.copy(fftSize = 2048))
+                                AccessibilityHelper.announceSelection(view, "STFT Resolution", "2048 Fast")
+                            },
                             label = { Text("2048 Fast", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
                             modifier = Modifier
-                                .heightIn(min = 48.dp)
                                 .testTag("chip_dn_fft_2048")
-                                .semantics { contentDescription = "2048 point low latency STFT window" }
+                                .accessibleChipSemantics("2048 point low latency STFT window", safeParams.fftSize == 2048)
                         )
                         FilterChip(
                             selected = safeParams.fftSize == 4096,
-                            onClick = { onParamsChange(safeParams.copy(fftSize = 4096)) },
+                            onClick = {
+                                onParamsChange(safeParams.copy(fftSize = 4096))
+                                AccessibilityHelper.announceSelection(view, "STFT Resolution", "4096 Studio")
+                            },
                             label = { Text("4096 Studio", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
                             modifier = Modifier
-                                .heightIn(min = 48.dp)
                                 .testTag("chip_dn_fft_4096")
-                                .semantics { contentDescription = "4096 point high precision STFT window" }
+                                .accessibleChipSemantics("4096 point high precision STFT window", safeParams.fftSize == 4096)
                         )
                     }
 
@@ -557,12 +633,18 @@ fun AdaptiveNoiseReductionPanel(
                     ) {
                         if (onApplyDeClick != null) {
                             OutlinedButton(
-                                onClick = onApplyDeClick,
+                                onClick = {
+                                    AccessibilityHelper.announceAction(view, message = "Applying De-Click filter")
+                                    onApplyDeClick()
+                                },
                                 modifier = Modifier
                                     .weight(0.85f)
                                     .heightIn(min = 48.dp)
                                     .testTag("btn_dn_declick")
-                                    .semantics { contentDescription = "Apply De-Click filter with peak limiter" },
+                                    .semantics(mergeDescendants = true) {
+                                        role = Role.Button
+                                        contentDescription = "Apply De-Click filter with peak limiter"
+                                    },
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary)
                             ) {
                                 Icon(Icons.Default.Waves, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -571,12 +653,16 @@ fun AdaptiveNoiseReductionPanel(
                             }
                         }
                         Button(
-                            onClick = onApplyOfflineClean,
+                            onClick = {
+                                AccessibilityHelper.announceAction(view, message = "Applying Studio Adaptive De-Noise")
+                                onApplyOfflineClean()
+                            },
                             modifier = Modifier
                                 .weight(1.3f)
                                 .heightIn(min = 48.dp)
                                 .testTag("btn_dn_apply_offline")
-                                .semantics {
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
                                     contentDescription = "Apply offline Studio Adaptive De-Noise to track with zero clipping"
                                 }
                         ) {
@@ -610,6 +696,7 @@ fun VideoAdaptiveNoiseReductionSection(
     onParamsChange: (SpectralDenoiseParams) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val view = LocalView.current
     val safeParams = params.clamped()
 
     Column(
@@ -621,8 +708,12 @@ fun VideoAdaptiveNoiseReductionSection(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 48.dp)
-                .clickable { onToggleEnabled(!enabled) },
+                .accessibleToggleRow(
+                    view,
+                    "Studio Adaptive Video De-Noise",
+                    enabled,
+                    "Removes fan, motor, wind and hum"
+                ) { onToggleEnabled(it) },
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -636,7 +727,10 @@ fun VideoAdaptiveNoiseReductionSection(
             }
             Switch(
                 checked = enabled,
-                onCheckedChange = onToggleEnabled,
+                onCheckedChange = { checked ->
+                    AccessibilityHelper.announceStateChange(view, "Studio Adaptive Video De-Noise", checked)
+                    onToggleEnabled(checked)
+                },
                 modifier = Modifier
                     .minimumInteractiveComponentSize()
                     .testTag("switch_video_noise_reducer")
@@ -657,11 +751,14 @@ fun VideoAdaptiveNoiseReductionSection(
                         val isSelected = AdaptiveNoiseReductionPresets.matchesPreset(safeParams, preset.params)
                         FilterChip(
                             selected = isSelected,
-                            onClick = { onParamsChange(preset.params) },
+                            onClick = {
+                                onParamsChange(preset.params)
+                                AccessibilityHelper.announceSelection(view, "Video de-noise preset", preset.label)
+                            },
                             label = { Text(preset.label, fontWeight = FontWeight.Bold, fontSize = 12.sp) },
                             modifier = Modifier
-                                .heightIn(min = 48.dp)
                                 .testTag("chip_video_dn_${preset.id}")
+                                .accessibleChipSemantics("${preset.label} preset. ${preset.summary}", isSelected)
                         )
                     }
                 }
@@ -702,9 +799,13 @@ fun VideoAdaptiveNoiseReductionSection(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .clickable {
-                            onParamsChange(safeParams.copy(voiceDialogueFocus = !safeParams.voiceDialogueFocus))
+                        .accessibleToggleRow(
+                            view,
+                            "Video Voice and Dialogue Focus",
+                            safeParams.voiceDialogueFocus,
+                            "Preserves vocal clarity and removes fan or motor hum"
+                        ) { checked ->
+                            onParamsChange(safeParams.copy(voiceDialogueFocus = checked))
                         },
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
@@ -720,6 +821,7 @@ fun VideoAdaptiveNoiseReductionSection(
                     Switch(
                         checked = safeParams.voiceDialogueFocus,
                         onCheckedChange = { checked ->
+                            AccessibilityHelper.announceStateChange(view, "Video Voice and Dialogue Focus", checked)
                             onParamsChange(safeParams.copy(voiceDialogueFocus = checked))
                         },
                         modifier = Modifier

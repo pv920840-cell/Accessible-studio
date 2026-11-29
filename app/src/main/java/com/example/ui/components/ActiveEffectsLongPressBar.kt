@@ -33,13 +33,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.accessibility.AccessibilityHelper
 import com.example.ui.theme.LocalHighContrast
 
 data class ActiveEffectChipData(
@@ -62,6 +66,7 @@ fun ActiveEffectsLongPressBar(
 ) {
     if (effects.isEmpty()) return
     val isHighContrast = LocalHighContrast.current
+    val view = LocalView.current
     var pendingRemoval by remember { mutableStateOf<ActiveEffectChipData?>(null) }
 
     Card(
@@ -113,11 +118,20 @@ fun ActiveEffectsLongPressBar(
                         modifier = Modifier
                             .testTag("chip_active_effect_${item.id}")
                             .combinedClickable(
-                                onClick = { },
-                                onLongClick = { pendingRemoval = item },
+                                onClick = {
+                                    AccessibilityHelper.announceAction(
+                                        view,
+                                        "${item.label}${if (item.detail.isNotBlank()) ", ${item.detail}" else ""}. Long-press to remove."
+                                    )
+                                },
+                                onLongClick = {
+                                    AccessibilityHelper.announceAction(view, "Remove ${item.label} confirmation")
+                                    pendingRemoval = item
+                                },
                                 onLongClickLabel = "Remove ${item.label}"
                             )
-                            .semantics {
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
                                 contentDescription = if (item.detail.isNotBlank()) {
                                     "${item.label}, ${item.detail}. Long-press to remove."
                                 } else {
@@ -125,6 +139,7 @@ fun ActiveEffectsLongPressBar(
                                 }
                                 customActions = listOf(
                                     CustomAccessibilityAction("Remove ${item.label}") {
+                                        AccessibilityHelper.announceAction(view, "Remove ${item.label} confirmation")
                                         pendingRemoval = item
                                         true
                                     }
@@ -170,19 +185,33 @@ fun ActiveEffectsLongPressBar(
             confirmButton = {
                 Button(
                     onClick = {
+                        AccessibilityHelper.announceAction(view, "Removed ${toRemove.label}")
                         onRemoveEffect(toRemove)
                         pendingRemoval = null
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                    modifier = Modifier.testTag("btn_confirm_remove_effect")
+                    modifier = Modifier
+                        .testTag("btn_confirm_remove_effect")
+                        .semantics {
+                            role = Role.Button
+                            contentDescription = "Remove ${toRemove.label}"
+                        }
                 ) {
                     Text("Remove")
                 }
             },
             dismissButton = {
                 OutlinedButton(
-                    onClick = { pendingRemoval = null },
-                    modifier = Modifier.testTag("btn_cancel_remove_effect")
+                    onClick = {
+                        AccessibilityHelper.announceAction(view, "Cancelled removing ${toRemove.label}")
+                        pendingRemoval = null
+                    },
+                    modifier = Modifier
+                        .testTag("btn_cancel_remove_effect")
+                        .semantics {
+                            role = Role.Button
+                            contentDescription = "Cancel removing ${toRemove.label}"
+                        }
                 ) {
                     Text("Cancel")
                 }

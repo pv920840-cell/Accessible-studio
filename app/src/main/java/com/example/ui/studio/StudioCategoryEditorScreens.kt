@@ -59,6 +59,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -68,6 +69,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.accessibility.AccessibilityHelper
 import com.example.ui.theme.LocalHighContrast
 import com.example.video.VideoStudioFeatureButton
 import com.example.video.VideoToolSection
@@ -84,9 +86,13 @@ fun AudioEditorScreen(
     onOpenBatchProcessing: () -> Unit,
     onSaveProject: () -> Unit,
     onExportAudio: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    queuedEditsCount: Int = 0,
+    queuedEditsSummary: List<String> = emptyList(),
+    onApplyAllQueuedEdits: () -> Unit = {}
 ) {
     val isHighContrast = LocalHighContrast.current
+    val view = LocalView.current
 
     Column(
         modifier = modifier
@@ -107,11 +113,17 @@ fun AudioEditorScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 IconButton(
-                    onClick = onBack,
+                    onClick = {
+                        AccessibilityHelper.announceAction(view, message = "Returning to Home Screen")
+                        onBack()
+                    },
                     modifier = Modifier
                         .size(48.dp)
                         .testTag("btn_audio_editor_back")
-                        .semantics { contentDescription = "Go back to Home Screen" }
+                        .semantics {
+                            role = Role.Button
+                            contentDescription = "Go back to Home Screen"
+                        }
                 ) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
                 }
@@ -160,14 +172,72 @@ fun AudioEditorScreen(
                     }
                 }
 
+                if (queuedEditsCount > 0) {
+                    item(key = "queued_audio_edits_card") {
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("card_audio_editor_queued_edits"),
+                            colors = CardDefaults.cardColors(
+                                containerColor = if (isHighContrast) Color(0xFF1A1A1A) else MaterialTheme.colorScheme.secondaryContainer
+                            ),
+                            border = BorderStroke(
+                                if (isHighContrast) 2.dp else 1.dp,
+                                MaterialTheme.colorScheme.secondary
+                            ),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "Queued Edits ($queuedEditsCount)",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Black
+                                )
+                                queuedEditsSummary.forEach { step ->
+                                    Text(
+                                        text = "• $step",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Button(
+                                    onClick = {
+                                        AccessibilityHelper.announceAction(view, message = "Applying all $queuedEditsCount queued edits")
+                                        onApplyAllQueuedEdits()
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .testTag("btn_audio_editor_apply_all_edits")
+                                        .semantics(mergeDescendants = true) {
+                                            role = Role.Button
+                                            contentDescription = "Apply to All Edits. Renders all $queuedEditsCount queued edits into final audio."
+                                        },
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Text("Apply to All Edits ($queuedEditsCount)", fontWeight = FontWeight.Black)
+                                }
+                            }
+                        }
+                    }
+                }
+
                 item(key = "btn_audio_pick_or_create") {
                     Button(
-                        onClick = onCreateOrPickAudioProject,
+                        onClick = {
+                            AccessibilityHelper.announceAction(view, message = "Create or pick audio project")
+                            onCreateOrPickAudioProject()
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 52.dp)
                             .testTag("btn_audio_editor_pick_project")
-                            .semantics {
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
                                 contentDescription = "Create or Open Audio Project. Pick an audio file or start a blank audio canvas."
                             },
                         shape = RoundedCornerShape(14.dp),
@@ -194,6 +264,83 @@ fun AudioEditorScreen(
                         isHighContrast = isHighContrast,
                         tag = "btn_audio_editor_trim",
                         onClick = { onOpenAudioTool(AudioFeatureTool.TRIM_CUT) }
+                    )
+                }
+
+                item(key = "audio_tool_multi_trim") {
+                    CategoryFeatureButton(
+                        title = AudioFeatureTool.MULTI_TRIM.title,
+                        subtitle = AudioFeatureTool.MULTI_TRIM.subtitle,
+                        icon = Icons.Default.ContentCut,
+                        isHighContrast = isHighContrast,
+                        tag = "btn_audio_editor_multi_trim",
+                        onClick = { onOpenAudioTool(AudioFeatureTool.MULTI_TRIM) }
+                    )
+                }
+
+                item(key = "audio_tool_delete_part_multi") {
+                    CategoryFeatureButton(
+                        title = AudioFeatureTool.DELETE_PART_MULTI.title,
+                        subtitle = AudioFeatureTool.DELETE_PART_MULTI.subtitle,
+                        icon = Icons.Default.ContentCut,
+                        isHighContrast = isHighContrast,
+                        tag = "btn_audio_editor_delete_part_multi",
+                        onClick = { onOpenAudioTool(AudioFeatureTool.DELETE_PART_MULTI) }
+                    )
+                }
+
+                item(key = "audio_tool_splitter") {
+                    CategoryFeatureButton(
+                        title = AudioFeatureTool.SPLITTER.title,
+                        subtitle = AudioFeatureTool.SPLITTER.subtitle,
+                        icon = Icons.Default.Layers,
+                        isHighContrast = isHighContrast,
+                        tag = "btn_audio_editor_splitter",
+                        onClick = { onOpenAudioTool(AudioFeatureTool.SPLITTER) }
+                    )
+                }
+
+                item(key = "audio_tool_auto_splitter") {
+                    CategoryFeatureButton(
+                        title = AudioFeatureTool.AUTO_SPLITTER.title,
+                        subtitle = AudioFeatureTool.AUTO_SPLITTER.subtitle,
+                        icon = Icons.Default.AutoAwesome,
+                        isHighContrast = isHighContrast,
+                        tag = "btn_audio_editor_auto_splitter",
+                        onClick = { onOpenAudioTool(AudioFeatureTool.AUTO_SPLITTER) }
+                    )
+                }
+
+                item(key = "audio_tool_join_merge") {
+                    CategoryFeatureButton(
+                        title = AudioFeatureTool.JOIN_MERGE_AUDIO.title,
+                        subtitle = AudioFeatureTool.JOIN_MERGE_AUDIO.subtitle,
+                        icon = Icons.Default.PlaylistAdd,
+                        isHighContrast = isHighContrast,
+                        tag = "btn_audio_editor_join_merge",
+                        onClick = { onOpenAudioTool(AudioFeatureTool.JOIN_MERGE_AUDIO) }
+                    )
+                }
+
+                item(key = "audio_tool_silence_trimmer") {
+                    CategoryFeatureButton(
+                        title = AudioFeatureTool.SILENCE_TRIMMER.title,
+                        subtitle = AudioFeatureTool.SILENCE_TRIMMER.subtitle,
+                        icon = Icons.Default.Waves,
+                        isHighContrast = isHighContrast,
+                        tag = "btn_audio_editor_silence_trimmer",
+                        onClick = { onOpenAudioTool(AudioFeatureTool.SILENCE_TRIMMER) }
+                    )
+                }
+
+                item(key = "audio_tool_format_converter") {
+                    CategoryFeatureButton(
+                        title = AudioFeatureTool.FORMAT_CONVERTER.title,
+                        subtitle = AudioFeatureTool.FORMAT_CONVERTER.subtitle,
+                        icon = Icons.Default.Transform,
+                        isHighContrast = isHighContrast,
+                        tag = "btn_audio_editor_format_converter",
+                        onClick = { onOpenAudioTool(AudioFeatureTool.FORMAT_CONVERTER) }
                     )
                 }
 
@@ -320,11 +467,18 @@ fun AudioEditorScreen(
                     }
                     items(audioProjects, key = { "audio_proj_${it.id}" }) { proj ->
                         OutlinedButton(
-                            onClick = { onOpenExistingAudioProject(proj) },
+                            onClick = {
+                                AccessibilityHelper.announceAction(view, message = "Loading ${proj.title}")
+                                onOpenExistingAudioProject(proj)
+                            },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 52.dp)
-                                .testTag("btn_audio_editor_saved_${proj.id}"),
+                                .testTag("btn_audio_editor_saved_${proj.id}")
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    contentDescription = "Saved audio project ${proj.title}, status ${proj.statusBadge}"
+                                },
                             shape = RoundedCornerShape(12.dp)
                         ) {
                             Icon(Icons.Default.Audiotrack, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -364,6 +518,7 @@ fun VideoEditorScreen(
     onOpenVideoFeature: (VideoStudioFeatureButton) -> Unit = { onOpenVideoTool(it.toParentTool()) }
 ) {
     val isHighContrast = LocalHighContrast.current
+    val view = LocalView.current
 
     Column(
         modifier = modifier
@@ -384,11 +539,17 @@ fun VideoEditorScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 IconButton(
-                    onClick = onBack,
+                    onClick = {
+                        AccessibilityHelper.announceAction(view, message = "Returning to Home Screen")
+                        onBack()
+                    },
                     modifier = Modifier
                         .size(48.dp)
                         .testTag("btn_video_editor_back")
-                        .semantics { contentDescription = "Go back to Home Screen" }
+                        .semantics {
+                            role = Role.Button
+                            contentDescription = "Go back to Home Screen"
+                        }
                 ) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
                 }
@@ -439,12 +600,16 @@ fun VideoEditorScreen(
 
                 item(key = "btn_video_pick_or_create") {
                     Button(
-                        onClick = onCreateOrPickVideoProject,
+                        onClick = {
+                            AccessibilityHelper.announceAction(view, message = "Create or pick video project")
+                            onCreateOrPickVideoProject()
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 52.dp)
                             .testTag("btn_video_editor_pick_project")
-                            .semantics {
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
                                 contentDescription = "Create or Pick Video Project. Select a video clip or generate a sample demo clip."
                             },
                         shape = RoundedCornerShape(14.dp),
@@ -488,11 +653,18 @@ fun VideoEditorScreen(
                     }
                     items(videoProjects, key = { "video_proj_${it.id}" }) { proj ->
                         OutlinedButton(
-                            onClick = { onOpenExistingVideoProject(proj) },
+                            onClick = {
+                                AccessibilityHelper.announceAction(view, message = "Loading ${proj.title}")
+                                onOpenExistingVideoProject(proj)
+                            },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 52.dp)
-                                .testTag("btn_video_editor_saved_${proj.id}"),
+                                .testTag("btn_video_editor_saved_${proj.id}")
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    contentDescription = "Saved video project ${proj.title}, status ${proj.statusBadge}"
+                                },
                             shape = RoundedCornerShape(12.dp)
                         ) {
                             Icon(Icons.Default.Movie, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -524,6 +696,7 @@ fun AudioToolSourcePromptDialog(
     onStartBlankAudio: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val view = LocalView.current
     AlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.testTag("dialog_audio_source_prompt"),
@@ -540,11 +713,18 @@ fun AudioToolSourcePromptDialog(
                     style = MaterialTheme.typography.bodyMedium
                 )
                 Button(
-                    onClick = onPickAudioFile,
+                    onClick = {
+                        AccessibilityHelper.announceAction(view, message = "Pick audio file")
+                        onPickAudioFile()
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
-                        .testTag("btn_prompt_pick_audio_file"),
+                        .testTag("btn_prompt_pick_audio_file")
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            contentDescription = "Pick Audio File"
+                        },
                     shape = RoundedCornerShape(12.dp)
                 ) {
                     Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -552,11 +732,18 @@ fun AudioToolSourcePromptDialog(
                     Text("Pick Audio File", fontWeight = FontWeight.Bold)
                 }
                 OutlinedButton(
-                    onClick = onStartBlankAudio,
+                    onClick = {
+                        AccessibilityHelper.announceAction(view, message = "Starting blank audio canvas")
+                        onStartBlankAudio()
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
-                        .testTag("btn_prompt_blank_audio"),
+                        .testTag("btn_prompt_blank_audio")
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            contentDescription = "Start Blank Audio Canvas"
+                        },
                     shape = RoundedCornerShape(12.dp)
                 ) {
                     Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -566,7 +753,10 @@ fun AudioToolSourcePromptDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(onClick = {
+                AccessibilityHelper.announceAction(view, message = "Cancelled")
+                onDismiss()
+            }) {
                 Text("Cancel")
             }
         }
@@ -582,6 +772,7 @@ fun VideoToolSourcePromptDialog(
     selectedFeatureTitle: String? = null
 ) {
     val label = selectedFeatureTitle ?: selectedTool.title
+    val view = LocalView.current
     AlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.testTag("dialog_video_source_prompt"),
@@ -598,11 +789,18 @@ fun VideoToolSourcePromptDialog(
                     style = MaterialTheme.typography.bodyMedium
                 )
                 Button(
-                    onClick = onPickVideoFile,
+                    onClick = {
+                        AccessibilityHelper.announceAction(view, message = "Pick video file")
+                        onPickVideoFile()
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
-                        .testTag("btn_prompt_pick_video_file"),
+                        .testTag("btn_prompt_pick_video_file")
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            contentDescription = "Pick Video File"
+                        },
                     shape = RoundedCornerShape(12.dp)
                 ) {
                     Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -610,11 +808,18 @@ fun VideoToolSourcePromptDialog(
                     Text("Pick Video File", fontWeight = FontWeight.Bold)
                 }
                 OutlinedButton(
-                    onClick = onStartDemoVideo,
+                    onClick = {
+                        AccessibilityHelper.announceAction(view, message = "Starting sample demo video")
+                        onStartDemoVideo()
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
-                        .testTag("btn_prompt_demo_video"),
+                        .testTag("btn_prompt_demo_video")
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            contentDescription = "Start Sample Demo Video"
+                        },
                     shape = RoundedCornerShape(12.dp)
                 ) {
                     Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -624,7 +829,10 @@ fun VideoToolSourcePromptDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(onClick = {
+                AccessibilityHelper.announceAction(view, message = "Cancelled")
+                onDismiss()
+            }) {
                 Text("Cancel")
             }
         }
@@ -642,6 +850,7 @@ private fun ActiveCategoryProjectCard(
     onSaveProject: () -> Unit,
     onExport: () -> Unit
 ) {
+    val view = LocalView.current
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
@@ -689,12 +898,18 @@ private fun ActiveCategoryProjectCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Button(
-                    onClick = onSaveProject,
+                    onClick = {
+                        AccessibilityHelper.announceAction(view, message = "Saving project $title")
+                        onSaveProject()
+                    },
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp)
                         .testTag(saveTag)
-                        .semantics { contentDescription = "Save Project" },
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            contentDescription = "Save Project"
+                        },
                     shape = RoundedCornerShape(12.dp)
                 ) {
                     Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -702,12 +917,18 @@ private fun ActiveCategoryProjectCard(
                     Text("Save Project", fontWeight = FontWeight.Black, maxLines = 1)
                 }
                 OutlinedButton(
-                    onClick = onExport,
+                    onClick = {
+                        AccessibilityHelper.announceAction(view, message = exportLabel)
+                        onExport()
+                    },
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp)
                         .testTag(exportTag)
-                        .semantics { contentDescription = exportLabel },
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            contentDescription = exportLabel
+                        },
                     shape = RoundedCornerShape(12.dp)
                 ) {
                     Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -729,8 +950,12 @@ private fun CategoryFeatureButton(
     spokenDescription: String = "$title. $subtitle. Tap to select.",
     onClick: () -> Unit
 ) {
+    val view = LocalView.current
     Surface(
-        onClick = onClick,
+        onClick = {
+            AccessibilityHelper.announceAction(view, message = title)
+            onClick()
+        },
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 64.dp)

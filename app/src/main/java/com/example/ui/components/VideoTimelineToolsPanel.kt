@@ -713,6 +713,7 @@ fun VideoTimelineToolsPanel(
                     border = if (isHighContrast) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
                     tonalElevation = 8.dp
                 ) {
+                    val dialogView = LocalView.current
                     Column(modifier = Modifier.fillMaxWidth()) {
                         Row(
                             modifier = Modifier
@@ -735,7 +736,6 @@ fun VideoTimelineToolsPanel(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            val dialogView = LocalView.current
                             IconButton(
                                 onClick = {
                                     AccessibilityHelper.announceAction(dialogView, null, "Showing ${activeFeature.title} Feature Guide")

@@ -2050,7 +2050,12 @@ fun AudioStudioScreen(
                             )
                             Switch(
                                 checked = micAutoGain,
-                                onCheckedChange = null,
+                                onCheckedChange = { newVal ->
+                                    micAutoGain = newVal
+                                    recorderManager.autoGainEnabled = newVal
+                                    if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.CLICK)
+                                    AccessibilityHelper.announceStateChange(view, "Auto-Gain and Anti-Crackle", newVal)
+                                },
                                 modifier = Modifier
                                     .testTag("switch_mic_auto_gain")
                                     .semantics {

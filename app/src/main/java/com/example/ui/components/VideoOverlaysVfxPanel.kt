@@ -200,7 +200,10 @@ fun VideoOverlaysVfxPanel(
                 }
                 Switch(
                     checked = blurConfig.enabled,
-                    onCheckedChange = null,
+                    onCheckedChange = { next ->
+                        onUpdateBlurConfig(blurConfig.copy(enabled = next))
+                        AccessibilityHelper.announceStateChange(view, "Enable Video Blur Effect", next)
+                    },
                     modifier = Modifier.testTag("switch_video_blur")
                 )
             }
@@ -218,7 +221,10 @@ fun VideoOverlaysVfxPanel(
                     Text(if (blurConfig.isMosaic) "Style: Pixelated Mosaic" else "Style: Soft Gaussian Blur", fontWeight = FontWeight.Bold)
                     Switch(
                         checked = blurConfig.isMosaic,
-                        onCheckedChange = null,
+                        onCheckedChange = { next ->
+                            onUpdateBlurConfig(blurConfig.copy(isMosaic = next))
+                            AccessibilityHelper.announceStateChange(view, "Pixelated Mosaic Style", next)
+                        },
                         modifier = Modifier.testTag("switch_blur_mosaic_mode")
                     )
                 }

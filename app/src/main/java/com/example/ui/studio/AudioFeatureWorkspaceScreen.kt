@@ -3062,7 +3062,12 @@ fun AudioFeatureWorkspaceScreen(
                                 Text("Auto-Gain & Anti-Crackle", fontWeight = FontWeight.Bold)
                                 Switch(
                                     checked = autoGain,
-                                    onCheckedChange = null,
+                                    onCheckedChange = { newVal ->
+                                        autoGain = newVal
+                                        recorderManager.autoGainEnabled = newVal
+                                        if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.CLICK)
+                                        AccessibilityHelper.announceStateChange(view, "Auto-Gain and Anti-Crackle", newVal)
+                                    },
                                     modifier = Modifier
                                         .testTag("switch_workspace_rec_auto_gain")
                                         .semantics {
@@ -3611,7 +3616,10 @@ fun AudioFeatureWorkspaceScreen(
                                 }
                                 Switch(
                                     checked = autoDuckEnabled,
-                                    onCheckedChange = null,
+                                    onCheckedChange = { newVal ->
+                                        autoDuckEnabled = newVal
+                                        AccessibilityHelper.announceStateChange(view, "Auto-Ducking", newVal)
+                                    },
                                     modifier = Modifier
                                         .testTag("switch_vo_workspace_auto_duck")
                                         .semantics {
@@ -3670,7 +3678,10 @@ fun AudioFeatureWorkspaceScreen(
                                     Text("Loop Music to Match Voice", fontWeight = FontWeight.Bold)
                                     Switch(
                                         checked = loopMusic,
-                                        onCheckedChange = null,
+                                        onCheckedChange = { newVal ->
+                                            loopMusic = newVal
+                                            AccessibilityHelper.announceStateChange(view, "Loop Music to Match Voice", newVal)
+                                        },
                                         modifier = Modifier
                                             .testTag("switch_vo_workspace_loop")
                                             .semantics {
@@ -5425,7 +5436,10 @@ fun AudioFeatureWorkspaceScreen(
                                 Text("Stereo Channels", fontWeight = FontWeight.Bold)
                                 Switch(
                                     checked = targetStereo,
-                                    onCheckedChange = null,
+                                    onCheckedChange = { newVal ->
+                                        targetStereo = newVal
+                                        AccessibilityHelper.announceStateChange(view, "Stereo Channels", newVal)
+                                    },
                                     modifier = Modifier
                                         .testTag("switch_convert_stereo")
                                         .semantics {

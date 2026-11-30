@@ -305,7 +305,10 @@ fun VideoAudioMusicPanel(
                 }
                 Switch(
                     checked = smartDucking,
-                    onCheckedChange = null,
+                    onCheckedChange = { next ->
+                        onToggleSmartDucking(next)
+                        AccessibilityHelper.announceStateChange(view, "Smart Ducking", next)
+                    },
                     modifier = Modifier.testTag("switch_smart_ducking")
                 )
             }
@@ -335,7 +338,10 @@ fun VideoAudioMusicPanel(
                 }
                 Switch(
                     checked = defaultLoopNewTracks,
-                    onCheckedChange = null,
+                    onCheckedChange = { next ->
+                        onToggleDefaultLoopNewTracks(next)
+                        AccessibilityHelper.announceStateChange(view, "Repeat and loop music", next)
+                    },
                     modifier = Modifier.testTag("switch_multi_music_repeat_all")
                 )
             }
@@ -451,7 +457,10 @@ fun VideoAudioMusicPanel(
                                 Text("Repeat Loop", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                                 Switch(
                                     checked = track.loop,
-                                    onCheckedChange = null,
+                                    onCheckedChange = { next ->
+                                        onToggleMusicLoop(track.id, next)
+                                        AccessibilityHelper.announceStateChange(view, "Repeat loop for ${track.title}", next)
+                                    },
                                     modifier = Modifier.testTag("switch_music_loop_${track.id}")
                                 )
                             }
@@ -516,7 +525,14 @@ fun VideoAudioMusicPanel(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("Freeze Frame at Timestamp", fontWeight = FontWeight.Bold)
-                Switch(checked = sfxFreezeFrame, onCheckedChange = null, modifier = Modifier.testTag("switch_sfx_freeze_frame"))
+                Switch(
+                    checked = sfxFreezeFrame,
+                    onCheckedChange = { next ->
+                        sfxFreezeFrame = next
+                        AccessibilityHelper.announceStateChange(view, "Freeze Frame at Timestamp", next)
+                    },
+                    modifier = Modifier.testTag("switch_sfx_freeze_frame")
+                )
             }
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

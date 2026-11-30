@@ -155,7 +155,14 @@ fun VideoTransformPanel(
                     Text("Pitch Correction", fontWeight = FontWeight.Bold)
                     Text("Keep voices natural without chipmunk/slow distortion", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Switch(checked = pitchCorrect, onCheckedChange = null, modifier = Modifier.testTag("switch_speed_pitch_correct"))
+                Switch(
+                    checked = pitchCorrect,
+                    onCheckedChange = { next ->
+                        onTogglePitchCorrect(next)
+                        AccessibilityHelper.announceStateChange(view, "Pitch Correction", next)
+                    },
+                    modifier = Modifier.testTag("switch_speed_pitch_correct")
+                )
             }
         }
         }
@@ -196,7 +203,14 @@ fun VideoTransformPanel(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("Lock Aspect Ratio (16:9)", fontWeight = FontWeight.Bold)
-                    Switch(checked = lockAspectRatio, onCheckedChange = null, modifier = Modifier.testTag("switch_lock_aspect"))
+                    Switch(
+                        checked = lockAspectRatio,
+                        onCheckedChange = { next ->
+                            onToggleLockAspect(next)
+                            AccessibilityHelper.announceStateChange(view, "Lock Aspect Ratio 16 by 9", next)
+                        },
+                        modifier = Modifier.testTag("switch_lock_aspect")
+                    )
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
@@ -303,7 +317,14 @@ fun VideoTransformPanel(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("Mirror Horizontal", fontWeight = FontWeight.Bold)
-                Switch(checked = flipHorizontal, onCheckedChange = null, modifier = Modifier.testTag("switch_flip_h"))
+                Switch(
+                    checked = flipHorizontal,
+                    onCheckedChange = { next ->
+                        onToggleFlipH(next)
+                        AccessibilityHelper.announceStateChange(view, "Mirror Horizontal", next)
+                    },
+                    modifier = Modifier.testTag("switch_flip_h")
+                )
             }
             Row(
                 modifier = Modifier
@@ -313,7 +334,14 @@ fun VideoTransformPanel(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("Mirror Vertical", fontWeight = FontWeight.Bold)
-                Switch(checked = flipVertical, onCheckedChange = null, modifier = Modifier.testTag("switch_flip_v"))
+                Switch(
+                    checked = flipVertical,
+                    onCheckedChange = { next ->
+                        onToggleFlipV(next)
+                        AccessibilityHelper.announceStateChange(view, "Mirror Vertical", next)
+                    },
+                    modifier = Modifier.testTag("switch_flip_v")
+                )
             }
             Row(
                 modifier = Modifier
@@ -331,7 +359,14 @@ fun VideoTransformPanel(
                     Text("Reverse Video & Audio", fontWeight = FontWeight.Bold)
                     Text("Play frames and audio completely backwards on export", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Switch(checked = reverseVideo, onCheckedChange = null, modifier = Modifier.testTag("switch_reverse_video"))
+                Switch(
+                    checked = reverseVideo,
+                    onCheckedChange = { next ->
+                        onToggleReverseVideo(next)
+                        AccessibilityHelper.announceStateChange(view, "Reverse Video and Audio", next)
+                    },
+                    modifier = Modifier.testTag("switch_reverse_video")
+                )
             }
         }
         }

@@ -618,7 +618,7 @@ private fun AccessibleSettingChip(
         modifier = Modifier
             .heightIn(min = 48.dp)
             .testTag(testTag)
-            .accessibleChipSemantics(label = spokenLabel, selected = selected),
+            .accessibleChipSemantics(description = spokenLabel, selected = selected),
         colors = FilterChipDefaults.filterChipColors(
             selectedContainerColor = if (isHighContrast) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primaryContainer,
             selectedLabelColor = if (isHighContrast) Color.Black else MaterialTheme.colorScheme.onPrimaryContainer

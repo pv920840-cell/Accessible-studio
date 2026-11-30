@@ -758,7 +758,10 @@ fun VideoTrimmerPrecisionPanel(
             }
             Switch(
                 checked = streamCopyTrim,
-                onCheckedChange = null,
+                onCheckedChange = { next ->
+                    onUpdateTrim(clampedStart, clampedEnd, next)
+                    AccessibilityHelper.announceStateChange(trimmerView, "Lossless Stream-Copy Trim", next)
+                },
                 modifier = Modifier.testTag("switch_trim_stream_copy")
             )
         }

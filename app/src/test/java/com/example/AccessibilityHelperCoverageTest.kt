@@ -237,7 +237,7 @@ class AccessibilityHelperCoverageTest {
     @Test
     fun videoOverlaysTransformAndSplitterPanels_haveTalkBackRolesAndZeroOpenWord() {
         composeRule.setContent {
-            var selectedFilter by remember { mutableStateOf(VideoFilter.NONE) }
+            var selectedFilter by remember { mutableStateOf(VideoFilter.NORMAL) }
             var selectedVfx by remember { mutableStateOf(VideoVfx.NONE) }
             var blurConfig by remember { mutableStateOf(BlurRegionConfig(enabled = false)) }
             var pitchCorrect by remember { mutableStateOf(true) }
@@ -248,8 +248,8 @@ class AccessibilityHelperCoverageTest {
                     VideoOverlaysVfxPanel(
                         durationMs = 15_000L,
                         textOverlay = "",
-                        textPosition = TextOverlayPosition.BOTTOM,
-                        textAnimStyle = TextAnimationStyle.FADE_IN,
+                        textPosition = TextOverlayPosition.BOTTOM_SUBTITLE,
+                        textAnimStyle = TextAnimationStyle.STATIC,
                         onChangeTextOverlay = {},
                         onSelectTextPosition = {},
                         onSelectTextAnimStyle = {},
@@ -274,18 +274,18 @@ class AccessibilityHelperCoverageTest {
                         pitchCorrect = pitchCorrect,
                         onChangeSpeed = {},
                         onTogglePitchCorrect = { pitchCorrect = it },
-                        resolutionPreset = VideoResolutionPreset.HD_720P,
+                        resolutionPreset = VideoResolutionPreset.RES_720P,
                         customWidth = 1280,
                         customHeight = 720,
                         lockAspectRatio = true,
                         onSelectResolution = {},
                         onChangeCustomDimensions = { _, _ -> },
                         onToggleLockAspect = {},
-                        aspectRatio = VideoAspectRatio.RATIO_16_9,
+                        aspectRatio = VideoAspectRatio.LANDSCAPE_16_9,
                         aspectFitMode = AspectRatioFitMode.LETTERBOX,
                         onSelectAspectRatio = {},
                         onSelectAspectFitMode = {},
-                        rotation = VideoRotation.ROT_0,
+                        rotation = VideoRotation.DEG_0,
                         flipHorizontal = false,
                         flipVertical = false,
                         onSelectRotation = {},
@@ -298,7 +298,7 @@ class AccessibilityHelperCoverageTest {
 
                     VideoConvertAndMetaPanel(
                         metadata = VideoMetadataDetails(durationMs = 15_000L),
-                        compressorQuality = CompressorQuality.BALANCED,
+                        compressorQuality = CompressorQuality.MEDIUM,
                         customBitrateMbps = 4f,
                         onSelectCompressor = {},
                         onChangeCustomBitrateMbps = {},
@@ -332,13 +332,13 @@ class AccessibilityHelperCoverageTest {
         assertTrue(composeRule.onAllNodesWithText("Open", substring = true, ignoreCase = true).fetchSemanticsNodes().isEmpty())
 
         // Color filter & VFX buttons expose Role.Button, StateDescription, and ContentDescription
-        composeRule.onNodeWithTag("btn_video_filter_warm")
+        composeRule.onNodeWithTag("btn_video_filter_cinematic")
             .performScrollTo()
-            .assert(hasButtonRoleAndDescription("Warm"))
+            .assert(hasButtonRoleAndDescription("Cinematic"))
             .assert(hasStateDescription("Not selected"))
             .performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("btn_video_filter_warm")
+        composeRule.onNodeWithTag("btn_video_filter_cinematic")
             .assert(hasStateDescription("Selected"))
 
         composeRule.onNodeWithTag("btn_video_vfx_vignette")
@@ -390,8 +390,15 @@ class AccessibilityHelperCoverageTest {
         }
         composeRule.waitForIdle()
 
+        val topContrastNode = composeRule.onNodeWithTag("btn_top_contrast_toggle")
+        val topContrastSemantics = topContrastNode.fetchSemanticsNode()
+        val topDesc = topContrastSemantics.config.getOrElse(SemanticsProperties.ContentDescription) { emptyList() }
+            .joinToString(" ")
+            .trim()
+        assertFalse("Control btn_top_contrast_toggle must have non-empty ContentDescription", topDesc.isEmpty())
+        topContrastNode.assert(hasButtonRoleAndDescription())
+
         listOf(
-            "btn_top_contrast_toggle",
             "btn_home_create_project",
             "btn_home_audio_editor",
             "btn_home_video_editor",

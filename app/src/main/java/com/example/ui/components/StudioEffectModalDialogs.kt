@@ -511,7 +511,7 @@ fun StudioEffectsRackDialog(
                                                         },
                                                         label = { Text(eq.displayName) },
                                                         modifier = Modifier.accessibleChipSemantics(
-                                                            label = "${eq.displayName} equalizer profile",
+                                                            description = "${eq.displayName} equalizer profile",
                                                             selected = eqSelected
                                                         )
                                                     )
@@ -605,7 +605,7 @@ fun StudioEffectsRackDialog(
                                                         },
                                                         label = { Text("${spd}x") },
                                                         modifier = Modifier.accessibleChipSemantics(
-                                                            label = "Playback speed ${spd} times",
+                                                            description = "Playback speed ${spd} times",
                                                             selected = spdSelected
                                                         )
                                                     )

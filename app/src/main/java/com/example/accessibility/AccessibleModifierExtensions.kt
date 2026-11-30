@@ -3,7 +3,9 @@ package com.example.accessibility
 import android.view.View
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -30,34 +32,43 @@ fun Modifier.accessibleButtonSemantics(
 fun Modifier.accessibleSwitchSemantics(
     label: String,
     checked: Boolean,
-    summary: String = ""
-): Modifier = this.semantics(mergeDescendants = true) {
+    summary: String = "",
+    mergeDescendants: Boolean = true
+): Modifier = this.semantics(mergeDescendants = mergeDescendants) {
     role = Role.Switch
     stateDescription = if (checked) "On" else "Off"
     contentDescription = if (summary.isNotBlank()) "$label, $summary" else label
 }
 
+@Composable
 fun Modifier.accessibleToggleRow(
-    view: View?,
+    view: View? = LocalView.current,
     label: String,
     checked: Boolean,
     summary: String = "",
+    description: String = summary,
+    enabled: Boolean = true,
     onToggle: (Boolean) -> Unit
-): Modifier = this
-    .heightIn(min = 48.dp)
-    .clickable(
-        role = Role.Switch,
-        onClickLabel = if (checked) "Turn off $label" else "Turn on $label"
-    ) {
-        val next = !checked
-        onToggle(next)
-        AccessibilityHelper.announceStateChange(view, label, next)
-    }
-    .accessibleSwitchSemantics(
-        label = label,
-        checked = checked,
-        summary = summary
-    )
+): Modifier {
+    val resolvedSummary = description.ifBlank { summary }
+    return this
+        .heightIn(min = 48.dp)
+        .clickable(
+            enabled = enabled,
+            role = Role.Switch,
+            onClickLabel = if (checked) "Turn off $label" else "Turn on $label"
+        ) {
+            val next = !checked
+            onToggle(next)
+            AccessibilityHelper.announceStateChange(view, label, next)
+        }
+        .accessibleSwitchSemantics(
+            label = label,
+            checked = checked,
+            summary = resolvedSummary,
+            mergeDescendants = false
+        )
+}
 
 fun Modifier.accessibleChipSemantics(
     description: String,
@@ -69,8 +80,9 @@ fun Modifier.accessibleChipSemantics(
         contentDescription = description
     }
 
+@Composable
 fun Modifier.accessibleActionCard(
-    view: View?,
+    view: View? = LocalView.current,
     description: String,
     announcement: String = description,
     onClick: () -> Unit

@@ -150,12 +150,26 @@ object AccessibilityHelper {
     /**
      * Announces an interactive action reliably via the provided View or Context.
      */
-    fun announceAction(view: View?, context: Context? = view?.context, message: String) {
+    fun announceAction(view: View?, message: String) {
         if (message.isBlank()) return
+        announceAction(view = view, context = view?.context, message = message, vibrationType = null)
+    }
+
+    fun announceAction(
+        view: View?,
+        context: Context?,
+        message: String,
+        vibrationType: VibrationType? = null
+    ) {
+        if (message.isBlank()) return
+        val resolvedContext = context ?: view?.context
+        if (vibrationType != null && resolvedContext != null) {
+            vibrate(resolvedContext, vibrationType)
+        }
         if (view != null) {
             announceForAccessibility(view, message)
-        } else if (context != null) {
-            announceForAccessibility(context, message)
+        } else if (resolvedContext != null) {
+            announceForAccessibility(resolvedContext, message)
         }
     }
 
@@ -167,6 +181,11 @@ object AccessibilityHelper {
     fun announceStateChange(view: View?, label: String, isEnabled: Boolean, context: Context? = view?.context) {
         if (label.isBlank()) return
         announceAction(view, context, "$label turned ${if (isEnabled) "on" else "off"}")
+    }
+
+    fun announceStateChange(view: View?, label: String, stateDescription: String, context: Context? = view?.context) {
+        if (label.isBlank() || stateDescription.isBlank()) return
+        announceAction(view, context, "$label $stateDescription")
     }
 
     fun announceSelection(view: View?, category: String, selectionLabel: String, context: Context? = view?.context) {

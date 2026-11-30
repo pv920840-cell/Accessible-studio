@@ -120,18 +120,18 @@ object StudioUserGuideContent {
             "• Settings में अपना Export Format (WAV, MP3, FLAC, M4A) सेव करें और Settings -> About में पूरी User Guide व What's New देखें।"
 
     const val WHATS_NEW_ENGLISH =
-        "What's New in Version 1.5.4.04 — Settings High Contrast Switch, Synced Share Article & Audio Editor Suite:\n\n" +
-            "1. Settings High Contrast Toggle & Synced Share Article:\n" +
-            "• Moved the High Contrast Mode On/Off switch directly into Settings (applied immediately without cluttering the Home top bar) and enabled dynamic Share APK article updates via update checks alongside Voice Recorder Stop/Save buttons and the WhatsApp Feedback group button.\n\n" +
+        "What's New in Version 1.5.4.05 — Share APK Download Links Fix, Settings High Contrast Switch & Audio Editor Suite:\n\n" +
+            "1. Share APK Download Links, Settings High Contrast & Sync:\n" +
+            "• Added both Direct Android APK and Latest Releases download links right at the top and bottom of the Share APK article so links are always visible in WhatsApp and Android Share previews, moved High Contrast On/Off into Settings, and kept Voice Recorder Stop/Save and WhatsApp Group feedback links.\n\n" +
             "2. Full Audio Editor & Non-Effect Tools (Outside Trim):\n" +
             "• Includes Multi Trim, Delete Part / Multi Delete, Splitter, Auto Splitter, Join / Merge Audio, Silence Trimmer / Strip Silence, Format Converter (WAV, MP3, FLAC, AAC, OPUS, M4A), Play/Preview, and Batch Processing.\n\n" +
             "3. Accessibility, Flexible Apply & Single Export:\n" +
             "• Direct feature entry, single-feature Apply or multi-step Queue Edit + Apply to All Edits, Presets menus across every effect, Zoom In/Out TalkBack announcements, and clean Save Project & Final Export."
 
     const val WHATS_NEW_HINDI =
-        "Version 1.5.4.04 में नया क्या है — Settings में High Contrast स्विच, शेयर आर्टिकल सिंक और Audio Editor सूट:\n\n" +
-            "1. Settings में High Contrast On/Off स्विच और आर्टिकल सिंक:\n" +
-            "• होम स्क्रीन टॉप बार के बजाय High Contrast Mode का On/Off स्विच अब Settings के अंदर तुरंत लागू होने वाले विकल्प के रूप में उपलब्ध है, साथ ही Share APK आर्टिकल अपडेट चेक के ज़रिए सिंक होता है (Voice Recorder Stop/Save और WhatsApp फीडबैक बटन सहित)।\n\n" +
+        "Version 1.5.4.05 में नया क्या है — Share APK डाउनलोड लिंक्स फिक्स, Settings High Contrast स्विच और Audio Editor सूट:\n\n" +
+            "1. Share APK आर्टिकल डाउनलोड लिंक्स और Settings स्विच:\n" +
+            "• Share APK आर्टिकल में सबसे ऊपर और नीचे दोनों जगह Direct APK डाउनलोड लिंक व Latest Releases लिंक जोड़े गए हैं ताकि WhatsApp और शेयर प्रीव्यू में लिंक तुरंत दिखें, तथा Settings में High Contrast On/Off स्विच, Voice Recorder Stop/Save व WhatsApp फीडबैक बटन शामिल हैं।\n\n" +
             "2. संपूर्ण Audio Editor और नॉन-इफ़ेक्ट टूल्स (Trim के बाहर):\n" +
             "• Multi Trim, Delete Part / Multi Delete, Splitter, Auto Splitter, Join / Merge Audio, Silence Trimmer / Strip Silence, Format Converter, Play/Preview और Batch Processing सहित।\n\n" +
             "3. Accessibility, Apply वर्कफ़्लो और सिंगल Export:\n" +

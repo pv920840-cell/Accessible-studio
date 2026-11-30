@@ -958,13 +958,35 @@ object AppUpdateChecker {
         return buildDirectApkDownloadUrl(config.owner, config.repo, version)
     }
 
+    fun buildDownloadPageUrl(apkUrl: String): String {
+        val ownerRepo = extractGitHubOwnerRepoFromUrl(apkUrl)
+        return if (ownerRepo != null) {
+            "https://github.com/${ownerRepo.first}/${ownerRepo.second}/releases/latest"
+        } else {
+            DEFAULT_DOWNLOAD_PAGE_URL
+        }
+    }
+
     fun buildShareApkArticleText(
         apkUrl: String,
         versionName: String = BuildConfig.VERSION_NAME,
         customArticleTemplate: String? = null
     ): String {
         val resolvedUrl = resolveDownloadUrl(apkUrl)
+        val releasesPageUrl = buildDownloadPageUrl(resolvedUrl)
         val cleanVersion = versionName.trim().removePrefix("v").removePrefix("V").ifEmpty { BuildConfig.VERSION_NAME }
+        val topLinksBlock = buildString {
+            appendLine("📥 Download Links (Accessible Studio v$cleanVersion):")
+            appendLine("• Direct Android APK Download: $resolvedUrl")
+            append("• Latest Releases / Download Page: $releasesPageUrl")
+        }
+        val bottomLinksBlock = buildString {
+            appendLine("Download Accessible Studio v$cleanVersion (Direct Android APK Link):")
+            appendLine(resolvedUrl)
+            appendLine()
+            appendLine("Download Page / All Releases (v$cleanVersion):")
+            append(releasesPageUrl)
+        }
         val customTemplate = customArticleTemplate?.trim()?.takeIf { it.isNotEmpty() }
         if (customTemplate != null) {
             val rendered = customTemplate
@@ -972,21 +994,36 @@ object AppUpdateChecker {
                 .replace("{version}", cleanVersion, ignoreCase = true)
                 .replace("{{APK_URL}}", resolvedUrl, ignoreCase = true)
                 .replace("{apkUrl}", resolvedUrl, ignoreCase = true)
-            return if (rendered.contains(resolvedUrl)) {
-                rendered
-            } else {
-                buildString {
-                    append(rendered.trimEnd())
+                .replace("{{RELEASES_URL}}", releasesPageUrl, ignoreCase = true)
+                .replace("{releasesUrl}", releasesPageUrl, ignoreCase = true)
+                .replace("{{DOWNLOAD_PAGE_URL}}", releasesPageUrl, ignoreCase = true)
+                .replace("{downloadPageUrl}", releasesPageUrl, ignoreCase = true)
+            if (rendered.contains(resolvedUrl)) {
+                return rendered
+            }
+            val lines = rendered.lines()
+            return buildString {
+                if (lines.size >= 2) {
+                    appendLine(lines[0])
+                    appendLine(lines[1])
                     appendLine()
+                    appendLine(topLinksBlock)
                     appendLine()
-                    appendLine("Download Accessible Studio v$cleanVersion (Direct Android APK Link):")
-                    append(resolvedUrl)
+                    appendLine(lines.drop(2).joinToString("\n").trimStart())
+                } else {
+                    appendLine(topLinksBlock)
+                    appendLine()
+                    appendLine(rendered.trimEnd())
                 }
+                appendLine()
+                append(bottomLinksBlock)
             }
         }
         return buildString {
             appendLine("Bridging the Accessibility Gap in Mobile Media Production: Inside Accessible Studio (v$cleanVersion)")
             appendLine("A completely free, 100% offline audio and video workstation engineered from the ground up for blind, low-vision, and sighted creators alike.")
+            appendLine()
+            appendLine(topLinksBlock)
             appendLine()
             appendLine("For years, mobile content creation has faced a significant barrier: while smartphone cameras and microphones have reached near-professional quality, the software required to edit that media has largely remained inaccessible to blind and low-vision users. Most mainstream editing apps rely heavily on complex visual timelines, tiny touch targets, and unlabeled icons that leave screen-reader users locked out of the creative process—often while bundling intrusive ads, subscription paywalls, and mandatory cloud connections.")
             appendLine("Accessible Studio (v$cleanVersion) changes that paradigm. Built natively for Android, it delivers a comprehensive, studio-grade Audio and Video Workstation designed specifically with TalkBack, low-vision, and tactile navigation at its core, without sacrificing power or speed for sighted touch creators.")
@@ -1019,8 +1056,7 @@ object AppUpdateChecker {
             appendLine("खास बात (Hindi Summary)")
             appendLine("Accessible Studio बिना इंटरनेट 100% ऑफ़लाइन काम करता है और TalkBack व टच दोनों के लिए बना है — इसमें ऑडियो रिकॉर्डिंग, मिक्सिंग, अलग-अलग प्रो इफ़ेक्ट्स (Echo, Reverb, 7-Band EQ, Compressor, De-Noise), स्लो/फ़ास्ट रिवाइंड-फॉरवर्ड और पूरा Video Studio एक ही ऐप में मिलता है।")
             appendLine()
-            appendLine("Download Accessible Studio v$cleanVersion (Direct Android APK Link):")
-            append(resolvedUrl)
+            append(bottomLinksBlock)
         }
     }
 
@@ -1037,10 +1073,10 @@ object AppUpdateChecker {
         )
         val sendIntent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
-            putExtra(Intent.EXTRA_SUBJECT, "Accessible Studio v$cleanVersion — App Guide & APK Download")
+            putExtra(Intent.EXTRA_SUBJECT, "Accessible Studio v$cleanVersion — App Guide & APK Download Links")
             putExtra(Intent.EXTRA_TEXT, shareText)
         }
-        return Intent.createChooser(sendIntent, "Share Accessible Studio Guide & APK Link").apply {
+        return Intent.createChooser(sendIntent, "Share Accessible Studio Guide & Download Links").apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
     }

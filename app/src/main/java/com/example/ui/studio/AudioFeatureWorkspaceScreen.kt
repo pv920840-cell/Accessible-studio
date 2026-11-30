@@ -64,6 +64,7 @@ import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.PlaylistAdd
+import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Transform
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -633,6 +634,7 @@ fun AudioFeatureWorkspaceScreen(
                 positionFlow = playerManager.currentPositionMs
             )
 
+            if (tool != AudioFeatureTool.RECORD_VOICE) {
             val activeSpeedLabel = StudioPreferences.formatScrubSpeedLabel(scrubSpeed)
             val isRewActive = activeScrubDirection == ScrubDirection.REWIND
             val isFwdActive = activeScrubDirection == ScrubDirection.FORWARD
@@ -1015,6 +1017,7 @@ fun AudioFeatureWorkspaceScreen(
                         }
                     }
                 }
+            }
             }
 
             when (tool) {
@@ -3016,6 +3019,43 @@ fun AudioFeatureWorkspaceScreen(
                         }
                     }
 
+                    fun stopActiveWorkspaceRecording(): Boolean {
+                        val recorded = recorderManager.stopRecording()
+                        if (recorded != null && recorded.isNotEmpty()) {
+                            val cleaned = StudioAudioProcessor.gentleCleanup(recorded)
+                            pushUndoSnapshotSafely(workingPcm)
+                            when {
+                                recordMode == "punch_in" && workingPcm.isNotEmpty() && trimEndMs > trimStartMs -> {
+                                    val sIdx = ((trimStartMs.toDouble() / 1000.0) * sampleRate).toInt().coerceIn(0, workingPcm.size)
+                                    val eIdx = ((trimEndMs.toDouble() / 1000.0) * sampleRate).toInt().coerceIn(sIdx, workingPcm.size)
+                                    val merged = ShortArray(sIdx + cleaned.size + (workingPcm.size - eIdx))
+                                    System.arraycopy(workingPcm, 0, merged, 0, sIdx)
+                                    System.arraycopy(cleaned, 0, merged, sIdx, cleaned.size)
+                                    System.arraycopy(workingPcm, eIdx, merged, sIdx + cleaned.size, workingPcm.size - eIdx)
+                                    workingPcm = merged
+                                    AccessibilityHelper.announceAction(view, context, "Punch-in recording spliced into track", VibrationType.SUCCESS)
+                                }
+                                recordMode == "append" && workingPcm.isNotEmpty() -> {
+                                    val combined = ShortArray(workingPcm.size + cleaned.size)
+                                    System.arraycopy(workingPcm, 0, combined, 0, workingPcm.size)
+                                    System.arraycopy(cleaned, 0, combined, workingPcm.size, cleaned.size)
+                                    workingPcm = combined
+                                    AccessibilityHelper.announceAction(view, context, "Appended recording to track end", VibrationType.SUCCESS)
+                                }
+                                else -> {
+                                    workingPcm = cleaned
+                                    workingTitle = "Voice Recording (${AccessibilityHelper.formatTimeVisual(recDurMs)})"
+                                    AccessibilityHelper.announceAction(view, context, "Recorded new voice track cleanly", VibrationType.SUCCESS)
+                                }
+                            }
+                            localModified = true
+                            return true
+                        } else {
+                            AccessibilityHelper.announceAction(view, context, "Recording stopped", VibrationType.CLICK)
+                            return false
+                        }
+                    }
+
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
@@ -3094,111 +3134,138 @@ fun AudioFeatureWorkspaceScreen(
                                         color = if (isTooLoud) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
                                     )
                                 }
-                                Button(
-                                    onClick = {
-                                        val recorded = recorderManager.stopRecording()
-                                        if (recorded != null && recorded.isNotEmpty()) {
-                                            val cleaned = StudioAudioProcessor.gentleCleanup(recorded)
-                                            pushUndoSnapshotSafely(workingPcm)
-                                            when {
-                                                recordMode == "punch_in" && workingPcm.isNotEmpty() && trimEndMs > trimStartMs -> {
-                                                    val sIdx = ((trimStartMs.toDouble() / 1000.0) * sampleRate).toInt().coerceIn(0, workingPcm.size)
-                                                    val eIdx = ((trimEndMs.toDouble() / 1000.0) * sampleRate).toInt().coerceIn(sIdx, workingPcm.size)
-                                                    val merged = ShortArray(sIdx + cleaned.size + (workingPcm.size - eIdx))
-                                                    System.arraycopy(workingPcm, 0, merged, 0, sIdx)
-                                                    System.arraycopy(cleaned, 0, merged, sIdx, cleaned.size)
-                                                    System.arraycopy(workingPcm, eIdx, merged, sIdx + cleaned.size, workingPcm.size - eIdx)
-                                                    workingPcm = merged
-                                                    AccessibilityHelper.announceAction(view, context, "Punch-in recording spliced into track", VibrationType.SUCCESS)
-                                                }
-                                                recordMode == "append" && workingPcm.isNotEmpty() -> {
-                                                    val combined = ShortArray(workingPcm.size + cleaned.size)
-                                                    System.arraycopy(workingPcm, 0, combined, 0, workingPcm.size)
-                                                    System.arraycopy(cleaned, 0, combined, workingPcm.size, cleaned.size)
-                                                    workingPcm = combined
-                                                    AccessibilityHelper.announceAction(view, context, "Appended recording to track end", VibrationType.SUCCESS)
-                                                }
-                                                else -> {
-                                                    workingPcm = cleaned
-                                                    workingTitle = "Voice Recording (${AccessibilityHelper.formatTimeVisual(recDurMs)})"
-                                                    AccessibilityHelper.announceAction(view, context, "Recorded new voice track cleanly", VibrationType.SUCCESS)
-                                                }
-                                            }
-                                            localModified = true
-                                        }
-                                    },
+                            }
+                            Button(
+                                onClick = { startWorkspaceRecording("replace") },
+                                enabled = !isRecording,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(52.dp)
+                                    .testTag("btn_workspace_start_record")
+                                    .semantics(mergeDescendants = true) {
+                                        role = Role.Button
+                                        contentDescription = "Start new or replace voice recording"
+                                        stateDescription = if (isRecording) "Recording in progress" else "Ready to record"
+                                    }
+                            ) {
+                                Icon(Icons.Default.Mic, contentDescription = null)
+                                Spacer(Modifier.width(8.dp))
+                                Text("Start Recording (New / Replace)", fontWeight = FontWeight.Bold)
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = { startWorkspaceRecording("append") },
+                                    enabled = !isRecording,
                                     modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(52.dp)
-                                        .testTag("btn_workspace_stop_record")
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .testTag("btn_workspace_append_record")
                                         .semantics(mergeDescendants = true) {
                                             role = Role.Button
-                                            contentDescription = when (recordMode) {
+                                            contentDescription = "Record and append to end of track"
+                                        }
+                                ) {
+                                    Text("Append to End", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                }
+                                OutlinedButton(
+                                    onClick = { startWorkspaceRecording("punch_in") },
+                                    enabled = !isRecording,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .testTag("btn_workspace_punch_in_record")
+                                        .semantics(mergeDescendants = true) {
+                                            role = Role.Button
+                                            contentDescription = "Record punch-in over selected range"
+                                        }
+                                ) {
+                                    Text("Punch-In Range", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                }
+                            }
+
+                            Button(
+                                onClick = { stopActiveWorkspaceRecording() },
+                                enabled = isRecording,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(52.dp)
+                                    .testTag("btn_workspace_stop_record")
+                                    .semantics(mergeDescendants = true) {
+                                        role = Role.Button
+                                        contentDescription = if (isRecording) {
+                                            when (recordMode) {
                                                 "punch_in" -> "Stop Punch-In recording"
                                                 "append" -> "Stop Append recording"
                                                 else -> "Stop voice recording"
                                             }
-                                        },
-                                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
-                                ) {
-                                    Icon(Icons.Default.Stop, contentDescription = null)
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        text = when (recordMode) {
+                                        } else {
+                                            "Stop Recording"
+                                        }
+                                        stateDescription = if (isRecording) {
+                                            "Recording active, ${AccessibilityHelper.formatTimeVisual(recDurMs)}"
+                                        } else {
+                                            "Not currently recording"
+                                        }
+                                    },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.error,
+                                    contentColor = MaterialTheme.colorScheme.onError
+                                )
+                            ) {
+                                Icon(Icons.Default.Stop, contentDescription = null)
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = if (isRecording) {
+                                        when (recordMode) {
                                             "punch_in" -> "Stop Punch-In (${AccessibilityHelper.formatTimeVisual(recDurMs)})"
                                             "append" -> "Stop Append (${AccessibilityHelper.formatTimeVisual(recDurMs)})"
                                             else -> "Stop Recording (${AccessibilityHelper.formatTimeVisual(recDurMs)})"
-                                        },
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            } else {
-                                Button(
-                                    onClick = { startWorkspaceRecording("replace") },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(52.dp)
-                                        .testTag("btn_workspace_start_record")
-                                        .semantics(mergeDescendants = true) {
-                                            role = Role.Button
-                                            contentDescription = "Start new or replace voice recording"
                                         }
-                                ) {
-                                    Icon(Icons.Default.Mic, contentDescription = null)
-                                    Spacer(Modifier.width(8.dp))
-                                    Text("Start Recording (New / Replace)", fontWeight = FontWeight.Bold)
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    OutlinedButton(
-                                        onClick = { startWorkspaceRecording("append") },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .heightIn(min = 48.dp)
-                                            .testTag("btn_workspace_append_record")
-                                            .semantics(mergeDescendants = true) {
-                                                role = Role.Button
-                                                contentDescription = "Record and append to end of track"
-                                            }
-                                    ) {
-                                        Text("Append to End", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                    } else {
+                                        "Stop Recording"
+                                    },
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+
+                            Button(
+                                onClick = {
+                                    if (isRecording) {
+                                        stopActiveWorkspaceRecording()
                                     }
-                                    OutlinedButton(
-                                        onClick = { startWorkspaceRecording("punch_in") },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .heightIn(min = 48.dp)
-                                            .testTag("btn_workspace_punch_in_record")
-                                            .semantics(mergeDescendants = true) {
-                                                role = Role.Button
-                                                contentDescription = "Record punch-in over selected range"
-                                            }
-                                    ) {
-                                        Text("Punch-In Range", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                    if (workingPcm.isNotEmpty()) {
+                                        AccessibilityHelper.announceAction(view, context, "Saving recording to project", VibrationType.SUCCESS)
+                                        commitAndSave()
+                                    } else {
+                                        AccessibilityHelper.announceAction(view, context, "No recording captured yet", VibrationType.CLICK)
+                                        Toast.makeText(context, "Record audio first before saving.", Toast.LENGTH_SHORT).show()
                                     }
-                                }
+                                },
+                                enabled = isRecording || workingPcm.isNotEmpty(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(52.dp)
+                                    .testTag("btn_workspace_save_recording")
+                                    .semantics(mergeDescendants = true) {
+                                        role = Role.Button
+                                        contentDescription = "Save Recording"
+                                        stateDescription = if (isRecording || workingPcm.isNotEmpty()) {
+                                            "Ready to save recording"
+                                        } else {
+                                            "Record audio first"
+                                        }
+                                    },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary
+                                )
+                            ) {
+                                Icon(Icons.Default.Save, contentDescription = null)
+                                Spacer(Modifier.width(8.dp))
+                                Text("Save Recording", fontWeight = FontWeight.Bold)
                             }
 
                             HorizontalDivider()

@@ -20,6 +20,10 @@ import com.example.ui.studio.AudioFeatureTool
 import com.example.ui.studio.AudioFeatureWorkspaceScreen
 import com.example.ui.studio.AudioProjectSessionState
 import com.example.ui.studio.StudioRootCoordinator
+import android.content.Intent
+import com.example.ui.components.AccessibilitySettingsSheet
+import com.example.ui.components.WHATSAPP_GROUP_INVITE_URL
+import com.example.ui.components.createWhatsAppGroupInviteIntent
 import com.example.ui.theme.AccessibleStudioTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -112,7 +116,25 @@ class Release15402FeaturesTest {
 
         composeRule.onNodeWithTag("dialog_audio_source_prompt").assertDoesNotExist()
         composeRule.onNodeWithTag("card_workspace_load_audio_inline").assertDoesNotExist()
+        listOf(
+            "row_workspace_transport_controls",
+            "btn_workspace_rewind_scrub",
+            "btn_workspace_play_pause",
+            "btn_workspace_forward_scrub",
+            "btn_workspace_stop",
+            "slider_audio_workspace_preview",
+            "btn_workspace_play_selection",
+            "btn_workspace_loop_selection",
+            "btn_workspace_jump_start",
+            "btn_workspace_jump_end",
+            "btn_workspace_toggle_speed_deck",
+            "card_workspace_scrub_controls"
+        ).forEach { removedTag ->
+            composeRule.onNodeWithTag(removedTag).assertDoesNotExist()
+        }
         composeRule.onNodeWithTag("btn_workspace_start_record").assertExists()
+        composeRule.onNodeWithTag("btn_workspace_stop_record").assertExists()
+        composeRule.onNodeWithTag("btn_workspace_save_recording").assertExists()
     }
 
     @Test
@@ -260,6 +282,37 @@ class Release15402FeaturesTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         AccessibilityHelper.announceZoomIn(context, "Waveform zoomed in 2x")
         AccessibilityHelper.announceZoomOut(context, "Waveform zoomed out 2x")
-        assertTrue(BuildConfig.VERSION_NAME == "1.5.4.0.2")
+        assertTrue(BuildConfig.VERSION_NAME == "1.5.4.03")
+    }
+
+    @Test
+    fun settingsAbout_showsJoinWhatsAppGroupButtonWithExactInviteUrl() {
+        assertEquals(
+            "https://chat.whatsapp.com/LfeFkHZxHY42oliUY2NRBe?s=cl&p=a&iam=2",
+            WHATSAPP_GROUP_INVITE_URL
+        )
+        val inviteIntent = createWhatsAppGroupInviteIntent()
+        assertEquals(Intent.ACTION_VIEW, inviteIntent.action)
+        assertEquals(
+            "https://chat.whatsapp.com/LfeFkHZxHY42oliUY2NRBe?s=cl&p=a&iam=2",
+            inviteIntent.dataString
+        )
+
+        composeRule.setContent {
+            AccessibleStudioTheme(isHighContrast = false) {
+                AccessibilitySettingsSheet(
+                    isHighContrast = false,
+                    isHapticsEnabled = false,
+                    defaultExportFormat = "WAV",
+                    onSaveSettings = { _, _, _ -> },
+                    onOpenUserGuide = {},
+                    onDismiss = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("card_about_whatsapp_feedback").performScrollTo().assertExists()
+        composeRule.onNodeWithTag("btn_about_join_whatsapp_group").performScrollTo().assertExists()
+        composeRule.onNodeWithText("Join Our WhatsApp Group").assertExists()
     }
 }

@@ -1,5 +1,8 @@
 package com.example.ui.components
 
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -20,6 +23,7 @@ import androidx.compose.material.icons.automirrored.filled.Help
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.NewReleases
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -80,6 +84,13 @@ import com.example.video.CompressorQuality
 import com.example.video.VideoFormatOption
 import com.example.video.VideoResolutionPreset
 import java.io.File
+
+const val WHATSAPP_GROUP_INVITE_URL = "https://chat.whatsapp.com/LfeFkHZxHY42oliUY2NRBe?s=cl&p=a&iam=2"
+
+fun createWhatsAppGroupInviteIntent(): Intent =
+    Intent(Intent.ACTION_VIEW, Uri.parse(WHATSAPP_GROUP_INVITE_URL)).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
 
 @Composable
 fun AccessibleExportDialog(
@@ -1570,6 +1581,69 @@ fun AccessibilitySettingsSheet(
                                         Text("Save & Check GitHub Releases", fontWeight = FontWeight.Bold)
                                     }
                                 }
+                            }
+                        }
+                    }
+
+                    Card(
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (draftHighContrast) Color(0xFF1A1A1A) else MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f)
+                        ),
+                        border = BorderStroke(
+                            if (draftHighContrast) 1.5.dp else 1.dp,
+                            if (draftHighContrast) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outlineVariant
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("card_about_whatsapp_feedback")
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Feedback & Community",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Black,
+                                color = if (draftHighContrast) Color.White else MaterialTheme.colorScheme.onTertiaryContainer
+                            )
+                            Text(
+                                text = "If you want to give feedback on Accessible Studio, join our WhatsApp group directly.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (draftHighContrast) Color.White else MaterialTheme.colorScheme.onTertiaryContainer
+                            )
+                            Button(
+                                onClick = {
+                                    AccessibilityHelper.announceAction(view, "Opening WhatsApp group link")
+                                    try {
+                                        sheetContext.startActivity(createWhatsAppGroupInviteIntent())
+                                    } catch (_: Throwable) {
+                                        Toast.makeText(
+                                            sheetContext,
+                                            "Unable to open link. Please install WhatsApp or a web browser.",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("btn_about_join_whatsapp_group")
+                                    .semantics(mergeDescendants = true) {
+                                        role = Role.Button
+                                        contentDescription = "Join Our WhatsApp Group. Tap to give feedback and open the WhatsApp group invite link."
+                                    },
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (draftHighContrast) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary,
+                                    contentColor = if (draftHighContrast) Color.Black else MaterialTheme.colorScheme.onPrimary
+                                )
+                            ) {
+                                Icon(Icons.Default.Group, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("Join Our WhatsApp Group", fontWeight = FontWeight.Black)
                             }
                         }
                     }

@@ -1,10 +1,10 @@
 {
   "appName": "Accessible Studio",
-  "versionCode": 32,
-  "versionName": "1.5.4.0.2",
-  "apkUrl": "https://github.com/pv920840-cell/Accessible-studio/releases/download/v1.5.4.0.2/AccessibleStudio_V1.5.4.0.2.apk",
+  "versionCode": 33,
+  "versionName": "1.5.4.03",
+  "apkUrl": "https://github.com/pv920840-cell/Accessible-studio/releases/download/v1.5.4.03/AccessibleStudio_V1.5.4.03.apk",
   "pageUrl": "https://github.com/pv920840-cell/Accessible-studio/releases/latest",
   "apkSizeBytes": 21278425,
-  "changelog": "Upgraded to 1.5.4.0.2: Added Multi Trim, Delete Part / Multi Delete, Splitter, Auto Splitter, Join / Merge Audio, Silence Trimmer / Strip Silence, and Format Converter outside Trim; direct feature entry without Create Project gate and direct Voice Recorder opening; single-feature Apply (auto-close) and multi-step Apply to All Edits; Presets buttons across every effect; clear Zoom In / Zoom Out accessibility announcements; removed Ringtone export; kept Save Project, Final Export, per-feature guides, and all 31 Video Editor tools intact.",
-  "releaseNotes": "Upgraded to 1.5.4.0.2: Added 7 accessible non-effect audio tools (Multi Trim, Delete Part / Multi Delete, Splitter, Auto Splitter, Join / Merge Audio, Silence Trimmer / Strip Silence, Format Converter), direct feature entry without Create Project blocking, single-feature Apply + multi-step Apply to All Edits, Presets buttons across all effects, Zoom In/Out announcements, and clean single Audio Export (no Ringtone export)."
+  "changelog": "Upgraded to 1.5.4.03: Added direct Stop Recording and Save Recording buttons on Voice Recorder, added Join Our WhatsApp Group feedback link in Settings -> About, kept Multi Trim, Delete Part / Multi Delete, Splitter, Auto Splitter, Join / Merge Audio, Silence Trimmer / Strip Silence, Format Converter, Presets across all effects, Zoom In / Zoom Out announcements, Save Project, Final Export, and all 31 Video Editor tools intact.",
+  "releaseNotes": "Upgraded to 1.5.4.03: Added Stop Recording & Save Recording buttons directly on Voice Recorder, Join Our WhatsApp Group feedback button in Settings -> About, plus all 7 accessible non-effect audio tools, direct entry, Apply to All Edits, Effect Presets, and Zoom In/Out announcements."
 }

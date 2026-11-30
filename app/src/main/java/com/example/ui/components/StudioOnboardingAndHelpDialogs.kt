@@ -120,22 +120,22 @@ object StudioUserGuideContent {
             "• Settings में अपना Export Format (WAV, MP3, FLAC, M4A) सेव करें और Settings -> About में पूरी User Guide व What's New देखें।"
 
     const val WHATS_NEW_ENGLISH =
-        "What's New in Version 1.5.4.0.2 — New Non-Effect Audio Tools, Direct Entry, Flexible Apply & Cleaner Export:\n\n" +
-            "1. Seven New Non-Effect Audio Editor Tools (Outside Trim):\n" +
-            "• Added Multi Trim, Delete Part / Multi Delete, Splitter, Auto Splitter, Join / Merge Audio, Silence Trimmer / Strip Silence, and Format Converter (WAV, MP3, FLAC, AAC, OPUS, M4A) with Play/Preview and Batch Processing support.\n\n" +
-            "2. Direct Feature Entry, Voice Recorder & Flexible Apply Workflow:\n" +
-            "• Open Audio Editor tools directly without a Create Project gate, launch Voice Recorder straight to recording, use single-feature Apply (auto-close to Save/Export) or Queue Edit + Apply to All Edits across multiple tools.\n\n" +
-            "3. Accessibility, Presets & Single Audio Export:\n" +
-            "• Added Zoom In/Out spoken announcements, Presets menus across every effect panel, per-feature Feature Guides, and streamlined single Audio Export (removed Ringtone export) while keeping all 31 Video Editor tools intact."
+        "What's New in Version 1.5.4.03 — Voice Recorder Controls, WhatsApp Feedback & Audio Editor Suite:\n\n" +
+            "1. Voice Recorder & Feedback Updates:\n" +
+            "• Added direct Stop Recording and Save Recording buttons on the Voice Recorder screen (without extra playback clutter) plus a direct Join Our WhatsApp Group button inside Settings -> About for user feedback.\n\n" +
+            "2. Full Audio Editor & Non-Effect Tools (Outside Trim):\n" +
+            "• Includes Multi Trim, Delete Part / Multi Delete, Splitter, Auto Splitter, Join / Merge Audio, Silence Trimmer / Strip Silence, Format Converter (WAV, MP3, FLAC, AAC, OPUS, M4A), Play/Preview, and Batch Processing.\n\n" +
+            "3. Accessibility, Flexible Apply & Single Export:\n" +
+            "• Direct feature entry, single-feature Apply or multi-step Queue Edit + Apply to All Edits, Presets menus across every effect, Zoom In/Out TalkBack announcements, and clean Save Project & Final Export."
 
     const val WHATS_NEW_HINDI =
-        "Version 1.5.4.0.2 में नया क्या है — नए Audio टूल, सीधा फीचर एंट्री, Apply All Edits और साफ Export:\n\n" +
-            "1. Audio Editor में 7 नए नॉन-इफ़ेक्ट फ़ीचर (Trim के बाहर):\n" +
-            "• Multi Trim, Delete Part / Multi Delete, Splitter, Auto Splitter, Join / Merge Audio, Silence Trimmer / Strip Silence और Format Converter जोड़े गए हैं (Play/Preview और Batch Processing सहित)।\n\n" +
-            "2. सीधा टूल एक्सेस, Voice Recorder और Apply वर्कफ़्लो:\n" +
-            "• बिना Create Project रोके के Audio Editor टूल सीधे खोलें, Voice Recorder सीधे रिकॉर्डिंग खोलेगा, और सिंगल Apply (ऑटो-रिटर्न) या मल्टी-स्टेप Queue Edit + Apply to All Edits का उपयोग करें।\n\n" +
-            "3. Accessibility, Presets और सिंगल Audio Export:\n" +
-            "• Zoom In/Out पर स्पष्ट TalkBack एनाउंसमेंट, हर इफ़ेक्ट में Presets मेनू, अलग Feature Guide, और Ringtone एक्सपोर्ट हटाकर साफ Save Project व सिंगल Audio Export (सभी 31 Video Editor टूल सुरक्षित)।"
+        "Version 1.5.4.03 में नया क्या है — Voice Recorder बटन, WhatsApp फीडबैक और Audio Editor सूट:\n\n" +
+            "1. Voice Recorder और फीडबैक अपडेट:\n" +
+            "• Voice Recorder स्क्रीन में सीधे Stop Recording और Save Recording बटन जोड़े गए हैं, तथा Settings -> About में फीडबैक के लिए Join Our WhatsApp Group बटन जोड़ा गया है।\n\n" +
+            "2. संपूर्ण Audio Editor और नॉन-इफ़ेक्ट टूल्स (Trim के बाहर):\n" +
+            "• Multi Trim, Delete Part / Multi Delete, Splitter, Auto Splitter, Join / Merge Audio, Silence Trimmer / Strip Silence, Format Converter, Play/Preview और Batch Processing सहित।\n\n" +
+            "3. Accessibility, Apply वर्कफ़्लो और सिंगल Export:\n" +
+            "• सीधा टूल एक्सेस, सिंगल Apply या Queue Edit + Apply to All Edits, हर इफ़ेक्ट में Presets, Zoom In/Out एनाउंसमेंट और साफ Save Project व Final Export।"
 }
 
 @Composable

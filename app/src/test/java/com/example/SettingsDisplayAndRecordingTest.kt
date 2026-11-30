@@ -195,12 +195,17 @@ class SettingsDisplayAndRecordingTest {
         }
         composeRule.waitForIdle()
 
-        // Toggle Display & Visual Controls off
+        // Toggle High Contrast Mode On immediately + Display & Visual Controls off
+        composeRule.onNodeWithTag("switch_high_contrast").performScrollTo().assertIsOff().performClick()
+        composeRule.waitForIdle()
+        assertTrue(immediateUpdates.last().isHighContrast)
+
         composeRule.onNodeWithTag("switch_visual_mode").performScrollTo().assertIsOn().performClick()
         composeRule.onNodeWithTag("switch_zoom_controls").performScrollTo().assertIsOn().performClick()
         composeRule.onNodeWithTag("switch_waveform_display").performScrollTo().assertIsOn().performClick()
         composeRule.waitForIdle()
 
+        assertTrue(immediateUpdates.last().isHighContrast)
         assertFalse(immediateUpdates.last().visualModeEnabled)
         assertFalse(immediateUpdates.last().showZoomControls)
         assertFalse(immediateUpdates.last().showWaveformDisplay)

@@ -390,15 +390,10 @@ class AccessibilityHelperCoverageTest {
         }
         composeRule.waitForIdle()
 
-        val topContrastNode = composeRule.onNodeWithTag("btn_top_contrast_toggle")
-        val topContrastSemantics = topContrastNode.fetchSemanticsNode()
-        val topDesc = topContrastSemantics.config.getOrElse(SemanticsProperties.ContentDescription) { emptyList() }
-            .joinToString(" ")
-            .trim()
-        assertFalse("Control btn_top_contrast_toggle must have non-empty ContentDescription", topDesc.isEmpty())
-        topContrastNode.assert(hasButtonRoleAndDescription())
+        composeRule.onNodeWithTag("btn_top_contrast_toggle").assertDoesNotExist()
 
         listOf(
+            "btn_home_settings",
             "btn_home_create_project",
             "btn_home_audio_editor",
             "btn_home_video_editor",

@@ -109,6 +109,7 @@ object StudioPreferences {
     private const val KEY_UPDATE_PROVIDER = "update_provider"
     private const val KEY_GITHUB_OWNER = "github_owner"
     private const val KEY_GITHUB_REPO = "github_repo"
+    private const val KEY_CACHED_SHARE_ARTICLE = "cached_share_article_template"
 
     // Display & Visual Controls Keys
     private const val KEY_VISUAL_MODE_ENABLED = "visual_mode_enabled"
@@ -335,5 +336,20 @@ object StudioPreferences {
         prefs.edit()
             .putBoolean(KEY_HIDE_WELCOME_DIALOG, hidden)
             .apply()
+    }
+
+    fun saveCachedShareArticleTemplate(context: Context, template: String?) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val clean = template?.trim().orEmpty()
+        if (clean.isEmpty()) {
+            prefs.edit().remove(KEY_CACHED_SHARE_ARTICLE).apply()
+        } else {
+            prefs.edit().putString(KEY_CACHED_SHARE_ARTICLE, clean).apply()
+        }
+    }
+
+    fun getCachedShareArticleTemplate(context: Context): String? {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getString(KEY_CACHED_SHARE_ARTICLE, null)?.trim()?.takeIf { it.isNotEmpty() }
     }
 }

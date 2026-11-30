@@ -535,6 +535,16 @@ object AppUpdateChecker {
         return releaseState ?: rawState
     }
 
+    private fun cacheShareArticleFromVersionJsonIfPresent(context: Context?, jsonBody: String?) {
+        if (context == null || jsonBody.isNullOrBlank()) return
+        runCatching {
+            val template = JSONObject(jsonBody).optString("shareArticle", "").trim()
+            if (template.isNotEmpty()) {
+                StudioPreferences.saveCachedShareArticleTemplate(context, template)
+            }
+        }
+    }
+
     suspend fun checkForUpdates(
         metadataUrl: String = DEFAULT_METADATA_URL,
         fallbackHtmlUrl: String = DEFAULT_FALLBACK_HTML_URL,
@@ -542,7 +552,8 @@ object AppUpdateChecker {
         currentVersionCode: Long = BuildConfig.VERSION_CODE.toLong(),
         provider: String = StudioPreferences.UPDATE_PROVIDER_AUTO,
         githubOwner: String = "",
-        githubRepo: String = ""
+        githubRepo: String = "",
+        context: Context? = null
     ): UpdateCheckState = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
         val normalizedProvider = StudioPreferences.normalizeUpdateProvider(provider)
@@ -563,6 +574,7 @@ object AppUpdateChecker {
                 val rawMainUrl = appendCacheBuster(buildGitHubRawVersionUrl(githubOwner, githubRepo, DEFAULT_GITHUB_BRANCH), now)
                 val rawMainResult = fetchHttpText(rawMainUrl, acceptHeader = "application/json, text/plain")
                 val parsedRaw: UpdateCheckState? = if (rawMainResult.code in 200..299 && !rawMainResult.body.isNullOrBlank()) {
+                    cacheShareArticleFromVersionJsonIfPresent(context, rawMainResult.body)
                     parseUpdateResponseJson(
                         jsonBody = rawMainResult.body,
                         currentVersionName = currentVersionName,
@@ -585,6 +597,7 @@ object AppUpdateChecker {
                     val assetParsed = if (assetVersionJsonUrl != null) {
                         val assetJsonResult = fetchHttpText(appendCacheBuster(assetVersionJsonUrl, now))
                         if (assetJsonResult.code in 200..299 && assetJsonResult.body != null) {
+                            cacheShareArticleFromVersionJsonIfPresent(context, assetJsonResult.body)
                             parseUpdateResponseJson(
                                 jsonBody = assetJsonResult.body,
                                 currentVersionName = currentVersionName,
@@ -670,6 +683,7 @@ object AppUpdateChecker {
             val cacheBustedJsonUrl = appendCacheBuster(metadataUrl, now)
             val jsonResponse = fetchText(cacheBustedJsonUrl)
             if (jsonResponse != null) {
+                cacheShareArticleFromVersionJsonIfPresent(context, jsonResponse)
                 val parsed = parseUpdateResponseJson(jsonResponse, currentVersionName, currentVersionCode, now)
                 if (parsed !is UpdateCheckState.Error) {
                     return@withContext parsed
@@ -946,24 +960,64 @@ object AppUpdateChecker {
 
     fun buildShareApkArticleText(
         apkUrl: String,
-        versionName: String = BuildConfig.VERSION_NAME
+        versionName: String = BuildConfig.VERSION_NAME,
+        customArticleTemplate: String? = null
     ): String {
         val resolvedUrl = resolveDownloadUrl(apkUrl)
         val cleanVersion = versionName.trim().removePrefix("v").removePrefix("V").ifEmpty { BuildConfig.VERSION_NAME }
+        val customTemplate = customArticleTemplate?.trim()?.takeIf { it.isNotEmpty() }
+        if (customTemplate != null) {
+            val rendered = customTemplate
+                .replace("{{VERSION}}", cleanVersion, ignoreCase = true)
+                .replace("{version}", cleanVersion, ignoreCase = true)
+                .replace("{{APK_URL}}", resolvedUrl, ignoreCase = true)
+                .replace("{apkUrl}", resolvedUrl, ignoreCase = true)
+            return if (rendered.contains(resolvedUrl)) {
+                rendered
+            } else {
+                buildString {
+                    append(rendered.trimEnd())
+                    appendLine()
+                    appendLine()
+                    appendLine("Download Accessible Studio v$cleanVersion (Direct Android APK Link):")
+                    append(resolvedUrl)
+                }
+            }
+        }
         return buildString {
-            appendLine("Accessible Studio (v$cleanVersion) — 100% Free & Offline Audio & Video Editing Studio for Everyone")
+            appendLine("Bridging the Accessibility Gap in Mobile Media Production: Inside Accessible Studio (v$cleanVersion)")
+            appendLine("A completely free, 100% offline audio and video workstation engineered from the ground up for blind, low-vision, and sighted creators alike.")
             appendLine()
-            appendLine("What Accessible Studio Does:")
-            appendLine("Accessible Studio is a complete mobile Audio & Video Workstation engineered from the ground up for blind, low-vision (TalkBack), and touch creators alike—working 100% offline with zero ads, zero tracking, and no internet needed for editing or exporting.")
+            appendLine("For years, mobile content creation has faced a significant barrier: while smartphone cameras and microphones have reached near-professional quality, the software required to edit that media has largely remained inaccessible to blind and low-vision users. Most mainstream editing apps rely heavily on complex visual timelines, tiny touch targets, and unlabeled icons that leave screen-reader users locked out of the creative process—often while bundling intrusive ads, subscription paywalls, and mandatory cloud connections.")
+            appendLine("Accessible Studio (v$cleanVersion) changes that paradigm. Built natively for Android, it delivers a comprehensive, studio-grade Audio and Video Workstation designed specifically with TalkBack, low-vision, and tactile navigation at its core, without sacrificing power or speed for sighted touch creators.")
             appendLine()
-            appendLine("What Makes Accessible Studio Special:")
-            appendLine("• TalkBack & Low-Vision First: Full screen-reader announcements, High Contrast OLED black-and-neon mode, tactile haptic vibration feedback, and large 48dp+ controls.")
-            appendLine("• Complete Multi-Track Audio Studio: Record clean anti-crackle voice, open multiple project tabs, Cut/Copy/Mute/Delete/Paste, Mix Audio, Voice Over with Auto-Ducking, and custom Slow & Fast Rewind/Forward speeds (0.25x to 8.0x).")
-            appendLine("• Individual Pro Audio Effects & Studio Cleaning: Dedicated one-tap buttons for Echo (Delay), Reverb (Acoustic Space), Dynamics Compressor, Peak Limiter, 7-Band Graphic EQ, Flanger, Chorus, Overdrive & Distortion, Pitch Shifter & Polarity, Studio Adaptive De-Noise, and Auto Gain.")
-            appendLine("• Full Video Studio: Separate one-tap buttons for Video Trimmer, Non-Destructive Cutter, Snapshot & Glimpse, Video Merger, Slideshow Creator, Narration & Music Layers, Color Filters & VFX, and single-file MP4 export.")
-            appendLine("• Preserves Original File Names & Multi-Format Export: Export crisp WAV, MP3, FLAC, M4A, or MP4 straight to Music/Audio Studio/ and Movies/Accessible Studio/.")
+            appendLine("Designed for Every Creator: Accessibility Without Compromise")
+            appendLine("Rather than treating accessibility as an afterthought or a secondary \"lite\" mode, Accessible Studio integrates inclusive design principles directly into its user interface:")
+            appendLine("• TalkBack & Screen-Reader First: Every control, slider, and action provides clear, descriptive screen-reader announcements so blind creators can navigate timelines, trim clips, and dial in audio effects with precision.")
+            appendLine("• High-Contrast OLED Visuals: Low-vision users benefit from a dedicated high-contrast black-and-neon theme paired with oversized 48dp+ touch targets, reducing eye strain and preventing accidental taps.")
+            appendLine("• Tactile Haptic Feedback: Subtle vibration cues confirm actions and boundaries, giving creators physical feedback alongside audio and visual indicators.")
             appendLine()
-            appendLine("खास बात (Hindi): Accessible Studio बिना इंटरनेट 100% ऑफ़लाइन काम करता है और TalkBack व टच दोनों के लिए बना है — इसमें ऑडियो रिकॉर्डिंग, मिक्सिंग, अलग-अलग प्रो इफ़ेक्ट्स (Echo, Reverb, 7-Band EQ, Compressor, De-Noise), स्लो/फ़ास्ट रिवाइंड-फॉरवर्ड और पूरा Video Studio एक ही ऐप में मिलता है।")
+            appendLine("A Complete Multi-Track Audio Workstation in Your Pocket")
+            appendLine("Accessible Studio gives podcasters, musicians, voice-over artists, and sound designers the tools needed to capture, clean, and master audio directly on their device:")
+            appendLine("• Clean Capture & Multi-Tab Workflow: Record crisp, anti-crackle voice tracks and manage multiple open project tabs simultaneously.")
+            appendLine("• Precision Editing & Mixing: Perform non-destructive Cut, Copy, Mute, Delete, and Paste operations, blend tracks with the Audio Mixer, and record Voice Overs featuring Auto-Ducking (which automatically lowers background music when you speak).")
+            appendLine("• Custom Scrubbing & Playback: Navigate audio effortlessly with customizable Slow and Fast Rewind/Forward speeds ranging from 0.25x to 8.0x.")
+            appendLine("• Dedicated One-Tap Pro Effects & Studio Cleaning: Instead of burying tools in nested menus, Accessible Studio provides individual buttons for:")
+            appendLine("  - Restoration & Dynamics: Studio Adaptive De-Noise, Auto Gain, Dynamics Compressor, and Peak Limiter.")
+            appendLine("  - Tone & Space: 7-Band Graphic EQ, Echo (Delay), and Reverb (Acoustic Space).")
+            appendLine("  - Creative Modulation: Flanger, Chorus, Overdrive & Distortion, and Pitch Shifter & Polarity controls.")
+            appendLine()
+            appendLine("Full-Featured Video Editing Made Accessible")
+            appendLine("Beyond audio, version $cleanVersion houses a dedicated Video Studio structured around clear, single-purpose tools rather than cluttered multi-layer canvases:")
+            appendLine("• Core Editing: Dedicated one-tap workflows for the Video Trimmer, Non-Destructive Cutter, Video Merger, and Slideshow Creator.")
+            appendLine("• Visuals & Audio Layering: Apply Color Filters & VFX, capture quick frames with Snapshot & Glimpse, and layer narration or background music onto video projects before rendering to a single MP4 file.")
+            appendLine()
+            appendLine("100% Offline, Private, and Friction-Free")
+            appendLine("In an era of recurring subscriptions and data harvesting, Accessible Studio stands apart by being 100% free, ad-free, and tracker-free. All processing, rendering, and exporting happen locally on your Android device—requiring zero internet connection.")
+            appendLine("Furthermore, the app respects file organization: it preserves original file names and exports directly to clean, predictable local directories (Music/Audio Studio/ for WAV, MP3, FLAC, and M4A files, and Movies/Accessible Studio/ for MP4 videos).")
+            appendLine()
+            appendLine("खास बात (Hindi Summary)")
+            appendLine("Accessible Studio बिना इंटरनेट 100% ऑफ़लाइन काम करता है और TalkBack व टच दोनों के लिए बना है — इसमें ऑडियो रिकॉर्डिंग, मिक्सिंग, अलग-अलग प्रो इफ़ेक्ट्स (Echo, Reverb, 7-Band EQ, Compressor, De-Noise), स्लो/फ़ास्ट रिवाइंड-फॉरवर्ड और पूरा Video Studio एक ही ऐप में मिलता है।")
             appendLine()
             appendLine("Download Accessible Studio v$cleanVersion (Direct Android APK Link):")
             append(resolvedUrl)
@@ -972,10 +1026,15 @@ object AppUpdateChecker {
 
     fun createShareApkLinkIntent(
         apkUrl: String,
-        versionName: String = BuildConfig.VERSION_NAME
+        versionName: String = BuildConfig.VERSION_NAME,
+        customArticleTemplate: String? = null
     ): Intent {
         val cleanVersion = versionName.trim().removePrefix("v").removePrefix("V").ifEmpty { BuildConfig.VERSION_NAME }
-        val shareText = buildShareApkArticleText(apkUrl = apkUrl, versionName = cleanVersion)
+        val shareText = buildShareApkArticleText(
+            apkUrl = apkUrl,
+            versionName = cleanVersion,
+            customArticleTemplate = customArticleTemplate
+        )
         val sendIntent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_SUBJECT, "Accessible Studio v$cleanVersion — App Guide & APK Download")
@@ -992,7 +1051,8 @@ object AppUpdateChecker {
         versionName: String = BuildConfig.VERSION_NAME
     ): Boolean {
         return try {
-            context.startActivity(createShareApkLinkIntent(apkUrl, versionName))
+            val cachedTemplate = StudioPreferences.getCachedShareArticleTemplate(context)
+            context.startActivity(createShareApkLinkIntent(apkUrl, versionName, cachedTemplate))
             true
         } catch (_: Exception) {
             false

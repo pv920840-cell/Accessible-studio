@@ -919,7 +919,7 @@ fun AccessibilitySettingsSheet(
                             label = "High Contrast Mode",
                             checked = draftHighContrast,
                             onToggle = { enabled ->
-                                draftHighContrast = enabled
+                                applyImmediateChange(currentMergedSettings().copy(isHighContrast = enabled))
                                 AccessibilityHelper.announceStateChange(view, "High Contrast Mode", enabled)
                             }
                         )
@@ -955,7 +955,7 @@ fun AccessibilitySettingsSheet(
                     Switch(
                         checked = draftHighContrast,
                         onCheckedChange = { enabled ->
-                            draftHighContrast = enabled
+                            applyImmediateChange(currentMergedSettings().copy(isHighContrast = enabled))
                             AccessibilityHelper.announceStateChange(view, "High Contrast Mode", enabled)
                         },
                         modifier = Modifier

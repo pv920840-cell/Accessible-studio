@@ -680,13 +680,57 @@ class AppUpdateCheckerTest {
         assertEquals("text/plain", innerIntent?.type)
         val sharedText = innerIntent?.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
         assertTrue(sharedText.contains(directUrl))
-        assertTrue(sharedText.contains("v1.3.0"))
-        assertTrue(sharedText.contains("What Accessible Studio Does:"))
-        assertTrue(sharedText.contains("What Makes Accessible Studio Special:"))
+        assertTrue(sharedText.contains("Inside Accessible Studio (v1.3.0)"))
+        assertTrue(sharedText.contains("Accessible Studio (v1.3.0) changes that paradigm"))
+        assertTrue(sharedText.contains("Beyond audio, version 1.3.0 houses a dedicated Video Studio"))
+        assertTrue(sharedText.contains("Download Accessible Studio v1.3.0 (Direct Android APK Link):"))
+        assertTrue(sharedText.contains("Bridging the Accessibility Gap in Mobile Media Production"))
+        assertTrue(sharedText.contains("Designed for Every Creator: Accessibility Without Compromise"))
+        assertTrue(sharedText.contains("A Complete Multi-Track Audio Workstation in Your Pocket"))
+        assertTrue(sharedText.contains("Full-Featured Video Editing Made Accessible"))
+        assertTrue(sharedText.contains("100% Offline, Private, and Friction-Free"))
+        assertTrue(sharedText.contains("खास बात (Hindi Summary)"))
         assertTrue(sharedText.contains("TalkBack"))
         assertTrue(sharedText.contains("Video Studio"))
+        assertFalse(sharedText.contains("1.5.4.04"))
         assertFalse(sharedText.contains("Karaoke", ignoreCase = true))
         assertFalse(sharedText.contains("Vocal Remover", ignoreCase = true))
+
+        // Verify another future version updates all version occurrences dynamically
+        val futureText = AppUpdateChecker.buildShareApkArticleText(
+            apkUrl = "https://github.com/pv920840-cell/Accessible-studio/releases/download/v2.0.1/AccessibleStudio_V2.0.1.apk",
+            versionName = "v2.0.1"
+        )
+        assertTrue(futureText.contains("Inside Accessible Studio (v2.0.1)"))
+        assertTrue(futureText.contains("Accessible Studio (v2.0.1) changes that paradigm"))
+        assertTrue(futureText.contains("Beyond audio, version 2.0.1 houses a dedicated Video Studio"))
+        assertTrue(futureText.contains("Download Accessible Studio v2.0.1 (Direct Android APK Link):"))
+        assertFalse(futureText.contains("1.5.4.04"))
+    }
+
+    @Test
+    fun shareApkArticle_supportsRemoteTemplateCachingAndPlaceholders() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val template = "Inside Accessible Studio (v{{VERSION}}) — Updated Offline Article!\nDownload: {{APK_URL}}"
+        StudioPreferences.saveCachedShareArticleTemplate(context, template)
+        val cached = StudioPreferences.getCachedShareArticleTemplate(context)
+        assertEquals(template, cached)
+
+        val apkUrl = "https://github.com/pv920840-cell/Accessible-studio/releases/download/v1.5.4.04/AccessibleStudio_V1.5.4.04.apk"
+        val intent = AppUpdateChecker.createShareApkLinkIntent(
+            apkUrl = apkUrl,
+            versionName = "1.5.4.04",
+            customArticleTemplate = cached
+        )
+        val innerIntent = androidx.core.content.IntentCompat.getParcelableExtra(
+            intent,
+            Intent.EXTRA_INTENT,
+            Intent::class.java
+        )
+        val sharedText = innerIntent?.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
+        assertTrue(sharedText.contains("Inside Accessible Studio (v1.5.4.04) — Updated Offline Article!"))
+        assertTrue(sharedText.contains(apkUrl))
+        StudioPreferences.saveCachedShareArticleTemplate(context, null)
     }
 
     @Test

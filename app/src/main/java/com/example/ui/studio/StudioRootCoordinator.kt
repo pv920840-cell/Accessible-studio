@@ -631,25 +631,7 @@ fun StudioRootCoordinator(
                             }
                         }
                     },
-                    actions = {
-                        IconButton(
-                            onClick = {
-                                val next = !useHighContrast
-                                onToggleHighContrast()
-                                AccessibilityHelper.announceStateChange(view, "High Contrast", next, context)
-                            },
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("btn_top_contrast_toggle")
-                                .semantics {
-                                    role = Role.Button
-                                    stateDescription = if (useHighContrast) "On" else "Off"
-                                    contentDescription = if (useHighContrast) "Turn off High Contrast" else "Turn on High Contrast"
-                                }
-                        ) {
-                            Icon(Icons.Default.InvertColors, contentDescription = null)
-                        }
-                    },
+                    actions = {},
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = if (useHighContrast) Color.Black else MaterialTheme.colorScheme.surface
                     )

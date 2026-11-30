@@ -298,7 +298,8 @@ class MainActivity : ComponentActivity() {
                         currentVersionCode = installedAppInfo.versionCode,
                         provider = providerOverride,
                         githubOwner = ownerOverride,
-                        githubRepo = repoOverride
+                        githubRepo = repoOverride,
+                        context = applicationContext
                     )
                     updateCheckState = result
                     when (result) {

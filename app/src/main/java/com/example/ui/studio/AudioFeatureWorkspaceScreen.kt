@@ -172,6 +172,7 @@ import com.example.ui.components.StudioCuePointsDialog
 import com.example.ui.components.StudioDawTopBar
 import com.example.ui.components.StudioGainDialog
 import com.example.ui.components.StudioInsertSilenceDialog
+import com.example.ui.components.StudioMasteringDspRackCard
 import com.example.ui.components.StudioToneGeneratorDialog
 import com.example.ui.components.VoiceOverSourceChoice
 import com.example.ui.screens.AudioStudioScreen
@@ -660,6 +661,7 @@ fun AudioFeatureWorkspaceScreen(
                         .testTag("btn_workspace_rewind_scrub")
                         .semantics(mergeDescendants = true) {
                             role = Role.Button
+                            stateDescription = if (isRewActive) "Active" else "Off"
                             contentDescription = if (isRewActive) {
                                 "Rewinding at $activeSpeedLabel speed. Press to resume normal playback."
                             } else {
@@ -734,6 +736,7 @@ fun AudioFeatureWorkspaceScreen(
                         .testTag("btn_workspace_forward_scrub")
                         .semantics(mergeDescendants = true) {
                             role = Role.Button
+                            stateDescription = if (isFwdActive) "Active" else "Off"
                             contentDescription = if (isFwdActive) {
                                 "Fast forwarding at $activeSpeedLabel speed. Press to resume normal playback."
                             } else {
@@ -2073,7 +2076,8 @@ fun AudioFeatureWorkspaceScreen(
                                     "pro_suite" to "Time Stretch, Pitch & Pro DSP",
                                     "pro_channels" to "Channels, Pan & Stereo",
                                     "pro_filter" to "Parametric EQ & Filters",
-                                    "pro_volume" to "Volume Shaping & Loudness"
+                                    "pro_volume" to "Volume Shaping & Loudness",
+                                    "pro_mastering" to "Pro Studio DSP (20 FX)"
                                 ).forEach { (key, title) ->
                                     val selected = focusedEffectPanel == key
                                     val tag = "btn_fx_tab_${key ?: "all"}"
@@ -2799,6 +2803,44 @@ fun AudioFeatureWorkspaceScreen(
                             onApplyEqualizer = {
                                 pushUndoAndApply("Applied EQ (${selectedEq.name})") { pcm ->
                                     audioProcessor.processPcm(pcm, editSettings.copy(eqPreset = selectedEq), sampleRate)
+                                }
+                            }
+                        )
+                    }
+
+                    if (focusedEffectPanel == null || focusedEffectPanel == "pro_mastering") {
+                        StudioMasteringDspRackCard(
+                            sampleRate = sampleRate,
+                            onApplyDspTransform = { msg, fn ->
+                                liveDenoiseArmed = false
+                                playerManager.setRealtimeDenoiseEnabled(false)
+                                pushUndoAndApply(msg, transform = fn)
+                            },
+                            onAuditionDspTransform = { msg, fn ->
+                                if (workingPcm.isEmpty()) {
+                                    AccessibilityHelper.announceAction(view, context, "Track is empty")
+                                    Toast.makeText(context, "Track is empty.", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    liveDenoiseArmed = false
+                                    playerManager.setRealtimeDenoiseEnabled(false)
+                                    scope.launch {
+                                        try {
+                                            playerManager.stop()
+                                            val preview = withContext(Dispatchers.Default) {
+                                                fn(workingPcm)
+                                            }
+                                            playerManager.loadPcmData(preview, sampleRate)
+                                            playerManager.play()
+                                            AccessibilityHelper.announceAction(view, context, msg, VibrationType.CLICK)
+                                        } catch (t: Throwable) {
+                                            if (t is CancellationException) throw t
+                                            Toast.makeText(
+                                                context,
+                                                "Preview error: ${t.localizedMessage ?: "Audio processing failed"}",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                    }
                                 }
                             }
                         )

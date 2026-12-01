@@ -74,8 +74,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.view.SurfaceHolder
+import android.view.SurfaceView
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.viewinterop.AndroidView
 import com.example.accessibility.AccessibilityHelper
 import com.example.ui.theme.LocalHighContrast
+import com.example.video.VideoPlayerManager
 import com.example.video.VideoStudioFeatureButton
 import kotlinx.coroutines.flow.StateFlow
 
@@ -98,7 +105,8 @@ fun ProjectHubScreen(
     onOpenBatchProcessing: () -> Unit = {},
     queuedEditsCount: Int = 0,
     queuedEditsSummary: List<String> = emptyList(),
-    onApplyAllQueuedEdits: () -> Unit = {}
+    onApplyAllQueuedEdits: () -> Unit = {},
+    videoPlayer: VideoPlayerManager? = null
 ) {
     val isHighContrast = LocalHighContrast.current
     val view = LocalView.current
@@ -283,6 +291,46 @@ fun ProjectHubScreen(
                             )
                         }
                     }
+                }
+            }
+
+            if (isVideo && videoPlayer != null) {
+                val aspectRatio = videoPlayer.videoAspectRatio.collectAsState().value
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(160.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color.Black)
+                        .border(
+                            if (isHighContrast) 2.dp else 1.dp,
+                            if (isHighContrast) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                            RoundedCornerShape(14.dp)
+                        )
+                        .testTag("hub_video_preview")
+                        .semantics {
+                            contentDescription = "Video project preview screen for ${project.title}"
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    AndroidView(
+                        factory = { ctx ->
+                            SurfaceView(ctx).apply {
+                                holder.addCallback(object : SurfaceHolder.Callback {
+                                    override fun surfaceCreated(holder: SurfaceHolder) {
+                                        videoPlayer.attachSurface(holder)
+                                    }
+                                    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {}
+                                    override fun surfaceDestroyed(holder: SurfaceHolder) {
+                                        videoPlayer.detachSurface(holder)
+                                    }
+                                })
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .aspectRatio(aspectRatio.coerceIn(0.5f, 2.5f))
+                    )
                 }
             }
 

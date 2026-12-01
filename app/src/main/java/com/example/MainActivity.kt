@@ -91,10 +91,13 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.data.MediaRepository
 import com.example.data.StudioPreferences
 import com.example.data.StudioSettingsState
+import com.example.ui.components.AboutAccessibleStudioDialog
 import com.example.ui.components.AccessibilitySettingsSheet
 import com.example.ui.components.AppUpdateAvailableDialog
 import com.example.ui.components.AudioStudioCommand
 import com.example.ui.components.InAppUpdateFlowState
+import com.example.ui.components.RecordingSettingsDialog
+import com.example.ui.components.StorageAccessPromptDialog
 import com.example.ui.components.StudioDawTopBar
 import com.example.ui.components.StudioHelpUserGuideDialog
 import com.example.ui.components.StudioWelcomeDialog
@@ -143,6 +146,14 @@ class MainActivity : ComponentActivity() {
             var dismissedUpdateVersion by remember { mutableStateOf<String?>(null) }
             var hasAutoCheckedThisSession by remember { mutableStateOf(false) }
             var showSettingsSheet by remember { mutableStateOf(false) }
+            var showRecordingSettingsDialog by remember { mutableStateOf(false) }
+            var showAboutDialog by remember { mutableStateOf(false) }
+            var showStorageAccessDialog by remember { mutableStateOf(false) }
+            var hasPersistedFolderAccess by remember {
+                mutableStateOf(
+                    com.example.storage.StorageExportManager.hasPersistedFolderAccess(applicationContext)
+                )
+            }
             var showHelpMenuDialog by remember { mutableStateOf(false) }
             var showWhatsNewDialog by remember { mutableStateOf(false) }
             var showWelcomeDialog by remember { mutableStateOf(!StudioPreferences.isWelcomeHidden(applicationContext)) }
@@ -346,6 +357,8 @@ class MainActivity : ComponentActivity() {
             val storagePermissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
                 contract = androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
             ) { permissionsMap ->
+                StudioPreferences.setStorageAccessPromptDone(applicationContext, true)
+                showStorageAccessDialog = false
                 val allGranted = permissionsMap.values.all { it }
                 if (allGranted) {
                     AccessibilityHelper.announceForAccessibility(
@@ -355,13 +368,44 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            LaunchedEffect(Unit) {
-                if (storagePermissions.isNotEmpty() && !com.example.storage.StorageExportManager.hasStoragePermissions(activityContext)) {
-                    storagePermissionLauncher.launch(storagePermissions.toTypedArray())
+            val openDocumentTreeLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+                contract = androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()
+            ) { treeUri ->
+                StudioPreferences.setStorageAccessPromptDone(applicationContext, true)
+                showStorageAccessDialog = false
+                if (treeUri != null) {
+                    val persisted = com.example.storage.StorageExportManager.persistTreeUriPermission(
+                        applicationContext,
+                        treeUri
+                    )
+                    hasPersistedFolderAccess = com.example.storage.StorageExportManager.hasPersistedFolderAccess(applicationContext)
+                    val msg = if (persisted) {
+                        "Folder access granted. Media files in that folder will appear in pickers."
+                    } else {
+                        "Selected folder opened for this session."
+                    }
+                    AccessibilityHelper.announceForAccessibility(activityContext, msg)
+                    android.widget.Toast.makeText(activityContext, msg, android.widget.Toast.LENGTH_SHORT).show()
                 }
+            }
+
+            LaunchedEffect(Unit) {
                 if (autoCheckUpdates && !hasAutoCheckedThisSession) {
                     hasAutoCheckedThisSession = true
                     runUpdateCheck(isAutomatic = true)
+                }
+            }
+
+            LaunchedEffect(showWelcomeDialog) {
+                if (!showWelcomeDialog) {
+                    val needsLegacyStorage = storagePermissions.isNotEmpty() &&
+                        !com.example.storage.StorageExportManager.hasStoragePermissions(activityContext)
+                    val needsSafPrompt = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q &&
+                        !StudioPreferences.isStorageAccessPromptDone(applicationContext) &&
+                        !com.example.storage.StorageExportManager.hasPersistedFolderAccess(applicationContext)
+                    if (needsLegacyStorage || needsSafPrompt) {
+                        showStorageAccessDialog = true
+                    }
                 }
             }
 
@@ -387,6 +431,16 @@ class MainActivity : ComponentActivity() {
                             activityContext,
                             if (isHighContrast) "High Contrast Mode enabled" else "High Contrast Mode disabled"
                         )
+                    },
+                    onOpenAbout = {
+                        showAboutDialog = true
+                        if (isHapticsEnabled) AccessibilityHelper.vibrate(activityContext, VibrationType.CLICK)
+                        AccessibilityHelper.announceForAccessibility(activityContext, "Opening About Accessible Studio")
+                    },
+                    onOpenRecordingSettings = {
+                        showRecordingSettingsDialog = true
+                        if (isHapticsEnabled) AccessibilityHelper.vibrate(activityContext, VibrationType.CLICK)
+                        AccessibilityHelper.announceForAccessibility(activityContext, "Opening Recording Settings")
                     },
                     onOpenSettings = {
                         showSettingsSheet = true
@@ -514,7 +568,75 @@ class MainActivity : ComponentActivity() {
                             if (isHapticsEnabled) AccessibilityHelper.vibrate(activityContext, VibrationType.CLICK)
                             showWhatsNewDialog = true
                         },
+                        hasFolderAccess = hasPersistedFolderAccess,
+                        onRequestFolderAccess = {
+                            if (storagePermissions.isNotEmpty() &&
+                                !com.example.storage.StorageExportManager.hasStoragePermissions(activityContext)
+                            ) {
+                                storagePermissionLauncher.launch(storagePermissions.toTypedArray())
+                            } else {
+                                openDocumentTreeLauncher.launch(null)
+                            }
+                        },
                         onDismiss = { showSettingsSheet = false }
+                    )
+                }
+
+                if (showRecordingSettingsDialog) {
+                    RecordingSettingsDialog(
+                        settings = studioSettings,
+                        isHighContrast = isHighContrast,
+                        onUpdateSettings = { updated ->
+                            persistAndApplySettings(updated)
+                            if (updated.isHapticsEnabled) {
+                                AccessibilityHelper.vibrate(activityContext, VibrationType.CLICK)
+                            }
+                        },
+                        onResetRecordingDefaults = {
+                            persistAndApplySettings(studioSettings.withResetRecordingDefaults())
+                            if (isHapticsEnabled) AccessibilityHelper.vibrate(activityContext, VibrationType.SUCCESS)
+                        },
+                        onDismiss = { showRecordingSettingsDialog = false }
+                    )
+                }
+
+                if (showAboutDialog) {
+                    AboutAccessibleStudioDialog(
+                        isHighContrast = isHighContrast,
+                        autoCheckUpdates = autoCheckUpdates,
+                        updateCheckState = updateCheckState,
+                        lastUpdateCheckMs = lastUpdateCheckMs,
+                        githubOwner = githubOwner,
+                        githubRepo = githubRepo,
+                        onToggleAutoCheckUpdates = { enabled ->
+                            autoCheckUpdates = enabled
+                            studioSettings = studioSettings.copy(autoCheckUpdates = enabled)
+                            StudioPreferences.setAutoCheckUpdatesEnabled(applicationContext, enabled)
+                            if (isHapticsEnabled) AccessibilityHelper.vibrate(activityContext, VibrationType.CLICK)
+                            if (enabled) {
+                                hasAutoCheckedThisSession = true
+                                runUpdateCheck(isAutomatic = true)
+                            }
+                        },
+                        onCheckForUpdates = {
+                            if (isHapticsEnabled) AccessibilityHelper.vibrate(activityContext, VibrationType.CLICK)
+                            runUpdateCheck(isAutomatic = false)
+                        },
+                        onDownloadUpdate = { url ->
+                            val currentUpdate = updateCheckState as? UpdateCheckState.UpdateAvailable
+                            val candidateApkUrl = currentUpdate?.apkUrl?.takeIf { it.isNotBlank() } ?: url
+                            if (currentUpdate != null && AppUpdateChecker.isDirectApkUrl(candidateApkUrl)) {
+                                startApkDownloadAndInstall(currentUpdate.copy(apkUrl = candidateApkUrl))
+                            } else {
+                                AppUpdateChecker.openUpdateDownload(activityContext, url)
+                            }
+                        },
+                        onShareApkLink = {
+                            shareDirectApkLinkFor(updateCheckState)
+                        },
+                        onOpenUserGuide = { showHelpMenuDialog = true },
+                        onOpenWhatsNew = { showWhatsNewDialog = true },
+                        onDismiss = { showAboutDialog = false }
                     )
                 }
 
@@ -560,6 +682,28 @@ class MainActivity : ComponentActivity() {
                             StudioPreferences.setWelcomeHidden(applicationContext, true)
                             if (isHapticsEnabled) AccessibilityHelper.vibrate(activityContext, VibrationType.SUCCESS)
                             showWelcomeDialog = false
+                        }
+                    )
+                }
+
+                // STORAGE ACCESS PROMPT AFTER WELCOME (CLEAR DATA RECOVERY)
+                if (!showWelcomeDialog && showStorageAccessDialog) {
+                    val isLegacyStorage = storagePermissions.isNotEmpty() &&
+                        !com.example.storage.StorageExportManager.hasStoragePermissions(activityContext)
+                    StorageAccessPromptDialog(
+                        isLegacyStorageApi = isLegacyStorage,
+                        onGrantStorageAccess = {
+                            showStorageAccessDialog = false
+                            if (isLegacyStorage) {
+                                storagePermissionLauncher.launch(storagePermissions.toTypedArray())
+                            } else {
+                                StudioPreferences.setStorageAccessPromptDone(applicationContext, true)
+                                openDocumentTreeLauncher.launch(null)
+                            }
+                        },
+                        onContinueWithoutFolderGrant = {
+                            StudioPreferences.setStorageAccessPromptDone(applicationContext, true)
+                            showStorageAccessDialog = false
                         }
                     )
                 }

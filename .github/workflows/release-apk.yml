@@ -121,7 +121,11 @@ jobs:
               json.dump(payload, f, indent=2)
               f.write("\n")
           with open("RELEASE_NOTES.md", "w") as rf:
-              rf.write(f"## Accessible Studio v{vname}\n\n{notes}\n")
+              rf.write(f"## Accessible Studio v{vname}\n\n{notes}\n\n")
+              rf.write(f"### Downloads & Community\n")
+              rf.write(f"- **Direct APK Download:** https://github.com/{repo}/releases/download/{tag}/{apk_name}\n")
+              rf.write(f"- **All Releases:** https://github.com/{repo}/releases\n")
+              rf.write(f"- **Join Our WhatsApp Group:** https://chat.whatsapp.com/LfeFkHZxHY42oliUY2NRBe?s=cl&p=a&iam=2\n")
           with open(os.environ["GITHUB_ENV"], "a") as env_f:
               env_f.write(f"VERSIONED_APK_NAME={apk_name}\n")
               env_f.write(f"RELEASE_TAG={tag}\n")

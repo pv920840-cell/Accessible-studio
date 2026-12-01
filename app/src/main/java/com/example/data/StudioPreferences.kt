@@ -110,6 +110,7 @@ object StudioPreferences {
     private const val KEY_GITHUB_OWNER = "github_owner"
     private const val KEY_GITHUB_REPO = "github_repo"
     private const val KEY_CACHED_SHARE_ARTICLE = "cached_share_article_template"
+    private const val KEY_STORAGE_ACCESS_PROMPT_DONE = "storage_access_prompt_done"
 
     // Display & Visual Controls Keys
     private const val KEY_VISUAL_MODE_ENABLED = "visual_mode_enabled"
@@ -351,5 +352,17 @@ object StudioPreferences {
     fun getCachedShareArticleTemplate(context: Context): String? {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         return prefs.getString(KEY_CACHED_SHARE_ARTICLE, null)?.trim()?.takeIf { it.isNotEmpty() }
+    }
+
+    fun isStorageAccessPromptDone(context: Context): Boolean {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        return prefs.getBoolean(KEY_STORAGE_ACCESS_PROMPT_DONE, false)
+    }
+
+    fun setStorageAccessPromptDone(context: Context, done: Boolean) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit()
+            .putBoolean(KEY_STORAGE_ACCESS_PROMPT_DONE, done)
+            .apply()
     }
 }

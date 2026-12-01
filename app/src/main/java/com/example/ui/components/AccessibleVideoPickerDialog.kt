@@ -128,10 +128,18 @@ fun AccessibleVideoPickerDialog(
     var discoveredVideos by remember { mutableStateOf(preloadedVideos ?: emptyList()) }
     var isScanning by remember { mutableStateOf(preloadedVideos == null) }
 
+    var treeGrantRevision by remember { mutableStateOf(0) }
+
     val openDocumentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
+            try {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            } catch (_: Throwable) {}
             val resolvedName = resolveDisplayNameFromUri(context, uri) ?: "Selected Video"
             onSelectVideo(uri, resolvedName)
         }
@@ -141,12 +149,29 @@ fun AccessibleVideoPickerDialog(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
+            try {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            } catch (_: Throwable) {}
             val resolvedName = resolveDisplayNameFromUri(context, uri) ?: "Selected Video"
             onSelectVideo(uri, resolvedName)
         }
     }
 
-    LaunchedEffect(preloadedVideos, exportedVideos) {
+    val openTreeLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { treeUri ->
+        if (treeUri != null) {
+            StorageExportManager.persistTreeUriPermission(context, treeUri)
+            com.example.data.StudioPreferences.setStorageAccessPromptDone(context, true)
+            treeGrantRevision++
+            AccessibilityHelper.announceAction(view, "Folder access granted. Refreshing videos.")
+        }
+    }
+
+    LaunchedEffect(preloadedVideos, exportedVideos, treeGrantRevision) {
         if (preloadedVideos != null) {
             discoveredVideos = preloadedVideos
             isScanning = false
@@ -355,7 +380,7 @@ fun AccessibleVideoPickerDialog(
                     }
                 }
 
-                // Device file manager (zero-permission system picker)
+                // Device file manager + Folder access (zero-permission system picker)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -380,7 +405,7 @@ fun AccessibleVideoPickerDialog(
                     ) {
                         Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Browse device files", fontWeight = FontWeight.Bold)
+                        Text("Browse device files", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     OutlinedButton(
                         onClick = {
@@ -396,6 +421,25 @@ fun AccessibleVideoPickerDialog(
                             }
                     ) {
                         Text("Gallery", fontWeight = FontWeight.SemiBold)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            AccessibilityHelper.announceAction(view, "Select a folder to grant video storage access")
+                            try {
+                                openTreeLauncher.launch(null)
+                            } catch (_: Throwable) {}
+                        },
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("btn_video_picker_grant_folder")
+                            .semantics {
+                                role = Role.Button
+                                contentDescription = "Grant folder access so videos in that folder show automatically"
+                            }
+                    ) {
+                        Icon(Icons.Default.Folder, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Folder Access", fontWeight = FontWeight.SemiBold, maxLines = 1)
                     }
                 }
 
@@ -635,6 +679,22 @@ private fun loadAccessibleVideos(
                 }
             }
         } catch (_: Throwable) {}
+    }
+
+    // 2b. Persisted SAF Folders granted by the user
+    StorageExportManager.collectMediaFromPersistedFolders(context, videoExts).forEach { saf ->
+        val key = saf.uri.toString()
+        if (!items.containsKey(key)) {
+            items[key] = AccessibleVideoItem(
+                id = key,
+                title = saf.displayName,
+                uri = saf.uri,
+                folderName = saf.folderName,
+                durationMs = 0L,
+                sizeBytes = saf.sizeBytes,
+                modifiedMs = saf.modifiedMs
+            )
+        }
     }
 
     // 3. Zero-permission MediaStore query (returns app-owned / accessible MediaStore video entries cleanly)

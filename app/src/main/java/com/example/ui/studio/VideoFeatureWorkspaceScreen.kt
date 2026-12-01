@@ -415,7 +415,9 @@ fun VideoFeatureWorkspaceScreen(
                                     videoPlayer.attachSurface(holder)
                                 }
                                 override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {}
-                                override fun surfaceDestroyed(holder: SurfaceHolder) {}
+                                override fun surfaceDestroyed(holder: SurfaceHolder) {
+                                    videoPlayer.detachSurface(holder)
+                                }
                             })
                         }
                     },

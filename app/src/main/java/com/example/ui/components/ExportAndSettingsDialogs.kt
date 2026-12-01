@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -716,6 +717,8 @@ fun AccessibilitySettingsSheet(
     recordingCapabilityProbe: RecordingCapabilityProbe = AndroidRecordingCapabilityProbe,
     onImmediateSettingsUpdate: ((StudioSettingsState) -> Unit)? = null,
     onSaveFullSettings: ((StudioSettingsState) -> Unit)? = null,
+    hasFolderAccess: Boolean = false,
+    onRequestFolderAccess: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val sheetContext = LocalContext.current
@@ -1117,6 +1120,29 @@ fun AccessibilitySettingsSheet(
                         style = MaterialTheme.typography.bodySmall,
                         color = if (draftHighContrast) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    if (onRequestFolderAccess != null) {
+                        OutlinedButton(
+                            onClick = {
+                                AccessibilityHelper.announceAction(view, "Opening storage folder access picker")
+                                onRequestFolderAccess()
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("btn_settings_grant_folder_access")
+                                .semantics {
+                                    role = Role.Button
+                                    stateDescription = if (hasFolderAccess) "Granted" else "Not granted"
+                                    contentDescription = "Manage Folder Storage Access. Status: ${if (hasFolderAccess) "Granted" else "Tap to grant folder access"}"
+                                },
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text(
+                                text = if (hasFolderAccess) "Folder Access Granted (Add Another Folder)" else "Grant Folder Storage Access",
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
                 }
             }
 

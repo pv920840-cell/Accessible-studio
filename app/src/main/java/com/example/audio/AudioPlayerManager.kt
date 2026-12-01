@@ -196,10 +196,11 @@ class AudioPlayerManager(private val context: Context) {
         }
         _scrubDirection.value = direction
         if (!_isPlaying.value) {
+            val dur = _durationMs.value.coerceAtLeast(0L)
             val startPos = if (direction == ScrubDirection.REWIND && _currentPositionMs.value <= 50L) {
-                (_durationMs.value - 500L).coerceAtLeast(0L)
+                if (dur > 600L) (dur - 500L) else (dur / 2L).coerceAtLeast(1L).coerceAtMost(dur)
             } else {
-                _currentPositionMs.value.coerceIn(0L, _durationMs.value.coerceAtLeast(0L))
+                _currentPositionMs.value.coerceIn(0L, dur)
             }
             _currentPositionMs.value = startPos
             play(startFromMs = startPos, endLimitMs = null)
@@ -569,24 +570,9 @@ class AudioPlayerManager(private val context: Context) {
                             if (currentIdx <= 0 && scrubSamplePos <= 0.5) {
                                 scrubSamplePos = 0.0
                                 currentIdx = 0
-                                if (lastEmittedPosMs != 0L) {
-                                    lastEmittedPosMs = 0L
-                                    _currentPositionMs.value = 0L
-                                }
-                                scrubBuf.fill(0)
-                                val written = synchronized(trackLock) {
-                                    if (customAudioTrack === track && playbackGeneration.get() == myGen) {
-                                        try {
-                                            track.write(scrubBuf, 0, scrubChunkSize)
-                                        } catch (_: Throwable) {
-                                            -1
-                                        }
-                                    } else {
-                                        -1
-                                    }
-                                }
-                                if (written <= 0) break
-                                continue
+                                _currentPositionMs.value = 0L
+                                _scrubDirection.value = ScrubDirection.NONE
+                                break
                             }
                             val pitchStep = if (speed < 1.0f) speed else 1.45f
                             val fadeLen = 32
@@ -708,8 +694,16 @@ class AudioPlayerManager(private val context: Context) {
                     val next = (mp.currentPosition + stepMs).coerceAtMost(mp.duration)
                     mp.seekTo(next)
                 } else if (activeScrub == ScrubDirection.REWIND) {
-                    val prev = (mp.currentPosition - stepMs).coerceAtLeast(0)
-                    mp.seekTo(prev)
+                    val prev = mp.currentPosition - stepMs
+                    if (prev <= 0) {
+                        mp.seekTo(0)
+                        _currentPositionMs.value = 0L
+                        _scrubDirection.value = ScrubDirection.NONE
+                        try { mp.pause() } catch (_: Throwable) {}
+                        break
+                    } else {
+                        mp.seekTo(prev)
+                    }
                 }
                 val current = mp.currentPosition.toLong()
                 if (kotlin.math.abs(current - lastEmittedPosMs) >= 120L || activeScrub != ScrubDirection.NONE) {

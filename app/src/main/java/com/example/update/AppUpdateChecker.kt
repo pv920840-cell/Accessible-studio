@@ -974,18 +974,13 @@ object AppUpdateChecker {
     ): String {
         val resolvedUrl = resolveDownloadUrl(apkUrl)
         val releasesPageUrl = buildDownloadPageUrl(resolvedUrl)
+        val whatsappGroupUrl = "https://chat.whatsapp.com/LfeFkHZxHY42oliUY2NRBe?s=cl&p=a&iam=2"
         val cleanVersion = versionName.trim().removePrefix("v").removePrefix("V").ifEmpty { BuildConfig.VERSION_NAME }
-        val topLinksBlock = buildString {
-            appendLine("📥 Download Links (Accessible Studio v$cleanVersion):")
-            appendLine("• Direct Android APK Download: $resolvedUrl")
-            append("• Latest Releases / Download Page: $releasesPageUrl")
-        }
         val bottomLinksBlock = buildString {
-            appendLine("Download Accessible Studio v$cleanVersion (Direct Android APK Link):")
-            appendLine(resolvedUrl)
-            appendLine()
-            appendLine("Download Page / All Releases (v$cleanVersion):")
-            append(releasesPageUrl)
+            appendLine("📥 Download Links & Community (Accessible Studio v$cleanVersion):")
+            appendLine("• Direct Android APK Download: $resolvedUrl")
+            appendLine("• Latest Releases / Download Page: $releasesPageUrl")
+            append("• Join Our WhatsApp Group (Feedback & Support): $whatsappGroupUrl")
         }
         val customTemplate = customArticleTemplate?.trim()?.takeIf { it.isNotEmpty() }
         if (customTemplate != null) {
@@ -998,23 +993,13 @@ object AppUpdateChecker {
                 .replace("{releasesUrl}", releasesPageUrl, ignoreCase = true)
                 .replace("{{DOWNLOAD_PAGE_URL}}", releasesPageUrl, ignoreCase = true)
                 .replace("{downloadPageUrl}", releasesPageUrl, ignoreCase = true)
+                .replace("{{WHATSAPP_URL}}", whatsappGroupUrl, ignoreCase = true)
+                .replace("{whatsappUrl}", whatsappGroupUrl, ignoreCase = true)
             if (rendered.contains(resolvedUrl)) {
                 return rendered
             }
-            val lines = rendered.lines()
             return buildString {
-                if (lines.size >= 2) {
-                    appendLine(lines[0])
-                    appendLine(lines[1])
-                    appendLine()
-                    appendLine(topLinksBlock)
-                    appendLine()
-                    appendLine(lines.drop(2).joinToString("\n").trimStart())
-                } else {
-                    appendLine(topLinksBlock)
-                    appendLine()
-                    appendLine(rendered.trimEnd())
-                }
+                appendLine(rendered.trimEnd())
                 appendLine()
                 append(bottomLinksBlock)
             }
@@ -1022,8 +1007,6 @@ object AppUpdateChecker {
         return buildString {
             appendLine("Bridging the Accessibility Gap in Mobile Media Production: Inside Accessible Studio (v$cleanVersion)")
             appendLine("A completely free, 100% offline audio and video workstation engineered from the ground up for blind, low-vision, and sighted creators alike.")
-            appendLine()
-            appendLine(topLinksBlock)
             appendLine()
             appendLine("For years, mobile content creation has faced a significant barrier: while smartphone cameras and microphones have reached near-professional quality, the software required to edit that media has largely remained inaccessible to blind and low-vision users. Most mainstream editing apps rely heavily on complex visual timelines, tiny touch targets, and unlabeled icons that leave screen-reader users locked out of the creative process—often while bundling intrusive ads, subscription paywalls, and mandatory cloud connections.")
             appendLine("Accessible Studio (v$cleanVersion) changes that paradigm. Built natively for Android, it delivers a comprehensive, studio-grade Audio and Video Workstation designed specifically with TalkBack, low-vision, and tactile navigation at its core, without sacrificing power or speed for sighted touch creators.")
@@ -1036,13 +1019,10 @@ object AppUpdateChecker {
             appendLine()
             appendLine("A Complete Multi-Track Audio Workstation in Your Pocket")
             appendLine("Accessible Studio gives podcasters, musicians, voice-over artists, and sound designers the tools needed to capture, clean, and master audio directly on their device:")
-            appendLine("• Clean Capture & Multi-Tab Workflow: Record crisp, anti-crackle voice tracks and manage multiple open project tabs simultaneously.")
+            appendLine("• Clean Capture & Multi-Tab Workflow: Record crisp, anti-crackle voice tracks with direct Recording Settings and manage multiple open project tabs simultaneously.")
             appendLine("• Precision Editing & Mixing: Perform non-destructive Cut, Copy, Mute, Delete, and Paste operations, blend tracks with the Audio Mixer, and record Voice Overs featuring Auto-Ducking (which automatically lowers background music when you speak).")
             appendLine("• Custom Scrubbing & Playback: Navigate audio effortlessly with customizable Slow and Fast Rewind/Forward speeds ranging from 0.25x to 8.0x.")
-            appendLine("• Dedicated One-Tap Pro Effects & Studio Cleaning: Instead of burying tools in nested menus, Accessible Studio provides individual buttons for:")
-            appendLine("  - Restoration & Dynamics: Studio Adaptive De-Noise, Auto Gain, Dynamics Compressor, and Peak Limiter.")
-            appendLine("  - Tone & Space: 7-Band Graphic EQ, Echo (Delay), and Reverb (Acoustic Space).")
-            appendLine("  - Creative Modulation: Flanger, Chorus, Overdrive & Distortion, and Pitch Shifter & Polarity controls.")
+            appendLine("• 20 Pro Mastering & Vocal DSP Effects + One-Tap Studio Cleaning: Includes Parametric EQ, Multiband EQ, Dynamic EQ, De-Esser, Compressor, Noise Gate, Spectral Noise Reduction, Multiband Compressor, Mastering Limiter, Maximizer, Transient Shaper, Delay, Convolution Reverb, Pitch Correction, Pitch Shifter, Vocal Harmonizer, Vocal Doubler, Stereo Imager, Analog Saturation, and Harmonic Exciter—complete with presets and customizable effect chains.")
             appendLine()
             appendLine("Full-Featured Video Editing Made Accessible")
             appendLine("Beyond audio, version $cleanVersion houses a dedicated Video Studio structured around clear, single-purpose tools rather than cluttered multi-layer canvases:")
@@ -1054,7 +1034,7 @@ object AppUpdateChecker {
             appendLine("Furthermore, the app respects file organization: it preserves original file names and exports directly to clean, predictable local directories (Music/Audio Studio/ for WAV, MP3, FLAC, and M4A files, and Movies/Accessible Studio/ for MP4 videos).")
             appendLine()
             appendLine("खास बात (Hindi Summary)")
-            appendLine("Accessible Studio बिना इंटरनेट 100% ऑफ़लाइन काम करता है और TalkBack व टच दोनों के लिए बना है — इसमें ऑडियो रिकॉर्डिंग, मिक्सिंग, अलग-अलग प्रो इफ़ेक्ट्स (Echo, Reverb, 7-Band EQ, Compressor, De-Noise), स्लो/फ़ास्ट रिवाइंड-फॉरवर्ड और पूरा Video Studio एक ही ऐप में मिलता है।")
+            appendLine("Accessible Studio बिना इंटरनेट 100% ऑफ़लाइन काम करता है और TalkBack व टच दोनों के लिए बना है — इसमें ऑडियो रिकॉर्डिंग, मिक्सिंग, 20 प्रो मास्टरिंग व वोकल DSP इफ़ेक्ट्स (EQ, Compressor, De-Esser, Reverb, Pitch Correction), स्लो/फ़ास्ट रिवाइंड-फॉरवर्ड और पूरा Video Studio एक ही ऐप में मिलता है।")
             appendLine()
             append(bottomLinksBlock)
         }

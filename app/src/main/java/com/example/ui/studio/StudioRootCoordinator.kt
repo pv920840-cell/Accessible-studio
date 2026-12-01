@@ -110,6 +110,7 @@ fun StudioRootCoordinator(
     followCursor: Boolean,
     onToggleHighContrast: () -> Unit,
     onOpenAbout: () -> Unit = {},
+    onOpenRecordingSettings: () -> Unit = {},
     onOpenSettings: () -> Unit,
     onOpenHelp: () -> Unit,
     onOpenWhatsNew: () -> Unit,
@@ -305,7 +306,13 @@ fun StudioRootCoordinator(
             try {
                 audioPlayer.stop()
                 videoMultiMusicPreview.stopAll()
-                val uri = project.sourceUri ?: project.filePath?.let { Uri.fromFile(File(it)) }
+                val localFile = project.filePath
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let(::File)
+                    ?.takeIf { it.exists() && it.length() > 0L }
+                val uri = localFile?.let { Uri.fromFile(it) }
+                    ?: project.sourceUri
+                    ?: project.filePath?.let { Uri.fromFile(File(it)) }
                 val baseName = StudioPreferences.extractBaseFileName(project.title).takeIf { it.isNotBlank() }
                 val meta = if (uri != null) videoToolkit.inspectDetailedMetadata(uri) else com.example.video.VideoMetadataDetails()
                 val resolvedDur = meta.durationMs.takeIf { it > 0L } ?: project.durationMillis
@@ -667,6 +674,7 @@ fun StudioRootCoordinator(
                         },
                         onOpenExports = { destination = StudioRootDestination.EXPORTS },
                         onOpenAbout = onOpenAbout,
+                        onOpenRecordingSettings = onOpenRecordingSettings,
                         onOpenSettings = onOpenSettings,
                         onOpenWhatsNew = onOpenWhatsNew,
                         onOpenHelp = onOpenHelp,
@@ -870,8 +878,20 @@ fun StudioRootCoordinator(
                             positionFlow = videoPlayer.currentPositionMs,
                             isPlaying = videoIsPlaying,
                             hasUnsavedChanges = vSession?.hasUnsavedChanges ?: false,
+                            videoPlayer = videoPlayer,
                             onTogglePreviewPlay = {
-                                if (videoIsPlaying) videoPlayer.pause() else videoPlayer.play()
+                                if (videoIsPlaying) {
+                                    videoPlayer.pause()
+                                } else {
+                                    val resolvedUri = vSession?.sourceUri
+                                        ?: proj.filePath?.takeIf { File(it).exists() }?.let { Uri.fromFile(File(it)) }
+                                        ?: proj.sourceUri
+                                    if (!videoPlayer.hasLoadedSource() && resolvedUri != null) {
+                                        videoPlayer.loadUri(resolvedUri, autoPlay = true)
+                                    } else {
+                                        videoPlayer.play()
+                                    }
+                                }
                             },
                             onOpenAudioTool = {},
                             onOpenVideoTool = { tool ->

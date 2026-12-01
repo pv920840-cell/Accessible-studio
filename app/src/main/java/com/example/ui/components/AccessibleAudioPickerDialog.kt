@@ -127,6 +127,8 @@ fun AccessibleAudioPickerDialog(
     var discoveredAudios by remember { mutableStateOf(preloadedAudios ?: emptyList()) }
     var isScanning by remember { mutableStateOf(preloadedAudios == null) }
 
+    var treeGrantRevision by remember { mutableStateOf(0) }
+
     val openDocumentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -151,7 +153,18 @@ fun AccessibleAudioPickerDialog(
         }
     }
 
-    LaunchedEffect(preloadedAudios, exportedAudios) {
+    val openTreeLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { treeUri ->
+        if (treeUri != null) {
+            StorageExportManager.persistTreeUriPermission(context, treeUri)
+            com.example.data.StudioPreferences.setStorageAccessPromptDone(context, true)
+            treeGrantRevision++
+            AccessibilityHelper.announceAction(view, "Folder access granted. Refreshing audio list.")
+        }
+    }
+
+    LaunchedEffect(preloadedAudios, exportedAudios, treeGrantRevision) {
         if (preloadedAudios != null) {
             discoveredAudios = preloadedAudios
             isScanning = false
@@ -360,7 +373,7 @@ fun AccessibleAudioPickerDialog(
                     }
                 }
 
-                // Open file manager (zero-permission SAF / GetContent system picker)
+                // Open file manager + Grant Folder Access (zero-permission SAF system pickers)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -385,7 +398,26 @@ fun AccessibleAudioPickerDialog(
                     ) {
                         Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Open file manager", fontWeight = FontWeight.Bold)
+                        Text("Open file manager", fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            AccessibilityHelper.announceAction(view, "Select a folder to grant audio storage access")
+                            try {
+                                openTreeLauncher.launch(null)
+                            } catch (_: Throwable) {}
+                        },
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("btn_audio_picker_grant_folder")
+                            .semantics {
+                                role = Role.Button
+                                contentDescription = "Grant folder access so audio files in that folder appear automatically"
+                            }
+                    ) {
+                        Icon(Icons.Default.Folder, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Folder Access", fontWeight = FontWeight.SemiBold, maxLines = 1)
                     }
                 }
 
@@ -627,6 +659,22 @@ private fun loadAccessibleAudios(
                 }
             }
         } catch (_: Throwable) {}
+    }
+
+    // 2b. Persisted SAF Folders granted by the user
+    StorageExportManager.collectMediaFromPersistedFolders(context, audioExts).forEach { saf ->
+        val key = saf.uri.toString()
+        if (!items.containsKey(key)) {
+            items[key] = AccessibleAudioItem(
+                id = key,
+                title = saf.displayName,
+                uri = saf.uri,
+                folderName = saf.folderName,
+                durationMs = 0L,
+                sizeBytes = saf.sizeBytes,
+                modifiedMs = saf.modifiedMs
+            )
+        }
     }
 
     // 3. Zero-permission MediaStore audio query (returns app-owned / accessible MediaStore entries)

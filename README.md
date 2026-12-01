@@ -1,38 +1,40 @@
-# Accessible Studio
+# Accessible Studio (v1.5.4.06)
 
-**Accessible Studio** is a native, offline Android video and audio editor built with **Kotlin** and distributed as an **APK**. It is designed for straightforward project-based editing with a clean workflow and a single final render.
-
----
-
-## Key Features
-
-* **Offline & Native Android App:** Built in Kotlin as a native Android APK with offline on-device processing.
-* **Project-Based Editing:** Work on your audio and video projects and export with a single final render.
-* **Audio & Video Editing:** Edit both audio and video files in one dedicated app.
-* **Predictable Export Paths:** Exports are saved directly to organized folders on your device storage.
+**A completely free, 100% offline Audio and Video Workstation engineered from the ground up for blind, low-vision, and sighted creators.**
 
 ---
 
-## Export Locations
+## Download Latest APK (GitHub Releases)
 
-* **Audio Exports:** `Internal Storage/Music/Accessible Studio`
-* **Video Exports:** `Internal Storage/Movies/Accessible Video Studio`
-
----
-
-## Installation
-
-1. Go to the **Releases** section of this repository and download the latest **Accessible Studio** `.apk` file (for example, `v1.5.4.0` or the latest release).
-2. Open the downloaded `.apk` file on your Android device.
-3. If prompted, allow installation from unknown sources / your browser or file manager for this app.
-4. Complete the installation and open **Accessible Studio**.
+- **Latest Release Direct Page:** [Download Accessible Studio v1.5.4.06 APK](https://github.com/pv920840-cell/Accessible-studio/releases/latest)
+- **All Releases & Changelogs:** [View All GitHub Releases](https://github.com/pv920840-cell/Accessible-studio/releases)
 
 ---
 
-## Links & Community
+## Community & Feedback
 
-* **Latest Releases (APK):** `[Add GitHub Releases Link]`
-* **Website:** `[Add GitHub Pages / Website Link]`
-* **Community & Feedback:** `[Add Community Group Link]`
+Have feedback, feature requests, or bug reports? Join our official community directly:
 
-Feedback, bug reports, and feature suggestions are always welcome.
+- **WhatsApp Community Group:** [Join Our WhatsApp Group](https://chat.whatsapp.com/LfeFkHZxHY42oliUY2NRBe?s=cl&p=a&iam=2)
+
+---
+
+## Key Capabilities
+
+### Accessibility First (TalkBack & Low Vision)
+- Descriptive screen-reader announcements, `stateDescription`, and `48dp+` touch targets on every control, slider, and workflow action.
+- High-Contrast pure black OLED + neon visual mode paired with tactile haptic feedback.
+- Direct **Recording Settings** and **About** buttons right on the Home screen in v1.5.4.06.
+
+### Pro Mastering & Vocal DSP Rack (20 Built-In Offline Processors)
+- **EQ & Filters:** Parametric Studio EQ, Multiband Graphic EQ, Dynamic Adaptive EQ, Professional De-Esser.
+- **Dynamics:** Peak/RMS Compressor, Precision Noise Gate, Multiband Compressor, Peak Mastering Limiter, Loudness Mastering Maximizer, Transient Shaper.
+- **Space & Restoration:** Adaptive Spectral Noise Reduction, Algorithmic Acoustic Delay, Acoustic Convolution Reverb.
+- **Pitch & Vocal Harmony:** Pitch & Scale Correction, Formant-Preserving Pitch Shifter, Multi-Voice Vocal Harmonizer, Stereo Vocal Doubler.
+- **Color & Stereo:** Stereo Mid-Side Imager, Analog & Tape Saturation, Harmonic Sparkle Exciter.
+- **Workflow Power:** Curated Mastering Presets, customizable Effect Chains, live audition preview, WAV support, and full Undo/Redo history.
+
+### Full-Featured Video & Audio Studio
+- Clean voice capture with anti-crackle buffering, auto-ducking narration mixer, and customizable `0.25x–8.0x` rewind/forward scrubbing.
+- 31 accessible Video Studio tools: Trimmer, Cutter, Merger, Filters & VFX, Speed, Aspect Ratio, Audio Layering, Captions, and Single-File MP4/MKV Export.
+- **100% Offline, Ad-Free, and Tracker-Free:** Original filenames preserved (`Music/Audio Studio/` and `Movies/Accessible Studio/`), with privacy-safe Android folder & file picker access.

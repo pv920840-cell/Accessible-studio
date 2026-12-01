@@ -120,22 +120,22 @@ object StudioUserGuideContent {
             "• Settings में अपना Export Format (WAV, MP3, FLAC, M4A) सेव करें और Settings -> About में पूरी User Guide व What's New देखें।"
 
     const val WHATS_NEW_ENGLISH =
-        "What's New in Version 1.5.4.05 — Share APK Download Links Fix, Settings High Contrast Switch & Audio Editor Suite:\n\n" +
-            "1. Share APK Download Links, Settings High Contrast & Sync:\n" +
-            "• Added both Direct Android APK and Latest Releases download links right at the top and bottom of the Share APK article so links are always visible in WhatsApp and Android Share previews, moved High Contrast On/Off into Settings, and kept Voice Recorder Stop/Save and WhatsApp Group feedback links.\n\n" +
-            "2. Full Audio Editor & Non-Effect Tools (Outside Trim):\n" +
-            "• Includes Multi Trim, Delete Part / Multi Delete, Splitter, Auto Splitter, Join / Merge Audio, Silence Trimmer / Strip Silence, Format Converter (WAV, MP3, FLAC, AAC, OPUS, M4A), Play/Preview, and Batch Processing.\n\n" +
-            "3. Accessibility, Flexible Apply & Single Export:\n" +
-            "• Direct feature entry, single-feature Apply or multi-step Queue Edit + Apply to All Edits, Presets menus across every effect, Zoom In/Out TalkBack announcements, and clean Save Project & Final Export."
+        "What's New in Version 1.5.4.06 — Share Article Order, 20 Pro Mastering DSP Tools & Home Quick Access:\n\n" +
+            "1. Share APK Article Ordering & Community Links:\n" +
+            "• Sharing the APK now presents the complete Accessible Studio article first, with Direct APK, Releases, and WhatsApp Group links cleanly at the end.\n\n" +
+            "2. 20 Pro Mastering & Vocal DSP Effects:\n" +
+            "• Added Parametric EQ, Multiband EQ, Dynamic EQ, De-Esser, Compressor, Noise Gate, Spectral Noise Reduction, Multiband Compressor, Limiter, Maximizer, Transient Shaper, Delay, Convolution Reverb, Pitch Correction, Pitch Shifter, Harmonizer, Doubler, Stereo Imager, Saturation, and Exciter with presets and effect chains inside the Audio Editor alongside Batch Processing.\n\n" +
+            "3. Bug Fixes & Home Shortcuts:\n" +
+            "• Added direct Recording Settings & About buttons on Home, fixed saved video playback from Existing Projects, fixed Rewind/Forward scrub stop at 0:00, and added Clear Data folder/storage prompt."
 
     const val WHATS_NEW_HINDI =
-        "Version 1.5.4.05 में नया क्या है — Share APK डाउनलोड लिंक्स फिक्स, Settings High Contrast स्विच और Audio Editor सूट:\n\n" +
-            "1. Share APK आर्टिकल डाउनलोड लिंक्स और Settings स्विच:\n" +
-            "• Share APK आर्टिकल में सबसे ऊपर और नीचे दोनों जगह Direct APK डाउनलोड लिंक व Latest Releases लिंक जोड़े गए हैं ताकि WhatsApp और शेयर प्रीव्यू में लिंक तुरंत दिखें, तथा Settings में High Contrast On/Off स्विच, Voice Recorder Stop/Save व WhatsApp फीडबैक बटन शामिल हैं।\n\n" +
-            "2. संपूर्ण Audio Editor और नॉन-इफ़ेक्ट टूल्स (Trim के बाहर):\n" +
-            "• Multi Trim, Delete Part / Multi Delete, Splitter, Auto Splitter, Join / Merge Audio, Silence Trimmer / Strip Silence, Format Converter, Play/Preview और Batch Processing सहित।\n\n" +
-            "3. Accessibility, Apply वर्कफ़्लो और सिंगल Export:\n" +
-            "• सीधा टूल एक्सेस, सिंगल Apply या Queue Edit + Apply to All Edits, हर इफ़ेक्ट में Presets, Zoom In/Out एनाउंसमेंट और साफ Save Project व Final Export।"
+        "Version 1.5.4.06 में नया क्या है — शेयर आर्टिकल ऑर्डर, 20 प्रो DSP टूल्स और होम शॉर्टकट:\n\n" +
+            "1. Share APK आर्टिकल में लिंक्स सबसे अंत में:\n" +
+            "• अब Share APK दबाने पर पहले पूरा Accessible Studio आर्टिकल दिखेगा और सबसे आखिर में Direct APK, Releases व WhatsApp ग्रुप लिंक आएंगे।\n\n" +
+            "2. 20 प्रो मास्टरिंग और वोकल DSP इफ़ेक्ट्स:\n" +
+            "• Parametric EQ, Compressor, De-Esser, Noise Gate, Spectral NR, Convolution Reverb, Pitch Correction, Harmonizer, Doubler, Stereo Imager और Saturation प्रीसेट्स व इफ़ेक्ट चेन के साथ जोड़े गए हैं।\n\n" +
+            "3. बग फिक्स और होम बटन:\n" +
+            "• होम स्क्रीन पर Recording Settings व About बटन जोड़े गए, Saved Video प्रोजेक्ट प्लेबैक, 0:00 पर Rewind बग और Clear Data स्टोरेज प्रॉम्प्ट फिक्स किए गए।"
 }
 
 @Composable

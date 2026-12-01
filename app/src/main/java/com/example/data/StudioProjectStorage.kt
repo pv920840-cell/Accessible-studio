@@ -46,20 +46,23 @@ object StudioProjectStorage {
                 }
                 val filePath = obj.optString("filePath", "").trim().takeIf { it.isNotEmpty() }
                 val sourceUriStr = obj.optString("sourceUri", "").trim().takeIf { it.isNotEmpty() }
-                val parsedUri = sourceUriStr?.let {
-                    try {
-                        Uri.parse(it)
-                    } catch (_: Throwable) {
-                        null
+                val existingLocalFile = filePath?.let { File(it) }?.takeIf { it.exists() && it.length() > 0L }
+                val parsedUri = existingLocalFile?.let { Uri.fromFile(it) }
+                    ?: sourceUriStr?.let {
+                        try {
+                            Uri.parse(it)
+                        } catch (_: Throwable) {
+                            null
+                        }
                     }
-                } ?: filePath?.let { Uri.fromFile(File(it)) }
+                    ?: filePath?.let { Uri.fromFile(File(it)) }
                 list.add(
                     StudioProjectSummary(
                         id = id,
                         title = title,
                         mediaType = mediaType,
                         sourceUri = parsedUri,
-                        filePath = filePath,
+                        filePath = existingLocalFile?.absolutePath ?: filePath,
                         durationMillis = obj.optLong("durationMillis", 0L).coerceAtLeast(0L),
                         fileSizeBytes = obj.optLong("fileSizeBytes", 0L).coerceAtLeast(0L),
                         lastModifiedMillis = obj.optLong("lastModifiedMillis", System.currentTimeMillis()),
@@ -117,10 +120,82 @@ object StudioProjectStorage {
         sourceUri: Uri?,
         durationMs: Long
     ): StudioProjectSummary = synchronized(lock) {
+        val dir = getProjectsDir(context)
+        val safeId = project.id.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "video_project" }
+        val candidateUri = sourceUri ?: project.sourceUri
+
+        var resolvedFilePath = project.filePath?.takeIf { File(it).exists() && File(it).length() > 0L }
+        var resolvedUri = resolvedFilePath?.let { Uri.fromFile(File(it)) } ?: candidateUri
+        var resolvedSizeBytes = resolvedFilePath?.let { File(it).length() } ?: project.fileSizeBytes
+
+        val existingInternal = resolvedFilePath?.let { File(it) }
+        val needsLocalCopy = existingInternal == null || !existingInternal.absolutePath.startsWith(dir.absolutePath)
+
+        if (needsLocalCopy) {
+            val mimeType = candidateUri?.let {
+                try { context.contentResolver.getType(it) } catch (_: Throwable) { null }
+            }.orEmpty()
+            val ext = when {
+                mimeType.contains("webm", ignoreCase = true) -> "webm"
+                mimeType.contains("matroska", ignoreCase = true) -> "mkv"
+                mimeType.contains("quicktime", ignoreCase = true) -> "mov"
+                candidateUri?.toString()?.lowercase()?.endsWith(".mkv") == true -> "mkv"
+                candidateUri?.toString()?.lowercase()?.endsWith(".webm") == true -> "webm"
+                else -> "mp4"
+            }
+            val internalVideo = File(dir, "$safeId.$ext")
+            var copied = false
+
+            val existingPathFile = project.filePath?.let { File(it) }?.takeIf { it.exists() && it.length() > 0L }
+            if (existingPathFile != null) {
+                try {
+                    existingPathFile.inputStream().use { input ->
+                        internalVideo.outputStream().use { output -> input.copyTo(output) }
+                    }
+                    copied = internalVideo.exists() && internalVideo.length() > 0L
+                } catch (_: Throwable) {
+                    copied = false
+                }
+            }
+
+            if (!copied && candidateUri != null) {
+                try {
+                    if (candidateUri.scheme == "file" && !candidateUri.path.isNullOrBlank()) {
+                        val srcFile = File(candidateUri.path!!)
+                        if (srcFile.exists() && srcFile.length() > 0L) {
+                            srcFile.inputStream().use { input ->
+                                internalVideo.outputStream().use { output -> input.copyTo(output) }
+                            }
+                            copied = internalVideo.exists() && internalVideo.length() > 0L
+                        }
+                    } else {
+                        context.contentResolver.openInputStream(candidateUri)?.use { input ->
+                            internalVideo.outputStream().use { output -> input.copyTo(output) }
+                        }
+                        copied = internalVideo.exists() && internalVideo.length() > 0L
+                    }
+                } catch (_: Throwable) {
+                    copied = false
+                }
+            }
+
+            if (copied) {
+                resolvedFilePath = internalVideo.absolutePath
+                resolvedUri = Uri.fromFile(internalVideo)
+                resolvedSizeBytes = internalVideo.length()
+            } else {
+                try {
+                    if (internalVideo.exists() && internalVideo.length() == 0L) internalVideo.delete()
+                } catch (_: Throwable) {}
+            }
+        }
+
         val saved = project.copy(
             mediaType = ProjectMediaType.VIDEO,
-            sourceUri = sourceUri ?: project.sourceUri,
+            sourceUri = resolvedUri,
+            filePath = resolvedFilePath,
             durationMillis = durationMs.takeIf { it > 0L } ?: project.durationMillis,
+            fileSizeBytes = resolvedSizeBytes,
             lastModifiedMillis = System.currentTimeMillis(),
             statusBadge = "Saved"
         )

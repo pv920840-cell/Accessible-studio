@@ -3,11 +3,13 @@ package com.example.storage
 import android.Manifest
 import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import androidx.core.content.ContextCompat
 import java.io.File
@@ -15,6 +17,14 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.OutputStream
+
+data class PersistedSafMediaItem(
+    val uri: Uri,
+    val displayName: String,
+    val folderName: String,
+    val sizeBytes: Long,
+    val modifiedMs: Long
+)
 
 /**
  * Storage and MediaStore manager adhering strictly to modern Android Scoped Storage guidelines.
@@ -53,6 +63,93 @@ object StorageExportManager {
         return permissions.all { perm ->
             ContextCompat.checkSelfPermission(context, perm) == PackageManager.PERMISSION_GRANTED
         }
+    }
+
+    /**
+     * Returns true if at least one persisted SAF folder grant is active.
+     */
+    fun hasPersistedFolderAccess(context: Context): Boolean {
+        return try {
+            context.contentResolver.persistedUriPermissions.any { it.isReadPermission }
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    /**
+     * Takes persistable read/write permission for a user-selected SAF folder tree.
+     */
+    fun persistTreeUriPermission(context: Context, treeUri: Uri): Boolean {
+        return try {
+            val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            context.contentResolver.takePersistableUriPermission(treeUri, flags)
+            true
+        } catch (_: Throwable) {
+            try {
+                context.contentResolver.takePersistableUriPermission(treeUri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                true
+            } catch (_: Throwable) {
+                false
+            }
+        }
+    }
+
+    /**
+     * Queries persisted SAF document tree folders for matching media file extensions (zero Play-policy risk).
+     */
+    fun collectMediaFromPersistedFolders(
+        context: Context,
+        extensions: Set<String>
+    ): List<PersistedSafMediaItem> {
+        val results = mutableListOf<PersistedSafMediaItem>()
+        val persisted = try {
+            context.contentResolver.persistedUriPermissions.filter { it.isReadPermission }
+        } catch (_: Throwable) {
+            emptyList()
+        }
+        val projection = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE,
+            DocumentsContract.Document.COLUMN_SIZE,
+            DocumentsContract.Document.COLUMN_LAST_MODIFIED
+        )
+        for (perm in persisted) {
+            val treeUri = perm.uri
+            try {
+                val rootDocId = DocumentsContract.getTreeDocumentId(treeUri)
+                val folderName = rootDocId.substringAfterLast(':').substringAfterLast('/').ifBlank { "Granted Folder" }
+                val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, rootDocId)
+                context.contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
+                    val idIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                    val nameIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                    val mimeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+                    val sizeIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
+                    val modIdx = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_LAST_MODIFIED)
+                    while (cursor.moveToNext()) {
+                        val docId = if (idIdx >= 0) cursor.getString(idIdx) ?: continue else continue
+                        val name = if (nameIdx >= 0) cursor.getString(nameIdx) ?: continue else continue
+                        val mime = if (mimeIdx >= 0) cursor.getString(mimeIdx).orEmpty() else ""
+                        if (mime == DocumentsContract.Document.MIME_TYPE_DIR) continue
+                        val ext = name.substringAfterLast('.', "").lowercase()
+                        if (ext !in extensions) continue
+                        val docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+                        val size = if (sizeIdx >= 0) cursor.getLong(sizeIdx).coerceAtLeast(0L) else 0L
+                        val mod = if (modIdx >= 0) cursor.getLong(modIdx).coerceAtLeast(0L) else 0L
+                        results.add(
+                            PersistedSafMediaItem(
+                                uri = docUri,
+                                displayName = name,
+                                folderName = folderName,
+                                sizeBytes = size,
+                                modifiedMs = mod
+                            )
+                        )
+                    }
+                }
+            } catch (_: Throwable) {}
+        }
+        return results
     }
 
     private fun resolveWritableDirectory(candidates: List<File?>): File {

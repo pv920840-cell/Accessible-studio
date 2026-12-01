@@ -151,9 +151,12 @@ class PlaybackLagAndScrubSpeedTest {
     }
 
     @Test
-    fun audioFeatureWorkspace_scrubSpeedChips_updatePlayerAndPersistPreference() {
+    fun audioFeatureWorkspace_appliesScrubAndPlaybackSpeedFromSettings_andKeepsLoopSelectionOutside() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        StudioPreferences.saveAudioScrubSpeed(context, 3.5f)
+        StudioPreferences.saveSettings(
+            context,
+            StudioSettingsState(audioScrubSpeed = 0.5f, audioPlaybackRate = 1.5f)
+        )
         val player = AudioPlayerManager(context)
         val recorder = AudioRecorderManager(context)
         val processor = WavAudioProcessor(context)
@@ -168,6 +171,7 @@ class PlaybackLagAndScrubSpeedTest {
             trimStartMs = 0L,
             trimEndMs = 1000L
         )
+        val settingsState = mutableStateOf(StudioPreferences.loadSettings(context))
 
         try {
             composeRule.setContent {
@@ -191,24 +195,37 @@ class PlaybackLagAndScrubSpeedTest {
                         onOpenBatchProcessing = {},
                         onSaveAndReturn = {},
                         onCancelBack = {},
-                        recordingSettings = StudioPreferences.loadSettings(context)
+                        recordingSettings = settingsState.value
                     )
                 }
             }
-
-            composeRule.onNodeWithTag("btn_workspace_rewind_scrub").performScrollTo().assertIsDisplayed()
-            composeRule.onNodeWithTag("btn_workspace_forward_scrub").performScrollTo().assertIsDisplayed()
-            composeRule.onNodeWithTag("chip_workspace_scrub_speed_0.5x").performScrollTo().performClick()
             composeRule.waitForIdle()
 
-            assertEquals(0.5f, player.scrubSpeedMultiplier, 0.01f)
-            assertEquals(0.5f, StudioPreferences.loadSettings(context).audioScrubSpeed, 0.01f)
+            // Play Selection, Loop Selection, Start, and End stay outside on the workspace screen
+            composeRule.onNodeWithTag("btn_workspace_rewind_scrub").performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithTag("btn_workspace_forward_scrub").performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithTag("btn_workspace_play_selection").performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithTag("btn_workspace_loop_selection").performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithTag("btn_workspace_jump_start").performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithTag("btn_workspace_jump_end").performScrollTo().assertIsDisplayed()
 
-            composeRule.onNodeWithTag("chip_workspace_scrub_speed_5.0x").performScrollTo().performClick()
+            // Inline speed controls are moved to Settings
+            composeRule.onNodeWithTag("btn_workspace_toggle_speed_deck").assertDoesNotExist()
+            composeRule.onNodeWithTag("card_workspace_scrub_controls").assertDoesNotExist()
+
+            assertEquals(0.5f, player.scrubSpeedMultiplier, 0.01f)
+            assertEquals(1.5f, player.playbackRate.value, 0.01f)
+
+            composeRule.runOnUiThread {
+                settingsState.value = settingsState.value.copy(
+                    audioScrubSpeed = 5.0f,
+                    audioPlaybackRate = 0.75f
+                )
+            }
             composeRule.waitForIdle()
 
             assertEquals(5.0f, player.scrubSpeedMultiplier, 0.01f)
-            assertEquals(5.0f, StudioPreferences.loadSettings(context).audioScrubSpeed, 0.01f)
+            assertEquals(0.75f, player.playbackRate.value, 0.01f)
         } finally {
             player.release()
         }

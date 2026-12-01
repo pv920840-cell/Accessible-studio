@@ -973,33 +973,70 @@ object AppUpdateChecker {
         customArticleTemplate: String? = null
     ): String {
         val resolvedUrl = resolveDownloadUrl(apkUrl)
-        val releasesPageUrl = buildDownloadPageUrl(resolvedUrl)
         val whatsappGroupUrl = "https://chat.whatsapp.com/LfeFkHZxHY42oliUY2NRBe?s=cl&p=a&iam=2"
         val cleanVersion = versionName.trim().removePrefix("v").removePrefix("V").ifEmpty { BuildConfig.VERSION_NAME }
+        val whatsNewBlock = buildString {
+            appendLine("What's New in Accessible Studio (v$cleanVersion) / नया क्या है:")
+            appendLine("• Speed Controls in Settings & Clean Editor Screen: Added dedicated Change Rewind/Forward Speed and Change Playback Speed (Playback Rate) buttons directly inside Settings while keeping Play Selection, Loop Selection, Start, and End right on the editor screen.")
+            appendLine("• 20 Pro Mastering & Vocal DSP Effect Buttons: Individual buttons for Parametric EQ, 8-Band Mastering EQ, Dynamic EQ, De-Esser, Dynamics Compressor, Noise Gate, Spectral Noise Reduction, Multiband Compressor, Brickwall Limiter, Maximizer, Transient Shaper, Multi-Tap Delay, Convolution Reverb, Pitch Correction, Formant Pitch Shifter, Vocal Harmonizer, Vocal Doubler, Stereo Imager, Analog & Tape Saturation, and Harmonic Exciter—complete with Presets and customizable Effect Chains.")
+            append("• Settings Shortcuts & Share APK: Direct Recording Settings and About buttons inside Settings, saved video project playback fix, Clear Data storage prompt, and Share APK with What's New plus Direct APK Download & WhatsApp links at the end.")
+        }
         val bottomLinksBlock = buildString {
-            appendLine("📥 Download Links & Community (Accessible Studio v$cleanVersion):")
+            appendLine("📥 Download & Community Links (Accessible Studio v$cleanVersion):")
             appendLine("• Direct Android APK Download: $resolvedUrl")
-            appendLine("• Latest Releases / Download Page: $releasesPageUrl")
             append("• Join Our WhatsApp Group (Feedback & Support): $whatsappGroupUrl")
         }
         val customTemplate = customArticleTemplate?.trim()?.takeIf { it.isNotEmpty() }
         if (customTemplate != null) {
-            val rendered = customTemplate
+            val sanitizedLines = customTemplate
+                .lineSequence()
+                .filterNot { line ->
+                    line.contains("{{RELEASES_URL}}", ignoreCase = true) ||
+                        line.contains("{releasesUrl}", ignoreCase = true) ||
+                        line.contains("{{DOWNLOAD_PAGE_URL}}", ignoreCase = true) ||
+                        line.contains("{downloadPageUrl}", ignoreCase = true) ||
+                        line.contains("releases/latest", ignoreCase = true) ||
+                        line.contains("Latest Releases / Download Page", ignoreCase = true) ||
+                        line.contains("README", ignoreCase = true)
+                }
+                .joinToString("\n")
+            val rendered = sanitizedLines
                 .replace("{{VERSION}}", cleanVersion, ignoreCase = true)
                 .replace("{version}", cleanVersion, ignoreCase = true)
                 .replace("{{APK_URL}}", resolvedUrl, ignoreCase = true)
                 .replace("{apkUrl}", resolvedUrl, ignoreCase = true)
-                .replace("{{RELEASES_URL}}", releasesPageUrl, ignoreCase = true)
-                .replace("{releasesUrl}", releasesPageUrl, ignoreCase = true)
-                .replace("{{DOWNLOAD_PAGE_URL}}", releasesPageUrl, ignoreCase = true)
-                .replace("{downloadPageUrl}", releasesPageUrl, ignoreCase = true)
                 .replace("{{WHATSAPP_URL}}", whatsappGroupUrl, ignoreCase = true)
                 .replace("{whatsappUrl}", whatsappGroupUrl, ignoreCase = true)
+                .trimEnd()
+            val hasWhatsNew = rendered.contains("What's New", ignoreCase = true) || rendered.contains("नया क्या है")
             if (rendered.contains(resolvedUrl)) {
-                return rendered
+                return if (hasWhatsNew) {
+                    rendered
+                } else {
+                    val linksMarkerIdx = rendered.indexOf("📥")
+                    if (linksMarkerIdx > 0) {
+                        buildString {
+                            appendLine(rendered.substring(0, linksMarkerIdx).trimEnd())
+                            appendLine()
+                            appendLine(whatsNewBlock)
+                            appendLine()
+                            append(rendered.substring(linksMarkerIdx).trimStart())
+                        }
+                    } else {
+                        buildString {
+                            appendLine(rendered)
+                            appendLine()
+                            append(whatsNewBlock)
+                        }
+                    }
+                }
             }
             return buildString {
-                appendLine(rendered.trimEnd())
+                appendLine(rendered)
+                if (!hasWhatsNew) {
+                    appendLine()
+                    appendLine(whatsNewBlock)
+                }
                 appendLine()
                 append(bottomLinksBlock)
             }
@@ -1022,7 +1059,7 @@ object AppUpdateChecker {
             appendLine("• Clean Capture & Multi-Tab Workflow: Record crisp, anti-crackle voice tracks with direct Recording Settings and manage multiple open project tabs simultaneously.")
             appendLine("• Precision Editing & Mixing: Perform non-destructive Cut, Copy, Mute, Delete, and Paste operations, blend tracks with the Audio Mixer, and record Voice Overs featuring Auto-Ducking (which automatically lowers background music when you speak).")
             appendLine("• Custom Scrubbing & Playback: Navigate audio effortlessly with customizable Slow and Fast Rewind/Forward speeds ranging from 0.25x to 8.0x.")
-            appendLine("• 20 Pro Mastering & Vocal DSP Effects + One-Tap Studio Cleaning: Includes Parametric EQ, Multiband EQ, Dynamic EQ, De-Esser, Compressor, Noise Gate, Spectral Noise Reduction, Multiband Compressor, Mastering Limiter, Maximizer, Transient Shaper, Delay, Convolution Reverb, Pitch Correction, Pitch Shifter, Vocal Harmonizer, Vocal Doubler, Stereo Imager, Analog Saturation, and Harmonic Exciter—complete with presets and customizable effect chains.")
+            appendLine("• 20 Pro Mastering & Vocal DSP Effects + One-Tap Studio Cleaning: Individual buttons for Parametric EQ, Multiband EQ, Dynamic EQ, De-Esser, Compressor, Noise Gate, Spectral Noise Reduction, Multiband Compressor, Mastering Limiter, Maximizer, Transient Shaper, Delay, Convolution Reverb, Pitch Correction, Pitch Shifter, Vocal Harmonizer, Vocal Doubler, Stereo Imager, Analog Saturation, and Harmonic Exciter—complete with presets and customizable effect chains.")
             appendLine()
             appendLine("Full-Featured Video Editing Made Accessible")
             appendLine("Beyond audio, version $cleanVersion houses a dedicated Video Studio structured around clear, single-purpose tools rather than cluttered multi-layer canvases:")
@@ -1035,6 +1072,8 @@ object AppUpdateChecker {
             appendLine()
             appendLine("खास बात (Hindi Summary)")
             appendLine("Accessible Studio बिना इंटरनेट 100% ऑफ़लाइन काम करता है और TalkBack व टच दोनों के लिए बना है — इसमें ऑडियो रिकॉर्डिंग, मिक्सिंग, 20 प्रो मास्टरिंग व वोकल DSP इफ़ेक्ट्स (EQ, Compressor, De-Esser, Reverb, Pitch Correction), स्लो/फ़ास्ट रिवाइंड-फॉरवर्ड और पूरा Video Studio एक ही ऐप में मिलता है।")
+            appendLine()
+            appendLine(whatsNewBlock)
             appendLine()
             append(bottomLinksBlock)
         }

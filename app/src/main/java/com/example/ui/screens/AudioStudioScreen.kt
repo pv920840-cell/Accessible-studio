@@ -257,6 +257,11 @@ fun AudioStudioScreen(
     LaunchedEffect(scrubSpeed) {
         playerManager.setScrubSpeed(scrubSpeed)
     }
+    LaunchedEffect(recordingSettings?.audioPlaybackRate) {
+        val targetRate = recordingSettings?.audioPlaybackRate
+            ?: StudioPreferences.loadSettings(context).audioPlaybackRate
+        playerManager.setPlaybackRate(targetRate)
+    }
     val savedExports by mediaRepository.exportedFiles.collectAsState()
 
     // View State

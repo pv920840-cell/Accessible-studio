@@ -278,50 +278,27 @@ fun StudioHomeScreen(
             }
 
             item(key = "home_secondary_nav") {
-                // Secondary Navigation Rows: Exports | Settings and Recording Settings | About
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        HomeSecondaryNavButton(
-                            label = "Exports",
-                            icon = Icons.Default.FolderOpen,
-                            tag = "btn_home_exports",
-                            isHighContrast = isHighContrast,
-                            onClick = onOpenExports,
-                            modifier = Modifier.weight(1f)
-                        )
-                        HomeSecondaryNavButton(
-                            label = "Settings",
-                            icon = Icons.Default.Settings,
-                            tag = "btn_home_settings",
-                            isHighContrast = isHighContrast,
-                            onClick = onOpenSettings,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        HomeSecondaryNavButton(
-                            label = "Recording Settings",
-                            icon = Icons.Default.Mic,
-                            tag = "btn_home_recording_settings",
-                            isHighContrast = isHighContrast,
-                            onClick = onOpenRecordingSettings,
-                            modifier = Modifier.weight(1f)
-                        )
-                        HomeSecondaryNavButton(
-                            label = "About",
-                            icon = Icons.Default.Info,
-                            tag = "btn_home_about",
-                            isHighContrast = isHighContrast,
-                            onClick = onOpenAbout,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
+                // Secondary Navigation Row: Exports | Settings
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    HomeSecondaryNavButton(
+                        label = "Exports",
+                        icon = Icons.Default.FolderOpen,
+                        tag = "btn_home_exports",
+                        isHighContrast = isHighContrast,
+                        onClick = onOpenExports,
+                        modifier = Modifier.weight(1f)
+                    )
+                    HomeSecondaryNavButton(
+                        label = "Settings",
+                        icon = Icons.Default.Settings,
+                        tag = "btn_home_settings",
+                        isHighContrast = isHighContrast,
+                        onClick = onOpenSettings,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
 

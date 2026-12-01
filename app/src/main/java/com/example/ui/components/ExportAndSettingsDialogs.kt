@@ -24,11 +24,15 @@ import androidx.compose.material.icons.automirrored.filled.Help
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.NewReleases
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material.icons.filled.Visibility
@@ -719,6 +723,8 @@ fun AccessibilitySettingsSheet(
     onSaveFullSettings: ((StudioSettingsState) -> Unit)? = null,
     hasFolderAccess: Boolean = false,
     onRequestFolderAccess: (() -> Unit)? = null,
+    onOpenRecordingSettings: (() -> Unit)? = null,
+    onOpenAbout: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val sheetContext = LocalContext.current
@@ -751,6 +757,8 @@ fun AccessibilitySettingsSheet(
     var draftGithubOwner by remember(githubOwner) { mutableStateOf(githubOwner) }
     var draftGithubRepo by remember(githubRepo) { mutableStateOf(githubRepo) }
     var draftStudioSettings by remember(initialState) { mutableStateOf(initialState) }
+    var showScrubSpeedDialog by remember { mutableStateOf(false) }
+    var showPlaybackSpeedDialog by remember { mutableStateOf(false) }
 
     fun currentMergedSettings(): StudioSettingsState {
         return draftStudioSettings.copy(
@@ -814,6 +822,132 @@ fun AccessibilitySettingsSheet(
                         }
                 ) {
                     Icon(Icons.Default.Close, contentDescription = null)
+                }
+            }
+
+            // Direct Quick Buttons inside Settings: Recording Settings | About
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        AccessibilityHelper.announceAction(view, "Opening Recording Settings")
+                        onOpenRecordingSettings?.invoke()
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("btn_settings_recording_settings")
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            contentDescription = "Recording Settings. Configure microphone source, sample rate, noise suppression, and audio buffer settings."
+                        },
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(
+                        if (draftHighContrast) 2.dp else 1.dp,
+                        if (draftHighContrast) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outline
+                    )
+                ) {
+                    Icon(Icons.Default.Mic, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Recording Settings", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                }
+                OutlinedButton(
+                    onClick = {
+                        AccessibilityHelper.announceAction(view, "Opening About Accessible Studio")
+                        onOpenAbout?.invoke()
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("btn_settings_about")
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            contentDescription = "About Accessible Studio. View app info, updates, WhatsApp community, User Guide, and What's New."
+                        },
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(
+                        if (draftHighContrast) 2.dp else 1.dp,
+                        if (draftHighContrast) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outline
+                    )
+                ) {
+                    Icon(Icons.Default.Info, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("About", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                }
+            }
+
+            // Direct Speed Buttons inside Settings: Change Rewind/Forward Speed | Change Playback Speed
+            val activeScrubLabel = StudioPreferences.formatScrubSpeedLabel(draftStudioSettings.audioScrubSpeed)
+            val activePlaybackRateLabel = StudioPreferences.formatPlaybackRateLabel(draftStudioSettings.audioPlaybackRate)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        AccessibilityHelper.announceAction(view, "Opening Rewind and Forward Speed options")
+                        showScrubSpeedDialog = true
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 56.dp)
+                        .testTag("btn_settings_change_scrub_speed")
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            stateDescription = activeScrubLabel
+                            contentDescription = "Change Rewind and Forward Speed. Current speed is $activeScrubLabel. Double tap to change."
+                        },
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(
+                        if (draftHighContrast) 2.dp else 1.dp,
+                        if (draftHighContrast) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outline
+                    )
+                ) {
+                    Icon(Icons.Default.FastForward, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Column {
+                        Text("Change Rewind/Forward Speed", fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 2)
+                        Text(
+                            text = "Speed: $activeScrubLabel",
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 11.sp,
+                            color = if (draftHighContrast) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+                OutlinedButton(
+                    onClick = {
+                        AccessibilityHelper.announceAction(view, "Opening Playback Speed and Playback Rate options")
+                        showPlaybackSpeedDialog = true
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 56.dp)
+                        .testTag("btn_settings_change_playback_speed")
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            stateDescription = activePlaybackRateLabel
+                            contentDescription = "Change Playback Speed and Playback Rate. Current rate is $activePlaybackRateLabel. Double tap to change."
+                        },
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(
+                        if (draftHighContrast) 2.dp else 1.dp,
+                        if (draftHighContrast) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outline
+                    )
+                ) {
+                    Icon(Icons.Default.Speed, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Column {
+                        Text("Change Playback Speed", fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 2)
+                        Text(
+                            text = "Rate: $activePlaybackRateLabel",
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 11.sp,
+                            color = if (draftHighContrast) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary
+                        )
+                    }
                 }
             }
 
@@ -1719,5 +1853,149 @@ fun AccessibilitySettingsSheet(
                 }
             }
         }
+    }
+
+    if (showScrubSpeedDialog) {
+        AlertDialog(
+            onDismissRequest = { showScrubSpeedDialog = false },
+            modifier = Modifier.testTag("dialog_settings_scrub_speed"),
+            containerColor = if (draftHighContrast) Color.Black else MaterialTheme.colorScheme.surface,
+            title = {
+                Text(
+                    text = "Change Rewind / Forward Speed",
+                    fontWeight = FontWeight.Black,
+                    color = if (draftHighContrast) Color.White else MaterialTheme.colorScheme.onSurface
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Choose speed multiplier used when tapping Rewind or Forward:",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    StudioPreferences.SUPPORTED_SCRUB_SPEED_OPTIONS.forEach { spd ->
+                        val isSelected = kotlin.math.abs(draftStudioSettings.audioScrubSpeed - spd) < 0.04f
+                        val label = StudioPreferences.formatScrubSpeedLabel(spd)
+                        OutlinedButton(
+                            onClick = {
+                                val normalized = StudioPreferences.normalizeScrubSpeed(spd)
+                                StudioPreferences.saveAudioScrubSpeed(sheetContext, normalized)
+                                applyImmediateChange(currentMergedSettings().copy(audioScrubSpeed = normalized))
+                                AccessibilityHelper.announceSelection(view, "Rewind and forward speed", label)
+                                showScrubSpeedDialog = false
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("btn_dialog_scrub_speed_$label")
+                                .semantics {
+                                    role = Role.Button
+                                    stateDescription = if (isSelected) "Selected" else "Not selected"
+                                    contentDescription = "Rewind and forward speed $label. ${if (isSelected) "Selected" else "Tap to select"}"
+                                },
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
+                            ),
+                            border = BorderStroke(
+                                if (isSelected) 2.dp else 1.dp,
+                                if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                            )
+                        ) {
+                            Text(
+                                text = if (isSelected) "✓ $label" else label,
+                                fontWeight = if (isSelected) FontWeight.Black else FontWeight.SemiBold,
+                                color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else if (draftHighContrast) Color.White else MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = { showScrubSpeedDialog = false },
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("btn_dialog_scrub_speed_close")
+                ) {
+                    Text("Done", fontWeight = FontWeight.Bold)
+                }
+            }
+        )
+    }
+
+    if (showPlaybackSpeedDialog) {
+        AlertDialog(
+            onDismissRequest = { showPlaybackSpeedDialog = false },
+            modifier = Modifier.testTag("dialog_settings_playback_speed"),
+            containerColor = if (draftHighContrast) Color.Black else MaterialTheme.colorScheme.surface,
+            title = {
+                Text(
+                    text = "Change Playback Speed (Playback Rate)",
+                    fontWeight = FontWeight.Black,
+                    color = if (draftHighContrast) Color.White else MaterialTheme.colorScheme.onSurface
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Choose default audio playback rate multiplier:",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    StudioPreferences.SUPPORTED_PLAYBACK_RATE_OPTIONS.forEach { rate ->
+                        val isSelected = kotlin.math.abs(draftStudioSettings.audioPlaybackRate - rate) < 0.04f
+                        val label = StudioPreferences.formatPlaybackRateLabel(rate)
+                        OutlinedButton(
+                            onClick = {
+                                val normalized = StudioPreferences.normalizePlaybackRate(rate)
+                                StudioPreferences.saveAudioPlaybackRate(sheetContext, normalized)
+                                applyImmediateChange(currentMergedSettings().copy(audioPlaybackRate = normalized))
+                                AccessibilityHelper.announceSelection(view, "Playback speed", label)
+                                showPlaybackSpeedDialog = false
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("btn_dialog_playback_speed_$label")
+                                .semantics {
+                                    role = Role.Button
+                                    stateDescription = if (isSelected) "Selected" else "Not selected"
+                                    contentDescription = "Playback speed $label. ${if (isSelected) "Selected" else "Tap to select"}"
+                                },
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent
+                            ),
+                            border = BorderStroke(
+                                if (isSelected) 2.dp else 1.dp,
+                                if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                            )
+                        ) {
+                            Text(
+                                text = if (isSelected) "✓ $label" else label,
+                                fontWeight = if (isSelected) FontWeight.Black else FontWeight.SemiBold,
+                                color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else if (draftHighContrast) Color.White else MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = { showPlaybackSpeedDialog = false },
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("btn_dialog_playback_speed_close")
+                ) {
+                    Text("Done", fontWeight = FontWeight.Bold)
+                }
+            }
+        )
     }
 }

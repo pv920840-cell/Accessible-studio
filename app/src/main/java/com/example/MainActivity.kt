@@ -283,7 +283,8 @@ class MainActivity : ComponentActivity() {
                     recordingSampleRateHz = StudioPreferences.normalizeSampleRateHz(updated.recordingSampleRateHz),
                     recordingBitrateKbps = StudioPreferences.normalizeBitrateKbps(updated.recordingBitrateKbps),
                     recordingInputGain = StudioPreferences.normalizeInputGain(updated.recordingInputGain),
-                    audioScrubSpeed = StudioPreferences.normalizeScrubSpeed(updated.audioScrubSpeed)
+                    audioScrubSpeed = StudioPreferences.normalizeScrubSpeed(updated.audioScrubSpeed),
+                    audioPlaybackRate = StudioPreferences.normalizePlaybackRate(updated.audioPlaybackRate)
                 )
                 studioSettings = normalized
                 isHighContrast = normalized.isHighContrast
@@ -577,6 +578,16 @@ class MainActivity : ComponentActivity() {
                             } else {
                                 openDocumentTreeLauncher.launch(null)
                             }
+                        },
+                        onOpenRecordingSettings = {
+                            if (isHapticsEnabled) AccessibilityHelper.vibrate(activityContext, VibrationType.CLICK)
+                            AccessibilityHelper.announceForAccessibility(activityContext, "Opening Recording Settings")
+                            showRecordingSettingsDialog = true
+                        },
+                        onOpenAbout = {
+                            if (isHapticsEnabled) AccessibilityHelper.vibrate(activityContext, VibrationType.CLICK)
+                            AccessibilityHelper.announceForAccessibility(activityContext, "Opening About Accessible Studio")
+                            showAboutDialog = true
                         },
                         onDismiss = { showSettingsSheet = false }
                     )

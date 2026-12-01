@@ -81,7 +81,8 @@ data class StudioSettingsState(
     val recordingAudioSource: RecordingAudioSource = RecordingAudioSource.DEFAULT,
     val recordingAutoGainEnabled: Boolean = true,
     val recordingInputGain: Float = 1.0f,
-    val audioScrubSpeed: Float = StudioPreferences.DEFAULT_SCRUB_SPEED
+    val audioScrubSpeed: Float = StudioPreferences.DEFAULT_SCRUB_SPEED,
+    val audioPlaybackRate: Float = StudioPreferences.DEFAULT_PLAYBACK_RATE
 ) {
     fun withResetRecordingDefaults(): StudioSettingsState {
         return copy(
@@ -127,6 +128,7 @@ object StudioPreferences {
     private const val KEY_RECORDING_AUTO_GAIN = "recording_auto_gain_enabled"
     private const val KEY_RECORDING_INPUT_GAIN = "recording_input_gain"
     private const val KEY_AUDIO_SCRUB_SPEED = "audio_scrub_speed"
+    private const val KEY_AUDIO_PLAYBACK_RATE = "audio_playback_rate"
 
     const val UPDATE_PROVIDER_AUTO = "auto"
     const val UPDATE_PROVIDER_GITHUB = "github"
@@ -142,6 +144,11 @@ object StudioPreferences {
     const val MAX_SCRUB_SPEED = 8.0f
     const val DEFAULT_SCRUB_SPEED = 3.5f
     val SUPPORTED_SCRUB_SPEED_OPTIONS = listOf(0.25f, 0.5f, 0.75f, 1.0f, 1.5f, 2.0f, 3.5f, 5.0f, 8.0f)
+
+    const val MIN_PLAYBACK_RATE = 0.25f
+    const val MAX_PLAYBACK_RATE = 3.0f
+    const val DEFAULT_PLAYBACK_RATE = 1.0f
+    val SUPPORTED_PLAYBACK_RATE_OPTIONS = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
 
     const val MIN_INPUT_GAIN = 0.25f
     const val MAX_INPUT_GAIN = 2.0f
@@ -181,6 +188,21 @@ object StudioPreferences {
         return when {
             kotlin.math.abs(normalized - 0.25f) < 0.02f -> "0.25x"
             kotlin.math.abs(normalized - 0.75f) < 0.02f -> "0.75x"
+            else -> "${"%.1f".format(java.util.Locale.US, normalized)}x"
+        }
+    }
+
+    fun normalizePlaybackRate(rate: Float): Float {
+        if (!rate.isFinite()) return DEFAULT_PLAYBACK_RATE
+        return rate.coerceIn(MIN_PLAYBACK_RATE, MAX_PLAYBACK_RATE)
+    }
+
+    fun formatPlaybackRateLabel(rate: Float): String {
+        val normalized = normalizePlaybackRate(rate)
+        return when {
+            kotlin.math.abs(normalized - 0.25f) < 0.02f -> "0.25x"
+            kotlin.math.abs(normalized - 0.75f) < 0.02f -> "0.75x"
+            kotlin.math.abs(normalized - 1.25f) < 0.02f -> "1.25x"
             else -> "${"%.1f".format(java.util.Locale.US, normalized)}x"
         }
     }
@@ -245,7 +267,8 @@ object StudioPreferences {
             recordingAudioSource = RecordingAudioSource.fromStored(prefs.getString(KEY_RECORDING_AUDIO_SOURCE, RecordingAudioSource.DEFAULT.name)),
             recordingAutoGainEnabled = prefs.getBoolean(KEY_RECORDING_AUTO_GAIN, true),
             recordingInputGain = normalizeInputGain(prefs.getFloat(KEY_RECORDING_INPUT_GAIN, 1.0f)),
-            audioScrubSpeed = normalizeScrubSpeed(prefs.getFloat(KEY_AUDIO_SCRUB_SPEED, DEFAULT_SCRUB_SPEED))
+            audioScrubSpeed = normalizeScrubSpeed(prefs.getFloat(KEY_AUDIO_SCRUB_SPEED, DEFAULT_SCRUB_SPEED)),
+            audioPlaybackRate = normalizePlaybackRate(prefs.getFloat(KEY_AUDIO_PLAYBACK_RATE, DEFAULT_PLAYBACK_RATE))
         )
     }
 
@@ -271,6 +294,7 @@ object StudioPreferences {
             .putBoolean(KEY_RECORDING_AUTO_GAIN, settings.recordingAutoGainEnabled)
             .putFloat(KEY_RECORDING_INPUT_GAIN, normalizeInputGain(settings.recordingInputGain))
             .putFloat(KEY_AUDIO_SCRUB_SPEED, normalizeScrubSpeed(settings.audioScrubSpeed))
+            .putFloat(KEY_AUDIO_PLAYBACK_RATE, normalizePlaybackRate(settings.audioPlaybackRate))
             .apply()
     }
 
@@ -278,6 +302,13 @@ object StudioPreferences {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         prefs.edit()
             .putFloat(KEY_AUDIO_SCRUB_SPEED, normalizeScrubSpeed(speed))
+            .apply()
+    }
+
+    fun saveAudioPlaybackRate(context: Context, rate: Float) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit()
+            .putFloat(KEY_AUDIO_PLAYBACK_RATE, normalizePlaybackRate(rate))
             .apply()
     }
 

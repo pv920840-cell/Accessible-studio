@@ -148,6 +148,8 @@ fun StudioRootCoordinator(
 
     LaunchedEffect(studioSettings) {
         recorderManager.applySettings(studioSettings)
+        audioPlayer.setScrubSpeed(studioSettings.audioScrubSpeed)
+        audioPlayer.setPlaybackRate(studioSettings.audioPlaybackRate)
     }
 
     val exportedMedia by mediaRepository.exportedFiles.collectAsState()

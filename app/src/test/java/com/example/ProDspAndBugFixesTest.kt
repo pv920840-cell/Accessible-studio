@@ -6,18 +6,24 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import com.example.audio.AudioPlayerManager
+import com.example.audio.AudioRecorderManager
 import com.example.audio.ScrubDirection
 import com.example.audio.StudioDspChainStep
 import com.example.audio.StudioDspConfig
 import com.example.audio.StudioDspEffectType
 import com.example.audio.StudioMasteringDspEngine
+import com.example.audio.WavAudioProcessor
 import com.example.data.MediaRepository
 import com.example.data.StudioPreferences
 import com.example.data.StudioProjectStorage
+import com.example.ui.components.AccessibilitySettingsSheet
+import com.example.ui.studio.AudioFeatureTool
+import com.example.ui.studio.AudioFeatureWorkspaceScreen
+import com.example.ui.studio.AudioProjectSessionState
 import com.example.ui.studio.ProjectMediaType
-import com.example.ui.studio.StudioHomeScreen
 import com.example.ui.studio.StudioProjectSummary
 import com.example.ui.theme.AccessibleStudioTheme
 import com.example.video.VideoPlayerManager
@@ -170,33 +176,123 @@ class ProDspAndBugFixesTest {
     }
 
     @Test
-    fun homeScreen_exposesDirectRecordingSettingsAndAboutButtons_andVersionLocked15406() {
-        assertEquals("1.5.4.06", BuildConfig.VERSION_NAME)
+    fun settingsSheet_exposesDirectRecordingAboutAndSpeedButtons_andVersionLocked15407() {
+        assertEquals("1.5.4.07", BuildConfig.VERSION_NAME)
+
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        StudioPreferences.saveSettings(context, com.example.data.StudioSettingsState())
 
         var recordingClicks = 0
         var aboutClicks = 0
+        val immediateUpdates = mutableListOf<com.example.data.StudioSettingsState>()
 
         composeRule.setContent {
             AccessibleStudioTheme(isHighContrast = false) {
-                StudioHomeScreen(
-                    projects = emptyList(),
-                    onCreateNewProject = {},
-                    onOpenExistingProject = {},
-                    onOpenExports = {},
-                    onOpenAbout = { aboutClicks++ },
+                AccessibilitySettingsSheet(
+                    isHighContrast = false,
+                    isHapticsEnabled = true,
+                    defaultExportFormat = "WAV",
+                    currentSettings = com.example.data.StudioSettingsState(),
+                    onImmediateSettingsUpdate = { immediateUpdates.add(it) },
+                    onSaveSettings = { _, _, _ -> },
                     onOpenRecordingSettings = { recordingClicks++ },
-                    onOpenSettings = {},
-                    onOpenWhatsNew = {},
-                    onOpenHelp = {}
+                    onOpenAbout = { aboutClicks++ },
+                    onDismiss = {}
                 )
             }
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("btn_home_recording_settings").assertIsDisplayed().performClick()
-        composeRule.onNodeWithTag("btn_home_about").assertIsDisplayed().performClick()
-
+        composeRule.onNodeWithTag("btn_settings_recording_settings").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("btn_settings_about").assertIsDisplayed().performClick()
         assertEquals(1, recordingClicks)
         assertEquals(1, aboutClicks)
+
+        // Open Change Rewind/Forward Speed dialog in Settings and select 5.0x
+        composeRule.onNodeWithTag("btn_settings_change_scrub_speed").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("dialog_settings_scrub_speed").assertIsDisplayed()
+        composeRule.onNodeWithTag("btn_dialog_scrub_speed_5.0x").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(5.0f, immediateUpdates.last().audioScrubSpeed, 0.01f)
+        assertEquals(5.0f, StudioPreferences.loadSettings(context).audioScrubSpeed, 0.01f)
+
+        // Open Change Playback Speed dialog in Settings and select 1.5x
+        composeRule.onNodeWithTag("btn_settings_change_playback_speed").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("dialog_settings_playback_speed").assertIsDisplayed()
+        composeRule.onNodeWithTag("btn_dialog_playback_speed_1.5x").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(1.5f, immediateUpdates.last().audioPlaybackRate, 0.01f)
+        assertEquals(1.5f, StudioPreferences.loadSettings(context).audioPlaybackRate, 0.01f)
+    }
+
+    @Test
+    fun audioEffectsWorkspace_exposesAll20NewDspEffectsAsIndividualButtons() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val processor = WavAudioProcessor(context)
+        val player = AudioPlayerManager(context)
+        val recorder = AudioRecorderManager(context)
+        val mediaRepo = MediaRepository(context)
+        val samplePcm = ShortArray(4410) { i -> (sin(2.0 * PI * 440.0 * i / 44100.0) * 8000).toInt().toShort() }
+        val session = AudioProjectSessionState(
+            projectId = "dsp_buttons_test",
+            title = "DSP Test Track",
+            baseFileName = "DspTest",
+            pcm = samplePcm,
+            sampleRate = 44100,
+            trimStartMs = 0L,
+            trimEndMs = 100L
+        )
+
+        try {
+            composeRule.setContent {
+                AccessibleStudioTheme {
+                    AudioFeatureWorkspaceScreen(
+                        tool = AudioFeatureTool.EFFECTS_CLEANING,
+                        session = session,
+                        audioProcessor = processor,
+                        playerManager = player,
+                        recorderManager = recorder,
+                        mediaRepository = mediaRepo,
+                        hapticsEnabled = false,
+                        isHighContrast = false,
+                        defaultExportFormat = "WAV",
+                        followCursor = true,
+                        onToggleHighContrast = {},
+                        onOpenAbout = {},
+                        onOpenSettings = {},
+                        onOpenHelp = {},
+                        onOpenWhatsNew = {},
+                        onOpenBatchProcessing = {},
+                        onSaveAndReturn = {},
+                        onCancelBack = {},
+                        recordingSettings = StudioPreferences.loadSettings(context)
+                    )
+                }
+            }
+            composeRule.waitForIdle()
+
+            // Old single tab is gone
+            composeRule.onNodeWithTag("btn_fx_tab_pro_mastering").assertDoesNotExist()
+
+            // Every single one of the 20 new effects has its own dedicated button
+            StudioDspEffectType.entries.forEach { effect ->
+                composeRule.onNodeWithTag("btn_fx_tab_dsp_${effect.id}").assertExists()
+            }
+            composeRule.onNodeWithTag("btn_fx_tab_pro_chains").assertExists()
+
+            // Clicking an individual effect button opens its dedicated focused card
+            composeRule.onNodeWithTag("btn_fx_tab_dsp_${StudioDspEffectType.DE_ESSER.id}")
+                .performScrollTo()
+                .performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("card_single_fx_dsp_${StudioDspEffectType.DE_ESSER.id}")
+                .performScrollTo()
+                .assertIsDisplayed()
+            composeRule.onNodeWithTag("card_fx_echo").assertDoesNotExist()
+        } finally {
+            player.release()
+        }
     }
 }

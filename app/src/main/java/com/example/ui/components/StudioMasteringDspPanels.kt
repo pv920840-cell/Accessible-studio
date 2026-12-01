@@ -38,11 +38,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -80,21 +82,41 @@ fun StudioMasteringDspRackCard(
     sampleRate: Int,
     onApplyDspTransform: (announcement: String, transform: (ShortArray) -> ShortArray) -> Unit,
     onAuditionDspTransform: (announcement: String, transform: (ShortArray) -> ShortArray) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    focusedEffect: StudioDspEffectType? = null,
+    showChainBuilderOnly: Boolean = false,
+    externalConfig: StudioDspConfig? = null,
+    onExternalConfigChange: ((StudioDspConfig) -> Unit)? = null,
+    externalChain: SnapshotStateList<StudioDspChainStep>? = null
 ) {
     val isHighContrast = LocalHighContrast.current
     val view = LocalView.current
 
     var selectedCategory by remember { mutableStateOf<StudioDspCategory?>(null) }
-    var selectedEffect by remember { mutableStateOf(StudioDspEffectType.PARAMETRIC_EQ) }
-    var dspConfig by remember { mutableStateOf(StudioDspConfig()) }
-    val effectChain = remember {
+    var internalSelectedEffect by remember { mutableStateOf(focusedEffect ?: StudioDspEffectType.PARAMETRIC_EQ) }
+    LaunchedEffect(focusedEffect) {
+        if (focusedEffect != null) {
+            internalSelectedEffect = focusedEffect
+        }
+    }
+    val selectedEffect = focusedEffect ?: internalSelectedEffect
+    var internalConfig by remember { mutableStateOf(StudioDspConfig()) }
+    val dspConfig = externalConfig ?: internalConfig
+    fun updateConfig(next: StudioDspConfig) {
+        if (onExternalConfigChange != null) {
+            onExternalConfigChange(next)
+        } else {
+            internalConfig = next
+        }
+    }
+    val internalChain = remember {
         mutableStateListOf<StudioDspChainStep>().apply {
             add(StudioDspChainStep("init_eq", StudioDspEffectType.PARAMETRIC_EQ, enabled = true, config = StudioDspConfig()))
             add(StudioDspChainStep("init_comp", StudioDspEffectType.COMPRESSOR, enabled = true, config = StudioDspConfig()))
             add(StudioDspChainStep("init_limit", StudioDspEffectType.MASTERING_LIMITER, enabled = true, config = StudioDspConfig()))
         }
     }
+    val effectChain = externalChain ?: internalChain
 
     val visibleEffects = remember(selectedCategory) {
         if (selectedCategory == null) {
@@ -104,10 +126,16 @@ fun StudioMasteringDspRackCard(
         }
     }
 
+    val cardTag = when {
+        focusedEffect != null -> "card_single_fx_dsp_${focusedEffect.id}"
+        showChainBuilderOnly -> "card_fx_pro_chains"
+        else -> "card_fx_pro_mastering"
+    }
+
     Card(
         modifier = modifier
             .fillMaxWidth()
-            .testTag("card_fx_pro_mastering"),
+            .testTag(cardTag),
         colors = CardDefaults.cardColors(
             containerColor = if (isHighContrast) Color.Black else MaterialTheme.colorScheme.surface
         ),
@@ -141,14 +169,22 @@ fun StudioMasteringDspRackCard(
                     )
                     Column {
                         Text(
-                            text = "PRO MASTERING & VOCAL DSP (20 TOOLS)",
+                            text = when {
+                                focusedEffect != null -> focusedEffect.titleEn.uppercase()
+                                showChainBuilderOnly -> "MASTERING PRESETS & EFFECT CHAIN"
+                                else -> "PRO MASTERING & VOCAL DSP (20 TOOLS)"
+                            },
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Black,
                             color = if (isHighContrast) Color.White else MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.semantics { heading() }
                         )
                         Text(
-                            text = "20 Built-In Processors • Presets • Effect Chains • 100% Offline",
+                            text = when {
+                                focusedEffect != null -> "${focusedEffect.category.labelEn} • 100% Offline"
+                                showChainBuilderOnly -> "Curated Presets • Sequential Effect Chains • 100% Offline"
+                                else -> "20 Built-In Processors • Presets • Effect Chains • 100% Offline"
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -156,13 +192,14 @@ fun StudioMasteringDspRackCard(
                 }
             }
 
-            // Curated Mastering Presets
-            Text(
-                text = "Studio Mastering Presets",
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Bold,
-                color = if (isHighContrast) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary
-            )
+            if (focusedEffect == null) {
+                // Curated Mastering Presets
+                Text(
+                    text = "Studio Mastering Presets",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isHighContrast) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary
+                )
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -175,8 +212,8 @@ fun StudioMasteringDspRackCard(
                                 effectChain.add(step.copy(id = "${step.id}_${UUID.randomUUID().toString().take(6)}"))
                             }
                             preset.steps.firstOrNull()?.let { first ->
-                                selectedEffect = first.effect
-                                dspConfig = first.config
+                                internalSelectedEffect = first.effect
+                                updateConfig(first.config)
                             }
                             AccessibilityHelper.announceAction(
                                 view,
@@ -199,44 +236,45 @@ fun StudioMasteringDspRackCard(
                 }
             }
 
-            HorizontalDivider()
+            if (focusedEffect == null && !showChainBuilderOnly) {
+                HorizontalDivider()
 
-            // Category Filter Chips
-            Text(
-                text = "Category Filter",
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Bold
-            )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                val allSel = selectedCategory == null
-                FilterChip(
-                    selected = allSel,
-                    onClick = {
-                        selectedCategory = null
-                        AccessibilityHelper.announceSelection(view, "Category", "All 20 Processors")
-                    },
-                    label = { Text("All (20)", fontWeight = FontWeight.Bold) },
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("chip_dsp_cat_all")
-                        .accessibleChipSemantics("All 20 DSP processors", allSel)
+                // Category Filter Chips
+                Text(
+                    text = "Category Filter",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold
                 )
-                StudioDspCategory.entries.forEach { cat ->
-                    val sel = selectedCategory == cat
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    val allSel = selectedCategory == null
                     FilterChip(
-                        selected = sel,
+                        selected = allSel,
                         onClick = {
-                            selectedCategory = cat
-                            if (selectedEffect.category != cat) {
-                                StudioDspEffectType.entries.firstOrNull { it.category == cat }?.let {
-                                    selectedEffect = it
-                                }
-                            }
-                            AccessibilityHelper.announceSelection(view, "Category", cat.labelEn)
+                            selectedCategory = null
+                            AccessibilityHelper.announceSelection(view, "Category", "All 20 Processors")
                         },
+                        label = { Text("All (20)", fontWeight = FontWeight.Bold) },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("chip_dsp_cat_all")
+                            .accessibleChipSemantics("All 20 DSP processors", allSel)
+                    )
+                    StudioDspCategory.entries.forEach { cat ->
+                        val sel = selectedCategory == cat
+                        FilterChip(
+                            selected = sel,
+                            onClick = {
+                                selectedCategory = cat
+                                if (selectedEffect.category != cat) {
+                                    StudioDspEffectType.entries.firstOrNull { it.category == cat }?.let {
+                                        internalSelectedEffect = it
+                                    }
+                                }
+                                AccessibilityHelper.announceSelection(view, "Category", cat.labelEn)
+                            },
                         label = { Text(cat.labelEn, fontWeight = FontWeight.SemiBold, fontSize = 12.sp) },
                         modifier = Modifier
                             .heightIn(min = 48.dp)
@@ -282,7 +320,7 @@ fun StudioMasteringDspRackCard(
                     } else {
                         OutlinedButton(
                             onClick = {
-                                selectedEffect = effect
+                                internalSelectedEffect = effect
                                 AccessibilityHelper.announceSelection(view, "Processor", effect.titleEn)
                             },
                             modifier = Modifier
@@ -300,7 +338,10 @@ fun StudioMasteringDspRackCard(
                     }
                 }
             }
+            } // end if (focusedEffect == null && !showChainBuilderOnly)
+            } // end if (focusedEffect == null)
 
+            if (!showChainBuilderOnly) {
             // Active Processor Parameter Controls
             Surface(
                 color = if (isHighContrast) Color(0xFF141414) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
@@ -339,7 +380,7 @@ fun StudioMasteringDspRackCard(
                     DspEffectParameterControls(
                         effect = selectedEffect,
                         config = dspConfig,
-                        onConfigChange = { dspConfig = it }
+                        onConfigChange = { updateConfig(it) }
                     )
 
                     Row(
@@ -424,7 +465,9 @@ fun StudioMasteringDspRackCard(
                     }
                 }
             }
+            } // end if (!showChainBuilderOnly)
 
+            if (focusedEffect == null) {
             HorizontalDivider()
 
             // Sequential Effect Chain Builder
@@ -610,6 +653,7 @@ fun StudioMasteringDspRackCard(
                         Text("Apply Chain (${effectChain.count { it.enabled }})", fontWeight = FontWeight.Black)
                     }
                 }
+            }
             }
         }
     }

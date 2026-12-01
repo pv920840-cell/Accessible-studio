@@ -95,8 +95,8 @@ class UiOverhaulFlowTest {
         composeRule.onNodeWithTag("btn_home_create_project").assertExists()
         composeRule.onNodeWithTag("btn_home_exports").assertExists()
         composeRule.onNodeWithTag("btn_home_settings").assertExists()
-        composeRule.onNodeWithTag("btn_home_recording_settings").assertExists()
-        composeRule.onNodeWithTag("btn_home_about").assertExists()
+        composeRule.onNodeWithTag("btn_home_recording_settings").assertDoesNotExist()
+        composeRule.onNodeWithTag("btn_home_about").assertDoesNotExist()
         composeRule.onNodeWithTag("btn_home_whats_new").assertDoesNotExist()
         composeRule.onNodeWithTag("btn_home_help").assertDoesNotExist()
 

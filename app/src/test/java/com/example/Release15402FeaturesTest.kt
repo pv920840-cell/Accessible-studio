@@ -282,7 +282,7 @@ class Release15402FeaturesTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         AccessibilityHelper.announceZoomIn(context, "Waveform zoomed in 2x")
         AccessibilityHelper.announceZoomOut(context, "Waveform zoomed out 2x")
-        assertTrue(BuildConfig.VERSION_NAME == "1.5.4.06")
+        assertTrue(BuildConfig.VERSION_NAME == "1.5.4.07")
     }
 
     @Test

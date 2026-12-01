@@ -120,22 +120,22 @@ object StudioUserGuideContent {
             "• Settings में अपना Export Format (WAV, MP3, FLAC, M4A) सेव करें और Settings -> About में पूरी User Guide व What's New देखें।"
 
     const val WHATS_NEW_ENGLISH =
-        "What's New in Version 1.5.4.06 — Share Article Order, 20 Pro Mastering DSP Tools & Home Quick Access:\n\n" +
-            "1. Share APK Article Ordering & Community Links:\n" +
-            "• Sharing the APK now presents the complete Accessible Studio article first, with Direct APK, Releases, and WhatsApp Group links cleanly at the end.\n\n" +
-            "2. 20 Pro Mastering & Vocal DSP Effects:\n" +
-            "• Added Parametric EQ, Multiband EQ, Dynamic EQ, De-Esser, Compressor, Noise Gate, Spectral Noise Reduction, Multiband Compressor, Limiter, Maximizer, Transient Shaper, Delay, Convolution Reverb, Pitch Correction, Pitch Shifter, Harmonizer, Doubler, Stereo Imager, Saturation, and Exciter with presets and effect chains inside the Audio Editor alongside Batch Processing.\n\n" +
-            "3. Bug Fixes & Home Shortcuts:\n" +
-            "• Added direct Recording Settings & About buttons on Home, fixed saved video playback from Existing Projects, fixed Rewind/Forward scrub stop at 0:00, and added Clear Data folder/storage prompt."
+        "What's New in Version 1.5.4.07 — Rewind/Forward & Playback Speed in Settings + Loop Selection Outside:\n\n" +
+            "1. Rewind/Forward Speed & Playback Speed Buttons in Settings:\n" +
+            "• Added dedicated Change Rewind/Forward Speed and Change Playback Speed (Playback Rate) buttons directly inside Settings so both speeds sync globally across Audio Editor workflows.\n\n" +
+            "2. Loop Selection Kept Outside with Start & End Controls:\n" +
+            "• Kept Play Selection, Loop Selection, Start, and End right on the editor screen without separating them, keeping quick auditioning fast and TalkBack-friendly.\n\n" +
+            "3. 20 Pro DSP Effect Buttons & Share APK Upgrades:\n" +
+            "• Kept all 20 Pro Mastering & Vocal DSP effects as individual buttons inside the Audio Editor alongside Batch Processing, plus Share APK with What's New and Direct APK & WhatsApp links at the end."
 
     const val WHATS_NEW_HINDI =
-        "Version 1.5.4.06 में नया क्या है — शेयर आर्टिकल ऑर्डर, 20 प्रो DSP टूल्स और होम शॉर्टकट:\n\n" +
-            "1. Share APK आर्टिकल में लिंक्स सबसे अंत में:\n" +
-            "• अब Share APK दबाने पर पहले पूरा Accessible Studio आर्टिकल दिखेगा और सबसे आखिर में Direct APK, Releases व WhatsApp ग्रुप लिंक आएंगे।\n\n" +
-            "2. 20 प्रो मास्टरिंग और वोकल DSP इफ़ेक्ट्स:\n" +
-            "• Parametric EQ, Compressor, De-Esser, Noise Gate, Spectral NR, Convolution Reverb, Pitch Correction, Harmonizer, Doubler, Stereo Imager और Saturation प्रीसेट्स व इफ़ेक्ट चेन के साथ जोड़े गए हैं।\n\n" +
-            "3. बग फिक्स और होम बटन:\n" +
-            "• होम स्क्रीन पर Recording Settings व About बटन जोड़े गए, Saved Video प्रोजेक्ट प्लेबैक, 0:00 पर Rewind बग और Clear Data स्टोरेज प्रॉम्प्ट फिक्स किए गए।"
+        "Version 1.5.4.07 में नया क्या है — सेटिंग्स में Rewind/Forward व Playback Speed बटन और स्क्रीन पर Loop Selection:\n\n" +
+            "1. Settings में Change Rewind/Forward Speed और Change Playback Speed बटन:\n" +
+            "• Rewind/Forward Speed और Playback Speed (Playback Rate) बदलने के दोनों बटन अब सीधे Settings के अंदर जोड़ दिए गए हैं जो Audio Editor में तुरंत लागू होते हैं।\n\n" +
+            "2. Loop Selection बाहर और Start/End के साथ सुरक्षित:\n" +
+            "• Play Selection, Loop Selection, Start और End विकल्प बिना अलग-अलग हुए पहले की तरह बाहर स्क्रीन पर ही उपलब्ध हैं।\n\n" +
+            "3. 20 प्रो DSP इफ़ेक्ट बटन और Share APK:\n" +
+            "• Audio Editor व Batch Processing के साथ सभी 20 प्रो मास्टरिंग व वोकल DSP इफ़ेक्ट्स अलग-अलग बटन के रूप में, और Share APK में What's New के साथ अंत में केवल Download और WhatsApp लिंक।"
 }
 
 @Composable

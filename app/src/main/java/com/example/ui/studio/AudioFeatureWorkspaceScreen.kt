@@ -55,7 +55,6 @@ import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
-import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Waves
@@ -125,7 +124,6 @@ import com.example.audio.AudioRecorderManager
 import com.example.audio.CuePoint
 import com.example.ui.components.AccessibleProSuiteSection
 import com.example.ui.components.AdaptiveNoiseReductionPanel
-import com.example.ui.components.AudioControlDeckCard
 import com.example.ui.components.AudioVisualMode
 import com.example.ui.components.ChorusEffectCard
 import com.example.ui.components.CompressorEffectCard
@@ -148,6 +146,9 @@ import com.example.audio.SpectralDenoiseParams
 import com.example.audio.SpectralNoiseProfile
 import com.example.audio.StemSeparationMode
 import com.example.audio.StudioAudioProcessor
+import com.example.audio.StudioDspChainStep
+import com.example.audio.StudioDspConfig
+import com.example.audio.StudioDspEffectType
 import com.example.audio.StudioFxSettings
 import com.example.audio.WavAudioProcessor
 import com.example.data.MediaRepository
@@ -244,7 +245,6 @@ fun AudioFeatureWorkspaceScreen(
     var showInlineLoadAudioDialog by remember(session.projectId, tool) { mutableStateOf(false) }
     val workspaceInlineExportedFiles by mediaRepository.exportedFiles.collectAsState()
     var currentAudioStats by remember { mutableStateOf<StudioAudioProcessor.AudioStats?>(null) }
-    var showSpeedDeck by remember(session.projectId, tool) { mutableStateOf(false) }
     var visualMode by remember(session.projectId) { mutableStateOf(AudioVisualMode.WAVEFORM) }
     var waveformViewStartMs by remember(session.projectId, tool) { mutableLongStateOf(0L) }
     var waveformViewSpanMs by remember(session.projectId, tool) { mutableStateOf<Long?>(null) }
@@ -265,14 +265,15 @@ fun AudioFeatureWorkspaceScreen(
     val currentPositionMs by playerManager.currentPositionMs.collectAsState()
     val activeScrubDirection by playerManager.scrubDirection.collectAsState()
     val livePlaybackRate by playerManager.playbackRate.collectAsState()
-    val liveVolumeLevel by playerManager.volumeLevel.collectAsState()
-    var scrubSpeed by remember(recordingSettings?.audioScrubSpeed) {
-        mutableFloatStateOf(
-            recordingSettings?.audioScrubSpeed ?: StudioPreferences.loadSettings(context).audioScrubSpeed
-        )
-    }
+    val scrubSpeed = recordingSettings?.audioScrubSpeed
+        ?: StudioPreferences.loadSettings(context).audioScrubSpeed
+    val playbackRateSetting = recordingSettings?.audioPlaybackRate
+        ?: StudioPreferences.loadSettings(context).audioPlaybackRate
     LaunchedEffect(scrubSpeed) {
         playerManager.setScrubSpeed(scrubSpeed)
+    }
+    LaunchedEffect(playbackRateSetting) {
+        playerManager.setPlaybackRate(playbackRateSetting)
     }
     val sampleRate = session.sampleRate.coerceAtLeast(8000)
 
@@ -929,96 +930,6 @@ fun AudioFeatureWorkspaceScreen(
                     Icon(Icons.Default.SkipNext, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
                     Text("End", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                }
-                OutlinedButton(
-                    onClick = {
-                        val next = !showSpeedDeck
-                        showSpeedDeck = next
-                        AccessibilityHelper.announceStateChange(view, "Speed and Volume Deck", next)
-                    },
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("btn_workspace_toggle_speed_deck")
-                        .semantics(mergeDescendants = true) {
-                            role = Role.Button
-                            stateDescription = if (showSpeedDeck) "Expanded" else "Collapsed"
-                            contentDescription = if (showSpeedDeck) "Hide Speed and Volume Deck" else "Show Speed and Volume Deck"
-                        }
-                ) {
-                    Icon(Icons.Default.Speed, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(if (showSpeedDeck) "Hide Speed & Vol" else "Speed & Volume", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                }
-            }
-
-            if (showSpeedDeck) {
-                AudioControlDeckCard(
-                    playbackRate = livePlaybackRate,
-                    masterVolume = liveVolumeLevel,
-                    sampleRateHz = sampleRate,
-                    visualMode = visualMode,
-                    onPlaybackRateChange = { r ->
-                        playerManager.setPlaybackRate(r)
-                        if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.TICK)
-                    },
-                    onMasterVolumeChange = { v -> playerManager.setVolumeLevel(v) }
-                )
-            }
-
-            // Rewind / Fast-Forward Scrub Speed Selector for Audio Editing
-            Card(
-                modifier = Modifier.fillMaxWidth().testTag("card_workspace_scrub_controls"),
-                colors = CardDefaults.cardColors(
-                    containerColor = if (isHighContrast) Color.Black else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-                ),
-                border = if (isHighContrast) BorderStroke(1.dp, MaterialTheme.colorScheme.outline) else null
-            ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    FlowRow(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("row_workspace_scrub_speed_selector"),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(
-                            text = "REW/FF Speed:",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.align(Alignment.CenterVertically).padding(end = 4.dp)
-                        )
-                        StudioPreferences.SUPPORTED_SCRUB_SPEED_OPTIONS.forEach { spd ->
-                            val selected = kotlin.math.abs(scrubSpeed - spd) < 0.04f
-                            val label = StudioPreferences.formatScrubSpeedLabel(spd)
-                            FilterChip(
-                                selected = selected,
-                                onClick = {
-                                    val normalized = StudioPreferences.normalizeScrubSpeed(spd)
-                                    scrubSpeed = normalized
-                                    playerManager.setScrubSpeed(normalized)
-                                    StudioPreferences.saveAudioScrubSpeed(context, normalized)
-                                    if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.TICK)
-                                    AccessibilityHelper.announceForAccessibility(context, "Rewind and fast forward speed $label")
-                                },
-                                label = { Text(label, fontSize = 11.sp, fontWeight = FontWeight.Bold) },
-                                modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .testTag("chip_workspace_scrub_speed_$label")
-                                    .semantics {
-                                        stateDescription = if (selected) "Selected" else "Not selected"
-                                        contentDescription = "Set rewind and fast forward speed to $label"
-                                    },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = if (isHighContrast) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.secondaryContainer,
-                                    selectedLabelColor = if (isHighContrast) Color.Black else MaterialTheme.colorScheme.onSecondaryContainer
-                                )
-                            )
-                        }
-                    }
                 }
             }
             }
@@ -1872,6 +1783,16 @@ fun AudioFeatureWorkspaceScreen(
                     var fxProCategoryIndex by remember(session.projectId, tool) {
                         mutableIntStateOf(0)
                     }
+                    var dspConfig by remember(session.projectId, tool) {
+                        mutableStateOf(StudioDspConfig())
+                    }
+                    val dspEffectChain = remember(session.projectId, tool) {
+                        mutableStateListOf<StudioDspChainStep>().apply {
+                            add(StudioDspChainStep("init_eq", StudioDspEffectType.PARAMETRIC_EQ, enabled = true, config = StudioDspConfig()))
+                            add(StudioDspChainStep("init_comp", StudioDspEffectType.COMPRESSOR, enabled = true, config = StudioDspConfig()))
+                            add(StudioDspChainStep("init_limit", StudioDspEffectType.MASTERING_LIMITER, enabled = true, config = StudioDspConfig()))
+                        }
+                    }
 
                     // 1. Individual Quick Effects & Cleaning Buttons
                     Card(
@@ -2060,25 +1981,29 @@ fun AudioFeatureWorkspaceScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                listOf(
-                                    null to "All Effects",
-                                    "denoise" to "Adaptive De-Noise",
-                                    "eq" to "EQ Presets",
-                                    "echo" to "Echo (Delay)",
-                                    "reverb" to "Reverb (Acoustic Space)",
-                                    "compressor" to "Dynamics Compressor",
-                                    "peak_limiter" to "Peak Limiter (Anti-Clip)",
-                                    "flanger" to "Flanger",
-                                    "chorus" to "Chorus (Multi-Voice)",
-                                    "distortion" to "Overdrive & Distortion",
-                                    "eq7band" to "7-Band Graphic EQ",
-                                    "pitch_polarity" to "Pitch & Polarity",
-                                    "pro_suite" to "Time Stretch, Pitch & Pro DSP",
-                                    "pro_channels" to "Channels, Pan & Stereo",
-                                    "pro_filter" to "Parametric EQ & Filters",
-                                    "pro_volume" to "Volume Shaping & Loudness",
-                                    "pro_mastering" to "Pro Studio DSP (20 FX)"
-                                ).forEach { (key, title) ->
+                                val rackButtons = buildList<Pair<String?, String>> {
+                                    add(null to "All Effects")
+                                    add("denoise" to "Adaptive De-Noise")
+                                    add("eq" to "EQ Presets")
+                                    add("echo" to "Echo (Delay)")
+                                    add("reverb" to "Reverb (Acoustic Space)")
+                                    add("compressor" to "Dynamics Compressor")
+                                    add("peak_limiter" to "Peak Limiter (Anti-Clip)")
+                                    add("flanger" to "Flanger")
+                                    add("chorus" to "Chorus (Multi-Voice)")
+                                    add("distortion" to "Overdrive & Distortion")
+                                    add("eq7band" to "7-Band Graphic EQ")
+                                    add("pitch_polarity" to "Pitch & Polarity")
+                                    add("pro_suite" to "Time Stretch, Pitch & Pro DSP")
+                                    add("pro_channels" to "Channels, Pan & Stereo")
+                                    add("pro_filter" to "Parametric EQ & Filters")
+                                    add("pro_volume" to "Volume Shaping & Loudness")
+                                    StudioDspEffectType.entries.forEach { effect ->
+                                        add("dsp_${effect.id}" to effect.titleEn)
+                                    }
+                                    add("pro_chains" to "Mastering Presets & Chain")
+                                }
+                                rackButtons.forEach { (key, title) ->
                                     val selected = focusedEffectPanel == key
                                     val tag = "btn_fx_tab_${key ?: "all"}"
                                     if (selected) {
@@ -2808,9 +2733,15 @@ fun AudioFeatureWorkspaceScreen(
                         )
                     }
 
-                    if (focusedEffectPanel == null || focusedEffectPanel == "pro_mastering") {
+                    val focusedDspEffect = StudioDspEffectType.entries.firstOrNull { "dsp_${it.id}" == focusedEffectPanel }
+                    if (focusedEffectPanel == null || focusedDspEffect != null || focusedEffectPanel == "pro_chains") {
                         StudioMasteringDspRackCard(
                             sampleRate = sampleRate,
+                            focusedEffect = focusedDspEffect,
+                            showChainBuilderOnly = focusedEffectPanel == "pro_chains",
+                            externalConfig = dspConfig,
+                            onExternalConfigChange = { dspConfig = it },
+                            externalChain = dspEffectChain,
                             onApplyDspTransform = { msg, fn ->
                                 liveDenoiseArmed = false
                                 playerManager.setRealtimeDenoiseEnabled(false)

@@ -1,4 +1,4 @@
-# Accessible Studio (v1.5.4.06)
+# Accessible Studio (v1.5.4.07)
 
 **A completely free, 100% offline Audio and Video Workstation engineered from the ground up for blind, low-vision, and sighted creators.**
 
@@ -6,7 +6,7 @@
 
 ## Download Latest APK (GitHub Releases)
 
-- **Latest Release Direct Page:** [Download Accessible Studio v1.5.4.06 APK](https://github.com/pv920840-cell/Accessible-studio/releases/latest)
+- **Latest Release Direct Page:** [Download Accessible Studio v1.5.4.07 APK](https://github.com/pv920840-cell/Accessible-studio/releases/latest)
 - **All Releases & Changelogs:** [View All GitHub Releases](https://github.com/pv920840-cell/Accessible-studio/releases)
 
 ---
@@ -24,7 +24,7 @@ Have feedback, feature requests, or bug reports? Join our official community dir
 ### Accessibility First (TalkBack & Low Vision)
 - Descriptive screen-reader announcements, `stateDescription`, and `48dp+` touch targets on every control, slider, and workflow action.
 - High-Contrast pure black OLED + neon visual mode paired with tactile haptic feedback.
-- Direct **Recording Settings** and **About** buttons right on the Home screen in v1.5.4.06.
+- Direct **Recording Settings**, **About**, **Change Rewind/Forward Speed**, and **Change Playback Speed** buttons inside **Settings** alongside High Contrast and Export Format controls in v1.5.4.07.
 
 ### Pro Mastering & Vocal DSP Rack (20 Built-In Offline Processors)
 - **EQ & Filters:** Parametric Studio EQ, Multiband Graphic EQ, Dynamic Adaptive EQ, Professional De-Esser.

@@ -183,7 +183,7 @@ fun RecordingSettingsDialog(
 }
 
 /**
- * Direct About modal opened from the Home screen "About" button in v1.5.4.06.
+ * Direct About modal opened from Settings "About" button.
  */
 @Composable
 fun AboutAccessibleStudioDialog(

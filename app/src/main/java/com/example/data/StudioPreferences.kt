@@ -111,6 +111,7 @@ object StudioPreferences {
     private const val KEY_GITHUB_OWNER = "github_owner"
     private const val KEY_GITHUB_REPO = "github_repo"
     private const val KEY_CACHED_SHARE_ARTICLE = "cached_share_article_template"
+    private const val KEY_CACHED_SHARE_ARTICLE_VERSION = "cached_share_article_version_code"
     private const val KEY_STORAGE_ACCESS_PROMPT_DONE = "storage_access_prompt_done"
 
     // Display & Visual Controls Keys
@@ -370,18 +371,38 @@ object StudioPreferences {
             .apply()
     }
 
-    fun saveCachedShareArticleTemplate(context: Context, template: String?) {
+    fun saveCachedShareArticleTemplate(
+        context: Context,
+        template: String?,
+        versionCode: Int = com.example.BuildConfig.VERSION_CODE
+    ) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val clean = template?.trim().orEmpty()
         if (clean.isEmpty()) {
-            prefs.edit().remove(KEY_CACHED_SHARE_ARTICLE).apply()
+            prefs.edit()
+                .remove(KEY_CACHED_SHARE_ARTICLE)
+                .remove(KEY_CACHED_SHARE_ARTICLE_VERSION)
+                .apply()
         } else {
-            prefs.edit().putString(KEY_CACHED_SHARE_ARTICLE, clean).apply()
+            prefs.edit()
+                .putString(KEY_CACHED_SHARE_ARTICLE, clean)
+                .putInt(KEY_CACHED_SHARE_ARTICLE_VERSION, versionCode)
+                .apply()
         }
     }
 
     fun getCachedShareArticleTemplate(context: Context): String? {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val cachedVersionCode = prefs.getInt(KEY_CACHED_SHARE_ARTICLE_VERSION, 0)
+        if (cachedVersionCode < com.example.BuildConfig.VERSION_CODE) {
+            if (prefs.contains(KEY_CACHED_SHARE_ARTICLE)) {
+                prefs.edit()
+                    .remove(KEY_CACHED_SHARE_ARTICLE)
+                    .remove(KEY_CACHED_SHARE_ARTICLE_VERSION)
+                    .apply()
+            }
+            return null
+        }
         return prefs.getString(KEY_CACHED_SHARE_ARTICLE, null)?.trim()?.takeIf { it.isNotEmpty() }
     }
 

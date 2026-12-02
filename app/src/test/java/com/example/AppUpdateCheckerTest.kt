@@ -27,6 +27,7 @@ import com.example.update.UpdateCheckState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import java.io.File
 import org.junit.Rule
@@ -699,9 +700,13 @@ class AppUpdateCheckerTest {
         assertFalse(sharedText.contains("releases/latest"))
         assertFalse(sharedText.contains("README", ignoreCase = true))
         assertTrue(sharedText.contains("https://chat.whatsapp.com/LfeFkHZxHY42oliUY2NRBe?s=cl&p=a&iam=2"))
-        assertFalse(sharedText.contains("1.5.4.07"))
+        assertFalse(sharedText.contains("1.5.4.08"))
         assertFalse(sharedText.contains("Karaoke", ignoreCase = true))
         assertFalse(sharedText.contains("Vocal Remover", ignoreCase = true))
+        assertTrue(sharedText.contains("Smart Zoom & Dedicated Preview"))
+        assertTrue(sharedText.contains("Direct Feature Entry & Direct Voice Recorder"))
+        assertTrue(sharedText.contains("Per-Effect Target Range & 20 Pro DSP Buttons"))
+        assertTrue(sharedText.endsWith("https://chat.whatsapp.com/LfeFkHZxHY42oliUY2NRBe?s=cl&p=a&iam=2"))
 
         // Verify another future version updates all version occurrences dynamically and keeps links at the end
         val futureText = AppUpdateChecker.buildShareApkArticleText(
@@ -716,21 +721,26 @@ class AppUpdateCheckerTest {
         val futureUrl = "https://github.com/pv920840-cell/Accessible-studio/releases/download/v2.0.1/AccessibleStudio_V2.0.1.apk"
         assertTrue(futureText.indexOf("What's New in Accessible Studio (v2.0.1)") in 1 until futureText.indexOf(futureUrl))
         assertFalse(futureText.contains("releases/latest"))
-        assertFalse(futureText.contains("1.5.4.07"))
+        assertFalse(futureText.contains("1.5.4.08"))
     }
 
     @Test
     fun shareApkArticle_supportsRemoteTemplateCachingAndPlaceholders() {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+
+        // Older cached templates (< BuildConfig.VERSION_CODE) must be invalidated on upgrade
+        StudioPreferences.saveCachedShareArticleTemplate(context, "Stale older article", versionCode = 37)
+        assertNull(StudioPreferences.getCachedShareArticleTemplate(context))
+
         val template = "Inside Accessible Studio (v{{VERSION}}) — Updated Offline Article!\nDownload: {{APK_URL}}\nReleases: {{RELEASES_URL}}\nWhatsApp: {{WHATSAPP_URL}}"
         StudioPreferences.saveCachedShareArticleTemplate(context, template)
         val cached = StudioPreferences.getCachedShareArticleTemplate(context)
         assertEquals(template, cached)
 
-        val apkUrl = "https://github.com/pv920840-cell/Accessible-studio/releases/download/v1.5.4.07/AccessibleStudio_V1.5.4.07.apk"
+        val apkUrl = "https://github.com/pv920840-cell/Accessible-studio/releases/download/v1.5.4.08/AccessibleStudio_V1.5.4.08.apk"
         val intent = AppUpdateChecker.createShareApkLinkIntent(
             apkUrl = apkUrl,
-            versionName = "1.5.4.07",
+            versionName = "1.5.4.08",
             customArticleTemplate = cached
         )
         val innerIntent = androidx.core.content.IntentCompat.getParcelableExtra(
@@ -739,20 +749,34 @@ class AppUpdateCheckerTest {
             Intent::class.java
         )
         val sharedText = innerIntent?.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
-        assertTrue(sharedText.contains("Inside Accessible Studio (v1.5.4.07) — Updated Offline Article!"))
-        assertTrue(sharedText.contains("What's New in Accessible Studio (v1.5.4.07)"))
+        assertTrue(sharedText.contains("Inside Accessible Studio (v1.5.4.08) — Updated Offline Article!"))
+        assertTrue(sharedText.contains("What's New in Accessible Studio (v1.5.4.08)"))
         assertTrue(sharedText.contains(apkUrl))
         assertTrue(sharedText.contains("https://chat.whatsapp.com/LfeFkHZxHY42oliUY2NRBe?s=cl&p=a&iam=2"))
+        assertTrue(sharedText.indexOf("What's New in Accessible Studio (v1.5.4.08)") in 1 until sharedText.indexOf(apkUrl))
+        assertTrue(sharedText.indexOf(apkUrl) < sharedText.indexOf("https://chat.whatsapp.com/LfeFkHZxHY42oliUY2NRBe?s=cl&p=a&iam=2"))
+        assertTrue(sharedText.endsWith("https://chat.whatsapp.com/LfeFkHZxHY42oliUY2NRBe?s=cl&p=a&iam=2"))
         assertFalse(sharedText.contains("releases/latest"))
+
+        // Custom template containing {{APK_URL}} but missing {{WHATSAPP_URL}} still puts both links at the very end
+        val customNoWhatsAppText = AppUpdateChecker.buildShareApkArticleText(
+            apkUrl = apkUrl,
+            versionName = "1.5.4.08",
+            customArticleTemplate = "Header v{{VERSION}}\nDownload here: {{APK_URL}}\nTrailing line after inline URL."
+        )
+        assertTrue(customNoWhatsAppText.indexOf("Trailing line after inline URL.") in 1 until customNoWhatsAppText.indexOf("What's New in Accessible Studio (v1.5.4.08)"))
+        assertTrue(customNoWhatsAppText.indexOf("What's New in Accessible Studio (v1.5.4.08)") in 1 until customNoWhatsAppText.indexOf(apkUrl))
+        assertTrue(customNoWhatsAppText.indexOf(apkUrl) < customNoWhatsAppText.indexOf("https://chat.whatsapp.com/LfeFkHZxHY42oliUY2NRBe?s=cl&p=a&iam=2"))
+        assertTrue(customNoWhatsAppText.endsWith("https://chat.whatsapp.com/LfeFkHZxHY42oliUY2NRBe?s=cl&p=a&iam=2"))
 
         // Also ensure legacy cached templates without {{APK_URL}} append What's New and Download & WhatsApp links at the end
         val legacyText = AppUpdateChecker.buildShareApkArticleText(
             apkUrl = apkUrl,
-            versionName = "1.5.4.07",
+            versionName = "1.5.4.08",
             customArticleTemplate = "Title v{{VERSION}}\nSubtitle line.\n\nLong article body here."
         )
-        assertTrue(legacyText.indexOf("Long article body here.") in 1 until legacyText.indexOf("What's New in Accessible Studio (v1.5.4.07)"))
-        assertTrue(legacyText.indexOf("What's New in Accessible Studio (v1.5.4.07)") in 1 until legacyText.indexOf(apkUrl))
+        assertTrue(legacyText.indexOf("Long article body here.") in 1 until legacyText.indexOf("What's New in Accessible Studio (v1.5.4.08)"))
+        assertTrue(legacyText.indexOf("What's New in Accessible Studio (v1.5.4.08)") in 1 until legacyText.indexOf(apkUrl))
         assertTrue(legacyText.contains("https://chat.whatsapp.com/LfeFkHZxHY42oliUY2NRBe?s=cl&p=a&iam=2"))
         assertFalse(legacyText.contains("releases/latest"))
         StudioPreferences.saveCachedShareArticleTemplate(context, null)

@@ -120,22 +120,26 @@ object StudioUserGuideContent {
             "• Settings में अपना Export Format (WAV, MP3, FLAC, M4A) सेव करें और Settings -> About में पूरी User Guide व What's New देखें।"
 
     const val WHATS_NEW_ENGLISH =
-        "What's New in Version 1.5.4.07 — Rewind/Forward & Playback Speed in Settings + Loop Selection Outside:\n\n" +
-            "1. Rewind/Forward Speed & Playback Speed Buttons in Settings:\n" +
-            "• Added dedicated Change Rewind/Forward Speed and Change Playback Speed (Playback Rate) buttons directly inside Settings so both speeds sync globally across Audio Editor workflows.\n\n" +
-            "2. Loop Selection Kept Outside with Start & End Controls:\n" +
-            "• Kept Play Selection, Loop Selection, Start, and End right on the editor screen without separating them, keeping quick auditioning fast and TalkBack-friendly.\n\n" +
-            "3. 20 Pro DSP Effect Buttons & Share APK Upgrades:\n" +
-            "• Kept all 20 Pro Mastering & Vocal DSP effects as individual buttons inside the Audio Editor alongside Batch Processing, plus Share APK with What's New and Direct APK & WhatsApp links at the end."
+        "What's New in Version 1.5.4.08 — Smart Zoom, Cursor Preview, Selection-Scoped Effects & Share Links Fix:\n\n" +
+            "1. Zoom Announcements Without Auto-Play, Aligned Step & Preview Button:\n" +
+            "• Zoom In and Zoom Out announce zoom level, visible window, active step size, and cursor time clearly without auto-playing audio while preserving your exact cursor position.\n" +
+            "• Forward, Rewind, Seek, and Trim nudges align automatically with zoom scale (coarse when zoomed out, fine down to 25 ms when zoomed in), plus a dedicated Preview button around cursor/selection.\n\n" +
+            "2. Direct Feature Entry & Direct Voice Recorder:\n" +
+            "• Open Trim, Mix, Voiceover, Peak & RMS, Multi Trim, Delete Part, Splitter, Auto Splitter, Join/Merge, Silence Trimmer, and Format Converter directly without a Create Project prompt.\n" +
+            "• Voice Recorder opens straight to recording without showing a file picker dialog.\n\n" +
+            "3. Per-Effect Target Range Scope & Share APK Bottom Links Fix:\n" +
+            "• Audio Editor effects apply strictly to your marked Start–End range (leaving surrounding audio untouched) or the full track when unselected, with Noise Profile learning kept separate.\n" +
+            "• Preserved Batch Processing, Music Rebalance, Video Studio, Settings Rewind/Forward & Playback Speed buttons, Loop Selection outside, 20 Pro DSP effect buttons, and fixed Share APK & App Article so What's New plus Direct APK Download and WhatsApp Group links always appear at the end."
 
     const val WHATS_NEW_HINDI =
-        "Version 1.5.4.07 में नया क्या है — सेटिंग्स में Rewind/Forward व Playback Speed बटन और स्क्रीन पर Loop Selection:\n\n" +
-            "1. Settings में Change Rewind/Forward Speed और Change Playback Speed बटन:\n" +
-            "• Rewind/Forward Speed और Playback Speed (Playback Rate) बदलने के दोनों बटन अब सीधे Settings के अंदर जोड़ दिए गए हैं जो Audio Editor में तुरंत लागू होते हैं।\n\n" +
-            "2. Loop Selection बाहर और Start/End के साथ सुरक्षित:\n" +
-            "• Play Selection, Loop Selection, Start और End विकल्प बिना अलग-अलग हुए पहले की तरह बाहर स्क्रीन पर ही उपलब्ध हैं।\n\n" +
-            "3. 20 प्रो DSP इफ़ेक्ट बटन और Share APK:\n" +
-            "• Audio Editor व Batch Processing के साथ सभी 20 प्रो मास्टरिंग व वोकल DSP इफ़ेक्ट्स अलग-अलग बटन के रूप में, और Share APK में What's New के साथ अंत में केवल Download और WhatsApp लिंक।"
+        "Version 1.5.4.08 में नया क्या है — स्मार्ट ज़ूम, प्रिव्यू बटन, रेंज इफ़ेक्ट्स और शेयर लिंक सुधार:\n\n" +
+            "1. बिना Auto-Play के Zoom घोषणा, Zoom-अनुसार Step और नया Preview बटन:\n" +
+            "• Zoom In और Zoom Out अब बिना अपने-आप ऑडियो चलाए TalkBack पर ज़ूम लेवल, टाइम विंडो, स्टेप साइज़ और कर्सर समय बोलते हैं और कर्सर की सही पोजीशन सुरक्षित रखते हैं।\n" +
+            "• कर्सर/चयन के पास सुनने के लिए अलग Preview बटन और ज़ूम के हिसाब से तेज़/बारीक Forward-Rewind स्टेप जोड़े गए हैं।\n\n" +
+            "2. सीधे Feature Entry और सीधा Voice Recorder:\n" +
+            "• बिना Create Project के Trim, Mix, Voiceover, Peak & RMS, Multi Trim, Delete Part, Splitter, Auto Splitter, Join/Merge, Silence Trimmer व Format Converter सीधे खुलते हैं और Voice Recorder सीधे रिकॉर्डिंग खोलता है।\n\n" +
+            "3. हर इफ़ेक्ट के लिए Target Range, Noise Profile और Share APK लिंक फिक्स:\n" +
+            "• सभी इफ़ेक्ट्स केवल चुने गए Start–End हिस्से (या पूरे ट्रैक) पर लागू होते हैं और Noise Profile कैप्चर अलग रहता है, साथ ही Share APK आर्टिकल के अंत में What's New के बाद Direct Download और WhatsApp ग्रुप लिंक हमेशा आते हैं।"
 }
 
 @Composable

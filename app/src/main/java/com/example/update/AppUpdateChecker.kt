@@ -538,9 +538,13 @@ object AppUpdateChecker {
     private fun cacheShareArticleFromVersionJsonIfPresent(context: Context?, jsonBody: String?) {
         if (context == null || jsonBody.isNullOrBlank()) return
         runCatching {
-            val template = JSONObject(jsonBody).optString("shareArticle", "").trim()
-            if (template.isNotEmpty()) {
-                StudioPreferences.saveCachedShareArticleTemplate(context, template)
+            val json = JSONObject(jsonBody)
+            val remoteVersionCode = json.optInt("versionCode", 0)
+            if (remoteVersionCode >= BuildConfig.VERSION_CODE) {
+                val template = json.optString("shareArticle", "").trim()
+                if (template.isNotEmpty()) {
+                    StudioPreferences.saveCachedShareArticleTemplate(context, template, remoteVersionCode)
+                }
             }
         }
     }
@@ -977,9 +981,9 @@ object AppUpdateChecker {
         val cleanVersion = versionName.trim().removePrefix("v").removePrefix("V").ifEmpty { BuildConfig.VERSION_NAME }
         val whatsNewBlock = buildString {
             appendLine("What's New in Accessible Studio (v$cleanVersion) / नया क्या है:")
-            appendLine("• Speed Controls in Settings & Clean Editor Screen: Added dedicated Change Rewind/Forward Speed and Change Playback Speed (Playback Rate) buttons directly inside Settings while keeping Play Selection, Loop Selection, Start, and End right on the editor screen.")
-            appendLine("• 20 Pro Mastering & Vocal DSP Effect Buttons: Individual buttons for Parametric EQ, 8-Band Mastering EQ, Dynamic EQ, De-Esser, Dynamics Compressor, Noise Gate, Spectral Noise Reduction, Multiband Compressor, Brickwall Limiter, Maximizer, Transient Shaper, Multi-Tap Delay, Convolution Reverb, Pitch Correction, Formant Pitch Shifter, Vocal Harmonizer, Vocal Doubler, Stereo Imager, Analog & Tape Saturation, and Harmonic Exciter—complete with Presets and customizable Effect Chains.")
-            append("• Settings Shortcuts & Share APK: Direct Recording Settings and About buttons inside Settings, saved video project playback fix, Clear Data storage prompt, and Share APK with What's New plus Direct APK Download & WhatsApp links at the end.")
+            appendLine("• Smart Zoom & Dedicated Preview: Zoom In/Out now announces zoom level, window span, active step size, and cursor time via TalkBack without auto-playing, keeps exact cursor position, scales Rewind/Forward/Seek step size with zoom, and adds a dedicated Preview button around cursor/selection.")
+            appendLine("• Direct Feature Entry & Direct Voice Recorder: Open Trim, Mix, Voiceover, Peak & RMS, Multi Trim, Delete Part, Splitter, Auto Splitter, Join/Merge, Silence Trimmer, and Format Converter directly without a Create Project prompt; Voice Recorder opens straight to recording.")
+            appendLine("• Per-Effect Target Range & 20 Pro DSP Buttons: Effects process only the marked Start–End range (or full track when unselected) with separate Noise Profile learning, alongside 20 Pro Mastering & Vocal DSP buttons, Settings Speed/Recording/About controls, and Share APK with Download & WhatsApp links at the end.")
         }
         val bottomLinksBlock = buildString {
             appendLine("📥 Download & Community Links (Accessible Studio v$cleanVersion):")
@@ -988,53 +992,43 @@ object AppUpdateChecker {
         }
         val customTemplate = customArticleTemplate?.trim()?.takeIf { it.isNotEmpty() }
         if (customTemplate != null) {
-            val sanitizedLines = customTemplate
+            val sanitizedBody = customTemplate
                 .lineSequence()
+                .map { line ->
+                    line
+                        .replace("{{VERSION}}", cleanVersion, ignoreCase = true)
+                        .replace("{version}", cleanVersion, ignoreCase = true)
+                        .replace("{{APK_URL}}", resolvedUrl, ignoreCase = true)
+                        .replace("{apkUrl}", resolvedUrl, ignoreCase = true)
+                        .replace("{{WHATSAPP_URL}}", whatsappGroupUrl, ignoreCase = true)
+                        .replace("{whatsappUrl}", whatsappGroupUrl, ignoreCase = true)
+                }
                 .filterNot { line ->
-                    line.contains("{{RELEASES_URL}}", ignoreCase = true) ||
-                        line.contains("{releasesUrl}", ignoreCase = true) ||
-                        line.contains("{{DOWNLOAD_PAGE_URL}}", ignoreCase = true) ||
-                        line.contains("{downloadPageUrl}", ignoreCase = true) ||
-                        line.contains("releases/latest", ignoreCase = true) ||
-                        line.contains("Latest Releases / Download Page", ignoreCase = true) ||
-                        line.contains("README", ignoreCase = true)
+                    val t = line.trim()
+                    t.contains("{{RELEASES_URL}}", ignoreCase = true) ||
+                        t.contains("{releasesUrl}", ignoreCase = true) ||
+                        t.contains("{{DOWNLOAD_PAGE_URL}}", ignoreCase = true) ||
+                        t.contains("{downloadPageUrl}", ignoreCase = true) ||
+                        t.contains("releases/latest", ignoreCase = true) ||
+                        t.contains("Latest Releases / Download Page", ignoreCase = true) ||
+                        t.contains("README", ignoreCase = true) ||
+                        t.startsWith("📥") ||
+                        t.contains("Direct Android APK Download:", ignoreCase = true) ||
+                        t.contains("Join Our WhatsApp Group", ignoreCase = true) ||
+                        t.contains(resolvedUrl, ignoreCase = true) ||
+                        t.contains("chat.whatsapp.com/", ignoreCase = true) ||
+                        t.equals("Download: $resolvedUrl", ignoreCase = true) ||
+                        t.equals("WhatsApp: $whatsappGroupUrl", ignoreCase = true)
                 }
                 .joinToString("\n")
-            val rendered = sanitizedLines
-                .replace("{{VERSION}}", cleanVersion, ignoreCase = true)
-                .replace("{version}", cleanVersion, ignoreCase = true)
-                .replace("{{APK_URL}}", resolvedUrl, ignoreCase = true)
-                .replace("{apkUrl}", resolvedUrl, ignoreCase = true)
-                .replace("{{WHATSAPP_URL}}", whatsappGroupUrl, ignoreCase = true)
-                .replace("{whatsappUrl}", whatsappGroupUrl, ignoreCase = true)
                 .trimEnd()
-            val hasWhatsNew = rendered.contains("What's New", ignoreCase = true) || rendered.contains("नया क्या है")
-            if (rendered.contains(resolvedUrl)) {
-                return if (hasWhatsNew) {
-                    rendered
-                } else {
-                    val linksMarkerIdx = rendered.indexOf("📥")
-                    if (linksMarkerIdx > 0) {
-                        buildString {
-                            appendLine(rendered.substring(0, linksMarkerIdx).trimEnd())
-                            appendLine()
-                            appendLine(whatsNewBlock)
-                            appendLine()
-                            append(rendered.substring(linksMarkerIdx).trimStart())
-                        }
-                    } else {
-                        buildString {
-                            appendLine(rendered)
-                            appendLine()
-                            append(whatsNewBlock)
-                        }
-                    }
-                }
-            }
+            val hasWhatsNew = sanitizedBody.contains("What's New", ignoreCase = true) || sanitizedBody.contains("नया क्या है")
             return buildString {
-                appendLine(rendered)
+                if (sanitizedBody.isNotEmpty()) {
+                    appendLine(sanitizedBody)
+                }
                 if (!hasWhatsNew) {
-                    appendLine()
+                    if (sanitizedBody.isNotEmpty()) appendLine()
                     appendLine(whatsNewBlock)
                 }
                 appendLine()
@@ -1043,35 +1037,29 @@ object AppUpdateChecker {
         }
         return buildString {
             appendLine("Bridging the Accessibility Gap in Mobile Media Production: Inside Accessible Studio (v$cleanVersion)")
-            appendLine("A completely free, 100% offline audio and video workstation engineered from the ground up for blind, low-vision, and sighted creators alike.")
+            appendLine("A completely free, 100% offline audio and video workstation engineered for blind, low-vision, and sighted creators alike.")
             appendLine()
-            appendLine("For years, mobile content creation has faced a significant barrier: while smartphone cameras and microphones have reached near-professional quality, the software required to edit that media has largely remained inaccessible to blind and low-vision users. Most mainstream editing apps rely heavily on complex visual timelines, tiny touch targets, and unlabeled icons that leave screen-reader users locked out of the creative process—often while bundling intrusive ads, subscription paywalls, and mandatory cloud connections.")
-            appendLine("Accessible Studio (v$cleanVersion) changes that paradigm. Built natively for Android, it delivers a comprehensive, studio-grade Audio and Video Workstation designed specifically with TalkBack, low-vision, and tactile navigation at its core, without sacrificing power or speed for sighted touch creators.")
+            appendLine("Most mainstream media editors rely on complex visual timelines, tiny touch targets, ads, and cloud paywalls. Accessible Studio (v$cleanVersion) changes that paradigm natively for Android—putting TalkBack, low-vision, and tactile navigation first without sacrificing speed or studio power.")
             appendLine()
             appendLine("Designed for Every Creator: Accessibility Without Compromise")
-            appendLine("Rather than treating accessibility as an afterthought or a secondary \"lite\" mode, Accessible Studio integrates inclusive design principles directly into its user interface:")
-            appendLine("• TalkBack & Screen-Reader First: Every control, slider, and action provides clear, descriptive screen-reader announcements so blind creators can navigate timelines, trim clips, and dial in audio effects with precision.")
-            appendLine("• High-Contrast OLED Visuals: Low-vision users benefit from a dedicated high-contrast black-and-neon theme paired with oversized 48dp+ touch targets, reducing eye strain and preventing accidental taps.")
-            appendLine("• Tactile Haptic Feedback: Subtle vibration cues confirm actions and boundaries, giving creators physical feedback alongside audio and visual indicators.")
+            appendLine("• TalkBack & Screen-Reader First: Descriptive announcements, zoom & step feedback, and dedicated Preview controls around your cursor.")
+            appendLine("• High-Contrast OLED Visuals: High-contrast black-and-neon theme with oversized 48dp+ touch targets.")
+            appendLine("• Tactile Haptic Feedback: Subtle vibration cues confirm markers, zoom steps, and edits.")
             appendLine()
             appendLine("A Complete Multi-Track Audio Workstation in Your Pocket")
-            appendLine("Accessible Studio gives podcasters, musicians, voice-over artists, and sound designers the tools needed to capture, clean, and master audio directly on their device:")
-            appendLine("• Clean Capture & Multi-Tab Workflow: Record crisp, anti-crackle voice tracks with direct Recording Settings and manage multiple open project tabs simultaneously.")
-            appendLine("• Precision Editing & Mixing: Perform non-destructive Cut, Copy, Mute, Delete, and Paste operations, blend tracks with the Audio Mixer, and record Voice Overs featuring Auto-Ducking (which automatically lowers background music when you speak).")
-            appendLine("• Custom Scrubbing & Playback: Navigate audio effortlessly with customizable Slow and Fast Rewind/Forward speeds ranging from 0.25x to 8.0x.")
-            appendLine("• 20 Pro Mastering & Vocal DSP Effects + One-Tap Studio Cleaning: Individual buttons for Parametric EQ, Multiband EQ, Dynamic EQ, De-Esser, Compressor, Noise Gate, Spectral Noise Reduction, Multiband Compressor, Mastering Limiter, Maximizer, Transient Shaper, Delay, Convolution Reverb, Pitch Correction, Pitch Shifter, Vocal Harmonizer, Vocal Doubler, Stereo Imager, Analog Saturation, and Harmonic Exciter—complete with presets and customizable effect chains.")
+            appendLine("• Clean Capture & Multi-Tab Workflow: Anti-crackle voice recording with Recording Settings and multi-project tabs.")
+            appendLine("• Precision Editing & Mixing: Non-destructive Trim, Multi Trim, Delete Part, Splitter, Auto Splitter, Join/Merge, Silence Trimmer, Cut/Copy/Mute/Paste, Audio Mixer, Format Converter, and Voice Over with Auto-Ducking.")
+            appendLine("• Custom Scrubbing & Playback: Configure Rewind/Forward Speed (0.25x–8.0x) and Playback Speed inside Settings while keeping Play Selection, Loop Selection, Start, and End outside.")
+            appendLine("• 20 Pro Mastering & Vocal DSP Effects: Individual buttons for Parametric EQ, Multiband EQ, Dynamic EQ, De-Esser, Compressor, Noise Gate, Spectral Noise Reduction (with separate Noise Profile capture), Multiband Compressor, Mastering Limiter, Maximizer, Transient Shaper, Delay, Convolution Reverb, Pitch Correction, Pitch Shifter, Vocal Harmonizer, Vocal Doubler, Stereo Imager, Analog Saturation, and Harmonic Exciter, plus presets and effect chains.")
             appendLine()
             appendLine("Full-Featured Video Editing Made Accessible")
-            appendLine("Beyond audio, version $cleanVersion houses a dedicated Video Studio structured around clear, single-purpose tools rather than cluttered multi-layer canvases:")
-            appendLine("• Core Editing: Dedicated one-tap workflows for the Video Trimmer, Non-Destructive Cutter, Video Merger, and Slideshow Creator.")
-            appendLine("• Visuals & Audio Layering: Apply Color Filters & VFX, capture quick frames with Snapshot & Glimpse, and layer narration or background music onto video projects before rendering to a single MP4 file.")
+            appendLine("Beyond audio, version $cleanVersion houses a dedicated Video Studio with single-purpose tools for Video Trimmer, Non-Destructive Cutter, Video Merger, Slideshow Creator, Color Filters & VFX, Snapshot & Glimpse, audio narration layering, and single-file MP4 export.")
             appendLine()
             appendLine("100% Offline, Private, and Friction-Free")
-            appendLine("In an era of recurring subscriptions and data harvesting, Accessible Studio stands apart by being 100% free, ad-free, and tracker-free. All processing, rendering, and exporting happen locally on your Android device—requiring zero internet connection.")
-            appendLine("Furthermore, the app respects file organization: it preserves original file names and exports directly to clean, predictable local directories (Music/Audio Studio/ for WAV, MP3, FLAC, and M4A files, and Movies/Accessible Studio/ for MP4 videos).")
+            appendLine("100% free, ad-free, and tracker-free. All processing and exporting run locally on your Android device cleanly into Music/Audio Studio/ (WAV, MP3, FLAC, M4A) and Movies/Accessible Studio/ (MP4).")
             appendLine()
             appendLine("खास बात (Hindi Summary)")
-            appendLine("Accessible Studio बिना इंटरनेट 100% ऑफ़लाइन काम करता है और TalkBack व टच दोनों के लिए बना है — इसमें ऑडियो रिकॉर्डिंग, मिक्सिंग, 20 प्रो मास्टरिंग व वोकल DSP इफ़ेक्ट्स (EQ, Compressor, De-Esser, Reverb, Pitch Correction), स्लो/फ़ास्ट रिवाइंड-फॉरवर्ड और पूरा Video Studio एक ही ऐप में मिलता है।")
+            appendLine("Accessible Studio बिना इंटरनेट 100% ऑफ़लाइन काम करता है और TalkBack व टच दोनों के लिए बना है — इसमें ऑडियो रिकॉर्डिंग, बिना auto-play के Zoom व Preview, Multi Trim/Split/Merge, 20 प्रो मास्टरिंग व वोकल DSP इफ़ेक्ट्स (Start–End या Full Track), Settings स्पीड बटन और पूरा Video Studio एक ही ऐप में मिलता है।")
             appendLine()
             appendLine(whatsNewBlock)
             appendLine()

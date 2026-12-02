@@ -435,9 +435,14 @@ object AudioEffectsProEngine {
     /**
      * Resamples PCM cleanly through a target rate (anti-aliased decimation/interpolation) and restores 44.1kHz stream.
      */
-    fun applyResampleProfile(samples: ShortArray, targetQualityRateHz: Int): ShortArray {
-        if (samples.size < 64 || targetQualityRateHz == SAMPLE_RATE) return samples
-        val ratio = targetQualityRateHz.toDouble() / SAMPLE_RATE.toDouble()
+    fun applyResampleProfile(
+        samples: ShortArray,
+        targetQualityRateHz: Int,
+        sampleRate: Int = SAMPLE_RATE
+    ): ShortArray {
+        val safeRate = sampleRate.coerceAtLeast(8000)
+        if (samples.size < 64 || targetQualityRateHz == safeRate) return samples
+        val ratio = targetQualityRateHz.toDouble() / safeRate.toDouble()
         val tempLen = max(16, (samples.size * ratio).toInt())
         val downsampled = FloatArray(tempLen)
         for (i in 0 until tempLen) {
@@ -446,7 +451,7 @@ object AudioEffectsProEngine {
             val frac = (src - idx).toFloat()
             downsampled[i] = samples[idx] * (1f - frac) + samples[idx + 1] * frac
         }
-        // Reconstruct back onto 44.1kHz studio timeline
+        // Reconstruct back onto source studio timeline
         val out = ShortArray(samples.size)
         for (i in samples.indices) {
             val src = (i * ratio).coerceIn(0.0, (tempLen - 2).toDouble())
@@ -481,9 +486,14 @@ object AudioEffectsProEngine {
     /**
      * MaxMatch: Balances amplitude level between Left/first-half and Right/second-half sections so levels match evenly.
      */
-    fun applyMaxMatch(samples: ShortArray, startMs: Long, endMs: Long): ShortArray {
+    fun applyMaxMatch(
+        samples: ShortArray,
+        startMs: Long,
+        endMs: Long,
+        sampleRate: Int = SAMPLE_RATE
+    ): ShortArray {
         if (samples.size < 128) return samples
-        val (startIdx, endIdx) = rangeIndices(samples.size, startMs, endMs)
+        val (startIdx, endIdx) = rangeIndices(samples.size, startMs, endMs, sampleRate)
         val mid = (startIdx + endIdx) / 2
         var maxA = 1
         var maxB = 1
@@ -537,13 +547,15 @@ object AudioEffectsProEngine {
         samples: ShortArray,
         panValue: Float = 0f,       // -1.0 (Left) .. 0 (Center) .. +1.0 (Right)
         centerWidth: Float = 0.5f,  // 0..1 stereo width emphasis
-        autoPanHz: Float = 0f
+        autoPanHz: Float = 0f,
+        sampleRate: Int = SAMPLE_RATE
     ): ShortArray {
         if (samples.size < 128) return samples
+        val safeRate = sampleRate.coerceAtLeast(8000)
         val out = ShortArray(samples.size)
-        val delay = (0.012f * SAMPLE_RATE).toInt().coerceIn(32, 1024)
+        val delay = (0.012f * safeRate).toInt().coerceIn(32, 1024)
         for (i in samples.indices) {
-            val t = i.toDouble() / SAMPLE_RATE
+            val t = i.toDouble() / safeRate
             val dynPan = if (autoPanHz > 0.05f) {
                 (0.55f + 0.45f * sin(2.0 * PI * autoPanHz * t).toFloat())
             } else {
@@ -601,9 +613,14 @@ object AudioEffectsProEngine {
     /**
      * Combined Low-Pass + High-Pass cutoff filter.
      */
-    fun applyLowAndHighPass(samples: ShortArray, highPassHz: Float, lowPassHz: Float): ShortArray {
-        val step1 = if (highPassHz > 30f) StudioAudioProcessor.applyHighPassFilter(samples, highPassHz) else samples
-        return if (lowPassHz < 16000f) StudioAudioProcessor.applyLowPassFilter(step1, lowPassHz) else step1
+    fun applyLowAndHighPass(
+        samples: ShortArray,
+        highPassHz: Float,
+        lowPassHz: Float,
+        sampleRate: Int = SAMPLE_RATE
+    ): ShortArray {
+        val step1 = if (highPassHz > 30f) StudioAudioProcessor.applyHighPassFilter(samples, highPassHz, sampleRate) else samples
+        return if (lowPassHz < 16000f) StudioAudioProcessor.applyLowPassFilter(step1, lowPassHz, sampleRate) else step1
     }
 
     /**
@@ -670,11 +687,12 @@ object AudioEffectsProEngine {
         samples: ShortArray,
         lowTiltDb: Float = 2f,
         midTiltDb: Float = 0f,
-        highTiltDb: Float = 3f
+        highTiltDb: Float = 3f,
+        sampleRate: Int = SAMPLE_RATE
     ): ShortArray {
-        var proc = applyParametricEq(samples, 140f, 0.8f, lowTiltDb)
-        proc = applyParametricEq(proc, 1200f, 1.0f, midTiltDb)
-        proc = applyParametricEq(proc, 6500f, 0.8f, highTiltDb)
+        var proc = applyParametricEq(samples, 140f, 0.8f, lowTiltDb, sampleRate)
+        proc = applyParametricEq(proc, 1200f, 1.0f, midTiltDb, sampleRate)
+        proc = applyParametricEq(proc, 6500f, 0.8f, highTiltDb, sampleRate)
         return StudioAudioProcessor.applyTruePeakLimiter(proc, -0.5f)
     }
 
@@ -716,10 +734,14 @@ object AudioEffectsProEngine {
     /**
      * Loudness Contour: boosts perceived richness (low warmth + presence) with true-peak limiter.
      */
-    fun applyLoudnessContour(samples: ShortArray, boostDb: Float = 4.0f): ShortArray {
-        var proc = applyParametricEq(samples, 100f, 0.7f, boostDb * 0.8f)
-        proc = applyParametricEq(proc, 4200f, 0.9f, boostDb * 0.65f)
-        proc = StudioAudioProcessor.applyGainDb(proc, boostDb * 0.4f)
+    fun applyLoudnessContour(
+        samples: ShortArray,
+        boostDb: Float = 4.0f,
+        sampleRate: Int = SAMPLE_RATE
+    ): ShortArray {
+        var proc = applyParametricEq(samples, 100f, 0.7f, boostDb * 0.8f, sampleRate)
+        proc = applyParametricEq(proc, 4200f, 0.9f, boostDb * 0.65f, sampleRate)
+        proc = StudioAudioProcessor.applyGainDb(proc, boostDb * 0.4f, sampleRate = sampleRate)
         return StudioAudioProcessor.applyTruePeakLimiter(proc, -0.3f)
     }
 

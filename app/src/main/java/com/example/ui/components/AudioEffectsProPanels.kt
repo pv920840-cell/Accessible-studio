@@ -201,10 +201,14 @@ fun AccessibleProSuiteSection(
                     hasClipboard = hasClipboard,
                     trimStartMs = trimStartMs,
                     trimEndMs = trimEndMs,
+                    currentSampleRate = currentSampleRate,
                     clipboardPcm = clipboardPcm,
                     onApplyPcmTransform = onApplyPcmTransform
                 )
                 2 -> ProFilterCategoryContent(
+                    trimStartMs = trimStartMs,
+                    trimEndMs = trimEndMs,
+                    currentSampleRate = currentSampleRate,
                     onApplyPcmTransform = onApplyPcmTransform,
                     onOpenNoiseTab = onOpenNoiseTab,
                     onOpenEqTab = onOpenEqTab,
@@ -215,6 +219,7 @@ fun AccessibleProSuiteSection(
                 3 -> ProVolumeCategoryContent(
                     trimStartMs = trimStartMs,
                     trimEndMs = trimEndMs,
+                    currentSampleRate = currentSampleRate,
                     onApplyPcmTransform = onApplyPcmTransform,
                     onOpenGainDialog = onOpenGainDialog
                 )
@@ -293,7 +298,7 @@ private fun ProEffectCategoryContent(
                     onClick = {
                         AccessibilityHelper.announceAction(view, "Applying Censor ${censorMode.displayName}")
                         onApplyPcmTransform("Applied Censor (${censorMode.displayName}) across selection") { pcm ->
-                            AudioEffectsProEngine.censorSelection(pcm, trimStartMs, trimEndMs, censorMode)
+                            AudioEffectsProEngine.censorSelection(pcm, trimStartMs, trimEndMs, censorMode, currentSampleRate)
                         }
                     },
                     modifier = Modifier
@@ -364,7 +369,9 @@ private fun ProEffectCategoryContent(
                         onClick = {
                             AccessibilityHelper.announceAction(view, "Applying Pitch Shift ${pitchSemitones.toInt()} semitones")
                             onApplyPcmTransform("Applied Pitch Shift ${pitchSemitones.toInt()} semitones") { pcm ->
-                                StudioAudioProcessor.applyPitchShift(pcm, pitchSemitones.toInt())
+                                StudioAudioProcessor.applyToSelectionRange(pcm, trimStartMs, trimEndMs, currentSampleRate) { region ->
+                                    StudioAudioProcessor.applyPitchShift(region, pitchSemitones.toInt())
+                                }
                             }
                         },
                         modifier = Modifier
@@ -381,7 +388,9 @@ private fun ProEffectCategoryContent(
                         onClick = {
                             AccessibilityHelper.announceAction(view, "Applying Time Stretch ${"%.2f".format(timeStretchRate)} times")
                             onApplyPcmTransform("Applied Time Stretch ${"%.2f".format(timeStretchRate)}x preserving pitch") { pcm ->
-                                AudioEffectsProEngine.applyTimeStretchKeepPitch(pcm, timeStretchRate)
+                                StudioAudioProcessor.applyToSelectionRange(pcm, trimStartMs, trimEndMs, currentSampleRate) { region ->
+                                    AudioEffectsProEngine.applyTimeStretchKeepPitch(region, timeStretchRate)
+                                }
                             }
                         },
                         modifier = Modifier
@@ -456,7 +465,7 @@ private fun ProEffectCategoryContent(
                         val voice = clipboardPcm ?: return@Button
                         AccessibilityHelper.announceAction(view, "Applying Voice Over at playhead")
                         onApplyPcmTransform("Mixed Voice Over with smart background ducking") { pcm ->
-                            AudioEffectsProEngine.applyVoiceOverDuck(pcm, voice, currentPositionMs, voiceDuckLevel)
+                            AudioEffectsProEngine.applyVoiceOverDuck(pcm, voice, currentPositionMs, voiceDuckLevel, sampleRate = currentSampleRate)
                         }
                     },
                     modifier = Modifier
@@ -527,18 +536,22 @@ private fun ProEffectCategoryContent(
         ) {
             ProActionButton("Compressor/Expander", "btn_effect_comp_exp") {
                 onApplyPcmTransform("Applied Compressor and Expander dynamics") { pcm ->
-                    val comp = StudioAudioProcessor.applyCompressor(pcm, thresholdDb = -16f, ratio = 3.5f)
-                    StudioAudioProcessor.applyExpander(comp, thresholdDb = -30f, ratio = 1.6f)
+                    StudioAudioProcessor.applyToSelectionRange(pcm, trimStartMs, trimEndMs, currentSampleRate) { region ->
+                        val comp = StudioAudioProcessor.applyCompressor(region, thresholdDb = -16f, ratio = 3.5f)
+                        StudioAudioProcessor.applyExpander(comp, thresholdDb = -30f, ratio = 1.6f)
+                    }
                 }
             }
             ProActionButton("Doppler", "btn_effect_doppler") {
                 onApplyPcmTransform("Applied Doppler motion sweep") { pcm ->
-                    AudioEffectsProEngine.applyDoppler(pcm, trimStartMs, trimEndMs, dopplerIntensity)
+                    AudioEffectsProEngine.applyDoppler(pcm, trimStartMs, trimEndMs, dopplerIntensity, currentSampleRate)
                 }
             }
             ProActionButton("Dynamics", "btn_effect_dynamics") {
                 onApplyPcmTransform("Applied Dynamics curve shaper") { pcm ->
-                    AudioEffectsProEngine.applyDynamicsCurve(pcm)
+                    StudioAudioProcessor.applyToSelectionRange(pcm, trimStartMs, trimEndMs, currentSampleRate) { region ->
+                        AudioEffectsProEngine.applyDynamicsCurve(region)
+                    }
                 }
             }
             ProActionButton("Echo", "btn_effect_echo") {
@@ -549,42 +562,54 @@ private fun ProEffectCategoryContent(
             }
             ProActionButton("Flanger", "btn_effect_flanger") {
                 onApplyPcmTransform("Applied Flanger sweep effect") { pcm ->
-                    StudioAudioProcessor.applyFlanger(pcm, rateHz = 0.4f, depthMs = 4.5f, mix = 0.45f)
+                    StudioAudioProcessor.applyToSelectionRange(pcm, trimStartMs, trimEndMs, currentSampleRate) { region ->
+                        StudioAudioProcessor.applyFlanger(region, rateHz = 0.4f, depthMs = 4.5f, mix = 0.45f, sampleRate = currentSampleRate)
+                    }
                 }
             }
             ProActionButton("Frequency Blend", "btn_effect_freq_blend") {
                 onApplyPcmTransform("Applied Frequency Blend harmonic warmth") { pcm ->
-                    AudioEffectsProEngine.applyFrequencyBlend(pcm, 0.4f)
+                    StudioAudioProcessor.applyToSelectionRange(pcm, trimStartMs, trimEndMs, currentSampleRate) { region ->
+                        AudioEffectsProEngine.applyFrequencyBlend(region, 0.4f)
+                    }
                 }
             }
             ProActionButton("Interpolate", "btn_effect_interpolate") {
                 onApplyPcmTransform("Interpolated waveform smoothly across selection") { pcm ->
-                    AudioEffectsProEngine.interpolateSelection(pcm, trimStartMs, trimEndMs)
+                    AudioEffectsProEngine.interpolateSelection(pcm, trimStartMs, trimEndMs, currentSampleRate)
                 }
             }
             ProActionButton("Invert", "btn_effect_invert") {
                 onApplyPcmTransform("Inverted waveform polarity") { pcm ->
-                    AudioEffectsProEngine.invertPhase(pcm, trimStartMs, trimEndMs)
+                    AudioEffectsProEngine.invertPhase(pcm, trimStartMs, trimEndMs, currentSampleRate)
                 }
             }
             ProActionButton("Mechanize", "btn_effect_mechanize") {
                 onApplyPcmTransform("Applied Mechanize metallic modulation") { pcm ->
-                    StudioAudioProcessor.applyMechanize(pcm, 110f, 0.8f)
+                    StudioAudioProcessor.applyToSelectionRange(pcm, trimStartMs, trimEndMs, currentSampleRate) { region ->
+                        StudioAudioProcessor.applyMechanize(region, 110f, 0.8f, currentSampleRate)
+                    }
                 }
             }
             ProActionButton("Offset", "btn_effect_offset") {
                 onApplyPcmTransform("Applied Vertical Offset ${(offsetPct * 100).toInt()}%") { pcm ->
-                    AudioEffectsProEngine.applyVerticalOffset(pcm, offsetPct)
+                    StudioAudioProcessor.applyToSelectionRange(pcm, trimStartMs, trimEndMs, currentSampleRate) { region ->
+                        AudioEffectsProEngine.applyVerticalOffset(region, offsetPct)
+                    }
                 }
             }
             ProActionButton("Reverse", "btn_effect_reverse") {
                 onApplyPcmTransform("Reversed audio waveform") { pcm ->
-                    StudioAudioProcessor.reverseAudio(pcm)
+                    StudioAudioProcessor.applyToSelectionRange(pcm, trimStartMs, trimEndMs, currentSampleRate) { region ->
+                        StudioAudioProcessor.reverseAudio(region)
+                    }
                 }
             }
             ProActionButton("Resample", "btn_effect_resample") {
                 onApplyPcmTransform("Resampled audio through 32kHz-44.1kHz anti-alias filter") { pcm ->
-                    AudioEffectsProEngine.applyResampleProfile(pcm, 32000)
+                    StudioAudioProcessor.applyToSelectionRange(pcm, trimStartMs, trimEndMs, currentSampleRate) { region ->
+                        AudioEffectsProEngine.applyResampleProfile(region, 32000, currentSampleRate)
+                    }
                 }
             }
         }
@@ -597,6 +622,7 @@ private fun ProChannelsCategoryContent(
     hasClipboard: Boolean,
     trimStartMs: Long,
     trimEndMs: Long,
+    currentSampleRate: Int,
     clipboardPcm: ShortArray?,
     onApplyPcmTransform: (String, (ShortArray) -> ShortArray) -> Unit
 ) {
@@ -714,12 +740,14 @@ private fun ProChannelsCategoryContent(
         ) {
             ProActionButton("Channel Mixer", "btn_ch_mixer") {
                 onApplyPcmTransform("Applied Channel Mixer balance") { pcm ->
-                    AudioEffectsProEngine.applyChannelMixer(pcm, leftGain, rightGain)
+                    StudioAudioProcessor.applyToSelectionRange(pcm, trimStartMs, trimEndMs, currentSampleRate) { region ->
+                        AudioEffectsProEngine.applyChannelMixer(region, leftGain, rightGain)
+                    }
                 }
             }
             ProActionButton("MaxMatch", "btn_ch_maxmatch") {
                 onApplyPcmTransform("Applied MaxMatch peak uniformity across channels") { pcm ->
-                    AudioEffectsProEngine.applyMaxMatch(pcm, trimStartMs, trimEndMs)
+                    AudioEffectsProEngine.applyMaxMatch(pcm, trimStartMs, trimEndMs, currentSampleRate)
                 }
             }
             ProActionButton("Multichannel Mixer", "btn_ch_multichannel") {
@@ -729,12 +757,16 @@ private fun ProChannelsCategoryContent(
             }
             ProActionButton("Pan", "btn_ch_pan") {
                 onApplyPcmTransform("Applied Pan contour") { pcm ->
-                    AudioEffectsProEngine.applyPanAndStereoCenter(pcm, panValue = panValue, centerWidth = 0.2f)
+                    StudioAudioProcessor.applyToSelectionRange(pcm, trimStartMs, trimEndMs, currentSampleRate) { region ->
+                        AudioEffectsProEngine.applyPanAndStereoCenter(region, panValue = panValue, centerWidth = 0.2f, sampleRate = currentSampleRate)
+                    }
                 }
             }
             ProActionButton("Stereo Center", "btn_ch_stereo_center") {
                 onApplyPcmTransform("Applied Stereo Center spatial enhancement") { pcm ->
-                    AudioEffectsProEngine.applyPanAndStereoCenter(pcm, panValue = panValue, centerWidth = centerWidth)
+                    StudioAudioProcessor.applyToSelectionRange(pcm, trimStartMs, trimEndMs, currentSampleRate) { region ->
+                        AudioEffectsProEngine.applyPanAndStereoCenter(region, panValue = panValue, centerWidth = centerWidth, sampleRate = currentSampleRate)
+                    }
                 }
             }
         }
@@ -744,6 +776,9 @@ private fun ProChannelsCategoryContent(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ProFilterCategoryContent(
+    trimStartMs: Long,
+    trimEndMs: Long,
+    currentSampleRate: Int,
     onApplyPcmTransform: (String, (ShortArray) -> ShortArray) -> Unit,
     onOpenNoiseTab: () -> Unit,
     onOpenEqTab: () -> Unit,
@@ -823,7 +858,9 @@ private fun ProFilterCategoryContent(
                     onClick = {
                         AccessibilityHelper.announceAction(view, "Applying Parametric EQ at ${paramHz.toInt()} Hertz")
                         onApplyPcmTransform("Applied Parametric EQ at ${paramHz.toInt()} Hz (%+.1f dB)".format(paramGainDb)) { pcm ->
-                            AudioEffectsProEngine.applyParametricEq(pcm, paramHz, paramQ, paramGainDb)
+                            StudioAudioProcessor.applyToSelectionRange(pcm, trimStartMs, trimEndMs, currentSampleRate) { region ->
+                                AudioEffectsProEngine.applyParametricEq(region, paramHz, paramQ, paramGainDb, currentSampleRate)
+                            }
                         }
                     },
                     modifier = Modifier
@@ -910,13 +947,17 @@ private fun ProFilterCategoryContent(
         ) {
             ProActionButton("Auto Offset Removal", "btn_filter_offset_removal") {
                 onApplyPcmTransform("Removed DC Offset automatically") { pcm ->
-                    StudioAudioProcessor.removeDcOffset(pcm)
+                    StudioAudioProcessor.applyToSelectionRange(pcm, trimStartMs, trimEndMs, currentSampleRate) { region ->
+                        StudioAudioProcessor.removeDcOffset(region)
+                    }
                 }
             }
             ProActionButton(if (isBandStop) "Apply Band-Stop" else "Apply Band-Pass", "btn_filter_bandpass_stop") {
                 onApplyPcmTransform("Applied ${if (isBandStop) "Band-Stop" else "Band-Pass"} at ${bandCenterHz.toInt()} Hz") { pcm ->
-                    if (isBandStop) StudioAudioProcessor.applyNotchFilter(pcm, bandCenterHz, 400f)
-                    else StudioAudioProcessor.applyBandPassFilter(pcm, bandCenterHz, 1600f)
+                    StudioAudioProcessor.applyToSelectionRange(pcm, trimStartMs, trimEndMs, currentSampleRate) { region ->
+                        if (isBandStop) StudioAudioProcessor.applyNotchFilter(region, bandCenterHz, 400f, currentSampleRate)
+                        else StudioAudioProcessor.applyBandPassFilter(region, bandCenterHz, 1600f, currentSampleRate)
+                    }
                 }
             }
             OutlinedButton(
@@ -939,7 +980,9 @@ private fun ProFilterCategoryContent(
             }
             ProActionButton("Low/Highpass", "btn_filter_low_highpass") {
                 onApplyPcmTransform("Applied High-Pass ${hpCutoffHz.toInt()}Hz & Low-Pass ${lpCutoffHz.toInt()}Hz") { pcm ->
-                    AudioEffectsProEngine.applyLowAndHighPass(pcm, hpCutoffHz, lpCutoffHz)
+                    StudioAudioProcessor.applyToSelectionRange(pcm, trimStartMs, trimEndMs, currentSampleRate) { region ->
+                        AudioEffectsProEngine.applyLowAndHighPass(region, hpCutoffHz, lpCutoffHz, currentSampleRate)
+                    }
                 }
             }
             ProActionButton("Noise Gate", "btn_filter_noise_gate") {
@@ -950,22 +993,30 @@ private fun ProFilterCategoryContent(
             }
             ProActionButton("Pop/Click", "btn_filter_pop_click") {
                 onApplyPcmTransform("Removed pops and clicks smoothly") { pcm ->
-                    StudioAudioProcessor.deClickDeCrackle(pcm)
+                    StudioAudioProcessor.applyToSelectionRange(pcm, trimStartMs, trimEndMs, currentSampleRate) { region ->
+                        StudioAudioProcessor.deClickDeCrackle(region)
+                    }
                 }
             }
             ProActionButton("Silence Reduction", "btn_filter_silence_reduction") {
                 onApplyPcmTransform("Shortened long silent pauses automatically") { pcm ->
-                    AudioEffectsProEngine.applySilenceReduction(pcm, thresholdDb = -36f, maxKeepSilenceMs = 250)
+                    StudioAudioProcessor.applyToSelectionRange(pcm, trimStartMs, trimEndMs, currentSampleRate) { region ->
+                        AudioEffectsProEngine.applySilenceReduction(region, thresholdDb = -36f, maxKeepSilenceMs = 250, sampleRate = currentSampleRate)
+                    }
                 }
             }
             ProActionButton("Smoother", "btn_filter_smoother") {
                 onApplyPcmTransform("Applied Waveform Smoother filter") { pcm ->
-                    AudioEffectsProEngine.applySmoother(pcm, strength = 2)
+                    StudioAudioProcessor.applyToSelectionRange(pcm, trimStartMs, trimEndMs, currentSampleRate) { region ->
+                        AudioEffectsProEngine.applySmoother(region, strength = 2)
+                    }
                 }
             }
             ProActionButton("Spectrum Filter", "btn_filter_spectrum") {
                 onApplyPcmTransform("Applied 3-region Spectrum Filter") { pcm ->
-                    AudioEffectsProEngine.applySpectrumFilter(pcm, specLowDb, specMidDb, specHighDb)
+                    StudioAudioProcessor.applyToSelectionRange(pcm, trimStartMs, trimEndMs, currentSampleRate) { region ->
+                        AudioEffectsProEngine.applySpectrumFilter(region, specLowDb, specMidDb, specHighDb, currentSampleRate)
+                    }
                 }
             }
         }
@@ -977,6 +1028,7 @@ private fun ProFilterCategoryContent(
 private fun ProVolumeCategoryContent(
     trimStartMs: Long,
     trimEndMs: Long,
+    currentSampleRate: Int,
     onApplyPcmTransform: (String, (ShortArray) -> ShortArray) -> Unit,
     onOpenGainDialog: () -> Unit
 ) {
@@ -1050,38 +1102,46 @@ private fun ProVolumeCategoryContent(
         ) {
             ProActionButton("Auto Gain", "btn_vol_auto_gain") {
                 onApplyPcmTransform("Applied Auto Gain Control leveling") { pcm ->
-                    AudioEffectsProEngine.applyAutoGain(pcm, matchTargetDb)
+                    StudioAudioProcessor.applyToSelectionRange(pcm, trimStartMs, trimEndMs, currentSampleRate) { region ->
+                        AudioEffectsProEngine.applyAutoGain(region, matchTargetDb, currentSampleRate)
+                    }
                 }
             }
             ProActionButton("Change Volume", "btn_vol_change") { onOpenGainDialog() }
             ProActionButton("Fade In", "btn_vol_fade_in") {
                 onApplyPcmTransform("Applied Fade In across selection") { pcm ->
-                    StudioAudioProcessor.fadeInSelection(pcm, trimStartMs, trimEndMs)
+                    StudioAudioProcessor.fadeInSelection(pcm, trimStartMs, trimEndMs, currentSampleRate)
                 }
             }
             ProActionButton("Fade Out", "btn_vol_fade_out") {
                 onApplyPcmTransform("Applied Fade Out across selection") { pcm ->
-                    StudioAudioProcessor.fadeOutSelection(pcm, trimStartMs, trimEndMs)
+                    StudioAudioProcessor.fadeOutSelection(pcm, trimStartMs, trimEndMs, currentSampleRate)
                 }
             }
             ProActionButton("Match Volume", "btn_vol_match") {
                 onApplyPcmTransform("Matched Volume to ${matchTargetDb.toInt()} dBFS") { pcm ->
-                    StudioAudioProcessor.normalizeRms(pcm, matchTargetDb)
+                    StudioAudioProcessor.applyToSelectionRange(pcm, trimStartMs, trimEndMs, currentSampleRate) { region ->
+                        StudioAudioProcessor.normalizeRms(region, matchTargetDb)
+                    }
                 }
             }
             ProActionButton("Maximize Volume", "btn_vol_maximize") {
                 onApplyPcmTransform("Maximized peak volume to -0.1 dB") { pcm ->
-                    StudioAudioProcessor.normalize(pcm)
+                    StudioAudioProcessor.applyToSelectionRange(pcm, trimStartMs, trimEndMs, currentSampleRate) { region ->
+                        StudioAudioProcessor.normalize(region)
+                    }
                 }
             }
             ProActionButton("Loudness", "btn_vol_loudness") {
                 onApplyPcmTransform("Applied Loudness perceptual boost") { pcm ->
-                    AudioEffectsProEngine.applyLoudnessContour(pcm, loudnessBoostDb)
+                    StudioAudioProcessor.applyToSelectionRange(pcm, trimStartMs, trimEndMs, currentSampleRate) { region ->
+                        AudioEffectsProEngine.applyLoudnessContour(region, loudnessBoostDb, currentSampleRate)
+                    }
                 }
             }
             ProActionButton("Shape Volume (${selectedShape.displayName})", "btn_vol_shape") {
                 onApplyPcmTransform("Applied Shape Volume: ${selectedShape.displayName}") { pcm ->
-                    AudioEffectsProEngine.applyShapeVolume(pcm, trimStartMs, trimEndMs, selectedShape)
+                    AudioEffectsProEngine.applyShapeVolume(pcm, trimStartMs, trimEndMs, selectedShape, sampleRate = currentSampleRate)
                 }
             }
         }

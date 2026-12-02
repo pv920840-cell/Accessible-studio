@@ -1439,7 +1439,7 @@ class WavAudioProcessor(private val context: Context? = null) {
         }
 
         // 9. Studio Pro FX Rack (Flanger, Chorus, Distortion, Compressor & Limiter, 7-Band Graphic EQ, Pitch Shift, Phase Invert)
-        pcm = StudioAudioProcessor.applyStudioRack(pcm, settings.studioFx)
+        pcm = StudioAudioProcessor.applyStudioRack(pcm, settings.studioFx, sampleRate)
 
         return pcm
     }

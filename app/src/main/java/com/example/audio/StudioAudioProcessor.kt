@@ -98,22 +98,24 @@ object StudioAudioProcessor {
         rateHz: Float = 0.5f,
         depthMs: Float = 3.0f,
         feedback: Float = 0.4f,
-        mix: Float = 0.5f
+        mix: Float = 0.5f,
+        sampleRate: Int = SAMPLE_RATE
     ): ShortArray {
         if (input.isEmpty()) return input
-        val maxDelaySamples = ((depthMs + 2.0f) * SAMPLE_RATE / 1000f).toInt().coerceAtLeast(10)
+        val safeRate = sampleRate.coerceAtLeast(8000)
+        val maxDelaySamples = ((depthMs + 2.0f) * safeRate / 1000f).toInt().coerceAtLeast(10)
         val delayBuffer = FloatArray(maxDelaySamples)
         var writePos = 0
         val output = ShortArray(input.size)
 
-        val lfoInc = 2.0 * PI * rateHz / SAMPLE_RATE
+        val lfoInc = 2.0 * PI * rateHz / safeRate
         var lfoPhase = 0.0
 
         for (i in input.indices) {
             val inSample = input[i].toFloat()
 
             val currentDelayMs = 1.0 + (depthMs * 0.5 * (1.0 + sin(lfoPhase)))
-            val delaySamples = (currentDelayMs * SAMPLE_RATE / 1000.0).toFloat().coerceIn(1f, maxDelaySamples - 2f)
+            val delaySamples = (currentDelayMs * safeRate / 1000.0).toFloat().coerceIn(1f, maxDelaySamples - 2f)
             lfoPhase += lfoInc
 
             val intDelay = delaySamples.toInt()
@@ -138,16 +140,18 @@ object StudioAudioProcessor {
         input: ShortArray,
         rateHz: Float = 1.2f,
         depthMs: Float = 6.0f,
-        mix: Float = 0.45f
+        mix: Float = 0.45f,
+        sampleRate: Int = SAMPLE_RATE
     ): ShortArray {
         if (input.isEmpty()) return input
-        val maxDelay = ((depthMs + 10f) * SAMPLE_RATE / 1000f).toInt().coerceAtLeast(20)
+        val safeRate = sampleRate.coerceAtLeast(8000)
+        val maxDelay = ((depthMs + 10f) * safeRate / 1000f).toInt().coerceAtLeast(20)
         val delayBuffer = FloatArray(maxDelay)
         var writePos = 0
         val output = ShortArray(input.size)
 
-        val lfoInc1 = 2.0 * PI * rateHz / SAMPLE_RATE
-        val lfoInc2 = 2.0 * PI * (rateHz * 1.35) / SAMPLE_RATE
+        val lfoInc1 = 2.0 * PI * rateHz / safeRate
+        val lfoInc2 = 2.0 * PI * (rateHz * 1.35) / safeRate
         var phase1 = 0.0
         var phase2 = PI * 0.5
 
@@ -159,8 +163,8 @@ object StudioAudioProcessor {
             phase1 += lfoInc1
             phase2 += lfoInc2
 
-            val s1 = (d1 * SAMPLE_RATE / 1000.0).toInt().coerceIn(1, maxDelay - 1)
-            val s2 = (d2 * SAMPLE_RATE / 1000.0).toInt().coerceIn(1, maxDelay - 1)
+            val s1 = (d1 * safeRate / 1000.0).toInt().coerceIn(1, maxDelay - 1)
+            val s2 = (d2 * safeRate / 1000.0).toInt().coerceIn(1, maxDelay - 1)
 
             val read1 = (writePos - s1 + maxDelay) % maxDelay
             val read2 = (writePos - s2 + maxDelay) % maxDelay
@@ -327,9 +331,15 @@ object StudioAudioProcessor {
     /**
      * Studio Silence Insertion: Inserts durationSec of zeros at cursor position
      */
-    fun insertSilence(original: ShortArray, positionMs: Long, durationSec: Int): ShortArray {
-        val samplePos = ((positionMs.toDouble() / 1000.0) * SAMPLE_RATE).toInt().coerceIn(0, original.size)
-        val silenceSamples = durationSec * SAMPLE_RATE
+    fun insertSilence(
+        original: ShortArray,
+        positionMs: Long,
+        durationSec: Int,
+        sampleRate: Int = SAMPLE_RATE
+    ): ShortArray {
+        val safeRate = sampleRate.coerceAtLeast(8000)
+        val samplePos = ((positionMs.toDouble() / 1000.0) * safeRate).toInt().coerceIn(0, original.size)
+        val silenceSamples = durationSec * safeRate
         val output = ShortArray(original.size + silenceSamples)
 
         System.arraycopy(original, 0, output, 0, samplePos)
@@ -340,12 +350,18 @@ object StudioAudioProcessor {
     /**
      * Studio Audio Generator: Synthesizes Pure Sine wave, Square, or Noise
      */
-    fun generateTone(type: String, frequencyHz: Float, durationSec: Int): ShortArray {
-        val count = SAMPLE_RATE * durationSec
+    fun generateTone(
+        type: String,
+        frequencyHz: Float,
+        durationSec: Int,
+        sampleRate: Int = SAMPLE_RATE
+    ): ShortArray {
+        val safeRate = sampleRate.coerceAtLeast(8000)
+        val count = safeRate * durationSec
         val samples = ShortArray(count)
 
         for (i in 0 until count) {
-            val t = i.toDouble() / SAMPLE_RATE
+            val t = i.toDouble() / safeRate
             val s = when (type.lowercase()) {
                 "square" -> if (sin(2.0 * PI * frequencyHz * t) >= 0) 22000 else -22000
                 "noise" -> ((Math.random() * 2.0 - 1.0) * 18000).toInt()
@@ -380,10 +396,16 @@ object StudioAudioProcessor {
     /**
      * Studio Selection Delete (Removes selected segment and closes the gap; returns empty ShortArray(0) if entire track was selected)
      */
-    fun deleteSelection(samples: ShortArray, startMs: Long, endMs: Long): ShortArray {
+    fun deleteSelection(
+        samples: ShortArray,
+        startMs: Long,
+        endMs: Long,
+        sampleRate: Int = SAMPLE_RATE
+    ): ShortArray {
         if (samples.isEmpty()) return samples
-        val startSample = ((startMs.toDouble() / 1000.0) * SAMPLE_RATE).toInt().coerceIn(0, samples.size)
-        val endSample = ((endMs.toDouble() / 1000.0) * SAMPLE_RATE).toInt().coerceIn(startSample, samples.size)
+        val safeRate = sampleRate.coerceAtLeast(8000)
+        val startSample = ((startMs.toDouble() / 1000.0) * safeRate).toInt().coerceIn(0, samples.size)
+        val endSample = ((endMs.toDouble() / 1000.0) * safeRate).toInt().coerceIn(startSample, samples.size)
         val cutCount = endSample - startSample
         val newLength = (samples.size - cutCount).coerceAtLeast(0)
         if (newLength == 0) return ShortArray(0)
@@ -412,12 +434,94 @@ object StudioAudioProcessor {
     }
 
     /**
+     * Returns true when [startMs, endMs] selects a strict subset of [sampleCount] at [sampleRate].
+     */
+    fun isSubRangeSelection(
+        sampleCount: Int,
+        startMs: Long,
+        endMs: Long,
+        sampleRate: Int = SAMPLE_RATE
+    ): Boolean {
+        if (sampleCount <= 0 || endMs <= startMs) return false
+        val safeSr = sampleRate.coerceAtLeast(8000)
+        val totalMs = ((sampleCount.toDouble() / safeSr) * 1000.0).toLong()
+        return totalMs > 0L && (startMs > 0L || endMs < totalMs)
+    }
+
+    /**
+     * Applies any PCM effect/transform exclusively to [startMs, endMs] when a sub-range is selected,
+     * leaving audio outside that range completely untouched with click-free boundary crossfades.
+     * When the full track is selected (or selection is invalid/unset), applies across the entire track.
+     */
+    fun applyToSelectionRange(
+        samples: ShortArray,
+        startMs: Long,
+        endMs: Long,
+        sampleRate: Int = SAMPLE_RATE,
+        fadeMs: Int = 8,
+        transform: (ShortArray) -> ShortArray
+    ): ShortArray {
+        if (samples.isEmpty()) return transform(samples)
+        if (!isSubRangeSelection(samples.size, startMs, endMs, sampleRate)) {
+            return transform(samples)
+        }
+        val safeSr = sampleRate.coerceAtLeast(8000)
+        val startIdx = ((startMs.toDouble() / 1000.0) * safeSr).toInt().coerceIn(0, samples.size)
+        val endIdx = ((endMs.toDouble() / 1000.0) * safeSr).toInt().coerceIn(startIdx, samples.size)
+        if (startIdx == 0 && endIdx == samples.size) {
+            return transform(samples)
+        }
+        if (endIdx <= startIdx) {
+            return transform(samples)
+        }
+
+        val region = samples.copyOfRange(startIdx, endIdx)
+        val processed = transform(region)
+        if (processed.size == region.size) {
+            val out = samples.clone()
+            val edgeFade = if (fadeMs > 0 && region.size >= 64) {
+                minOf((safeSr * fadeMs / 1000).coerceAtLeast(16), region.size / 6)
+            } else {
+                0
+            }
+            for (k in processed.indices) {
+                var w = 1.0f
+                if (edgeFade > 0) {
+                    if (startIdx > 0 && k < edgeFade) {
+                        w = minOf(w, (k + 1).toFloat() / edgeFade.toFloat())
+                    }
+                    if (endIdx < samples.size && k >= processed.size - edgeFade) {
+                        val rem = (processed.size - k).toFloat() / edgeFade.toFloat()
+                        w = minOf(w, rem)
+                    }
+                }
+                val blended = (region[k] * (1.0f - w)) + (processed[k] * w)
+                out[startIdx + k] = blended.toInt().coerceIn(-32767, 32767).toShort()
+            }
+            return out
+        }
+
+        val suffixLen = (samples.size - endIdx).coerceAtLeast(0)
+        val out = ShortArray(startIdx + processed.size + suffixLen)
+        if (startIdx > 0) System.arraycopy(samples, 0, out, 0, startIdx)
+        if (processed.isNotEmpty()) System.arraycopy(processed, 0, out, startIdx, processed.size)
+        if (suffixLen > 0) System.arraycopy(samples, endIdx, out, startIdx + processed.size, suffixLen)
+        return out
+    }
+
+    /**
      * Studio Fade In across selected region
      */
-    fun fadeInSelection(samples: ShortArray, startMs: Long, endMs: Long): ShortArray {
+    fun fadeInSelection(
+        samples: ShortArray,
+        startMs: Long,
+        endMs: Long,
+        sampleRate: Int = SAMPLE_RATE
+    ): ShortArray {
         val output = samples.clone()
-        val startSample = ((startMs.toDouble() / 1000.0) * SAMPLE_RATE).toInt().coerceIn(0, output.size)
-        val endSample = ((endMs.toDouble() / 1000.0) * SAMPLE_RATE).toInt().coerceIn(startSample, output.size)
+        val safeRate = sampleRate.coerceAtLeast(8000)
+        val startSample = ((startMs.toDouble() / 1000.0) * safeRate).toInt().coerceIn(0, output.size)
+        val endSample = ((endMs.toDouble() / 1000.0) * safeRate).toInt().coerceIn(startSample, output.size)
         val range = (endSample - startSample).coerceAtLeast(1)
 
         for (i in startSample until endSample) {
@@ -430,10 +534,16 @@ object StudioAudioProcessor {
     /**
      * Studio Fade Out across selected region
      */
-    fun fadeOutSelection(samples: ShortArray, startMs: Long, endMs: Long): ShortArray {
+    fun fadeOutSelection(
+        samples: ShortArray,
+        startMs: Long,
+        endMs: Long,
+        sampleRate: Int = SAMPLE_RATE
+    ): ShortArray {
         val output = samples.clone()
-        val startSample = ((startMs.toDouble() / 1000.0) * SAMPLE_RATE).toInt().coerceIn(0, output.size)
-        val endSample = ((endMs.toDouble() / 1000.0) * SAMPLE_RATE).toInt().coerceIn(startSample, output.size)
+        val safeRate = sampleRate.coerceAtLeast(8000)
+        val startSample = ((startMs.toDouble() / 1000.0) * safeRate).toInt().coerceIn(0, output.size)
+        val endSample = ((endMs.toDouble() / 1000.0) * safeRate).toInt().coerceIn(startSample, output.size)
         val range = (endSample - startSample).coerceAtLeast(1)
 
         for (i in startSample until endSample) {
@@ -446,11 +556,18 @@ object StudioAudioProcessor {
     /**
      * Studio Gain Adjustment (+/- dB) across selection or entire track
      */
-    fun applyGainDb(samples: ShortArray, gainDb: Float, startMs: Long? = null, endMs: Long? = null): ShortArray {
+    fun applyGainDb(
+        samples: ShortArray,
+        gainDb: Float,
+        startMs: Long? = null,
+        endMs: Long? = null,
+        sampleRate: Int = SAMPLE_RATE
+    ): ShortArray {
         val output = samples.clone()
+        val safeRate = sampleRate.coerceAtLeast(8000)
         val factor = 10.0.pow(gainDb / 20.0).toFloat()
-        val startSample = if (startMs != null) ((startMs.toDouble() / 1000.0) * SAMPLE_RATE).toInt().coerceIn(0, output.size) else 0
-        val endSample = if (endMs != null) ((endMs.toDouble() / 1000.0) * SAMPLE_RATE).toInt().coerceIn(startSample, output.size) else output.size
+        val startSample = if (startMs != null) ((startMs.toDouble() / 1000.0) * safeRate).toInt().coerceIn(0, output.size) else 0
+        val endSample = if (endMs != null) ((endMs.toDouble() / 1000.0) * safeRate).toInt().coerceIn(startSample, output.size) else output.size
 
         for (i in startSample until endSample) {
             val amplified = (output[i] * factor).toInt()
@@ -462,7 +579,13 @@ object StudioAudioProcessor {
     /**
      * Studio Mix Paste (Overdub blend clipboard with current audio at cursor)
      */
-    fun mixPasteAtCursor(original: ShortArray, clip: ShortArray, positionMs: Long, clipVolume: Float = 1.0f): ShortArray {
+    fun mixPasteAtCursor(
+        original: ShortArray,
+        clip: ShortArray,
+        positionMs: Long,
+        clipVolume: Float = 1.0f,
+        sampleRate: Int = SAMPLE_RATE
+    ): ShortArray {
         return mixAudioTracks(
             main = original,
             overlay = clip,
@@ -470,7 +593,7 @@ object StudioAudioProcessor {
             mainVolume = 1.0f,
             overlayVolume = clipVolume,
             applyPeakLimiter = false,
-            sampleRate = SAMPLE_RATE
+            sampleRate = sampleRate
         )
     }
 
@@ -686,7 +809,7 @@ object StudioAudioProcessor {
     /**
      * Complete Studio FX pipeline application
      */
-    fun applyStudioRack(rawPcm: ShortArray, settings: StudioFxSettings): ShortArray {
+    fun applyStudioRack(rawPcm: ShortArray, settings: StudioFxSettings, sampleRate: Int = SAMPLE_RATE): ShortArray {
         if (rawPcm.isEmpty()) return rawPcm
         var pcm = rawPcm
 
@@ -720,12 +843,12 @@ object StudioAudioProcessor {
 
         // Flanger
         if (settings.flangerEnabled) {
-            pcm = applyFlanger(pcm, settings.flangerRateHz, settings.flangerDepthMs, settings.flangerFeedback, settings.flangerMix)
+            pcm = applyFlanger(pcm, settings.flangerRateHz, settings.flangerDepthMs, settings.flangerFeedback, settings.flangerMix, sampleRate)
         }
 
         // Chorus
         if (settings.chorusEnabled) {
-            pcm = applyChorus(pcm, settings.chorusRateHz, settings.chorusDepthMs, settings.chorusMix)
+            pcm = applyChorus(pcm, settings.chorusRateHz, settings.chorusDepthMs, settings.chorusMix, sampleRate)
         }
 
         // Dynamics Compressor
@@ -755,10 +878,11 @@ object StudioAudioProcessor {
     /**
      * Studio High-Pass Filter (removes low rumble below cutoffHz)
      */
-    fun applyHighPassFilter(input: ShortArray, cutoffHz: Float = 300f): ShortArray {
+    fun applyHighPassFilter(input: ShortArray, cutoffHz: Float = 300f, sampleRate: Int = SAMPLE_RATE): ShortArray {
         if (input.isEmpty()) return input
+        val safeRate = sampleRate.coerceAtLeast(8000)
         val rc = 1.0f / (2.0f * Math.PI.toFloat() * cutoffHz.coerceIn(20f, 10000f))
-        val dt = 1.0f / SAMPLE_RATE
+        val dt = 1.0f / safeRate
         val alpha = rc / (rc + dt)
         val output = ShortArray(input.size)
         var prevIn = 0f
@@ -776,10 +900,11 @@ object StudioAudioProcessor {
     /**
      * Studio Low-Pass Filter (removes harsh high frequencies above cutoffHz)
      */
-    fun applyLowPassFilter(input: ShortArray, cutoffHz: Float = 3000f): ShortArray {
+    fun applyLowPassFilter(input: ShortArray, cutoffHz: Float = 3000f, sampleRate: Int = SAMPLE_RATE): ShortArray {
         if (input.isEmpty()) return input
+        val safeRate = sampleRate.coerceAtLeast(8000)
         val rc = 1.0f / (2.0f * Math.PI.toFloat() * cutoffHz.coerceIn(100f, 20000f))
-        val dt = 1.0f / SAMPLE_RATE
+        val dt = 1.0f / safeRate
         val alpha = dt / (rc + dt)
         val output = ShortArray(input.size)
         var prevOut = 0f
@@ -922,22 +1047,32 @@ object StudioAudioProcessor {
     /**
      * Band-Pass Filter: Preserves frequencies within centerHz +/- (bandwidthHz/2)
      */
-    fun applyBandPassFilter(input: ShortArray, centerHz: Float = 1000f, bandwidthHz: Float = 800f): ShortArray {
+    fun applyBandPassFilter(
+        input: ShortArray,
+        centerHz: Float = 1000f,
+        bandwidthHz: Float = 800f,
+        sampleRate: Int = SAMPLE_RATE
+    ): ShortArray {
         val lowCut = (centerHz - bandwidthHz / 2f).coerceAtLeast(40f)
         val highCut = (centerHz + bandwidthHz / 2f).coerceAtMost(18000f)
-        val hp = applyHighPassFilter(input, lowCut)
-        return applyLowPassFilter(hp, highCut)
+        val hp = applyHighPassFilter(input, lowCut, sampleRate)
+        return applyLowPassFilter(hp, highCut, sampleRate)
     }
 
     /**
      * Bandstop / Notch Filter: Rejects narrow frequency notch (e.g. 50Hz/60Hz mains hum)
      */
-    fun applyNotchFilter(input: ShortArray, notchHz: Float = 60f, bandwidthHz: Float = 25f): ShortArray {
+    fun applyNotchFilter(
+        input: ShortArray,
+        notchHz: Float = 60f,
+        bandwidthHz: Float = 25f,
+        sampleRate: Int = SAMPLE_RATE
+    ): ShortArray {
         if (input.isEmpty()) return input
         val lowCut = (notchHz - bandwidthHz / 2f).coerceAtLeast(20f)
         val highCut = (notchHz + bandwidthHz / 2f).coerceAtMost(20000f)
-        val lowPassed = applyLowPassFilter(input, lowCut)
-        val highPassed = applyHighPassFilter(input, highCut)
+        val lowPassed = applyLowPassFilter(input, lowCut, sampleRate)
+        val highPassed = applyHighPassFilter(input, highCut, sampleRate)
         val output = ShortArray(input.size)
         for (i in input.indices) {
             val sum = (lowPassed[i].toInt() + highPassed[i].toInt()).coerceIn(-32767, 32767)
@@ -949,21 +1084,31 @@ object StudioAudioProcessor {
     /**
      * Aggressive Hum Removal: Cleans 50Hz/60Hz electrical ground loop hum and harmonics
      */
-    fun removeMainsHum(input: ShortArray, is50Hz: Boolean = false): ShortArray {
+    fun removeMainsHum(
+        input: ShortArray,
+        is50Hz: Boolean = false,
+        sampleRate: Int = SAMPLE_RATE
+    ): ShortArray {
         val base = if (is50Hz) 50f else 60f
-        var pcm = applyNotchFilter(input, base, 15f)
-        pcm = applyNotchFilter(pcm, base * 2f, 20f)
-        return applyNotchFilter(pcm, base * 3f, 25f)
+        var pcm = applyNotchFilter(input, base, 15f, sampleRate)
+        pcm = applyNotchFilter(pcm, base * 2f, 20f, sampleRate)
+        return applyNotchFilter(pcm, base * 3f, 25f, sampleRate)
     }
 
     /**
      * Mechanize / Ring Modulation: Applies carrier frequency modulation for metallic/robotic timbre
      */
-    fun applyMechanize(input: ShortArray, carrierHz: Float = 120f, depth: Float = 0.85f): ShortArray {
+    fun applyMechanize(
+        input: ShortArray,
+        carrierHz: Float = 120f,
+        depth: Float = 0.85f,
+        sampleRate: Int = SAMPLE_RATE
+    ): ShortArray {
+        val safeRate = sampleRate.coerceAtLeast(8000)
         val output = ShortArray(input.size)
         val modDepth = depth.coerceIn(0.1f, 1.0f)
         for (i in input.indices) {
-            val t = i.toDouble() / SAMPLE_RATE
+            val t = i.toDouble() / safeRate
             val carrier = sin(2.0 * PI * carrierHz * t).toFloat()
             val modFactor = (1.0f - modDepth) + (modDepth * (0.5f + 0.5f * carrier))
             val s = (input[i] * modFactor).toInt().coerceIn(-32767, 32767)

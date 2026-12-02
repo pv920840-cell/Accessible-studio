@@ -176,6 +176,7 @@ import com.example.ui.components.StudioInsertSilenceDialog
 import com.example.ui.components.StudioMasteringDspRackCard
 import com.example.ui.components.StudioToneGeneratorDialog
 import com.example.ui.components.VoiceOverSourceChoice
+import com.example.ui.components.WaveformViewportMath
 import com.example.ui.screens.AudioStudioScreen
 import com.example.storage.StorageExportManager
 import com.example.ui.theme.LocalHighContrast
@@ -365,6 +366,32 @@ fun AudioFeatureWorkspaceScreen(
         playerManager.stop()
         playerManager.seekTo(start)
         playerManager.play(startFromMs = start, endLimitMs = end, loopSegment = loopSegment)
+    }
+
+    fun previewAroundCursorOrSelection() {
+        if (workingPcm.isEmpty()) {
+            AccessibilityHelper.announceAction(view, context, "Audio track is empty")
+            Toast.makeText(context, "Audio track is empty.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val safeDur = durationMs.coerceAtLeast(1L)
+        val curPos = playerManager.currentPositionMs.value.coerceIn(0L, safeDur)
+        val hasSubSel = trimEndMs > trimStartMs && (trimStartMs > 0L || trimEndMs < safeDur)
+        val (previewStart, previewEnd) = if (hasSubSel && curPos in trimStartMs..trimEndMs) {
+            trimStartMs to trimEndMs
+        } else {
+            val s = if (curPos >= safeDur - 350L) (safeDur - 2500L).coerceAtLeast(0L) else curPos
+            val e = (s + 3000L).coerceAtMost(safeDur)
+            s to e
+        }
+        playerManager.stop()
+        playerManager.play(startFromMs = previewStart, endLimitMs = previewEnd, loopSegment = false)
+        AccessibilityHelper.announceAction(
+            view,
+            context,
+            "Previewing audio from ${AccessibilityHelper.formatTimeSpoken(previewStart)} to ${AccessibilityHelper.formatTimeSpoken(previewEnd)}",
+            VibrationType.CLICK
+        )
     }
 
     fun buildCurrentSessionSnapshot(
@@ -636,6 +663,21 @@ fun AudioFeatureWorkspaceScreen(
                 positionFlow = playerManager.currentPositionMs
             )
 
+            val safeWorkspaceDur = durationMs.coerceAtLeast(100L)
+            val resolvedWorkspaceWindow = WaveformViewportMath.resolveWindow(
+                durationMs = safeWorkspaceDur,
+                viewStartMs = waveformViewStartMs,
+                viewSpanMs = waveformViewSpanMs,
+                currentMs = currentPositionMs,
+                followCursor = followCursor
+            )
+            val zoomAlignedStepMs = WaveformViewportMath.recommendedStepMs(
+                windowSpanMs = resolvedWorkspaceWindow.spanMs,
+                durationMs = safeWorkspaceDur
+            )
+            val zoomStepLabel = WaveformViewportMath.formatStepLabel(zoomAlignedStepMs)
+            val zoomStepSpoken = WaveformViewportMath.formatStepSpoken(zoomAlignedStepMs)
+
             if (tool != AudioFeatureTool.RECORD_VOICE) {
             val activeSpeedLabel = StudioPreferences.formatScrubSpeedLabel(scrubSpeed)
             val isRewActive = activeScrubDirection == ScrubDirection.REWIND
@@ -832,6 +874,7 @@ fun AudioFeatureWorkspaceScreen(
                     }
                 },
                 onScrubPreviewPulse = { playerManager.scrubPreviewAt(it) },
+                zoomStepMs = zoomAlignedStepMs,
                 testTag = "slider_audio_workspace_preview"
             )
 
@@ -840,6 +883,68 @@ fun AudioFeatureWorkspaceScreen(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                OutlinedButton(
+                    onClick = {
+                        if (workingPcm.isNotEmpty()) {
+                            val target = (playerManager.currentPositionMs.value - zoomAlignedStepMs).coerceIn(0L, durationMs)
+                            playerManager.seekTo(target)
+                            if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.TICK)
+                            AccessibilityHelper.announceForAccessibility(
+                                view,
+                                "Stepped back $zoomStepSpoken to ${AccessibilityHelper.formatTimeSpoken(target)}"
+                            )
+                        } else {
+                            AccessibilityHelper.announceAction(view, context, "Audio track is empty")
+                        }
+                    },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("btn_workspace_step_back")
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            contentDescription = "Step back $zoomStepSpoken at current zoom scale"
+                        }
+                ) {
+                    Text("Step -$zoomStepLabel", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                }
+                Button(
+                    onClick = { previewAroundCursorOrSelection() },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("btn_workspace_preview")
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            contentDescription = "Preview audio around current cursor or selection before editing"
+                        }
+                ) {
+                    Icon(Icons.Default.Hearing, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Preview", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                }
+                OutlinedButton(
+                    onClick = {
+                        if (workingPcm.isNotEmpty()) {
+                            val target = (playerManager.currentPositionMs.value + zoomAlignedStepMs).coerceIn(0L, durationMs)
+                            playerManager.seekTo(target)
+                            if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.TICK)
+                            AccessibilityHelper.announceForAccessibility(
+                                view,
+                                "Stepped forward $zoomStepSpoken to ${AccessibilityHelper.formatTimeSpoken(target)}"
+                            )
+                        } else {
+                            AccessibilityHelper.announceAction(view, context, "Audio track is empty")
+                        }
+                    },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("btn_workspace_step_forward")
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            contentDescription = "Step forward $zoomStepSpoken at current zoom scale"
+                        }
+                ) {
+                    Text("Step +$zoomStepLabel", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                }
                 OutlinedButton(
                     onClick = {
                         isLoopSelection = false
@@ -1031,6 +1136,8 @@ fun AudioFeatureWorkspaceScreen(
                             localModified = true
                         },
                         currentPositionMsProvider = { playerManager.currentPositionMs.value },
+                        stepMs = zoomAlignedStepMs,
+                        onPreviewCursor = { previewAroundCursorOrSelection() },
                         onPreviewTrim = {
                             if (workingPcm.isNotEmpty() && trimEndMs > trimStartMs) {
                                 playerManager.stop()
@@ -1794,6 +1901,175 @@ fun AudioFeatureWorkspaceScreen(
                         }
                     }
 
+                    val isSubRangeSelected = StudioAudioProcessor.isSubRangeSelection(workingPcm.size, trimStartMs, trimEndMs, sampleRate)
+                    val targetStartSnap = trimStartMs
+                    val targetEndSnap = trimEndMs
+                    fun applyScopedEffect(
+                        label: String,
+                        transform: (ShortArray) -> ShortArray
+                    ) {
+                        val s = targetStartSnap
+                        val e = targetEndSnap
+                        val sr = sampleRate
+                        val scopeMsg = if (isSubRangeSelected) {
+                            "$label (${AccessibilityHelper.formatTimeVisual(s)}–${AccessibilityHelper.formatTimeVisual(e)})"
+                        } else {
+                            label
+                        }
+                        pushUndoAndApply(scopeMsg, preserveSelection = isSubRangeSelected) { pcm ->
+                            StudioAudioProcessor.applyToSelectionRange(pcm, s, e, sr, fadeMs = 8, transform)
+                        }
+                    }
+
+                    // 0. Waveform Zoom & Target Selection Scope Control Card (Selection vs Full Track)
+                    AccessibleAudioWaveform(
+                        currentMs = 0L,
+                        durationMs = durationMs,
+                        trimStartMs = trimStartMs,
+                        trimEndMs = trimEndMs,
+                        samples = workingPcm,
+                        visualMode = visualMode,
+                        onToggleVisualMode = {
+                            val modes = AudioVisualMode.values()
+                            visualMode = modes[(visualMode.ordinal + 1) % modes.size]
+                            AccessibilityHelper.announceForAccessibility(view, "Visual display switched to ${visualMode.displayName}")
+                        },
+                        windowStartMsOverride = waveformViewStartMs,
+                        windowSpanMsOverride = waveformViewSpanMs,
+                        verticalZoom = waveformVerticalZoom,
+                        followCursor = followCursor,
+                        onVerticalZoomChange = { waveformVerticalZoom = it },
+                        onZoomInAction = {
+                            val safeDur = durationMs.coerceAtLeast(100L)
+                            val curSpan = (waveformViewSpanMs ?: safeDur).coerceIn(50L, safeDur)
+                            val nextSpan = (curSpan / 2L).coerceAtLeast(50L)
+                            val focusMs = playerManager.currentPositionMs.value
+                            waveformViewSpanMs = nextSpan
+                            waveformViewStartMs = (focusMs - nextSpan / 2L).coerceIn(0L, (safeDur - nextSpan).coerceAtLeast(0L))
+                        },
+                        onZoomOutAction = {
+                            val safeDur = durationMs.coerceAtLeast(100L)
+                            val curSpan = (waveformViewSpanMs ?: safeDur).coerceIn(50L, safeDur)
+                            val nextSpan = (curSpan * 2L).coerceAtMost(safeDur)
+                            if (nextSpan >= safeDur) {
+                                waveformViewSpanMs = null
+                                waveformViewStartMs = 0L
+                            } else {
+                                val focusMs = playerManager.currentPositionMs.value
+                                waveformViewSpanMs = nextSpan
+                                waveformViewStartMs = (focusMs - nextSpan / 2L).coerceIn(0L, (safeDur - nextSpan).coerceAtLeast(0L))
+                            }
+                        },
+                        onZoomFitAction = {
+                            waveformViewSpanMs = null
+                            waveformViewStartMs = 0L
+                            waveformVerticalZoom = 1.0f
+                        },
+                        visualModeEnabled = visualModeEnabled,
+                        showWaveformDisplay = showWaveformDisplay,
+                        showZoomControls = showZoomControls,
+                        onSeek = { playerManager.seekTo(it) },
+                        isPlaying = isPlaying,
+                        positionFlow = playerManager.currentPositionMs
+                    )
+
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("card_effects_target_scope"),
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (isSubRangeSelected) {
+                                MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.5f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                            }
+                        )
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = if (isSubRangeSelected) {
+                                    "Effect Target Scope: Selection (${AccessibilityHelper.formatTimeVisual(trimStartMs)} – ${AccessibilityHelper.formatTimeVisual(trimEndMs)})"
+                                } else {
+                                    "Effect Target Scope: Full Track (00:00.0 – ${AccessibilityHelper.formatTimeVisual(durationMs)})"
+                                },
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Black,
+                                modifier = Modifier.testTag("txt_effects_target_scope")
+                            )
+                            Text(
+                                text = if (isSubRangeSelected) {
+                                    "All applied effects affect only the selected Start–End range, leaving the rest of the track untouched."
+                                } else {
+                                    "Set Start/End around a section to apply effects only to that segment, or keep Full Track."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = {
+                                        val pos = playerManager.currentPositionMs.value.coerceIn(0L, trimEndMs)
+                                        trimStartMs = pos
+                                        hasPendingTrimRange = pos > 0L || trimEndMs < durationMs
+                                        AccessibilityHelper.announceForAccessibility(view, "Effect target start set to ${AccessibilityHelper.formatTimeSpoken(pos)}")
+                                    },
+                                    modifier = Modifier.height(48.dp).testTag("btn_effects_set_start")
+                                        .semantics(mergeDescendants = true) {
+                                            role = Role.Button
+                                            contentDescription = "Set effect target start marker to current playhead"
+                                        }
+                                ) {
+                                    Text("Set Start", fontWeight = FontWeight.Bold)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        val pos = playerManager.currentPositionMs.value.coerceIn(trimStartMs, durationMs)
+                                        trimEndMs = pos
+                                        hasPendingTrimRange = trimStartMs > 0L || pos < durationMs
+                                        AccessibilityHelper.announceForAccessibility(view, "Effect target end set to ${AccessibilityHelper.formatTimeSpoken(pos)}")
+                                    },
+                                    modifier = Modifier.height(48.dp).testTag("btn_effects_set_end")
+                                        .semantics(mergeDescendants = true) {
+                                            role = Role.Button
+                                            contentDescription = "Set effect target end marker to current playhead"
+                                        }
+                                ) {
+                                    Text("Set End", fontWeight = FontWeight.Bold)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        trimStartMs = 0L
+                                        trimEndMs = durationMs
+                                        hasPendingTrimRange = false
+                                        AccessibilityHelper.announceForAccessibility(
+                                            view,
+                                            if (learnedNoiseProfile != null) {
+                                                "Target scope set to Full Track. Captured noise profile preserved."
+                                            } else {
+                                                "Target scope set to Full Track"
+                                            }
+                                        )
+                                    },
+                                    modifier = Modifier.height(48.dp).testTag("btn_effects_full_track")
+                                        .semantics(mergeDescendants = true) {
+                                            role = Role.Button
+                                            contentDescription = "Reset effect target scope to Full Track without clearing captured noise profile"
+                                        }
+                                ) {
+                                    Icon(Icons.Default.SelectAll, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Full Track", fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+
                     // 1. Individual Quick Effects & Cleaning Buttons
                     Card(
                         modifier = Modifier.fillMaxWidth(),
@@ -1830,11 +2106,11 @@ fun AudioFeatureWorkspaceScreen(
                                 onApplyPreset = { preset ->
                                     quickFxSelected = preset
                                     when (preset.id) {
-                                        "auto_gain" -> pushUndoAndApply("Applied Auto Gain leveling") { StudioAudioProcessor.applyAutoGain(it) }
-                                        "normalize_peak" -> pushUndoAndApply("Normalized Peak (-0.1 dB)") { StudioAudioProcessor.normalize(it) }
-                                        "normalize_lufs" -> pushUndoAndApply("Normalized Integrated Loudness (-16 LUFS)") { StudioAudioProcessor.normalizeLufs(it, -16f, sampleRate) }
-                                        "de_hum_60" -> pushUndoAndApply("Removed 60 Hz hum") { StudioAudioProcessor.removeMainsHum(it, false) }
-                                        "de_click" -> pushUndoAndApply("Applied De-Click / De-Crackle") { StudioAudioProcessor.deClickDeCrackle(it) }
+                                        "auto_gain" -> applyScopedEffect("Applied Auto Gain leveling") { StudioAudioProcessor.applyAutoGain(it, sampleRate = sampleRate) }
+                                        "normalize_peak" -> applyScopedEffect("Normalized Peak (-0.1 dB)") { StudioAudioProcessor.normalize(it) }
+                                        "normalize_lufs" -> applyScopedEffect("Normalized Integrated Loudness (-16 LUFS)") { StudioAudioProcessor.normalizeLufs(it, -16f, sampleRate) }
+                                        "de_hum_60" -> applyScopedEffect("Removed 60 Hz hum") { StudioAudioProcessor.removeMainsHum(it, false, sampleRate) }
+                                        "de_click" -> applyScopedEffect("Applied De-Click / De-Crackle") { StudioAudioProcessor.deClickDeCrackle(it) }
                                         else -> Unit
                                     }
                                 }
@@ -1844,7 +2120,7 @@ fun AudioFeatureWorkspaceScreen(
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Button(
-                                    onClick = { pushUndoAndApply("Applied Auto Gain leveling") { StudioAudioProcessor.applyAutoGain(it) } },
+                                    onClick = { applyScopedEffect("Applied Auto Gain leveling") { StudioAudioProcessor.applyAutoGain(it, sampleRate = sampleRate) } },
                                     modifier = Modifier
                                         .height(48.dp)
                                         .testTag("btn_fx_auto_gain")
@@ -1854,64 +2130,66 @@ fun AudioFeatureWorkspaceScreen(
                                         }
                                 ) { Text("Auto Gain", fontWeight = FontWeight.Black) }
                                 OutlinedButton(
-                                    onClick = { pushUndoAndApply("Normalized Peak (-0.1 dB)") { StudioAudioProcessor.normalize(it) } },
+                                    onClick = { applyScopedEffect("Normalized Peak (-0.1 dB)") { StudioAudioProcessor.normalize(it) } },
                                     modifier = Modifier.height(48.dp).testTag("btn_fx_normalize")
                                         .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Normalize Peak to minus 0.1 decibels" }
                                 ) { Text("Normalize Peak", fontWeight = FontWeight.Bold) }
                                 OutlinedButton(
-                                    onClick = { pushUndoAndApply("Removed 60 Hz hum") { StudioAudioProcessor.removeMainsHum(it, false) } },
+                                    onClick = { applyScopedEffect("Removed 60 Hz hum") { StudioAudioProcessor.removeMainsHum(it, false, sampleRate) } },
                                     modifier = Modifier.height(48.dp).testTag("btn_fx_dehum")
                                         .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "De-Hum 60 Hertz mains hum filter" }
                                 ) { Text("De-Hum 60Hz", fontWeight = FontWeight.Bold) }
                                 OutlinedButton(
-                                    onClick = { pushUndoAndApply("Applied Compressor & Limiter") { StudioAudioProcessor.applyCompressor(it, -18f, 4f, 4f, true) } },
+                                    onClick = { applyScopedEffect("Applied Compressor & Limiter") { StudioAudioProcessor.applyCompressor(it, -18f, 4f, 4f, true) } },
                                     modifier = Modifier.height(48.dp).testTag("btn_fx_compressor")
                                         .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Apply Quick Dynamics Compressor" }
                                 ) { Text("Compressor", fontWeight = FontWeight.Bold) }
                                 OutlinedButton(
-                                    onClick = { pushUndoAndApply("Applied True Peak Limiter (-1 dB)") { StudioAudioProcessor.applyTruePeakLimiter(it, -1.0f) } },
+                                    onClick = { applyScopedEffect("Applied True Peak Limiter (-1 dB)") { StudioAudioProcessor.applyTruePeakLimiter(it, -1.0f) } },
                                     modifier = Modifier.height(48.dp).testTag("btn_fx_limiter")
                                         .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Apply True Peak Limiter minus 1 decibel" }
                                 ) { Text("Peak Limiter", fontWeight = FontWeight.Bold) }
                                 OutlinedButton(
-                                    onClick = { pushUndoAndApply("Boosted Gain +3 dB") { StudioAudioProcessor.applyGainDb(it, 3f) } },
+                                    onClick = { applyScopedEffect("Boosted Gain +3 dB") { StudioAudioProcessor.applyGainDb(it, 3f, sampleRate = sampleRate) } },
                                     modifier = Modifier.height(48.dp).testTag("btn_fx_gain_up")
                                         .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Boost Gain plus 3 decibels" }
                                 ) { Text("Gain +3 dB", fontWeight = FontWeight.Bold) }
                                 OutlinedButton(
-                                    onClick = { pushUndoAndApply("Lowered Gain -3 dB") { StudioAudioProcessor.applyGainDb(it, -3f) } },
+                                    onClick = { applyScopedEffect("Lowered Gain -3 dB") { StudioAudioProcessor.applyGainDb(it, -3f, sampleRate = sampleRate) } },
                                     modifier = Modifier.height(48.dp).testTag("btn_fx_gain_down")
                                         .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Lower Gain minus 3 decibels" }
                                 ) { Text("Gain -3 dB", fontWeight = FontWeight.Bold) }
                                 OutlinedButton(
-                                    onClick = { pushUndoAndApply("Applied Flanger effect") { StudioAudioProcessor.applyFlanger(it) } },
+                                    onClick = { applyScopedEffect("Applied Flanger effect") { StudioAudioProcessor.applyFlanger(it, sampleRate = sampleRate) } },
                                     modifier = Modifier.height(48.dp).testTag("btn_fx_flanger")
                                         .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Apply Quick Flanger effect" }
                                 ) { Text("Flanger", fontWeight = FontWeight.Bold) }
                                 OutlinedButton(
-                                    onClick = { pushUndoAndApply("Applied Chorus effect") { StudioAudioProcessor.applyChorus(it) } },
+                                    onClick = { applyScopedEffect("Applied Chorus effect") { StudioAudioProcessor.applyChorus(it, sampleRate = sampleRate) } },
                                     modifier = Modifier.height(48.dp).testTag("btn_fx_chorus")
                                         .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Apply Quick Chorus effect" }
                                 ) { Text("Chorus", fontWeight = FontWeight.Bold) }
                                 OutlinedButton(
-                                    onClick = { pushUndoAndApply("Applied De-Click / De-Crackle") { StudioAudioProcessor.deClickDeCrackle(it) } },
+                                    onClick = { applyScopedEffect("Applied De-Click / De-Crackle") { StudioAudioProcessor.deClickDeCrackle(it) } },
                                     modifier = Modifier.height(48.dp).testTag("btn_fx_declick")
                                         .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Apply De-Click and De-Crackle repair" }
                                 ) { Text("De-Click", fontWeight = FontWeight.Bold) }
                                 OutlinedButton(
-                                    onClick = { pushUndoAndApply("Removed DC Offset") { StudioAudioProcessor.removeDcOffset(it) } },
+                                    onClick = { applyScopedEffect("Removed DC Offset") { StudioAudioProcessor.removeDcOffset(it) } },
                                     modifier = Modifier.height(48.dp).testTag("btn_fx_dc_offset")
                                         .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Remove DC Offset" }
                                 ) { Text("DC Offset", fontWeight = FontWeight.Bold) }
                                 OutlinedButton(
-                                    onClick = { pushUndoAndApply("Reversed Audio") { StudioAudioProcessor.reverseAudio(it) } },
+                                    onClick = { applyScopedEffect("Reversed Audio") { StudioAudioProcessor.reverseAudio(it) } },
                                     modifier = Modifier.height(48.dp).testTag("btn_fx_reverse")
                                         .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Reverse Audio backwards" }
                                 ) { Text("Reverse", fontWeight = FontWeight.Bold) }
                                 OutlinedButton(
                                     onClick = {
                                         val s = trimStartMs; val e = trimEndMs
-                                        pushUndoAndApply("Applied Fade In") { StudioAudioProcessor.fadeInSelection(it, s, e) }
+                                        pushUndoAndApply("Applied Fade In", preserveSelection = isSubRangeSelected) {
+                                            StudioAudioProcessor.fadeInSelection(it, s, e, sampleRate)
+                                        }
                                     },
                                     modifier = Modifier.height(48.dp).testTag("btn_fx_fade_in")
                                         .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Apply smooth Fade In" }
@@ -1919,7 +2197,9 @@ fun AudioFeatureWorkspaceScreen(
                                 OutlinedButton(
                                     onClick = {
                                         val s = trimStartMs; val e = trimEndMs
-                                        pushUndoAndApply("Applied Fade Out") { StudioAudioProcessor.fadeOutSelection(it, s, e) }
+                                        pushUndoAndApply("Applied Fade Out", preserveSelection = isSubRangeSelected) {
+                                            StudioAudioProcessor.fadeOutSelection(it, s, e, sampleRate)
+                                        }
                                     },
                                     modifier = Modifier.height(48.dp).testTag("btn_fx_fade_out")
                                         .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Apply smooth Fade Out" }
@@ -1933,12 +2213,12 @@ fun AudioFeatureWorkspaceScreen(
                                         .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Custom Gain plus or minus decibels" }
                                 ) { Text("Custom Gain ±dB", fontWeight = FontWeight.Bold) }
                                 OutlinedButton(
-                                    onClick = { pushUndoAndApply("Normalized Loudness (-16 RMS)") { StudioAudioProcessor.normalizeRms(it, -16f) } },
+                                    onClick = { applyScopedEffect("Normalized Loudness (-16 RMS)") { StudioAudioProcessor.normalizeRms(it, -16f) } },
                                     modifier = Modifier.height(48.dp).testTag("btn_fx_normalize_rms")
                                         .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Normalize RMS loudness to minus 16 decibels" }
                                 ) { Text("Normalize RMS", fontWeight = FontWeight.Bold) }
                                 OutlinedButton(
-                                    onClick = { pushUndoAndApply("Normalized Integrated Loudness (-16 LUFS)") { StudioAudioProcessor.normalizeLufs(it, -16f, sampleRate) } },
+                                    onClick = { applyScopedEffect("Normalized Integrated Loudness (-16 LUFS)") { StudioAudioProcessor.normalizeLufs(it, -16f, sampleRate) } },
                                     modifier = Modifier
                                         .height(48.dp)
                                         .testTag("btn_fx_normalize_lufs")
@@ -1948,27 +2228,27 @@ fun AudioFeatureWorkspaceScreen(
                                         }
                                 ) { Text("Normalize -16 LUFS", fontWeight = FontWeight.Bold) }
                                 OutlinedButton(
-                                    onClick = { pushUndoAndApply("Applied Dynamic Expander") { StudioAudioProcessor.applyExpander(it, -28f, 2.0f) } },
+                                    onClick = { applyScopedEffect("Applied Dynamic Expander") { StudioAudioProcessor.applyExpander(it, -28f, 2.0f) } },
                                     modifier = Modifier.height(48.dp).testTag("btn_fx_expander")
                                         .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Apply Dynamic Expander" }
                                 ) { Text("Expander", fontWeight = FontWeight.Bold) }
                                 OutlinedButton(
-                                    onClick = { pushUndoAndApply("Applied 300 Hz High-Pass Rumble Filter") { StudioAudioProcessor.applyHighPassFilter(it, 300f) } },
+                                    onClick = { applyScopedEffect("Applied 300 Hz High-Pass Rumble Filter") { StudioAudioProcessor.applyHighPassFilter(it, 300f, sampleRate) } },
                                     modifier = Modifier.height(48.dp).testTag("btn_fx_highpass")
                                         .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Apply 300 Hertz High-Pass Rumble Filter" }
                                 ) { Text("High-Pass 300Hz", fontWeight = FontWeight.Bold) }
                                 OutlinedButton(
-                                    onClick = { pushUndoAndApply("Applied 3000 Hz Low-Pass Warm Filter") { StudioAudioProcessor.applyLowPassFilter(it, 3000f) } },
+                                    onClick = { applyScopedEffect("Applied 3000 Hz Low-Pass Warm Filter") { StudioAudioProcessor.applyLowPassFilter(it, 3000f, sampleRate) } },
                                     modifier = Modifier.height(48.dp).testTag("btn_fx_lowpass")
                                         .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Apply 3 kilohertz Low-Pass Warm Filter" }
                                 ) { Text("Low-Pass 3kHz", fontWeight = FontWeight.Bold) }
                                 OutlinedButton(
-                                    onClick = { pushUndoAndApply("Applied Radio / Telephone Band-Pass") { StudioAudioProcessor.applyBandPassFilter(it, 1800f, 3000f) } },
+                                    onClick = { applyScopedEffect("Applied Radio / Telephone Band-Pass") { StudioAudioProcessor.applyBandPassFilter(it, 1800f, 3000f, sampleRate) } },
                                     modifier = Modifier.height(48.dp).testTag("btn_fx_bandpass")
                                         .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Apply Band-Pass Voice filter" }
                                 ) { Text("Band-Pass Voice", fontWeight = FontWeight.Bold) }
                                 OutlinedButton(
-                                    onClick = { pushUndoAndApply("Applied Mechanize Robot Voice") { StudioAudioProcessor.applyMechanize(it, 120f, 0.85f) } },
+                                    onClick = { applyScopedEffect("Applied Mechanize Robot Voice") { StudioAudioProcessor.applyMechanize(it, 120f, 0.85f, sampleRate) } },
                                     modifier = Modifier.height(48.dp).testTag("btn_fx_mechanize")
                                         .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Apply Mechanize Robot Voice effect" }
                                 ) { Text("Mechanize Robot", fontWeight = FontWeight.Bold) }
@@ -2117,15 +2397,15 @@ fun AudioFeatureWorkspaceScreen(
                                             noiseBypass = false,
                                             noiseFftSize = applied.fftSize
                                         )
-                                        pushUndoAndApply("Applied Studio Adaptive De-Noise") { pcm ->
-                                            AdaptiveSpectralDenoiser.processOffline(
-                                                samples = pcm,
-                                                sampleRate = sampleRate,
-                                                channels = 1,
-                                                params = applied,
-                                                noiseProfile = profile
-                                            )
-                                        }
+                                         applyScopedEffect("Applied Studio Adaptive De-Noise") { region ->
+                                             AdaptiveSpectralDenoiser.processOffline(
+                                                 samples = region,
+                                                 sampleRate = sampleRate,
+                                                 channels = 1,
+                                                 params = applied,
+                                                 noiseProfile = profile
+                                             )
+                                         }
                                     }
                                 )
                             }
@@ -2228,8 +2508,8 @@ fun AudioFeatureWorkspaceScreen(
                                         val eqOnlySettings = AudioEditSettings(eqPreset = selectedEq)
                                         editSettings = editSettings.copy(eqPreset = selectedEq)
                                         AccessibilityHelper.announceAction(view, context, "Applying ${selectedEq.displayName} EQ", VibrationType.CLICK)
-                                        pushUndoAndApply("Applied EQ: ${selectedEq.displayName}") { pcm ->
-                                            audioProcessor.processPcm(pcm, eqOnlySettings, sampleRate)
+                                        applyScopedEffect("Applied EQ: ${selectedEq.displayName}") { region ->
+                                            audioProcessor.processPcm(region, eqOnlySettings, sampleRate)
                                         }
                                     },
                                     modifier = Modifier
@@ -2331,9 +2611,9 @@ fun AudioFeatureWorkspaceScreen(
                                             echoMix = echoAmt
                                         )
                                         AccessibilityHelper.announceAction(view, context, "Applying echo effect at ${(echoAmt * 100).toInt()} percent", VibrationType.CLICK)
-                                        pushUndoAndApply("Applied Echo (${(echoAmt * 100).toInt()}%)") { pcm ->
+                                        applyScopedEffect("Applied Echo (${(echoAmt * 100).toInt()}%)") { region ->
                                             audioProcessor.processPcm(
-                                                pcm,
+                                                region,
                                                 AudioEditSettings(
                                                     echoEnabled = true,
                                                     echoDelayMs = echoDelayMs,
@@ -2443,9 +2723,9 @@ fun AudioFeatureWorkspaceScreen(
                                             reverbMix = revAmt
                                         )
                                         AccessibilityHelper.announceAction(view, context, "Applying reverb effect at ${(revAmt * 100).toInt()} percent", VibrationType.CLICK)
-                                        pushUndoAndApply("Applied Reverb (${(revAmt * 100).toInt()}%)") { pcm ->
+                                        applyScopedEffect("Applied Reverb (${(revAmt * 100).toInt()}%)") { region ->
                                             audioProcessor.processPcm(
-                                                pcm,
+                                                region,
                                                 AudioEditSettings(
                                                     reverbEnabled = true,
                                                     reverbRoomSize = reverbRoomSize,
@@ -2487,8 +2767,8 @@ fun AudioFeatureWorkspaceScreen(
                                     compressorRatio = nextFx.compressorRatio,
                                     compressorMakeupGainDb = nextFx.compressorMakeupGainDb
                                 )
-                                pushUndoAndApply("Applied Dynamics Compressor") { pcm ->
-                                    StudioAudioProcessor.applyStudioRack(pcm, isolated)
+                                applyScopedEffect("Applied Dynamics Compressor") { region ->
+                                    StudioAudioProcessor.applyStudioRack(region, isolated, sampleRate)
                                 }
                             }
                         )
@@ -2504,8 +2784,8 @@ fun AudioFeatureWorkspaceScreen(
                                     peakLimiterEnabled = true,
                                     peakLimiterCeilingDb = nextFx.peakLimiterCeilingDb
                                 )
-                                pushUndoAndApply("Applied Peak Limiter (${"%.1f".format(nextFx.peakLimiterCeilingDb)} dBFS)") { pcm ->
-                                    StudioAudioProcessor.applyStudioRack(pcm, isolated)
+                                applyScopedEffect("Applied Peak Limiter (${"%.1f".format(nextFx.peakLimiterCeilingDb)} dBFS)") { region ->
+                                    StudioAudioProcessor.applyStudioRack(region, isolated, sampleRate)
                                 }
                             }
                         )
@@ -2524,8 +2804,8 @@ fun AudioFeatureWorkspaceScreen(
                                     flangerFeedback = nextFx.flangerFeedback,
                                     flangerMix = nextFx.flangerMix
                                 )
-                                pushUndoAndApply("Applied Flanger") { pcm ->
-                                    StudioAudioProcessor.applyStudioRack(pcm, isolated)
+                                applyScopedEffect("Applied Flanger") { region ->
+                                    StudioAudioProcessor.applyStudioRack(region, isolated, sampleRate)
                                 }
                             }
                         )
@@ -2543,8 +2823,8 @@ fun AudioFeatureWorkspaceScreen(
                                     chorusDepthMs = nextFx.chorusDepthMs,
                                     chorusMix = nextFx.chorusMix
                                 )
-                                pushUndoAndApply("Applied Chorus (Multi-Voice)") { pcm ->
-                                    StudioAudioProcessor.applyStudioRack(pcm, isolated)
+                                applyScopedEffect("Applied Chorus (Multi-Voice)") { region ->
+                                    StudioAudioProcessor.applyStudioRack(region, isolated, sampleRate)
                                 }
                             }
                         )
@@ -2561,8 +2841,8 @@ fun AudioFeatureWorkspaceScreen(
                                     distortionDrive = nextFx.distortionDrive,
                                     distortionTone = nextFx.distortionTone
                                 )
-                                pushUndoAndApply("Applied Overdrive & Distortion") { pcm ->
-                                    StudioAudioProcessor.applyStudioRack(pcm, isolated)
+                                applyScopedEffect("Applied Overdrive & Distortion") { region ->
+                                    StudioAudioProcessor.applyStudioRack(region, isolated, sampleRate)
                                 }
                             }
                         )
@@ -2584,8 +2864,8 @@ fun AudioFeatureWorkspaceScreen(
                                     eqBand6kHz = nextFx.eqBand6kHz,
                                     eqBand15kHz = nextFx.eqBand15kHz
                                 )
-                                pushUndoAndApply("Applied 7-Band Graphic EQ") { pcm ->
-                                    StudioAudioProcessor.applyStudioRack(pcm, isolated)
+                                applyScopedEffect("Applied 7-Band Graphic EQ") { region ->
+                                    StudioAudioProcessor.applyStudioRack(region, isolated, sampleRate)
                                 }
                             }
                         )
@@ -2598,8 +2878,8 @@ fun AudioFeatureWorkspaceScreen(
                                     pitchShiftSemitones = studioFxSettings.pitchShiftSemitones,
                                     invertPhase = studioFxSettings.invertPhase
                                 )
-                                pushUndoAndApply("Applied Pitch Shifter & Polarity") { pcm ->
-                                    StudioAudioProcessor.applyStudioRack(pcm, isolated)
+                                applyScopedEffect("Applied Pitch Shifter & Polarity") { region ->
+                                    StudioAudioProcessor.applyStudioRack(region, isolated, sampleRate)
                                 }
                             }
                         )
@@ -2687,7 +2967,7 @@ fun AudioFeatureWorkspaceScreen(
                             currentPlaybackRate = livePlaybackRate,
                             clipboardPcm = clipboardPcm,
                             onApplyPcmTransform = { msg, fn ->
-                                pushUndoAndApply(msg, transform = fn)
+                                pushUndoAndApply(msg, preserveSelection = isSubRangeSelected, transform = fn)
                             },
                             onSetSampleRate = { sr -> playerManager.setWorkingSampleRate(sr) },
                             onSetPlaybackRate = { rate -> playerManager.setPlaybackRate(rate) },
@@ -2696,18 +2976,18 @@ fun AudioFeatureWorkspaceScreen(
                             onOpenEqTab = { focusedEffectPanel = "eq" },
                             onOpenGainDialog = { showGainDialog = true },
                             onApplyEcho = {
-                                pushUndoAndApply("Applied Echo (${echoDelayMs}ms)") { pcm ->
-                                    audioProcessor.applyEcho(pcm, echoDelayMs, echoFeedback, echoMix)
+                                applyScopedEffect("Applied Echo (${echoDelayMs}ms)") { region ->
+                                    audioProcessor.applyEcho(region, echoDelayMs, echoFeedback, echoMix)
                                 }
                             },
                             onApplyReverb = {
-                                pushUndoAndApply("Applied Acoustic Reverb") { pcm ->
-                                    audioProcessor.applyReverb(pcm, reverbRoomSize, reverbDamping, reverbMix)
+                                applyScopedEffect("Applied Acoustic Reverb") { region ->
+                                    audioProcessor.applyReverb(region, reverbRoomSize, reverbDamping, reverbMix)
                                 }
                             },
                             onApplyNoiseGate = {
-                                pushUndoAndApply("Applied Noise Gate") { pcm ->
-                                    audioProcessor.applyNoiseGate(pcm, 0.08f)
+                                applyScopedEffect("Applied Noise Gate") { region ->
+                                    audioProcessor.applyNoiseGate(region, 0.08f)
                                 }
                             },
                             onApplyNoiseReduction = {
@@ -2715,9 +2995,9 @@ fun AudioFeatureWorkspaceScreen(
                                 val profile = learnedNoiseProfile
                                 liveDenoiseArmed = false
                                 playerManager.setRealtimeDenoiseEnabled(false)
-                                pushUndoAndApply("Applied Studio Adaptive De-Noise") { pcm ->
+                                applyScopedEffect("Applied Studio Adaptive De-Noise") { region ->
                                     AdaptiveSpectralDenoiser.processOffline(
-                                        samples = pcm,
+                                        samples = region,
                                         sampleRate = sampleRate,
                                         channels = 1,
                                         params = applied,
@@ -2726,8 +3006,8 @@ fun AudioFeatureWorkspaceScreen(
                                 }
                             },
                             onApplyEqualizer = {
-                                pushUndoAndApply("Applied EQ (${selectedEq.name})") { pcm ->
-                                    audioProcessor.processPcm(pcm, editSettings.copy(eqPreset = selectedEq), sampleRate)
+                                applyScopedEffect("Applied EQ (${selectedEq.name})") { region ->
+                                    audioProcessor.processPcm(region, editSettings.copy(eqPreset = selectedEq), sampleRate)
                                 }
                             }
                         )
@@ -2745,7 +3025,7 @@ fun AudioFeatureWorkspaceScreen(
                             onApplyDspTransform = { msg, fn ->
                                 liveDenoiseArmed = false
                                 playerManager.setRealtimeDenoiseEnabled(false)
-                                pushUndoAndApply(msg, transform = fn)
+                                applyScopedEffect(msg, fn)
                             },
                             onAuditionDspTransform = { msg, fn ->
                                 if (workingPcm.isEmpty()) {
@@ -2754,14 +3034,20 @@ fun AudioFeatureWorkspaceScreen(
                                 } else {
                                     liveDenoiseArmed = false
                                     playerManager.setRealtimeDenoiseEnabled(false)
+                                    val s = targetStartSnap
+                                    val e = targetEndSnap
                                     scope.launch {
                                         try {
                                             playerManager.stop()
                                             val preview = withContext(Dispatchers.Default) {
-                                                fn(workingPcm)
+                                                StudioAudioProcessor.applyToSelectionRange(workingPcm, s, e, sampleRate, fadeMs = 8, fn)
                                             }
                                             playerManager.loadPcmData(preview, sampleRate)
-                                            playerManager.play()
+                                            if (isSubRangeSelected) {
+                                                playerManager.play(startFromMs = s, endLimitMs = e)
+                                            } else {
+                                                playerManager.play()
+                                            }
                                             AccessibilityHelper.announceAction(view, context, msg, VibrationType.CLICK)
                                         } catch (t: Throwable) {
                                             if (t is CancellationException) throw t
@@ -2802,11 +3088,19 @@ fun AudioFeatureWorkspaceScreen(
                             scope.launch {
                                 try {
                                     playerManager.stop()
+                                    val s = targetStartSnap
+                                    val e = targetEndSnap
                                     val preview = withContext(Dispatchers.Default) {
-                                        audioProcessor.processPcm(workingPcm, previewSettings, sampleRate)
+                                        StudioAudioProcessor.applyToSelectionRange(workingPcm, s, e, sampleRate, fadeMs = 8) { region ->
+                                            audioProcessor.processPcm(region, previewSettings, sampleRate)
+                                        }
                                     }
                                     playerManager.loadPcmData(preview, sampleRate)
-                                    playerManager.play()
+                                    if (isSubRangeSelected) {
+                                        playerManager.play(startFromMs = s, endLimitMs = e)
+                                    } else {
+                                        playerManager.play()
+                                    }
                                     AccessibilityHelper.announceAction(view, context, "Playing effects audition preview", VibrationType.CLICK)
                                 } catch (t: Throwable) {
                                     if (t is CancellationException) throw t
@@ -2855,17 +3149,17 @@ fun AudioFeatureWorkspaceScreen(
                                 )
                                 editSettings = newSettings
                                 AccessibilityHelper.announceAction(view, context, "Applying studio effects chain to track", VibrationType.CLICK)
-                                pushUndoAndApply("Applied Studio Effects Chain") { pcm ->
+                                applyScopedEffect("Applied Studio Effects Chain") { region ->
                                     val nrDone = if (newSettings.noiseReductionEnabled) {
                                         AdaptiveSpectralDenoiser.processOffline(
-                                            samples = pcm,
+                                            samples = region,
                                             sampleRate = sampleRate,
                                             channels = 1,
                                             params = activeDenoise,
                                             noiseProfile = profile
                                         )
                                     } else {
-                                        pcm
+                                        region
                                     }
                                     audioProcessor.processPcm(nrDone, newSettings.copy(noiseReductionEnabled = false), sampleRate)
                                 }
@@ -2889,6 +3183,8 @@ fun AudioFeatureWorkspaceScreen(
                         val snapEq = selectedEq
                         val snapDenoise = denoiseParams.copy(bypass = false).clamped()
                         val snapProfile = learnedNoiseProfile
+                        val snapStart = targetStartSnap
+                        val snapEnd = targetEndSnap
                         val snapSettings = editSettings.copy(
                             eqPreset = snapEq,
                             noiseReductionEnabled = snapDenoise.reductionDb >= 0.5f && editSettings.noiseReductionEnabled,
@@ -2916,18 +3212,20 @@ fun AudioFeatureWorkspaceScreen(
                         pendingTransformHolder.provider = if (hasPendingFx) {
                             {
                                 "Effects (${snapEq.displayName})" to { pcm, sr ->
-                                    val nrDone = if (snapSettings.noiseReductionEnabled) {
-                                        AdaptiveSpectralDenoiser.processOffline(
-                                            samples = pcm,
-                                            sampleRate = sr,
-                                            channels = 1,
-                                            params = snapDenoise,
-                                            noiseProfile = snapProfile
-                                        )
-                                    } else {
-                                        pcm
+                                    StudioAudioProcessor.applyToSelectionRange(pcm, snapStart, snapEnd, sr, fadeMs = 8) { region ->
+                                        val nrDone = if (snapSettings.noiseReductionEnabled) {
+                                            AdaptiveSpectralDenoiser.processOffline(
+                                                samples = region,
+                                                sampleRate = sr,
+                                                channels = 1,
+                                                params = snapDenoise,
+                                                noiseProfile = snapProfile
+                                            )
+                                        } else {
+                                            region
+                                        }
+                                        audioProcessor.processPcm(nrDone, snapSettings.copy(noiseReductionEnabled = false), sr)
                                     }
-                                    audioProcessor.processPcm(nrDone, snapSettings.copy(noiseReductionEnabled = false), sr)
                                 }
                             }
                         } else {
@@ -3812,9 +4110,8 @@ fun AudioFeatureWorkspaceScreen(
                             hasPendingTrimRange
                         if (hasSource) {
                             {
-                                "Voice Over ($voPresetName)" to { pcm, sr ->
-                                    if (sr == sampleRate) buildVoiceOverResult(pcm, curPos)
-                                    else buildVoiceOverResult(pcm, curPos)
+                                "Voice Over ($voPresetName)" to { pcm, _ ->
+                                    buildVoiceOverResult(pcm, curPos)
                                 }
                             }
                         } else null
@@ -5788,12 +6085,12 @@ fun AudioFeatureWorkspaceScreen(
             onDismiss = { showGainDialog = false },
             onConfirmGain = { gainDb ->
                 showGainDialog = false
-                val hasSelection = trimEndMs > trimStartMs && trimEndMs < durationMs
+                val hasSelection = trimEndMs > trimStartMs && (trimStartMs > 0L || trimEndMs < durationMs)
                 val s = trimStartMs
                 val e = trimEndMs
-                pushUndoAndApply("Applied %+.1f dB gain".format(gainDb)) { pcm ->
-                    if (hasSelection) StudioAudioProcessor.applyGainDb(pcm, gainDb, s, e)
-                    else StudioAudioProcessor.applyGainDb(pcm, gainDb)
+                pushUndoAndApply("Applied %+.1f dB gain".format(gainDb), preserveSelection = hasSelection) { pcm ->
+                    if (hasSelection) StudioAudioProcessor.applyGainDb(pcm, gainDb, s, e, sampleRate)
+                    else StudioAudioProcessor.applyGainDb(pcm, gainDb, sampleRate = sampleRate)
                 }
             }
         )

@@ -519,6 +519,32 @@ fun AudioStudioScreen(
         playerManager.play(startFromMs = start, endLimitMs = end, loopSegment = loopSegment)
     }
 
+    fun previewAroundCursorOrSelection() {
+        if (!ensurePcmReadyForPlayback()) {
+            Toast.makeText(context, "Audio canvas is empty. Paste, mix, or record audio first.", Toast.LENGTH_SHORT).show()
+            AccessibilityHelper.announceForAccessibility(context, "Audio canvas is empty.")
+            return
+        }
+        val activeDur = playerManager.durationMs.value.coerceAtLeast(durationMs).coerceAtLeast(1L)
+        val curPos = playerManager.currentPositionMs.value.coerceIn(0L, activeDur)
+        val hasSubSel = trimEndMs > trimStartMs && (trimStartMs > 0L || trimEndMs < activeDur)
+        val (previewStart, previewEnd) = if (hasSubSel && curPos in trimStartMs..trimEndMs) {
+            trimStartMs to trimEndMs
+        } else {
+            val s = if (curPos >= activeDur - 350L) (activeDur - 2500L).coerceAtLeast(0L) else curPos
+            val e = (s + 3000L).coerceAtMost(activeDur)
+            s to e
+        }
+        playerManager.stop()
+        playerManager.play(startFromMs = previewStart, endLimitMs = previewEnd, loopSegment = false)
+        AccessibilityHelper.announceAction(
+            view,
+            context,
+            "Previewing audio from ${AccessibilityHelper.formatTimeSpoken(previewStart)} to ${AccessibilityHelper.formatTimeSpoken(previewEnd)}",
+            VibrationType.CLICK
+        )
+    }
+
     fun setTrimStartSafe(candidateMs: Long) {
         if (durationMs <= 0L) {
             trimStartMs = 0L
@@ -651,6 +677,25 @@ fun AudioStudioScreen(
         runProPcmTransform(announcement, resetTrimStart, preserveSelection, transform)
     }
 
+    fun applyScopedEffect(
+        announcement: String,
+        transform: (ShortArray) -> ShortArray
+    ) {
+        val current = rawOriginalPcm ?: return
+        val s = trimStartMs
+        val e = trimEndMs
+        val sr = workingSampleRate
+        val isSubRange = StudioAudioProcessor.isSubRangeSelection(current.size, s, e, sr)
+        val scopeMsg = if (isSubRange) {
+            "$announcement (${AccessibilityHelper.formatTimeVisual(s)}–${AccessibilityHelper.formatTimeVisual(e)})"
+        } else {
+            announcement
+        }
+        applyTransform(scopeMsg, resetTrimStart = false, preserveSelection = isSubRange) { pcm ->
+            StudioAudioProcessor.applyToSelectionRange(pcm, s, e, sr, fadeMs = 8, transform)
+        }
+    }
+
     fun currentSettings(): AudioEditSettings {
         return AudioEditSettings(
             trimStartMs = trimStartMs,
@@ -697,30 +742,40 @@ fun AudioStudioScreen(
         liveDenoiseArmed = false
         playerManager.setRealtimeDenoiseEnabled(false)
         isApplyingProFx = true
+        val s = trimStartMs
+        val e = trimEndMs
+        val sr = workingSampleRate
+        val isSubRange = StudioAudioProcessor.isSubRangeSelection(orig.size, s, e, sr)
         scope.launch {
             try {
                 playerManager.stop()
                 val processed = withContext(Dispatchers.Default) {
-                    val nrDone = if (snapshotSettings.noiseReductionEnabled && !snapshotSettings.noiseBypass) {
-                        AdaptiveSpectralDenoiser.processOffline(
-                            samples = orig,
-                            sampleRate = workingSampleRate,
-                            channels = 1,
-                            params = snapshotSettings.effectiveDenoiseParams(),
-                            noiseProfile = profile
+                    StudioAudioProcessor.applyToSelectionRange(orig, s, e, sr, fadeMs = 8) { region ->
+                        val nrDone = if (snapshotSettings.noiseReductionEnabled && !snapshotSettings.noiseBypass) {
+                            AdaptiveSpectralDenoiser.processOffline(
+                                samples = region,
+                                sampleRate = sr,
+                                channels = 1,
+                                params = snapshotSettings.effectiveDenoiseParams(),
+                                noiseProfile = profile
+                            )
+                        } else {
+                            region
+                        }
+                        audioProcessor.processPcm(
+                            nrDone,
+                            snapshotSettings.copy(noiseReductionEnabled = false),
+                            sr
                         )
-                    } else {
-                        orig
                     }
-                    audioProcessor.processPcm(
-                        nrDone,
-                        snapshotSettings.copy(noiseReductionEnabled = false),
-                        workingSampleRate
-                    )
                 }
                 if (processed.isNotEmpty()) {
-                    playerManager.loadPcmData(processed, workingSampleRate)
-                    playerManager.play()
+                    playerManager.loadPcmData(processed, sr)
+                    if (isSubRange) {
+                        playerManager.play(startFromMs = s, endLimitMs = e)
+                    } else {
+                        playerManager.play()
+                    }
                     if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.SUCCESS)
                     AccessibilityHelper.announceForAccessibility(context, "Applied live effects preview. Playing updated audio.")
                 }
@@ -1058,9 +1113,9 @@ fun AudioStudioScreen(
                     val sMs = trimStartMs
                     val eMs = trimEndMs
                     applyTransform("Cut selection to clipboard") { pcm ->
-                        val cutClip = StudioAudioProcessor.cropToSelection(pcm, sMs, eMs)
+                        val cutClip = StudioAudioProcessor.cropToSelection(pcm, sMs, eMs, workingSampleRate)
                         if (cutClip.isNotEmpty()) clipboardPcm = cutClip
-                        StudioAudioProcessor.deleteSelection(pcm, sMs, eMs)
+                        StudioAudioProcessor.deleteSelection(pcm, sMs, eMs, workingSampleRate)
                     }
                 } else {
                     Toast.makeText(context, "Select audio range first (or tap Select All).", Toast.LENGTH_SHORT).show()
@@ -1068,7 +1123,7 @@ fun AudioStudioScreen(
             }
             AudioStudioCommand.CopySelection -> {
                 if (current != null && current.isNotEmpty() && trimEndMs > trimStartMs) {
-                    val copied = StudioAudioProcessor.cropToSelection(current, trimStartMs, trimEndMs)
+                    val copied = StudioAudioProcessor.cropToSelection(current, trimStartMs, trimEndMs, workingSampleRate)
                     if (copied.isNotEmpty()) {
                         clipboardPcm = copied
                         val sec = copied.size.toFloat() / workingSampleRate
@@ -1109,7 +1164,7 @@ fun AudioStudioScreen(
                         if (deletingEntireTrack) {
                             ShortArray(0)
                         } else {
-                            StudioAudioProcessor.deleteSelection(pcm, startToDelete, endToDelete)
+                            StudioAudioProcessor.deleteSelection(pcm, startToDelete, endToDelete, workingSampleRate)
                         }
                     }
                 } else {
@@ -1185,7 +1240,7 @@ fun AudioStudioScreen(
                     val start = trimStartMs
                     val end = trimEndMs
                     applyTransform("Cropped audio to selection", resetTrimStart = true) { pcm ->
-                        StudioAudioProcessor.cropToSelection(pcm, start, end)
+                        StudioAudioProcessor.cropToSelection(pcm, start, end, workingSampleRate)
                     }
                 } else {
                     Toast.makeText(context, "Select audio range first.", Toast.LENGTH_SHORT).show()
@@ -1194,18 +1249,18 @@ fun AudioStudioScreen(
             AudioStudioCommand.OpenCuePointsDialog -> showCuePointsDialog = true
 
             // Repair / Cleaning
-            AudioStudioCommand.RemoveHum60Hz -> applyTransform("Removed 60 Hz mains hum") { StudioAudioProcessor.removeMainsHum(it, false) }
-            AudioStudioCommand.HighPassFilter -> applyTransform("Applied High-Pass filter (300 Hz)") { StudioAudioProcessor.applyHighPassFilter(it, 300f) }
-            AudioStudioCommand.LowPassFilter -> applyTransform("Applied Low-Pass filter (3 kHz)") { StudioAudioProcessor.applyLowPassFilter(it, 3000f) }
-            AudioStudioCommand.BandPassFilter -> applyTransform("Applied Band-Pass voice filter") { StudioAudioProcessor.applyBandPassFilter(it, 1800f, 3000f) }
-            AudioStudioCommand.RemoveDcOffset -> applyTransform("Removed DC Offset") { StudioAudioProcessor.removeDcOffset(it) }
-            AudioStudioCommand.DeClick -> applyTransform("Applied De-Click filter") { pcm ->
+            AudioStudioCommand.RemoveHum60Hz -> applyScopedEffect("Removed 60 Hz mains hum") { StudioAudioProcessor.removeMainsHum(it, false, workingSampleRate) }
+            AudioStudioCommand.HighPassFilter -> applyScopedEffect("Applied High-Pass filter (300 Hz)") { StudioAudioProcessor.applyHighPassFilter(it, 300f, workingSampleRate) }
+            AudioStudioCommand.LowPassFilter -> applyScopedEffect("Applied Low-Pass filter (3 kHz)") { StudioAudioProcessor.applyLowPassFilter(it, 3000f, workingSampleRate) }
+            AudioStudioCommand.BandPassFilter -> applyScopedEffect("Applied Band-Pass voice filter") { StudioAudioProcessor.applyBandPassFilter(it, 1800f, 3000f, workingSampleRate) }
+            AudioStudioCommand.RemoveDcOffset -> applyScopedEffect("Removed DC Offset") { StudioAudioProcessor.removeDcOffset(it) }
+            AudioStudioCommand.DeClick -> applyScopedEffect("Applied De-Click filter") { pcm ->
                 StudioAudioProcessor.applyTruePeakLimiter(StudioAudioProcessor.deClickDeCrackle(pcm), -1.0f)
             }
 
             // Dynamics
-            AudioStudioCommand.ApplyAutoGain -> applyTransform("Applied Auto Gain leveling") { StudioAudioProcessor.applyAutoGain(it) }
-            AudioStudioCommand.ApplyCompressor -> applyTransform("Applied Dynamics Compressor") { pcm ->
+            AudioStudioCommand.ApplyAutoGain -> applyScopedEffect("Applied Auto Gain leveling") { StudioAudioProcessor.applyAutoGain(it, sampleRate = workingSampleRate) }
+            AudioStudioCommand.ApplyCompressor -> applyScopedEffect("Applied Dynamics Compressor") { pcm ->
                 val compressed = StudioAudioProcessor.applyCompressor(
                     pcm,
                     studioFxSettings.compressorThresholdDb,
@@ -1219,16 +1274,16 @@ fun AudioStudioScreen(
                     compressed
                 }
             }
-            AudioStudioCommand.ApplyExpander -> applyTransform("Applied Dynamic Expander") { StudioAudioProcessor.applyExpander(it, -28f, 2.0f) }
-            AudioStudioCommand.NormalizePeak -> applyTransform("Normalized Peak (-0.1 dB)") { StudioAudioProcessor.normalize(it) }
-            AudioStudioCommand.NormalizeRms -> applyTransform("Normalized RMS (-16 dBFS)") { StudioAudioProcessor.normalizeRms(it, -16f) }
-            AudioStudioCommand.FadeIn -> applyTransform("Applied Fade In to selection") { StudioAudioProcessor.fadeInSelection(it, trimStartMs, trimEndMs) }
-            AudioStudioCommand.FadeOut -> applyTransform("Applied Fade Out to selection") { StudioAudioProcessor.fadeOutSelection(it, trimStartMs, trimEndMs) }
+            AudioStudioCommand.ApplyExpander -> applyScopedEffect("Applied Dynamic Expander") { StudioAudioProcessor.applyExpander(it, -28f, 2.0f) }
+            AudioStudioCommand.NormalizePeak -> applyScopedEffect("Normalized Peak (-0.1 dB)") { StudioAudioProcessor.normalize(it) }
+            AudioStudioCommand.NormalizeRms -> applyScopedEffect("Normalized RMS (-16 dBFS)") { StudioAudioProcessor.normalizeRms(it, -16f) }
+            AudioStudioCommand.FadeIn -> applyTransform("Applied Fade In to selection", preserveSelection = true) { StudioAudioProcessor.fadeInSelection(it, trimStartMs, trimEndMs, workingSampleRate) }
+            AudioStudioCommand.FadeOut -> applyTransform("Applied Fade Out to selection", preserveSelection = true) { StudioAudioProcessor.fadeOutSelection(it, trimStartMs, trimEndMs, workingSampleRate) }
             AudioStudioCommand.OpenGainDialog -> showGainDialog = true
 
             // Creative DSP
-            AudioStudioCommand.ApplyMechanize -> applyTransform("Applied Mechanize robot ring mod") { StudioAudioProcessor.applyMechanize(it, 120f, 0.85f) }
-            AudioStudioCommand.ReverseTrack -> applyTransform("Reversed audio track") { StudioAudioProcessor.reverseAudio(it) }
+            AudioStudioCommand.ApplyMechanize -> applyScopedEffect("Applied Mechanize robot ring mod") { StudioAudioProcessor.applyMechanize(it, 120f, 0.85f, workingSampleRate) }
+            AudioStudioCommand.ReverseTrack -> applyScopedEffect("Reversed audio track") { StudioAudioProcessor.reverseAudio(it) }
 
             // View (Time Zoom, Selection, Specify, Previous, Preset, Follow Cursor, Go To, Amplitude Zoom)
             AudioStudioCommand.ViewAll,
@@ -1272,13 +1327,15 @@ fun AudioStudioScreen(
                 Toast.makeText(context, stateLabel, Toast.LENGTH_SHORT).show()
             }
             AudioStudioCommand.ZoomIn -> {
+                val safeDur = durationMs.coerceAtLeast(100L)
                 val pos = playerManager.currentPositionMs.value
-                val resolved = WaveformViewportMath.resolveWindow(durationMs, viewWindowStartMs, viewWindowSpanMs, pos, followCursor)
+                val resolved = WaveformViewportMath.resolveWindow(safeDur, viewWindowStartMs, viewWindowSpanMs, pos, followCursor)
                 val nextSpan = (resolved.spanMs / 2L).coerceAtLeast(50L)
                 applyTimeSpanWindow(nextSpan, pos)
+                val effectiveZoom = (safeDur.toFloat() / nextSpan.toFloat()).coerceAtLeast(1.0f)
                 AccessibilityHelper.announceZoomIn(
                     context,
-                    WaveformViewportMath.formatWindowLabel(nextSpan, durationMs.coerceAtLeast(100L))
+                    WaveformViewportMath.formatZoomFeedback(effectiveZoom, nextSpan, safeDur, pos)
                 )
             }
             AudioStudioCommand.ZoomOut -> {
@@ -1288,12 +1345,16 @@ fun AudioStudioScreen(
                 val nextSpan = resolved.spanMs * 2L
                 if (nextSpan >= safeDur) {
                     resetViewToAll(true)
-                    AccessibilityHelper.announceZoomOut(context, "fit all")
-                } else {
-                    applyTimeSpanWindow(nextSpan, pos)
                     AccessibilityHelper.announceZoomOut(
                         context,
-                        WaveformViewportMath.formatWindowLabel(nextSpan, safeDur)
+                        WaveformViewportMath.formatZoomFeedback(1.0f, safeDur, safeDur, pos)
+                    )
+                } else {
+                    applyTimeSpanWindow(nextSpan, pos)
+                    val effectiveZoom = (safeDur.toFloat() / nextSpan.toFloat()).coerceAtLeast(1.0f)
+                    AccessibilityHelper.announceZoomOut(
+                        context,
+                        WaveformViewportMath.formatZoomFeedback(effectiveZoom, nextSpan, safeDur, pos)
                     )
                 }
             }
@@ -1581,6 +1642,18 @@ fun AudioStudioScreen(
             }
         }
 
+        val studioResolvedWindow = WaveformViewportMath.resolveWindow(
+            durationMs = durationMs.coerceAtLeast(100L),
+            viewStartMs = viewWindowStartMs,
+            viewSpanMs = viewWindowSpanMs,
+            currentMs = playerManager.currentPositionMs.value,
+            followCursor = followCursor
+        )
+        val zoomAlignedStepMs = WaveformViewportMath.recommendedStepMs(
+            windowSpanMs = studioResolvedWindow.spanMs,
+            durationMs = durationMs.coerceAtLeast(100L)
+        )
+
         // 2. CENTER WORKSPACE: INTERACTIVE WAVEFORM & ACCESSIBLE TRIM HANDLES
         AccessibleAudioWaveform(
             currentMs = 0L,
@@ -1635,6 +1708,8 @@ fun AudioStudioScreen(
             trimStartMs = trimStartMs,
             trimEndMs = trimEndMs,
             currentPositionMsProvider = { playerManager.currentPositionMs.value },
+            stepMs = zoomAlignedStepMs,
+            onPreviewCursor = { previewAroundCursorOrSelection() },
             onSetTrimStart = { pos ->
                 setTrimStartSafe(pos)
                 if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.DOUBLE_CLICK)
@@ -1775,10 +1850,25 @@ fun AudioStudioScreen(
                         }
                     },
                     onScrubPreviewPulse = { playerManager.scrubPreviewAt(it) },
+                    zoomStepMs = zoomAlignedStepMs,
                     testTag = "slider_audio_studio_preview"
                 )
                 AccessibleTransportControls(
                     isPlaying = isPlaying,
+                    zoomStepMs = zoomAlignedStepMs,
+                    onStepSeek = { deltaMs ->
+                        if (ensurePcmReadyForPlayback()) {
+                            val newPos = (playerManager.currentPositionMs.value + deltaMs).coerceIn(0L, durationMs)
+                            playerManager.seekTo(newPos)
+                            AccessibilityHelper.announceAction(
+                                view,
+                                context,
+                                "Cursor at ${AccessibilityHelper.formatTimeSpoken(newPos)}",
+                                VibrationType.TICK
+                            )
+                        }
+                    },
+                    onPreviewCursor = { previewAroundCursorOrSelection() },
                     onPlayPause = {
                         if (isPlaying) {
                             playerManager.pause()
@@ -2412,10 +2502,13 @@ fun AudioStudioScreen(
             onDismiss = { showGainDialog = false },
             onConfirmGain = { gainDb ->
                 showGainDialog = false
-                val hasSelection = trimEndMs > trimStartMs && trimEndMs < durationMs
-                applyTransform("Applied %+.1f dB gain".format(gainDb)) { pcm ->
-                    if (hasSelection) StudioAudioProcessor.applyGainDb(pcm, gainDb, trimStartMs, trimEndMs)
-                    else StudioAudioProcessor.applyGainDb(pcm, gainDb)
+                val hasSelection = trimEndMs > trimStartMs && (trimStartMs > 0L || trimEndMs < durationMs)
+                applyTransform(
+                    announcement = "Applied %+.1f dB gain".format(gainDb),
+                    preserveSelection = hasSelection
+                ) { pcm ->
+                    if (hasSelection) StudioAudioProcessor.applyGainDb(pcm, gainDb, trimStartMs, trimEndMs, workingSampleRate)
+                    else StudioAudioProcessor.applyGainDb(pcm, gainDb, sampleRate = workingSampleRate)
                 }
             }
         )
@@ -2633,10 +2726,11 @@ fun AudioStudioScreen(
                 denoiseParams = applied
                 liveDenoiseArmed = false
                 playerManager.setRealtimeDenoiseEnabled(false)
-                applyTransform("Applied Studio Adaptive De-Noise") { pcm ->
+                val sr = workingSampleRate
+                applyScopedEffect("Applied Studio Adaptive De-Noise") { pcm ->
                     AdaptiveSpectralDenoiser.processOffline(
                         samples = pcm,
-                        sampleRate = workingSampleRate,
+                        sampleRate = sr,
                         channels = 1,
                         params = applied,
                         noiseProfile = profile
@@ -2661,7 +2755,7 @@ fun AudioStudioScreen(
             onStudioFxSettingsChange = { studioFxSettings = it },
             onAudition = { applyDspAndAudition() },
             onApplyDeClick = {
-                applyTransform("Applied De-Click filter with peak limiter") { pcm ->
+                applyScopedEffect("Applied De-Click filter with peak limiter") { pcm ->
                     StudioAudioProcessor.applyTruePeakLimiter(StudioAudioProcessor.deClickDeCrackle(pcm), -1.0f)
                 }
             },
@@ -2773,17 +2867,17 @@ fun AudioStudioScreen(
                             onOpenEqTab = { showProSuiteDialog = false; effectsCategoryIndex = 2; showEffectsRackDialog = true },
                             onOpenGainDialog = { showProSuiteDialog = false; showGainDialog = true },
                             onApplyEcho = {
-                                applyTransform("Applied Echo (${echoDelayMs}ms)") { pcm ->
+                                applyScopedEffect("Applied Echo (${echoDelayMs}ms)") { pcm ->
                                     audioProcessor.applyEcho(pcm, echoDelayMs, echoFeedback, echoMix)
                                 }
                             },
                             onApplyReverb = {
-                                applyTransform("Applied Acoustic Reverb") { pcm ->
+                                applyScopedEffect("Applied Acoustic Reverb") { pcm ->
                                     audioProcessor.applyReverb(pcm, reverbRoomSize, reverbDamping, reverbMix)
                                 }
                             },
                             onApplyNoiseGate = {
-                                applyTransform("Applied Noise Gate") { pcm ->
+                                applyScopedEffect("Applied Noise Gate") { pcm ->
                                     audioProcessor.applyNoiseGate(pcm, noiseGateThreshold)
                                 }
                             },
@@ -2792,10 +2886,11 @@ fun AudioStudioScreen(
                                 val profile = capturedNoiseProfile
                                 liveDenoiseArmed = false
                                 playerManager.setRealtimeDenoiseEnabled(false)
-                                applyTransform("Applied Studio Adaptive De-Noise") { pcm ->
+                                val sr = workingSampleRate
+                                applyScopedEffect("Applied Studio Adaptive De-Noise") { pcm ->
                                     AdaptiveSpectralDenoiser.processOffline(
                                         samples = pcm,
-                                        sampleRate = workingSampleRate,
+                                        sampleRate = sr,
                                         channels = 1,
                                         params = applied,
                                         noiseProfile = profile
@@ -2803,7 +2898,7 @@ fun AudioStudioScreen(
                                 }
                             },
                             onApplyEqualizer = {
-                                applyTransform("Applied 7-Band Vocal Clarity EQ") { pcm ->
+                                applyScopedEffect("Applied 7-Band Vocal Clarity EQ") { pcm ->
                                     StudioAudioProcessor.apply7BandEq(pcm, -1f, 0f, 1.5f, 3f, 3f, 2f, 1f)
                                 }
                             }

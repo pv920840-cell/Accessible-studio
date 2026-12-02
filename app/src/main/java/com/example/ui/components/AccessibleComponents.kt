@@ -233,6 +233,61 @@ object WaveformViewportMath {
             else -> "${"%.1f".format(java.util.Locale.US, spanMs / 1000.0)}s"
         }
     }
+
+    /**
+     * Maps the visible zoomed time span to a seek/nudge step size so navigation is coarse
+     * when zoomed out and fine (down to 25 ms) when zoomed in.
+     */
+    fun recommendedStepMs(windowSpanMs: Long, durationMs: Long): Long {
+        val safeDur = durationMs.coerceAtLeast(100L)
+        val safeSpan = windowSpanMs.coerceIn(50L, safeDur)
+        if (safeSpan >= safeDur && safeDur <= 45_000L) {
+            return 1_000L
+        }
+        return when {
+            safeSpan <= 300L -> 25L
+            safeSpan <= 800L -> 50L
+            safeSpan <= 2_000L -> 100L
+            safeSpan <= 6_000L -> 250L
+            safeSpan <= 15_000L -> 500L
+            safeSpan <= 45_000L -> 1_000L
+            safeSpan <= 120_000L -> 2_000L
+            safeSpan <= 300_000L -> 5_000L
+            else -> 10_000L
+        }
+    }
+
+    fun formatStepLabel(stepMs: Long): String {
+        val clamped = stepMs.coerceAtLeast(1L)
+        return when {
+            clamped < 1_000L -> "${clamped}ms"
+            clamped % 1_000L == 0L -> "${clamped / 1_000L}s"
+            else -> "${"%.1f".format(Locale.US, clamped / 1000.0)}s"
+        }
+    }
+
+    fun formatStepSpoken(stepMs: Long): String {
+        val clamped = stepMs.coerceAtLeast(1L)
+        return when {
+            clamped < 1_000L -> "$clamped milliseconds"
+            clamped == 1_000L -> "1 second"
+            clamped % 1_000L == 0L -> "${clamped / 1_000L} seconds"
+            else -> "${"%.1f".format(Locale.US, clamped / 1000.0)} seconds"
+        }
+    }
+
+    fun formatZoomFeedback(
+        zoomFactor: Float,
+        windowSpanMs: Long,
+        durationMs: Long,
+        cursorMs: Long
+    ): String {
+        val winLabel = formatWindowLabel(windowSpanMs, durationMs)
+        val stepMs = recommendedStepMs(windowSpanMs, durationMs)
+        val stepSpoken = formatStepSpoken(stepMs)
+        val cursorSpoken = AccessibilityHelper.formatTimeSpoken(cursorMs)
+        return "${"%.1f".format(Locale.US, zoomFactor)}x, showing $winLabel, step $stepSpoken, cursor at $cursorSpoken"
+    }
 }
 
 @Composable
@@ -523,9 +578,11 @@ fun AccessibleAudioWaveform(
                     border = if (isHighContrast) BorderStroke(1.dp, Color.White) else null
                 ) {
                     val winText = WaveformViewportMath.formatWindowLabel(windowSpanMs, safeDuration)
+                    val activeStepMs = WaveformViewportMath.recommendedStepMs(windowSpanMs, safeDuration)
+                    val stepText = WaveformViewportMath.formatStepLabel(activeStepMs)
                     val modeSuffix = if (canRenderWaveform) "  •  ${visualMode.displayName}" else "  •  Audio-First"
                     Text(
-                        text = "Win:$winText (${"%.1f".format(activeZoom)}x)  •  V:${"%.1f".format(activeVerticalZoom)}x$modeSuffix",
+                        text = "Win:$winText (${"%.1f".format(activeZoom)}x)  •  Step:$stepText  •  V:${"%.1f".format(activeVerticalZoom)}x$modeSuffix",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = if (isHighContrast) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -542,12 +599,12 @@ fun AccessibleAudioWaveform(
                             OutlinedButton(
                                 onClick = {
                                     val newZoom = (activeZoom * 2f).coerceIn(1.0f, 128.0f)
-                                    val expectedSpanMs = (safeDuration.toDouble() / newZoom.toDouble()).toLong().coerceAtLeast(50L)
+                                    val expectedSpanMs = (windowSpanMs / 2L).coerceAtLeast(50L)
                                     onZoomInAction?.invoke() ?: updateFallbackZoom(newZoom)
-                                    val winLabel = WaveformViewportMath.formatWindowLabel(expectedSpanMs, safeDuration)
+                                    val effectiveZoom = (safeDuration.toFloat() / expectedSpanMs.toFloat()).coerceAtLeast(1.0f)
                                     AccessibilityHelper.announceZoomIn(
                                         view,
-                                        "${"%.1f".format(Locale.US, newZoom)}x, showing $winLabel"
+                                        WaveformViewportMath.formatZoomFeedback(effectiveZoom, expectedSpanMs, safeDuration, livePosMs)
                                     )
                                 },
                                 modifier = Modifier.height(48.dp).testTag("btn_zoom_in")
@@ -561,12 +618,12 @@ fun AccessibleAudioWaveform(
                             OutlinedButton(
                                 onClick = {
                                     val newZoom = (activeZoom / 2f).coerceIn(1.0f, 128.0f)
-                                    val expectedSpanMs = (safeDuration.toDouble() / newZoom.toDouble()).toLong().coerceAtLeast(50L)
+                                    val expectedSpanMs = (windowSpanMs * 2L).coerceAtMost(safeDuration)
                                     onZoomOutAction?.invoke() ?: updateFallbackZoom(newZoom)
-                                    val winLabel = WaveformViewportMath.formatWindowLabel(expectedSpanMs, safeDuration)
+                                    val effectiveZoom = (safeDuration.toFloat() / expectedSpanMs.toFloat()).coerceAtLeast(1.0f)
                                     AccessibilityHelper.announceZoomOut(
                                         view,
-                                        "${"%.1f".format(Locale.US, newZoom)}x, showing $winLabel"
+                                        WaveformViewportMath.formatZoomFeedback(effectiveZoom, expectedSpanMs, safeDuration, livePosMs)
                                     )
                                 },
                                 modifier = Modifier.height(48.dp).testTag("btn_zoom_out")
@@ -585,9 +642,12 @@ fun AccessibleAudioWaveform(
                                         updateFallbackZoom(1.0f)
                                         updateVerticalZoom(1.0f)
                                     }
+                                    val fitStep = WaveformViewportMath.formatStepSpoken(
+                                        WaveformViewportMath.recommendedStepMs(safeDuration, safeDuration)
+                                    )
                                     AccessibilityHelper.announceForAccessibility(
                                         view,
-                                        "Zoom reset to Fit All, showing full track"
+                                        "Zoom reset to Fit All, showing full track, step $fitStep, cursor at ${AccessibilityHelper.formatTimeSpoken(livePosMs)}"
                                     )
                                 },
                                 modifier = Modifier.height(48.dp).testTag("btn_zoom_full")
@@ -647,6 +707,9 @@ fun AccessibleTransportControls(
     onToggleScrubRewind: (() -> Unit)? = null,
     onToggleScrubForward: (() -> Unit)? = null,
     onChangeScrubSpeed: ((Float) -> Unit)? = null,
+    zoomStepMs: Long? = null,
+    onStepSeek: ((Long) -> Unit)? = null,
+    onPreviewCursor: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val isHighContrast = LocalHighContrast.current
@@ -933,6 +996,67 @@ fun AccessibleTransportControls(
             }
         }
 
+        if (onStepSeek != null || onPreviewCursor != null) {
+            val activeStep = (zoomStepMs ?: 1000L).coerceAtLeast(25L)
+            val stepLabel = WaveformViewportMath.formatStepLabel(activeStep)
+            val stepSpoken = WaveformViewportMath.formatStepSpoken(activeStep)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("row_transport_zoom_step_preview"),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (onStepSeek != null) {
+                    OutlinedButton(
+                        onClick = { onStepSeek(-activeStep) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("btn_transport_step_back")
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                contentDescription = "Step back $stepSpoken at current zoom scale"
+                            }
+                    ) {
+                        Text("-$stepLabel", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    }
+                }
+                if (onPreviewCursor != null) {
+                    Button(
+                        onClick = { onPreviewCursor() },
+                        modifier = Modifier
+                            .weight(1.2f)
+                            .height(48.dp)
+                            .testTag("btn_transport_preview")
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                contentDescription = "Preview audio around current cursor or selection"
+                            }
+                    ) {
+                        Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Preview", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    }
+                }
+                if (onStepSeek != null) {
+                    OutlinedButton(
+                        onClick = { onStepSeek(activeStep) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("btn_transport_step_forward")
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                contentDescription = "Step forward $stepSpoken at current zoom scale"
+                            }
+                    ) {
+                        Text("+$stepLabel", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+
         // Seek Step Interval Chips
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
@@ -1137,7 +1261,9 @@ fun AccessibleTrimSection(
     onFineTuneEnd: (Long) -> Unit,
     onPreviewTrim: () -> Unit,
     modifier: Modifier = Modifier,
-    currentPositionMsProvider: (() -> Long)? = null
+    currentPositionMsProvider: (() -> Long)? = null,
+    stepMs: Long = 1000L,
+    onPreviewCursor: (() -> Unit)? = null
 ) {
     val isHighContrast = LocalHighContrast.current
     val view = LocalView.current
@@ -1234,9 +1360,13 @@ fun AccessibleTrimSection(
                     Text("Set Start: ${AccessibilityHelper.formatTimeVisual(trimStartMs)}", fontWeight = FontWeight.Bold)
                 }
 
-                // Fine adjust buttons for start marker
-                NudgeButton(label = "-1s", spokenDesc = "Move trim start earlier by 1 second", onClick = { onFineTuneStart(-1000L) }, testTag = "btn_start_minus_1s")
-                NudgeButton(label = "+1s", spokenDesc = "Move trim start later by 1 second", onClick = { onFineTuneStart(1000L) }, testTag = "btn_start_plus_1s")
+                // Fine adjust buttons for start marker (aligned with zoom step)
+                val safeStepMs = stepMs.coerceAtLeast(25L)
+                val minusLabel = if (safeStepMs == 1000L) "-1s" else "-${WaveformViewportMath.formatStepLabel(safeStepMs)}"
+                val plusLabel = if (safeStepMs == 1000L) "+1s" else "+${WaveformViewportMath.formatStepLabel(safeStepMs)}"
+                val stepSpoken = WaveformViewportMath.formatStepSpoken(safeStepMs)
+                NudgeButton(label = minusLabel, spokenDesc = "Move trim start earlier by $stepSpoken", onClick = { onFineTuneStart(-safeStepMs) }, testTag = "btn_start_minus_1s")
+                NudgeButton(label = plusLabel, spokenDesc = "Move trim start later by $stepSpoken", onClick = { onFineTuneStart(safeStepMs) }, testTag = "btn_start_plus_1s")
             }
 
             // End Trim Marker Controls
@@ -1274,34 +1404,63 @@ fun AccessibleTrimSection(
                     Text("Set End: ${AccessibilityHelper.formatTimeVisual(trimEndMs)}", fontWeight = FontWeight.Bold)
                 }
 
-                // Fine adjust buttons for end marker
-                NudgeButton(label = "-1s", spokenDesc = "Move trim end earlier by 1 second", onClick = { onFineTuneEnd(-1000L) }, testTag = "btn_end_minus_1s")
-                NudgeButton(label = "+1s", spokenDesc = "Move trim end later by 1 second", onClick = { onFineTuneEnd(1000L) }, testTag = "btn_end_plus_1s")
+                // Fine adjust buttons for end marker (aligned with zoom step)
+                val safeEndStepMs = stepMs.coerceAtLeast(25L)
+                val endMinusLabel = if (safeEndStepMs == 1000L) "-1s" else "-${WaveformViewportMath.formatStepLabel(safeEndStepMs)}"
+                val endPlusLabel = if (safeEndStepMs == 1000L) "+1s" else "+${WaveformViewportMath.formatStepLabel(safeEndStepMs)}"
+                val endStepSpoken = WaveformViewportMath.formatStepSpoken(safeEndStepMs)
+                NudgeButton(label = endMinusLabel, spokenDesc = "Move trim end earlier by $endStepSpoken", onClick = { onFineTuneEnd(-safeEndStepMs) }, testTag = "btn_end_minus_1s")
+                NudgeButton(label = endPlusLabel, spokenDesc = "Move trim end later by $endStepSpoken", onClick = { onFineTuneEnd(safeEndStepMs) }, testTag = "btn_end_plus_1s")
             }
 
-            // Preview Trimmed Section Button
-            OutlinedButton(
-                onClick = {
-                    onPreviewTrim()
-                    AccessibilityHelper.announceForAccessibility(
-                        view,
-                        "Playing selection from ${AccessibilityHelper.formatTimeSpoken(trimStartMs)} to ${AccessibilityHelper.formatTimeSpoken(trimEndMs)}"
-                    )
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .testTag("btn_preview_trim")
-                    .semantics(mergeDescendants = true) {
-                        role = Role.Button
-                        contentDescription = "Play Selection. Preview only the trimmed range from ${AccessibilityHelper.formatTimeSpoken(trimStartMs)} to ${AccessibilityHelper.formatTimeSpoken(trimEndMs)}"
-                    },
-                shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(if (isHighContrast) 2.dp else 1.dp, MaterialTheme.colorScheme.primary)
+            // Preview Trimmed Section & Cursor Preview Buttons
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Play Selection (${AccessibilityHelper.formatTimeVisual(trimmedDuration)})", fontWeight = FontWeight.Bold)
+                if (onPreviewCursor != null) {
+                    OutlinedButton(
+                        onClick = { onPreviewCursor() },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("btn_preview_cursor")
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                contentDescription = "Preview audio around current cursor position before cutting"
+                            },
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(if (isHighContrast) 2.dp else 1.dp, MaterialTheme.colorScheme.secondary)
+                    ) {
+                        Icon(Icons.Outlined.VolumeUp, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Preview", fontWeight = FontWeight.Bold)
+                    }
+                }
+                OutlinedButton(
+                    onClick = {
+                        onPreviewTrim()
+                        AccessibilityHelper.announceForAccessibility(
+                            view,
+                            "Playing selection from ${AccessibilityHelper.formatTimeSpoken(trimStartMs)} to ${AccessibilityHelper.formatTimeSpoken(trimEndMs)}"
+                        )
+                    },
+                    modifier = Modifier
+                        .weight(1.4f)
+                        .height(48.dp)
+                        .testTag("btn_preview_trim")
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            contentDescription = "Play Selection. Preview only the trimmed range from ${AccessibilityHelper.formatTimeSpoken(trimStartMs)} to ${AccessibilityHelper.formatTimeSpoken(trimEndMs)}"
+                        },
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(if (isHighContrast) 2.dp else 1.dp, MaterialTheme.colorScheme.primary)
+                ) {
+                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Play Selection (${AccessibilityHelper.formatTimeVisual(trimmedDuration)})", fontWeight = FontWeight.Bold)
+                }
             }
         }
     }
@@ -1451,7 +1610,8 @@ fun AccessiblePreviewPlaybackSlider(
     testTag: String = "slider_preview_playback",
     onTogglePlayPause: (() -> Unit)? = null,
     onScrubPreviewPulse: ((Long) -> Unit)? = null,
-    isPlaying: Boolean = false
+    isPlaying: Boolean = false,
+    zoomStepMs: Long? = null
 ) {
     val isHighContrast = LocalHighContrast.current
     val safeDuration = durationMs.coerceAtLeast(1000L)
@@ -1462,6 +1622,7 @@ fun AccessiblePreviewPlaybackSlider(
 
     val latestPos by rememberUpdatedState(displayPosMs)
     val latestSafeDuration by rememberUpdatedState(safeDuration)
+    val latestZoomStepMs by rememberUpdatedState(zoomStepMs)
     val latestOnSeekTo by rememberUpdatedState(onSeekTo)
     val latestOnTogglePlayPause by rememberUpdatedState(onTogglePlayPause)
     val latestOnScrubPreviewPulse by rememberUpdatedState(onScrubPreviewPulse)
@@ -1488,7 +1649,7 @@ fun AccessiblePreviewPlaybackSlider(
                 ) { _, dragAmount ->
                     accumulatedDragY += dragAmount
                     val activeDur = latestSafeDuration
-                    val stepMs = maxOf(250L, (activeDur * 0.05f).roundToLong())
+                    val stepMs = latestZoomStepMs?.coerceAtLeast(25L) ?: maxOf(250L, (activeDur * 0.05f).roundToLong())
                     if (accumulatedDragY <= -thresholdPx) {
                         // Swipe UP -> move forward toward end + brief preview across full duration
                         val next = (latestPos + stepMs).coerceIn(0L, activeDur)
@@ -1629,7 +1790,7 @@ fun AccessiblePreviewPlaybackSlider(
                                 add(
                                     CustomAccessibilityAction("Move forward toward end with preview") {
                                         val curDur = latestSafeDuration
-                                        val step = maxOf(500L, (curDur * 0.05f).roundToLong())
+                                        val step = latestZoomStepMs?.coerceAtLeast(25L) ?: maxOf(500L, (curDur * 0.05f).roundToLong())
                                         val target = (latestPos + step).coerceIn(0L, curDur)
                                         latestOnSeekTo(target)
                                         latestOnScrubPreviewPulse?.invoke(target)
@@ -1639,7 +1800,7 @@ fun AccessiblePreviewPlaybackSlider(
                                 add(
                                     CustomAccessibilityAction("Move backward toward start with preview") {
                                         val curDur = latestSafeDuration
-                                        val step = maxOf(500L, (curDur * 0.05f).roundToLong())
+                                        val step = latestZoomStepMs?.coerceAtLeast(25L) ?: maxOf(500L, (curDur * 0.05f).roundToLong())
                                         val target = (latestPos - step).coerceIn(0L, curDur)
                                         latestOnSeekTo(target)
                                         latestOnScrubPreviewPulse?.invoke(target)

@@ -1,0 +1,882 @@
+package com.example.ui.studio
+
+import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.accessibility.AccessibilityHelper
+import com.example.accessibility.accessibleChipSemantics
+import com.example.accessibility.accessibleToggleRow
+import com.example.audio.AudioEffectsProEngine
+import com.example.audio.AudioExportOptions
+import com.example.audio.AudioPlayerManager
+import com.example.audio.AudioRecorderManager
+import com.example.audio.CuePoint
+import com.example.audio.MusicRebalanceProcessor
+import com.example.audio.StemSeparationMode
+import com.example.audio.StudioAudioProcessor
+import com.example.audio.WavAudioProcessor
+import com.example.data.MediaRepository
+import com.example.ui.components.MusicRebalancePanel
+import com.example.ui.theme.LocalHighContrast
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun AudioWorkspaceToolsSection(
+    tool: AudioFeatureTool,
+    sessionTitle: String,
+    pcm: ShortArray,
+    sampleRate: Int,
+    currentPosMs: Long,
+    durationMs: Long,
+    trimStartMs: Long,
+    trimEndMs: Long,
+    clipboardPcm: ShortArray?,
+    cuePoints: List<CuePoint>,
+    audioProcessor: WavAudioProcessor,
+    playerManager: AudioPlayerManager,
+    recorderManager: AudioRecorderManager,
+    mediaRepository: MediaRepository,
+    defaultExportFormat: String,
+    onUpdateCuePoints: (List<CuePoint>) -> Unit,
+    onApplyPcmTransform: (announcement: String, transform: (ShortArray) -> ShortArray) -> Unit,
+    onAuditionPreviewBuffer: (ShortArray, String) -> Unit,
+    onSeekTo: (Long) -> Unit,
+    onOpenRecordPermissionRequest: (onGranted: () -> Unit) -> Unit
+) {
+    val context = LocalContext.current
+    val view = LocalView.current
+    val isHighContrast = LocalHighContrast.current
+    val scope = rememberCoroutineScope()
+
+    when (tool) {
+        AudioFeatureTool.MIX_TRACKS -> {
+            var overlayTitle by remember { mutableStateOf(if (clipboardPcm != null && clipboardPcm.isNotEmpty()) "Clipboard Audio" else "Not selected") }
+            var overlayPcm by remember { mutableStateOf(clipboardPcm ?: ShortArray(0)) }
+            var mainVol by remember { mutableFloatStateOf(1.0f) }
+            var overlayVol by remember { mutableFloatStateOf(0.85f) }
+            var mixOffsetMs by remember { mutableLongStateOf(0L) }
+            var stepMs by remember { mutableLongStateOf(250L) }
+            var applyLimiter by remember { mutableStateOf(true) }
+
+            val pickMixLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+                uri ?: return@rememberLauncherForActivityResult
+                scope.launch(Dispatchers.IO) {
+                    val decoded = audioProcessor.decodeUriToPcm(uri, sampleRate)
+                    val title = audioProcessor.queryAudioDisplayName(uri) ?: "Second Track"
+                    withContext(Dispatchers.Main) {
+                        if (decoded.isNotEmpty()) {
+                            overlayPcm = decoded
+                            overlayTitle = title
+                            AccessibilityHelper.announceAction(view, context, "Loaded $title for mixing")
+                        }
+                    }
+                }
+            }
+
+            val signedSec = String.format(Locale.US, "%+.2f s (%+d ms)", mixOffsetMs / 1000.0, mixOffsetMs)
+            val signedDisplay = if (mixOffsetMs == 0L) "0.00 s (0 ms)" else signedSec
+
+            Card(
+                modifier = Modifier.fillMaxWidth().testTag("card_workspace_mix_tracks"),
+                colors = CardDefaults.cardColors(containerColor = if (isHighContrast) Color(0xFF141414) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Mix Two Audio Tracks", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                    Text("Second Track: $overlayTitle", style = MaterialTheme.typography.bodySmall)
+                    OutlinedButton(
+                        onClick = { pickMixLauncher.launch(arrayOf("audio/*")) },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_mix_pick_track")
+                    ) { Text("Pick Second Audio Track") }
+
+                    Text("Sync Timing Offset:", fontWeight = FontWeight.SemiBold)
+                    Text(
+                        signedDisplay,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.testTag("text_mix_sync_offset_value")
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(
+                            selected = stepMs == 1000L,
+                            onClick = { stepMs = 1000L },
+                            label = { Text("1s") },
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("chip_mix_step_1000")
+                        )
+                        FilterChip(
+                            selected = stepMs == 250L,
+                            onClick = { stepMs = 250L },
+                            label = { Text("250ms") },
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("chip_mix_step_250")
+                        )
+                        FilterChip(
+                            selected = stepMs == 50L,
+                            onClick = { stepMs = 50L },
+                            label = { Text("50ms") },
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("chip_mix_step_50")
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                            onClick = { mixOffsetMs -= stepMs },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_mix_time_decrease")
+                        ) { Text("- Offset") }
+                        OutlinedButton(
+                            onClick = { mixOffsetMs = 0L },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_mix_time_reset")
+                        ) { Text("Reset") }
+                        OutlinedButton(
+                            onClick = { mixOffsetMs += stepMs },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_mix_time_increase")
+                        ) { Text("+ Offset") }
+                    }
+                    Slider(
+                        value = mixOffsetMs.toFloat(),
+                        onValueChange = { mixOffsetMs = it.toLong() },
+                        valueRange = -5000f..5000f,
+                        modifier = Modifier.testTag("slider_mix_offset")
+                    )
+                    Text("Main Volume: ${(mainVol * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
+                    Slider(value = mainVol, onValueChange = { mainVol = it }, valueRange = 0f..1.5f)
+                    Text("Second Track Volume: ${(overlayVol * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
+                    Slider(value = overlayVol, onValueChange = { overlayVol = it }, valueRange = 0f..1.5f)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().accessibleToggleRow(view, "Anti-Clip Peak Limiter", applyLimiter) { applyLimiter = it },
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Peak Limiter Protection")
+                        Switch(checked = applyLimiter, onCheckedChange = { applyLimiter = it })
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                            onClick = {
+                                val srcOverlay = if (overlayPcm.isNotEmpty()) overlayPcm else pcm
+                                val preview = StudioAudioProcessor.mixAudioTracks(pcm, srcOverlay, mixOffsetMs, mainVol, overlayVol, applyLimiter, sampleRate)
+                                onAuditionPreviewBuffer(preview, "Previewing audio mix")
+                            },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_workspace_mix_preview")
+                        ) { Text("Preview Mix") }
+                        Button(
+                            onClick = {
+                                if (overlayPcm.isEmpty()) {
+                                    Toast.makeText(context, "Pick a second audio file or copy audio first", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    onApplyPcmTransform("Mixed tracks at $signedDisplay") { src ->
+                                        StudioAudioProcessor.mixAudioTracks(src, overlayPcm, mixOffsetMs, mainVol, overlayVol, applyLimiter, sampleRate)
+                                    }
+                                }
+                            },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_workspace_mix_apply")
+                        ) { Text("Apply Mix", fontWeight = FontWeight.Bold) }
+                    }
+                }
+            }
+        }
+
+        AudioFeatureTool.VOICE_OVER -> {
+            var voiceClipPcm by remember { mutableStateOf(clipboardPcm ?: ShortArray(0)) }
+            var voiceClipName by remember { mutableStateOf(if (clipboardPcm != null && clipboardPcm.isNotEmpty()) "Clipboard Voice" else "Not selected") }
+            var preset by remember { mutableStateOf(AudioEffectsProEngine.VoiceOverPreset.TUTORIAL) }
+            var duckFactor by remember { mutableFloatStateOf(preset.duckFactor) }
+            var voiceGain by remember { mutableFloatStateOf(preset.voiceGain) }
+            var offsetMs by remember { mutableLongStateOf(currentPosMs) }
+
+            val pickVoiceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+                uri ?: return@rememberLauncherForActivityResult
+                scope.launch(Dispatchers.IO) {
+                    val decoded = audioProcessor.decodeUriToPcm(uri, sampleRate)
+                    val title = audioProcessor.queryAudioDisplayName(uri) ?: "Voice Clip"
+                    withContext(Dispatchers.Main) {
+                        if (decoded.isNotEmpty()) {
+                            voiceClipPcm = decoded
+                            voiceClipName = title
+                        }
+                    }
+                }
+            }
+
+            Card(
+                modifier = Modifier.fillMaxWidth().testTag("card_workspace_voice_over"),
+                colors = CardDefaults.cardColors(containerColor = if (isHighContrast) Color(0xFF141414) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Voice Over & Auto-Ducking", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                    Text("Narration Clip: $voiceClipName", style = MaterialTheme.typography.bodySmall)
+                    OutlinedButton(
+                        onClick = { pickVoiceLauncher.launch(arrayOf("audio/*")) },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_vo_pick_clip")
+                    ) { Text("Pick Voice Clip") }
+
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        AudioEffectsProEngine.VoiceOverPreset.entries.forEach { p ->
+                            FilterChip(
+                                selected = preset == p,
+                                onClick = {
+                                    preset = p
+                                    duckFactor = p.duckFactor
+                                    voiceGain = p.voiceGain
+                                },
+                                label = { Text(p.displayName, fontSize = 11.sp) },
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            )
+                        }
+                    }
+                    Text("Music Duck Level: ${(duckFactor * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
+                    Slider(value = duckFactor, onValueChange = { duckFactor = it }, valueRange = 0.1f..0.9f)
+                    Text("Voice Gain: ${(voiceGain * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
+                    Slider(value = voiceGain, onValueChange = { voiceGain = it }, valueRange = 0.5f..2.0f)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                            onClick = { offsetMs = currentPosMs },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                        ) { Text("At Cursor (${AccessibilityHelper.formatTimeVisual(offsetMs)})") }
+                        Button(
+                            onClick = {
+                                if (voiceClipPcm.isEmpty()) {
+                                    Toast.makeText(context, "Pick a voice clip first", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    onApplyPcmTransform("Applied Voice Over with Auto-Ducking") { src ->
+                                        AudioEffectsProEngine.applyVoiceOverDuck(src, voiceClipPcm, offsetMs, duckFactor, voiceGain, sampleRate)
+                                    }
+                                }
+                            },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_vo_apply")
+                        ) { Text("Apply Voice Over", fontWeight = FontWeight.Bold) }
+                    }
+                }
+            }
+        }
+
+        AudioFeatureTool.MUSIC_REBALANCE -> {
+            var isProcessing by remember { mutableStateOf(false) }
+            var progress by remember { mutableFloatStateOf(0f) }
+            var stemMode by remember { mutableStateOf(StemSeparationMode.FOUR_STEMS) }
+            var stemNames by remember { mutableStateOf<List<String>>(emptyList()) }
+            var separatedMap by remember { mutableStateOf<Map<String, ShortArray>>(emptyMap()) }
+
+            MusicRebalancePanel(
+                hasAudioLoaded = pcm.isNotEmpty(),
+                isProcessing = isProcessing,
+                progress = progress,
+                selectedStemMode = stemMode,
+                onSelectStemMode = { stemMode = it },
+                separatedStemNames = stemNames,
+                onPreviewRebalance = { v, b, p, o ->
+                    scope.launch(Dispatchers.Default) {
+                        val rebalanced = MusicRebalanceProcessor.rebalanceMix(
+                            samples = pcm,
+                            sampleRate = sampleRate,
+                            vocalsGain = v,
+                            bassGain = b,
+                            percussionGain = p,
+                            otherGain = o
+                        )
+                        withContext(Dispatchers.Main) {
+                            onAuditionPreviewBuffer(rebalanced, "Previewing Music Rebalance")
+                        }
+                    }
+                },
+                onApplyRebalance = { v, b, p, o ->
+                    isProcessing = true
+                    scope.launch(Dispatchers.Default) {
+                        val rebalanced = MusicRebalanceProcessor.rebalanceMix(
+                            samples = pcm,
+                            sampleRate = sampleRate,
+                            vocalsGain = v,
+                            bassGain = b,
+                            percussionGain = p,
+                            otherGain = o
+                        )
+                        withContext(Dispatchers.Main) {
+                            isProcessing = false
+                            onApplyPcmTransform("Applied Music Rebalance") { rebalanced }
+                        }
+                    }
+                },
+                onSeparateStems = { mode ->
+                    isProcessing = true
+                    progress = 0.2f
+                    scope.launch(Dispatchers.Default) {
+                        val stems = MusicRebalanceProcessor.separateStems(
+                            samples = pcm,
+                            sampleRate = sampleRate,
+                            mode = mode
+                        ) { pct -> progress = pct }
+                        withContext(Dispatchers.Main) {
+                            isProcessing = false
+                            progress = 1f
+                            separatedMap = stems
+                            stemNames = stems.keys.toList()
+                            AccessibilityHelper.announceAction(view, context, "Separated ${stems.size} stems")
+                        }
+                    }
+                },
+                onAuditionStem = { name ->
+                    separatedMap[name]?.let { onAuditionPreviewBuffer(it, "Auditioning $name stem") }
+                },
+                onExportStems = { mode ->
+                    scope.launch(Dispatchers.IO) {
+                        val stems = if (separatedMap.isEmpty()) MusicRebalanceProcessor.separateStems(pcm, sampleRate, mode) else separatedMap
+                        stems.forEach { (name, buffer) ->
+                            audioProcessor.exportSingleAudioFile(
+                                mainPcm = buffer,
+                                outputFileName = "${sessionTitle}_${name}",
+                                format = defaultExportFormat,
+                                onProgress = {}
+                            )
+                        }
+                        withContext(Dispatchers.Main) {
+                            Toast.makeText(context, "Exported ${stems.size} stems", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            )
+        }
+
+        AudioFeatureTool.RECORD_VOICE -> {
+            val isRecording by recorderManager.isRecording.collectAsState()
+            val amplitude by recorderManager.amplitude.collectAsState()
+            var recordMode by remember { mutableStateOf("APPEND") }
+
+            Card(
+                modifier = Modifier.fillMaxWidth().testTag("card_workspace_voice_recorder"),
+                colors = CardDefaults.cardColors(containerColor = if (isHighContrast) Color(0xFF141414) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Accessible Voice Recorder", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        if (isRecording) "Recording in progress..." else "Tap Start Recording to capture microphone audio directly.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    if (isRecording) {
+                        LinearProgressIndicator(progress = { amplitude.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("APPEND" to "Append", "PUNCH_IN" to "Insert / Punch", "REPLACE" to "Replace All").forEach { (id, lbl) ->
+                            FilterChip(
+                                selected = recordMode == id,
+                                onClick = { recordMode = id },
+                                label = { Text(lbl, fontSize = 11.sp) },
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            )
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        if (!isRecording) {
+                            Button(
+                                onClick = {
+                                    onOpenRecordPermissionRequest {
+                                        recorderManager.startRecording(
+                                            onSuccess = {
+                                                AccessibilityHelper.announceAction(view, context, "Recording started")
+                                            },
+                                            onError = { err ->
+                                                Toast.makeText(context, err, Toast.LENGTH_LONG).show()
+                                            }
+                                        )
+                                    }
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 52.dp)
+                                    .testTag("btn_workspace_start_record")
+                                    .semantics(mergeDescendants = true) {
+                                        role = Role.Button
+                                        contentDescription = "Start Voice Recording"
+                                    }
+                            ) {
+                                Icon(Icons.Default.Mic, contentDescription = null)
+                                Spacer(Modifier.width(8.dp))
+                                Text("Start Recording", fontWeight = FontWeight.Bold)
+                            }
+                        } else {
+                            Button(
+                                onClick = {
+                                    val recorded = recorderManager.stopRecording()
+                                    if (recorded != null && recorded.isNotEmpty()) {
+                                        onApplyPcmTransform("Added recorded voice take") { existing ->
+                                            when (recordMode) {
+                                                "REPLACE" -> recorded
+                                                "PUNCH_IN" -> {
+                                                    val idx = ((currentPosMs.toDouble() / 1000.0) * sampleRate).toInt().coerceIn(0, existing.size)
+                                                    existing.copyOfRange(0, idx) + recorded + existing.copyOfRange(idx, existing.size)
+                                                }
+                                                else -> if (existing.isEmpty()) recorded else existing + recorded
+                                            }
+                                        }
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 52.dp)
+                                    .testTag("btn_workspace_stop_record")
+                            ) {
+                                Icon(Icons.Default.Stop, contentDescription = null)
+                                Spacer(Modifier.width(8.dp))
+                                Text("Stop & Commit Recording", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        AudioFeatureTool.MULTI_TRIM -> {
+            val ranges = remember { mutableStateListOf<Pair<Long, Long>>() }
+            Card(modifier = Modifier.fillMaxWidth().testTag("card_workspace_multi_trim")) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Multi Trim (Keep Multiple Clips)", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                    Text("Current Selection: ${AccessibilityHelper.formatTimeVisual(trimStartMs)} – ${AccessibilityHelper.formatTimeVisual(trimEndMs)}")
+                    OutlinedButton(
+                        onClick = { if (trimEndMs > trimStartMs) ranges.add(trimStartMs to trimEndMs) },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_multi_trim_add")
+                    ) { Text("Add Current Selection (${ranges.size} clips)") }
+                    ranges.forEachIndexed { i, pair ->
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("Clip ${i + 1}: ${AccessibilityHelper.formatTimeVisual(pair.first)} – ${AccessibilityHelper.formatTimeVisual(pair.second)}")
+                            OutlinedButton(onClick = { ranges.removeAt(i) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Remove") }
+                        }
+                    }
+                    Button(
+                        onClick = {
+                            if (ranges.isNotEmpty()) {
+                                val listCopy = ranges.toList()
+                                onApplyPcmTransform("Stitched ${listCopy.size} multi-trim clips") {
+                                    StudioAudioProcessor.multiTrimKeepRanges(it, listCopy, sampleRate)
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_multi_trim_apply")
+                    ) { Text("Stitch Highlight Clips", fontWeight = FontWeight.Bold) }
+                }
+            }
+        }
+
+        AudioFeatureTool.DELETE_PART_MULTI -> {
+            val delRanges = remember { mutableStateListOf<Pair<Long, Long>>() }
+            Card(modifier = Modifier.fillMaxWidth().testTag("card_workspace_delete_multi")) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Delete Part / Multi Delete", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                    OutlinedButton(
+                        onClick = { if (trimEndMs > trimStartMs) delRanges.add(trimStartMs to trimEndMs) },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_del_multi_add")
+                    ) { Text("Queue Range to Delete (${delRanges.size})") }
+                    delRanges.forEachIndexed { i, pair ->
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("Delete ${i + 1}: ${AccessibilityHelper.formatTimeVisual(pair.first)} – ${AccessibilityHelper.formatTimeVisual(pair.second)}")
+                            OutlinedButton(onClick = { delRanges.removeAt(i) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Undo Queue") }
+                        }
+                    }
+                    Button(
+                        onClick = {
+                            val targets = if (delRanges.isEmpty() && trimEndMs > trimStartMs) listOf(trimStartMs to trimEndMs) else delRanges.toList()
+                            if (targets.isNotEmpty()) {
+                                onApplyPcmTransform("Deleted ${targets.size} range(s)") {
+                                    StudioAudioProcessor.deleteMultipleRanges(it, targets, sampleRate)
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_del_multi_apply")
+                    ) { Text("Delete Selected Part(s)", fontWeight = FontWeight.Bold) }
+                }
+            }
+        }
+
+        AudioFeatureTool.SPLITTER -> {
+            val points = remember { mutableStateListOf<Long>() }
+            var splitStatus by remember { mutableStateOf("") }
+            Card(modifier = Modifier.fillMaxWidth().testTag("card_workspace_splitter")) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Audio Splitter", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                    OutlinedButton(
+                        onClick = {
+                            if (currentPosMs in 100L until (durationMs - 100L) && !points.contains(currentPosMs)) {
+                                points.add(currentPosMs)
+                                points.sort()
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_splitter_add_point")
+                    ) { Text("Add Split Point at Cursor (${AccessibilityHelper.formatTimeVisual(currentPosMs)})") }
+                    Text("Split Markers (${points.size}): ${points.joinToString { AccessibilityHelper.formatTimeVisual(it) }}")
+                    Button(
+                        onClick = {
+                            val parts = StudioAudioProcessor.splitAtPoints(pcm, points.toList(), sampleRate)
+                            scope.launch(Dispatchers.IO) {
+                                parts.forEachIndexed { idx, (_, _, buf) ->
+                                    audioProcessor.exportSingleAudioFile(buf, outputFileName = "${sessionTitle}_part_${idx + 1}", format = defaultExportFormat, onProgress = {})
+                                }
+                                withContext(Dispatchers.Main) {
+                                    splitStatus = "Exported ${parts.size} parts cleanly"
+                                    AccessibilityHelper.announceAction(view, context, splitStatus)
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_splitter_export")
+                    ) { Text("Split & Export All Parts", fontWeight = FontWeight.Bold) }
+                    if (splitStatus.isNotEmpty()) Text(splitStatus, color = MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
+
+        AudioFeatureTool.AUTO_SPLITTER -> {
+            var mode by remember { mutableStateOf("INTERVAL") }
+            var intervalSec by remember { mutableIntStateOf(15) }
+            var partCount by remember { mutableIntStateOf(3) }
+            var status by remember { mutableStateOf("") }
+            Card(modifier = Modifier.fillMaxWidth().testTag("card_workspace_auto_splitter")) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Auto Splitter", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(selected = mode == "INTERVAL", onClick = { mode = "INTERVAL" }, label = { Text("By Seconds") }, modifier = Modifier.heightIn(min = 48.dp))
+                        FilterChip(selected = mode == "COUNT", onClick = { mode = "COUNT" }, label = { Text("Equal Parts") }, modifier = Modifier.heightIn(min = 48.dp))
+                        FilterChip(selected = mode == "SILENCE", onClick = { mode = "SILENCE" }, label = { Text("By Silence") }, modifier = Modifier.heightIn(min = 48.dp))
+                    }
+                    if (mode == "INTERVAL") {
+                        Text("Split every $intervalSec seconds")
+                        Slider(value = intervalSec.toFloat(), onValueChange = { intervalSec = it.roundToInt() }, valueRange = 5f..60f)
+                    } else if (mode == "COUNT") {
+                        Text("Divide into $partCount parts")
+                        Slider(value = partCount.toFloat(), onValueChange = { partCount = it.roundToInt() }, valueRange = 2f..12f)
+                    }
+                    Button(
+                        onClick = {
+                            val parts = when (mode) {
+                                "COUNT" -> StudioAudioProcessor.autoSplitByIntervalOrCount(pcm, sampleRate, partCount = partCount)
+                                "SILENCE" -> StudioAudioProcessor.autoSplitBySilence(pcm, -38f, 450L, sampleRate)
+                                else -> StudioAudioProcessor.autoSplitByIntervalOrCount(pcm, sampleRate, intervalMs = intervalSec * 1000L)
+                            }
+                            scope.launch(Dispatchers.IO) {
+                                parts.forEachIndexed { idx, (_, _, buf) ->
+                                    audioProcessor.exportSingleAudioFile(buf, outputFileName = "${sessionTitle}_auto_${idx + 1}", format = defaultExportFormat, onProgress = {})
+                                }
+                                withContext(Dispatchers.Main) {
+                                    status = "Auto-split into ${parts.size} files"
+                                    AccessibilityHelper.announceAction(view, context, status)
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_auto_splitter_run")
+                    ) { Text("Run Auto-Split & Export", fontWeight = FontWeight.Bold) }
+                    if (status.isNotEmpty()) Text(status, color = MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
+
+        AudioFeatureTool.JOIN_MERGE_AUDIO -> {
+            val extraClips = remember { mutableStateListOf<Pair<String, ShortArray>>() }
+            var crossfadeMs by remember { mutableLongStateOf(20L) }
+            val pickJoinLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+                uri ?: return@rememberLauncherForActivityResult
+                scope.launch(Dispatchers.IO) {
+                    val decoded = audioProcessor.decodeUriToPcm(uri, sampleRate)
+                    val title = audioProcessor.queryAudioDisplayName(uri) ?: "Clip ${extraClips.size + 2}"
+                    withContext(Dispatchers.Main) {
+                        if (decoded.isNotEmpty()) extraClips.add(title to decoded)
+                    }
+                }
+            }
+            Card(modifier = Modifier.fillMaxWidth().testTag("card_workspace_join_merge")) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Join / Merge Audio Files", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                    Text("Main track + ${extraClips.size} appended track(s)")
+                    OutlinedButton(
+                        onClick = { pickJoinLauncher.launch(arrayOf("audio/*")) },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_join_add_clip")
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Add Audio Clip to Sequence")
+                    }
+                    Text("Crossfade: ${crossfadeMs}ms")
+                    Slider(value = crossfadeMs.toFloat(), onValueChange = { crossfadeMs = it.toLong() }, valueRange = 0f..200f)
+                    Button(
+                        onClick = {
+                            val list = listOf(pcm) + extraClips.map { it.second }
+                            onApplyPcmTransform("Joined ${list.size} audio clips") {
+                                StudioAudioProcessor.joinAudioTracks(list, crossfadeMs, sampleRate)
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_join_merge_apply")
+                    ) { Text("Join & Merge Now", fontWeight = FontWeight.Bold) }
+                }
+            }
+        }
+
+        AudioFeatureTool.SILENCE_TRIMMER -> {
+            var thresholdDb by remember { mutableFloatStateOf(-40f) }
+            var minSilenceMs by remember { mutableLongStateOf(450L) }
+            var targetGapMs by remember { mutableLongStateOf(160L) }
+            Card(modifier = Modifier.fillMaxWidth().testTag("card_workspace_silence_trimmer")) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Silence Trimmer / Strip Silence", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                    Text("Threshold: ${thresholdDb.roundToInt()} dBFS")
+                    Slider(value = thresholdDb, onValueChange = { thresholdDb = it }, valueRange = -60f..-20f)
+                    Text("Min Pause Length: ${minSilenceMs}ms")
+                    Slider(value = minSilenceMs.toFloat(), onValueChange = { minSilenceMs = it.toLong() }, valueRange = 200f..1500f)
+                    Text("Keep Gap: ${targetGapMs}ms")
+                    Slider(value = targetGapMs.toFloat(), onValueChange = { targetGapMs = it.toLong() }, valueRange = 40f..400f)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                            onClick = {
+                                onApplyPcmTransform("Trimmed start and end silence") {
+                                    StudioAudioProcessor.trimLeadingTrailingSilence(it, thresholdDb, 50L, sampleRate)
+                                }
+                            },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                        ) { Text("Edges Only") }
+                        Button(
+                            onClick = {
+                                onApplyPcmTransform("Truncated silence pauses") {
+                                    StudioAudioProcessor.truncateSilence(it, thresholdDb, minSilenceMs, targetGapMs, sampleRate)
+                                }
+                            },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_silence_trimmer_apply")
+                        ) { Text("Strip Pauses", fontWeight = FontWeight.Bold) }
+                    }
+                }
+            }
+        }
+
+        AudioFeatureTool.FORMAT_CONVERTER -> {
+            var format by remember { mutableStateOf(defaultExportFormat) }
+            var outSr by remember { mutableIntStateOf(sampleRate) }
+            var stereo by remember { mutableStateOf(false) }
+            var status by remember { mutableStateOf("") }
+            Card(modifier = Modifier.fillMaxWidth().testTag("card_workspace_format_converter")) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Audio Format Converter", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("WAV", "M4A", "MP3", "FLAC", "AAC", "OPUS").forEach { fmt ->
+                            FilterChip(selected = format == fmt, onClick = { format = fmt }, label = { Text(fmt) }, modifier = Modifier.heightIn(min = 48.dp))
+                        }
+                    }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(16000, 22050, 44100, 48000).forEach { sr ->
+                            FilterChip(selected = outSr == sr, onClick = { outSr = sr }, label = { Text("${sr}Hz") }, modifier = Modifier.heightIn(min = 48.dp))
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().accessibleToggleRow(view, "Stereo Output", stereo) { stereo = it },
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Stereo 2-Channel Output")
+                        Switch(checked = stereo, onCheckedChange = { stereo = it })
+                    }
+                    Button(
+                        onClick = {
+                            scope.launch {
+                                val file = audioProcessor.exportSingleAudioFile(
+                                    mainPcm = pcm,
+                                    outputFileName = "${sessionTitle}_converted",
+                                    format = format,
+                                    exportOptions = AudioExportOptions(sampleRate = outSr, stereoOutput = stereo),
+                                    onProgress = {}
+                                )
+                                mediaRepository.refreshExports()
+                                status = "Converted & saved: ${file.name}"
+                                AccessibilityHelper.announceAction(view, context, status)
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_converter_export")
+                    ) { Text("Convert & Save File", fontWeight = FontWeight.Bold) }
+                    if (status.isNotEmpty()) Text(status, color = MaterialTheme.colorScheme.primary)
+                }
+            }
+        }
+
+        AudioFeatureTool.TONE_GENERATOR -> {
+            var freqHz by remember { mutableFloatStateOf(440f) }
+            var durSec by remember { mutableFloatStateOf(2.0f) }
+            var waveform by remember { mutableIntStateOf(0) } // 0=Sine, 1=Square, 2=WhiteNoise
+            Card(modifier = Modifier.fillMaxWidth().testTag("card_workspace_tone_generator")) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Tone & Noise Generator", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(0 to "Sine Wave", 1 to "Square", 2 to "White Noise").forEach { (id, lbl) ->
+                            FilterChip(selected = waveform == id, onClick = { waveform = id }, label = { Text(lbl) }, modifier = Modifier.heightIn(min = 48.dp))
+                        }
+                    }
+                    if (waveform != 2) {
+                        Text("Frequency: ${freqHz.toInt()} Hz")
+                        Slider(value = freqHz, onValueChange = { freqHz = it }, valueRange = 100f..4000f)
+                    }
+                    Text("Duration: ${"%.1f".format(durSec)} s")
+                    Slider(value = durSec, onValueChange = { durSec = it }, valueRange = 0.5f..10f)
+                    Button(
+                        onClick = {
+                            val typeStr = when (waveform) {
+                                1 -> "square"
+                                2 -> "noise"
+                                else -> "sine"
+                            }
+                            val tone = StudioAudioProcessor.generateTone(
+                                type = typeStr,
+                                frequencyHz = freqHz,
+                                durationSec = durSec.roundToInt().coerceAtLeast(1),
+                                sampleRate = sampleRate
+                            )
+                            onApplyPcmTransform("Generated ${freqHz.toInt()}Hz tone") { existing ->
+                                if (existing.isEmpty()) tone else existing + tone
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_tone_gen_insert")
+                    ) { Text("Generate & Append Audio", fontWeight = FontWeight.Bold) }
+                }
+            }
+        }
+
+        AudioFeatureTool.INSERT_SILENCE -> {
+            var silenceMs by remember { mutableLongStateOf(1000L) }
+            Card(modifier = Modifier.fillMaxWidth().testTag("card_workspace_insert_silence")) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Insert Digital Silence", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                    Text("Duration: ${silenceMs}ms at ${AccessibilityHelper.formatTimeVisual(currentPosMs)}")
+                    Slider(value = silenceMs.toFloat(), onValueChange = { silenceMs = it.toLong() }, valueRange = 200f..5000f)
+                    Button(
+                        onClick = {
+                            onApplyPcmTransform("Inserted ${silenceMs}ms silence") { src ->
+                                StudioAudioProcessor.insertSilenceMs(src, currentPosMs, silenceMs, sampleRate)
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_insert_silence_apply")
+                    ) { Text("Insert Silence at Cursor", fontWeight = FontWeight.Bold) }
+                }
+            }
+        }
+
+        AudioFeatureTool.CUE_POINTS -> {
+            Card(modifier = Modifier.fillMaxWidth().testTag("card_workspace_cue_points")) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Cue Points & Bookmarks", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                    Button(
+                        onClick = {
+                            val next = (cuePoints + CuePoint(positionMs = currentPosMs, name = "Cue ${cuePoints.size + 1}")).sortedBy { it.positionMs }
+                            onUpdateCuePoints(next)
+                            AccessibilityHelper.announceAction(view, context, "Added cue at ${AccessibilityHelper.formatTimeVisual(currentPosMs)}")
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_cue_add")
+                    ) {
+                        Icon(Icons.Default.Bookmark, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Drop Cue Marker at Cursor")
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                            onClick = {
+                                cuePoints.lastOrNull { it.positionMs < currentPosMs - 50L }?.let { onSeekTo(it.positionMs) }
+                            },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                        ) { Text("Previous Cue") }
+                        OutlinedButton(
+                            onClick = {
+                                cuePoints.firstOrNull { it.positionMs > currentPosMs + 50L }?.let { onSeekTo(it.positionMs) }
+                            },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                        ) { Text("Next Cue") }
+                    }
+                    cuePoints.forEach { cue ->
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedButton(onClick = { onSeekTo(cue.positionMs) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+                                Text("${cue.name} (${AccessibilityHelper.formatTimeVisual(cue.positionMs)})")
+                            }
+                            Spacer(Modifier.width(6.dp))
+                            OutlinedButton(
+                                onClick = { onUpdateCuePoints(cuePoints.filterNot { it.id == cue.id }) },
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            ) { Icon(Icons.Default.Delete, contentDescription = "Delete ${cue.name}") }
+                        }
+                    }
+                }
+            }
+        }
+
+        AudioFeatureTool.AUDIO_STATS -> {
+            val stats = remember(pcm) { StudioAudioProcessor.computeStatistics(pcm) }
+            val lufs = remember(pcm, sampleRate) { StudioAudioProcessor.computeIntegratedLufs(pcm, sampleRate) }
+            Card(modifier = Modifier.fillMaxWidth().testTag("card_workspace_audio_stats")) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Peak & RMS Loudness Stats", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                    Text("Peak Level: ${"%.2f".format(stats.peakDb)} dBFS (Raw ${stats.peakValue}/32767)")
+                    Text("RMS Average: ${"%.2f".format(stats.rmsDb)} dBFS")
+                    Text("Integrated Loudness: ${"%.1f".format(lufs)} LUFS")
+                    Text("Duration: ${AccessibilityHelper.formatTimePrecise(durationMs)} ($sampleRate Hz)")
+                    Text(
+                        if (stats.isClipped) "Clipping Detected! Recommend Normalize or Peak Limiter." else "Safe headroom (no digital clipping).",
+                        fontWeight = FontWeight.Bold,
+                        color = if (stats.isClipped) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                    )
+                    Button(
+                        onClick = { onApplyPcmTransform("Normalized track loudness to -16 LUFS") { StudioAudioProcessor.normalizeLufs(it, -16f, sampleRate) } },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_stats_auto_normalize")
+                    ) { Text("Quick Normalize (-16 LUFS)", fontWeight = FontWeight.Bold) }
+                }
+            }
+        }
+
+        else -> Unit
+    }
+}

@@ -176,8 +176,8 @@ class ProDspAndBugFixesTest {
     }
 
     @Test
-    fun settingsSheet_exposesDirectRecordingAboutAndSpeedButtons_andVersionLocked15408() {
-        assertEquals("1.5.4.08", BuildConfig.VERSION_NAME)
+    fun settingsSheet_exposesDirectRecordingAboutAndSpeedButtons_andVersionLocked15409() {
+        assertEquals("1.5.4.09", BuildConfig.VERSION_NAME)
 
         val context = ApplicationProvider.getApplicationContext<Context>()
         StudioPreferences.saveSettings(context, com.example.data.StudioSettingsState())
@@ -273,8 +273,23 @@ class ProDspAndBugFixesTest {
             }
             composeRule.waitForIdle()
 
+            // v1.5.4.09 category jump chips exist
+            composeRule.onNodeWithTag("row_effects_category_buttons").performScrollTo().assertExists()
+            listOf("all", "repair", "volume", "space", "eq", "voice", "creative").forEach { id ->
+                composeRule.onNodeWithTag("chip_fx_cat_$id").assertExists()
+            }
+
             // Old single tab is gone
             composeRule.onNodeWithTag("btn_fx_tab_pro_mastering").assertDoesNotExist()
+
+            // Category filtering focuses Voice & Pitch cleanly, and switching back to All shows all 20
+            composeRule.onNodeWithTag("chip_fx_cat_voice").performScrollTo().performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("btn_fx_tab_dsp_${StudioDspEffectType.VOCAL_HARMONIZER.id}").assertExists()
+            composeRule.onNodeWithTag("btn_fx_auto_gain").assertDoesNotExist()
+
+            composeRule.onNodeWithTag("chip_fx_cat_all").performScrollTo().performClick()
+            composeRule.waitForIdle()
 
             // Every single one of the 20 new effects has its own dedicated button
             StudioDspEffectType.entries.forEach { effect ->

@@ -15,6 +15,18 @@ data class CuePoint(
     val name: String
 )
 
+enum class EqPreset(val displayName: String) {
+    NORMAL("Normal"),
+    BASS_BOOST("Bass Boost"),
+    VOCAL_BOOST("Vocal Boost"),
+    VOCAL_CLARITY("Vocal Clarity"),
+    TREBLE_BOOST("Treble Boost"),
+    TREBLE_SPARKLE("Treble Sparkle"),
+    RADIO_LOFI("Radio Lo-Fi"),
+    RADIO_WARMTH("Radio Warmth"),
+    PODCAST_MASTER("Podcast Master")
+}
+
 data class StudioFxSettings(
     // Flanger / Sweeping filter
     val flangerEnabled: Boolean = false,
@@ -308,6 +320,20 @@ object StudioAudioProcessor {
         return output
     }
 
+    fun apply7BandEqualizer(
+        input: ShortArray,
+        db60: Float = 0f,
+        db150: Float = 0f,
+        db400: Float = 0f,
+        db1k: Float = 0f,
+        db2k5: Float = 0f,
+        db6k: Float = 0f,
+        db15k: Float = 0f,
+        sampleRate: Int = SAMPLE_RATE
+    ): ShortArray = apply7BandEq(input, db60, db150, db400, db1k, db2k5, db6k, db15k)
+
+    fun shiftPitchSemitones(input: ShortArray, semitones: Int): ShortArray = applyPitchShift(input, semitones)
+
     /**
      * Pitch Shifter by Semitones (-12 to +12)
      */
@@ -342,6 +368,25 @@ object StudioAudioProcessor {
         val silenceSamples = durationSec * safeRate
         val output = ShortArray(original.size + silenceSamples)
 
+        System.arraycopy(original, 0, output, 0, samplePos)
+        System.arraycopy(original, samplePos, output, samplePos + silenceSamples, original.size - samplePos)
+        return output
+    }
+
+    /**
+     * Studio Silence Insertion in milliseconds
+     */
+    fun insertSilenceMs(
+        original: ShortArray,
+        positionMs: Long,
+        durationMs: Long,
+        sampleRate: Int = SAMPLE_RATE
+    ): ShortArray {
+        val safeRate = sampleRate.coerceAtLeast(8000)
+        val samplePos = ((positionMs.toDouble() / 1000.0) * safeRate).toInt().coerceIn(0, original.size)
+        val silenceSamples = ((durationMs.coerceAtLeast(0L).toDouble() / 1000.0) * safeRate).toInt().coerceAtLeast(0)
+        if (silenceSamples == 0) return original.copyOf()
+        val output = ShortArray(original.size + silenceSamples)
         System.arraycopy(original, 0, output, 0, samplePos)
         System.arraycopy(original, samplePos, output, samplePos + silenceSamples, original.size - samplePos)
         return output

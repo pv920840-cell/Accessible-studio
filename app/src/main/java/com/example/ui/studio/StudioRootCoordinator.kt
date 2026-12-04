@@ -77,6 +77,7 @@ import com.example.video.VideoAspectRatio
 import com.example.video.VideoAudioMixer
 import com.example.video.VideoAudioOption
 import com.example.video.VideoCutMath
+import com.example.video.VideoCutSegment
 import com.example.video.VideoEditSettings
 import com.example.video.VideoFilter
 import com.example.video.VideoFormatOption
@@ -1191,6 +1192,7 @@ fun StudioRootCoordinator(
                             fallbackStartMs = updatedVs.trimStartMs,
                             fallbackEndMs = updatedVs.trimEndMs
                         )
+                        val keepSegments = keepRanges.map { VideoCutSegment(startMs = it.first, endMs = it.second) }
                         val canUseStreamCopy = updatedVs.streamCopyTrim &&
                             updatedVs.selectedSpeed == 1.0f &&
                             !updatedVs.reverseVideo &&
@@ -1215,7 +1217,7 @@ fun StudioRootCoordinator(
                         val outFile = if (canUseStreamCopy) {
                             videoToolkit.exportStreamCopyRanges(
                                 sourceUri = sourceUri,
-                                keepRangesMs = keepRanges,
+                                keepRangesMs = keepSegments,
                                 outputFileName = chosenName,
                                 formatOption = updatedVs.outputFormat,
                                 onProgress = { hubExportProgress = it }
@@ -1223,7 +1225,7 @@ fun StudioRootCoordinator(
                         } else {
                             val req = FullRenderRequest(
                                 sourceUri = sourceUri,
-                                keepRangesMs = keepRanges,
+                                keepRangesMs = keepSegments,
                                 speed = updatedVs.selectedSpeed,
                                 pitchCorrect = updatedVs.pitchCorrect,
                                 reverseVideo = updatedVs.reverseVideo,
@@ -1290,6 +1292,7 @@ fun StudioRootCoordinator(
                                 fallbackStartMs = vs.trimStartMs,
                                 fallbackEndMs = vs.trimEndMs
                             )
+                            val keepSegments = keepRanges.map { VideoCutSegment(startMs = it.first, endMs = it.second) }
                             val canUseStreamCopy = vs.streamCopyTrim &&
                                 vs.selectedSpeed == 1.0f &&
                                 !vs.reverseVideo &&
@@ -1314,7 +1317,7 @@ fun StudioRootCoordinator(
                             if (canUseStreamCopy) {
                                 videoToolkit.exportStreamCopyRanges(
                                     sourceUri = sourceUri,
-                                    keepRangesMs = keepRanges,
+                                    keepRangesMs = keepSegments,
                                     outputFileName = chosenName,
                                     formatOption = vs.outputFormat,
                                     onProgress = { hubExportProgress = it }
@@ -1322,7 +1325,7 @@ fun StudioRootCoordinator(
                             } else {
                                 val req = FullRenderRequest(
                                     sourceUri = sourceUri,
-                                    keepRangesMs = keepRanges,
+                                    keepRangesMs = keepSegments,
                                     speed = vs.selectedSpeed,
                                     pitchCorrect = vs.pitchCorrect,
                                     reverseVideo = vs.reverseVideo,

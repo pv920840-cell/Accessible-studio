@@ -120,26 +120,22 @@ object StudioUserGuideContent {
             "• Settings में अपना Export Format (WAV, MP3, FLAC, M4A) सेव करें और Settings -> About में पूरी User Guide व What's New देखें।"
 
     const val WHATS_NEW_ENGLISH =
-        "What's New in Version 1.5.4.08 — Smart Zoom, Cursor Preview, Selection-Scoped Effects & Share Links Fix:\n\n" +
-            "1. Zoom Announcements Without Auto-Play, Aligned Step & Preview Button:\n" +
-            "• Zoom In and Zoom Out announce zoom level, visible window, active step size, and cursor time clearly without auto-playing audio while preserving your exact cursor position.\n" +
-            "• Forward, Rewind, Seek, and Trim nudges align automatically with zoom scale (coarse when zoomed out, fine down to 25 ms when zoomed in), plus a dedicated Preview button around cursor/selection.\n\n" +
-            "2. Direct Feature Entry & Direct Voice Recorder:\n" +
-            "• Open Trim, Mix, Voiceover, Peak & RMS, Multi Trim, Delete Part, Splitter, Auto Splitter, Join/Merge, Silence Trimmer, and Format Converter directly without a Create Project prompt.\n" +
-            "• Voice Recorder opens straight to recording without showing a file picker dialog.\n\n" +
-            "3. Per-Effect Target Range Scope & Share APK Bottom Links Fix:\n" +
-            "• Audio Editor effects apply strictly to your marked Start–End range (leaving surrounding audio untouched) or the full track when unselected, with Noise Profile learning kept separate.\n" +
-            "• Preserved Batch Processing, Music Rebalance, Video Studio, Settings Rewind/Forward & Playback Speed buttons, Loop Selection outside, 20 Pro DSP effect buttons, and fixed Share APK & App Article so What's New plus Direct APK Download and WhatsApp Group links always appear at the end."
+        "What's New in Version 1.5.4.09 — Effects Categories, Settings Recordings/About & Smart Accessibility:\n\n" +
+            "1. Category Jump Buttons on Effects Screen:\n" +
+            "• Jump straight to All, Audio Repair, Volume / Compressor, Echo & Reverb, EQ & Tone, Voice & Pitch, or Creative FX & Channels so TalkBack users never have to swipe past dozens of unrelated sliders.\n\n" +
+            "2. Separate Recordings & About Buttons in Settings:\n" +
+            "• Distinct Recordings and About buttons replace the old cluttered pop-up and headings in Settings for fast screen-reader access.\n\n" +
+            "3. Smart Zoom Without Auto-Play, Aligned Step & Preview Button:\n" +
+            "• Zoom In/Out announces zoom, window span, active step size, and cursor position without auto-playing; Forward/Rewind steps align with zoom; Voice Recorder and editing tools open directly; and Share APK keeps What's New plus Direct APK & WhatsApp links at the end."
 
     const val WHATS_NEW_HINDI =
-        "Version 1.5.4.08 में नया क्या है — स्मार्ट ज़ूम, प्रिव्यू बटन, रेंज इफ़ेक्ट्स और शेयर लिंक सुधार:\n\n" +
-            "1. बिना Auto-Play के Zoom घोषणा, Zoom-अनुसार Step और नया Preview बटन:\n" +
-            "• Zoom In और Zoom Out अब बिना अपने-आप ऑडियो चलाए TalkBack पर ज़ूम लेवल, टाइम विंडो, स्टेप साइज़ और कर्सर समय बोलते हैं और कर्सर की सही पोजीशन सुरक्षित रखते हैं।\n" +
-            "• कर्सर/चयन के पास सुनने के लिए अलग Preview बटन और ज़ूम के हिसाब से तेज़/बारीक Forward-Rewind स्टेप जोड़े गए हैं।\n\n" +
-            "2. सीधे Feature Entry और सीधा Voice Recorder:\n" +
-            "• बिना Create Project के Trim, Mix, Voiceover, Peak & RMS, Multi Trim, Delete Part, Splitter, Auto Splitter, Join/Merge, Silence Trimmer व Format Converter सीधे खुलते हैं और Voice Recorder सीधे रिकॉर्डिंग खोलता है।\n\n" +
-            "3. हर इफ़ेक्ट के लिए Target Range, Noise Profile और Share APK लिंक फिक्स:\n" +
-            "• सभी इफ़ेक्ट्स केवल चुने गए Start–End हिस्से (या पूरे ट्रैक) पर लागू होते हैं और Noise Profile कैप्चर अलग रहता है, साथ ही Share APK आर्टिकल के अंत में What's New के बाद Direct Download और WhatsApp ग्रुप लिंक हमेशा आते हैं।"
+        "Version 1.5.4.09 में नया क्या है — इफ़ेक्ट्स कैटेगरी बटन, सेटिंग्स में Recordings/About और स्मार्ट ज़ूम:\n\n" +
+            "1. Effects स्क्रीन में Category Jump बटन:\n" +
+            "• All, Audio Repair, Volume / Compressor, Echo & Reverb, EQ & Tone, Voice & Pitch और Creative FX & Channels बटन से TalkBack यूज़र सीधे ज़रूरी टूल्स पर पहुँच सकते हैं।\n\n" +
+            "2. Settings में अलग Recordings और About बटन:\n" +
+            "• Settings में अलग और साफ़ Recordings और About बटन दिए गए हैं।\n\n" +
+            "3. बिना Auto-Play के Zoom घोषणा, Preview बटन व सीधे टूल्स:\n" +
+            "• Zoom In/Out बिना ऑडियो चलाए समय और स्टेप बोलता है, Preview बटन कर्सर/चयन के पास ऑडियो सुनाता है, और Share APK में हमेशा What's New, Direct APK व WhatsApp लिंक अंत में आते हैं।"
 }
 
 @Composable

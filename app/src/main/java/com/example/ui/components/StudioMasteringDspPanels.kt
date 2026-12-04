@@ -393,7 +393,12 @@ fun StudioMasteringDspRackCard(
                                 val cfg = dspConfig
                                 AccessibilityHelper.announceAction(view, "Auditioning ${eff.titleEn}")
                                 onAuditionDspTransform("Previewing ${eff.titleEn}") { pcm ->
-                                    StudioMasteringDspEngine.applySingleEffect(pcm, eff, cfg, sampleRate)
+                                    StudioMasteringDspEngine.applySingleEffect(
+                                        samples = pcm,
+                                        sampleRate = sampleRate,
+                                        effect = eff,
+                                        config = cfg
+                                    )
                                 }
                             },
                             modifier = Modifier
@@ -416,7 +421,12 @@ fun StudioMasteringDspRackCard(
                                 val cfg = dspConfig
                                 AccessibilityHelper.announceAction(view, "Applying ${eff.titleEn}")
                                 onApplyDspTransform("Applied ${eff.titleEn}") { pcm ->
-                                    StudioMasteringDspEngine.applySingleEffect(pcm, eff, cfg, sampleRate)
+                                    StudioMasteringDspEngine.applySingleEffect(
+                                        samples = pcm,
+                                        sampleRate = sampleRate,
+                                        effect = eff,
+                                        config = cfg
+                                    )
                                 }
                             },
                             modifier = Modifier

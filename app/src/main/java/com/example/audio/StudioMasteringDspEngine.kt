@@ -342,19 +342,19 @@ object StudioMasteringDspEngine {
             )
             StudioDspEffectType.MULTIBAND_COMPRESSOR -> applyMultibandComp(samples, config, sr)
             StudioDspEffectType.MASTERING_LIMITER -> StudioAudioProcessor.applyTruePeakLimiter(samples, config.limiterCeilingDb)
-            StudioDspEffectType.STEREO_DELAY -> WavAudioProcessor(null).applyEcho(
-                samples,
+            StudioDspEffectType.STEREO_DELAY -> applyStereoDelay(
+                samples = samples,
                 delayMs = config.delayMs,
                 feedback = config.delayFeedback,
                 mix = config.delayMix,
-                sampleRate = sr
+                sr = sr
             )
-            StudioDspEffectType.CONVOLUTION_REVERB -> WavAudioProcessor(null).applyReverb(
-                samples,
+            StudioDspEffectType.CONVOLUTION_REVERB -> applyConvolutionReverb(
+                samples = samples,
                 roomSize = config.reverbRoomSize,
                 damping = config.reverbDamping,
                 mix = config.reverbMix,
-                sampleRate = sr
+                sr = sr
             )
             StudioDspEffectType.PITCH_CORRECTION -> applyPitchCorrection(samples, config.pitchScale, config.pitchCorrectStrength, sr)
             StudioDspEffectType.PITCH_SHIFTER -> applyFractionalPitchShift(samples, config.pitchShiftSemitones, config.pitchShiftMix, sr)
@@ -698,6 +698,71 @@ object StudioMasteringDspEngine {
                 (1f + sus).coerceIn(0.15f, 2.0f)
             }
             out[i] = (x * gain).roundToInt().coerceIn(-32767, 32767).toShort()
+        }
+        return out
+    }
+
+    private fun applyStereoDelay(
+        samples: ShortArray,
+        delayMs: Long,
+        feedback: Float,
+        mix: Float,
+        sr: Int
+    ): ShortArray {
+        val delaySamples = ((delayMs.coerceIn(10L, 2000L) / 1000.0) * sr).toInt().coerceAtLeast(1)
+        val fb = feedback.coerceIn(0f, 0.85f)
+        val wet = mix.coerceIn(0f, 1f)
+        val buffer = FloatArray(delaySamples)
+        var writeIdx = 0
+        val out = ShortArray(samples.size)
+        for (i in samples.indices) {
+            val dry = samples[i].toFloat()
+            val delayed = buffer[writeIdx]
+            buffer[writeIdx] = dry + delayed * fb
+            writeIdx = (writeIdx + 1) % delaySamples
+            val mixed = dry * (1f - wet * 0.4f) + delayed * wet
+            out[i] = mixed.roundToInt().coerceIn(-32767, 32767).toShort()
+        }
+        return out
+    }
+
+    private fun applyConvolutionReverb(
+        samples: ShortArray,
+        roomSize: Float,
+        damping: Float,
+        mix: Float,
+        sr: Int
+    ): ShortArray {
+        val scale = (sr / 44100.0) * (0.45 + roomSize.coerceIn(0.05f, 1.0f) * 0.85)
+        val combDelays = intArrayOf(
+            (1116 * scale).toInt().coerceAtLeast(16),
+            (1188 * scale).toInt().coerceAtLeast(24),
+            (1277 * scale).toInt().coerceAtLeast(32),
+            (1356 * scale).toInt().coerceAtLeast(40)
+        )
+        val combBuffers = Array(combDelays.size) { FloatArray(combDelays[it]) }
+        val combIndices = IntArray(combDelays.size)
+        val combLp = FloatArray(combDelays.size)
+        val fb = (0.62f + roomSize.coerceIn(0f, 1f) * 0.24f).coerceIn(0.3f, 0.88f)
+        val damp = damping.coerceIn(0.05f, 0.92f)
+        val wet = mix.coerceIn(0f, 1f)
+        val out = ShortArray(samples.size)
+
+        for (i in samples.indices) {
+            val dry = samples[i].toFloat()
+            var wetSum = 0f
+            for (c in combDelays.indices) {
+                val buf = combBuffers[c]
+                val idx = combIndices[c]
+                val delayed = buf[idx]
+                combLp[c] = delayed * (1f - damp) + combLp[c] * damp
+                buf[idx] = dry + combLp[c] * fb
+                combIndices[c] = (idx + 1) % buf.size
+                wetSum += delayed
+            }
+            val rev = wetSum * 0.25f
+            val mixed = dry * (1f - wet * 0.4f) + rev * wet
+            out[i] = mixed.roundToInt().coerceIn(-32767, 32767).toShort()
         }
         return out
     }

@@ -521,69 +521,6 @@ fun AudioFeatureWorkspaceScreen(
                     positionFlow = playerManager.currentPositionMs
                 )
 
-                // Dedicated Step Granularity + Accessible Preview Row
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedButton(
-                        onClick = {
-                            val next = (currentPosMs - activeStepMs).coerceAtLeast(0L)
-                            playerManager.seekTo(next)
-                            AccessibilityHelper.announceAction(view, context, "Stepped back ${activeStepMs}ms to ${AccessibilityHelper.formatTimeVisual(next)}")
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp)
-                            .testTag("btn_workspace_step_back")
-                            .semantics(mergeDescendants = true) {
-                                role = Role.Button
-                                contentDescription = "Step back $activeStepMs milliseconds"
-                            }
-                    ) {
-                        Icon(Icons.Default.FastRewind, contentDescription = null)
-                        Spacer(Modifier.width(4.dp))
-                        Text("-${activeStepMs}ms", fontSize = 12.sp)
-                    }
-
-                    Button(
-                        onClick = { triggerPreviewAroundCursorOrSelection() },
-                        modifier = Modifier
-                            .weight(1.1f)
-                            .heightIn(min = 48.dp)
-                            .testTag("btn_workspace_preview")
-                            .semantics(mergeDescendants = true) {
-                                role = Role.Button
-                                contentDescription = if (isPlaying) "Pause Audio Preview" else "Preview Audio Around Cursor"
-                            }
-                    ) {
-                        Icon(Icons.Default.PlayArrow, contentDescription = null)
-                        Spacer(Modifier.width(4.dp))
-                        Text(if (isPlaying) "Pause" else "Preview", fontWeight = FontWeight.Bold)
-                    }
-
-                    OutlinedButton(
-                        onClick = {
-                            val next = (currentPosMs + activeStepMs).coerceAtMost(initialDurationMs)
-                            playerManager.seekTo(next)
-                            AccessibilityHelper.announceAction(view, context, "Stepped forward ${activeStepMs}ms to ${AccessibilityHelper.formatTimeVisual(next)}")
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp)
-                            .testTag("btn_workspace_step_forward")
-                            .semantics(mergeDescendants = true) {
-                                role = Role.Button
-                                contentDescription = "Step forward $activeStepMs milliseconds"
-                            }
-                    ) {
-                        Text("+${activeStepMs}ms", fontSize = 12.sp)
-                        Spacer(Modifier.width(4.dp))
-                        Icon(Icons.Default.FastForward, contentDescription = null)
-                    }
-                }
-
                 AccessibleTransportControls(
                     isPlaying = isPlaying,
                     onPlayPause = {

@@ -1,0 +1,8 @@
+{
+  "name": "Accessible Studio",
+  "description": "A 100% free, offline, TalkBack-first accessible audio and video editor for Android featuring 20 pro DSP processors, non-destructive multi-track workflows, and single-file exports.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

@@ -468,11 +468,8 @@ fun AccessibilitySettingsSheet(
 
     fun publishImmediate(updated: StudioSettingsState) {
         draftSettings = updated
-        if (onImmediateSettingsUpdate != null) {
-            onImmediateSettingsUpdate(updated)
-        } else {
-            StudioPreferences.saveSettings(context, updated)
-        }
+        StudioPreferences.saveSettings(context, updated)
+        onImmediateSettingsUpdate?.invoke(updated)
     }
 
     Dialog(

@@ -138,8 +138,10 @@ class WavAudioProcessor(val context: Context? = null) {
 
                 val bb = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
                 var offset = 12
+                var audioFormat = 1
                 var channels = 1
                 var sampleRate = 44100
+                var bitsPerSample = 16
                 var dataOffset = -1
                 var dataSize = 0
 
@@ -148,8 +150,10 @@ class WavAudioProcessor(val context: Context? = null) {
                     val chunkSize = bb.getInt(offset + 4).coerceAtLeast(0)
                     val payloadStart = offset + 8
                     if (chunkId == "fmt " && chunkSize >= 16 && payloadStart + 16 <= bytes.size) {
+                        audioFormat = bb.getShort(payloadStart).toInt() and 0xFFFF
                         channels = bb.getShort(payloadStart + 2).toInt().coerceAtLeast(1)
                         sampleRate = bb.getInt(payloadStart + 4).coerceAtLeast(8000)
+                        bitsPerSample = bb.getShort(payloadStart + 14).toInt() and 0xFFFF
                     } else if (chunkId == "data") {
                         dataOffset = payloadStart
                         dataSize = min(chunkSize, bytes.size - payloadStart)
@@ -159,7 +163,30 @@ class WavAudioProcessor(val context: Context? = null) {
                 }
 
                 if (dataOffset >= 0 && dataSize > 0) {
-                    val raw = downmixPcmBytesToMono(bytes, dataSize, channels, AudioFormat.ENCODING_PCM_16BIT)
+                    val pcmPayload = bytes.copyOfRange(dataOffset, dataOffset + dataSize)
+                    val raw = if (audioFormat == 1 && bitsPerSample == 24) {
+                        val bytesPerFrame = 3 * channels
+                        val frames = pcmPayload.size / bytesPerFrame
+                        ShortArray(frames) { f ->
+                            var sum = 0L
+                            for (c in 0 until channels) {
+                                val base = f * bytesPerFrame + c * 3
+                                val b0 = pcmPayload[base].toInt() and 0xFF
+                                val b1 = pcmPayload[base + 1].toInt() and 0xFF
+                                val b2 = pcmPayload[base + 2].toInt()
+                                val sample24 = (b2 shl 16) or (b1 shl 8) or b0
+                                sum += (sample24 shr 8).toLong()
+                            }
+                            (sum / channels).toInt().coerceIn(-32767, 32767).toShort()
+                        }
+                    } else {
+                        val pcmEncoding = if (audioFormat == 3 && bitsPerSample == 32) {
+                            AudioFormat.ENCODING_PCM_FLOAT
+                        } else {
+                            AudioFormat.ENCODING_PCM_16BIT
+                        }
+                        downmixPcmBytesToMono(pcmPayload, pcmPayload.size, channels, pcmEncoding)
+                    }
                     if (sampleRate != targetSampleRate && sampleRate > 0) {
                         StudioAudioProcessor.resamplePcmLinear(raw, sampleRate, targetSampleRate)
                     } else {
@@ -168,6 +195,29 @@ class WavAudioProcessor(val context: Context? = null) {
                 } else null
             } catch (_: Throwable) {
                 null
+            }
+        }
+
+        fun assembleAndResampleMonoChunks(
+            monoChunks: List<ShortArray>,
+            sourceSampleRate: Int,
+            targetSampleRate: Int = StudioAudioProcessor.SAMPLE_RATE
+        ): ShortArray {
+            if (monoChunks.isEmpty()) return ShortArray(0)
+            val totalSize = monoChunks.sumOf { it.size }
+            if (totalSize <= 0) return ShortArray(0)
+            val assembled = ShortArray(totalSize)
+            var offset = 0
+            for (chunk in monoChunks) {
+                if (chunk.isNotEmpty()) {
+                    System.arraycopy(chunk, 0, assembled, offset, chunk.size)
+                    offset += chunk.size
+                }
+            }
+            return if (sourceSampleRate != targetSampleRate && sourceSampleRate > 0 && targetSampleRate > 0) {
+                StudioAudioProcessor.resamplePcmLinear(assembled, sourceSampleRate, targetSampleRate)
+            } else {
+                assembled
             }
         }
     }
@@ -218,9 +268,32 @@ class WavAudioProcessor(val context: Context? = null) {
         bitDepth: Int = 16,
         options: AudioExportOptions = AudioExportOptions()
     ) {
-        val byteRate = sampleRate * channels * (bitDepth / 8)
-        val dataSize = pcm.size * (bitDepth / 8)
-        val totalDataLen = dataSize + 36
+        val safeChannels = channels.coerceIn(1, 2)
+        val safeBitDepth = if (bitDepth == 24) 24 else 16
+        val bytesPerSample = safeBitDepth / 8
+        val byteRate = sampleRate * safeChannels * bytesPerSample
+        val dataSize = pcm.size * bytesPerSample
+        val dataPadByte = if (dataSize % 2 != 0) 1 else 0
+
+        val infoChunks = java.io.ByteArrayOutputStream()
+        fun writeInfoTag(tag: String, value: String) {
+            if (value.isBlank()) return
+            val strBytes = value.toByteArray(Charsets.UTF_8)
+            val chunkLen = strBytes.size + 1
+            infoChunks.write(tag.toByteArray(Charsets.US_ASCII))
+            val lenBuf = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(chunkLen)
+            infoChunks.write(lenBuf.array())
+            infoChunks.write(strBytes)
+            infoChunks.write(0)
+            if (chunkLen % 2 != 0) infoChunks.write(0)
+        }
+        writeInfoTag("INAM", options.title)
+        writeInfoTag("IART", options.artist)
+        writeInfoTag("IPRD", options.album)
+        val infoBytes = infoChunks.toByteArray()
+        val listChunkSize = if (infoBytes.isNotEmpty()) 8 + 4 + infoBytes.size else 0
+
+        val totalDataLen = 36 + dataSize + dataPadByte + listChunkSize
 
         FileOutputStream(file).use { fos ->
             val bb = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
@@ -230,20 +303,42 @@ class WavAudioProcessor(val context: Context? = null) {
             bb.put("fmt ".toByteArray(Charsets.US_ASCII))
             bb.putInt(16) // SubChunk1Size (16 for PCM)
             bb.putShort(1) // AudioFormat (1 for PCM)
-            bb.putShort(channels.toShort())
+            bb.putShort(safeChannels.toShort())
             bb.putInt(sampleRate)
             bb.putInt(byteRate)
-            bb.putShort((channels * (bitDepth / 8)).toShort()) // BlockAlign
-            bb.putShort(bitDepth.toShort())
+            bb.putShort((safeChannels * bytesPerSample).toShort()) // BlockAlign
+            bb.putShort(safeBitDepth.toShort())
             bb.put("data".toByteArray(Charsets.US_ASCII))
             bb.putInt(dataSize)
             fos.write(bb.array())
 
-            val pcmBytes = ByteBuffer.allocate(pcm.size * 2).order(ByteOrder.LITTLE_ENDIAN)
-            for (s in pcm) {
-                pcmBytes.putShort(s)
+            if (safeBitDepth == 24) {
+                val outBytes = ByteArray(pcm.size * 3)
+                for (i in pcm.indices) {
+                    val s24 = pcm[i].toInt() shl 8
+                    val idx = i * 3
+                    outBytes[idx] = (s24 and 0xFF).toByte()
+                    outBytes[idx + 1] = ((s24 ushr 8) and 0xFF).toByte()
+                    outBytes[idx + 2] = ((s24 ushr 16) and 0xFF).toByte()
+                }
+                fos.write(outBytes)
+            } else {
+                val pcmBytes = ByteBuffer.allocate(pcm.size * 2).order(ByteOrder.LITTLE_ENDIAN)
+                for (s in pcm) {
+                    pcmBytes.putShort(s)
+                }
+                fos.write(pcmBytes.array())
             }
-            fos.write(pcmBytes.array())
+            if (dataPadByte == 1) fos.write(0)
+
+            if (infoBytes.isNotEmpty()) {
+                val listHeader = ByteBuffer.allocate(12).order(ByteOrder.LITTLE_ENDIAN)
+                listHeader.put("LIST".toByteArray(Charsets.US_ASCII))
+                listHeader.putInt(4 + infoBytes.size)
+                listHeader.put("INFO".toByteArray(Charsets.US_ASCII))
+                fos.write(listHeader.array())
+                fos.write(infoBytes)
+            }
         }
     }
 
@@ -276,10 +371,10 @@ class WavAudioProcessor(val context: Context? = null) {
         if (settings.noiseGateEnabled) {
             val threshDb = (20.0 * kotlin.math.log10(settings.noiseGateThreshold.coerceIn(0.001f, 0.9f).toDouble())).toFloat()
             pcm = StudioMasteringDspEngine.applySingleEffect(
-                pcm,
-                StudioDspEffectType.NOISE_GATE,
-                StudioDspConfig(gateThresholdDb = threshDb, gateRangeDb = -36f),
-                sr
+                samples = pcm,
+                sampleRate = sr,
+                effect = StudioDspEffectType.NOISE_GATE,
+                config = StudioDspConfig(gateThresholdDb = threshDb, gateRangeDb = -36f)
             )
         }
 
@@ -311,14 +406,14 @@ class WavAudioProcessor(val context: Context? = null) {
                 else -> 0f
             }
             pcm = StudioMasteringDspEngine.applySingleEffect(
-                pcm,
-                StudioDspEffectType.PARAMETRIC_EQ,
-                StudioDspConfig(
+                samples = pcm,
+                sampleRate = sr,
+                effect = StudioDspEffectType.PARAMETRIC_EQ,
+                config = StudioDspConfig(
                     paramLowShelfDb = (settings.bassBoost * 8f + presetLow).coerceIn(-12f, 12f),
                     paramHighMidDb = presetMid,
                     paramHighShelfDb = (settings.trebleBoost * 8f + presetHigh).coerceIn(-12f, 12f)
-                ),
-                sr
+                )
             )
         }
 
@@ -326,27 +421,27 @@ class WavAudioProcessor(val context: Context? = null) {
 
         if (settings.echoEnabled) {
             pcm = StudioMasteringDspEngine.applySingleEffect(
-                pcm,
-                StudioDspEffectType.STEREO_DELAY,
-                StudioDspConfig(
+                samples = pcm,
+                sampleRate = sr,
+                effect = StudioDspEffectType.STEREO_DELAY,
+                config = StudioDspConfig(
                     delayMs = settings.echoDelayMs,
                     delayFeedback = settings.echoFeedback,
                     delayMix = settings.echoMix
-                ),
-                sr
+                )
             )
         }
 
         if (settings.reverbEnabled) {
             pcm = StudioMasteringDspEngine.applySingleEffect(
-                pcm,
-                StudioDspEffectType.CONVOLUTION_REVERB,
-                StudioDspConfig(
+                samples = pcm,
+                sampleRate = sr,
+                effect = StudioDspEffectType.CONVOLUTION_REVERB,
+                config = StudioDspConfig(
                     reverbRoomSize = settings.reverbRoomSize,
                     reverbDamping = settings.reverbDamping,
                     reverbMix = settings.reverbMix
-                ),
-                sr
+                )
             )
         }
 
@@ -382,20 +477,20 @@ class WavAudioProcessor(val context: Context? = null) {
 
     suspend fun exportSingleAudioFile(
         mainPcm: ShortArray,
-        bgTrackConfig: BgTrackConfig?,
-        bgPcm: ShortArray?,
-        settings: AudioEditSettings,
+        bgTrackConfig: BgTrackConfig? = null,
+        bgPcm: ShortArray? = null,
+        settings: AudioEditSettings = AudioEditSettings(),
         outputFileName: String,
         format: String,
-        onProgress: (Float) -> Unit,
-        options: AudioExportOptions = AudioExportOptions()
+        onProgress: (Float) -> Unit = {},
+        exportOptions: AudioExportOptions = AudioExportOptions()
     ): File = withContext(Dispatchers.IO) {
         if (mainPcm.isEmpty()) {
             throw IllegalStateException("Cannot export empty audio track.")
         }
         onProgress(0.15f)
 
-        val sr = options.sampleRate.coerceIn(8000, 96000)
+        val sr = exportOptions.sampleRate.coerceIn(8000, 96000)
         var rendered = processPcm(mainPcm, settings, sr, channels = 1)
         if (rendered.isEmpty()) rendered = mainPcm.copyOf()
 
@@ -412,7 +507,7 @@ class WavAudioProcessor(val context: Context? = null) {
         }
         onProgress(0.65f)
 
-        val finalPcm = if (options.stereoOutput) {
+        val finalPcm = if (exportOptions.stereoOutput) {
             ShortArray(rendered.size * 2).also { st ->
                 for (i in rendered.indices) {
                     st[i * 2] = rendered[i]
@@ -445,9 +540,9 @@ class WavAudioProcessor(val context: Context? = null) {
             file = tempFile,
             pcm = finalPcm,
             sampleRate = sr,
-            channels = if (options.stereoOutput) 2 else 1,
-            bitDepth = options.bitDepth,
-            options = options
+            channels = if (exportOptions.stereoOutput) 2 else 1,
+            bitDepth = exportOptions.bitDepth,
+            options = exportOptions
         )
         onProgress(0.92f)
 
@@ -525,8 +620,43 @@ class WavAudioProcessor(val context: Context? = null) {
         return StudioMasteringDspEngine.applySingleEffect(samples = input, sampleRate = StudioAudioProcessor.SAMPLE_RATE, effect = StudioDspEffectType.PARAMETRIC_EQ, config = StudioDspConfig(paramLowShelfDb = low, paramHighMidDb = mid, paramHighShelfDb = high))
     }
 
-    fun applyNoiseReduction(input: ShortArray, intensity: Float = 0.5f): ShortArray {
+    fun applyNoiseReduction(
+        input: ShortArray,
+        intensity: Float = 0.5f,
+        sampleRate: Int = StudioAudioProcessor.SAMPLE_RATE,
+        channels: Int = 1
+    ): ShortArray {
         if (input.isEmpty()) return input
-        return AdaptiveSpectralDenoiser.processOffline(samples = input, sampleRate = StudioAudioProcessor.SAMPLE_RATE, channels = 1, params = SpectralDenoiseParams.fromLegacyIntensity(intensity, true))
+        return AdaptiveSpectralDenoiser.processOffline(
+            samples = input,
+            sampleRate = sampleRate,
+            channels = channels.coerceIn(1, 2),
+            params = SpectralDenoiseParams.fromLegacyIntensity(intensity, true)
+        )
+    }
+
+    fun studioDeepClean(
+        input: ShortArray,
+        sampleRate: Int = StudioAudioProcessor.SAMPLE_RATE,
+        channels: Int = 1,
+        customNoisePrintPcm: ShortArray? = null
+    ): ShortArray {
+        if (input.isEmpty()) return input
+        val preset = VocalIsolationPreset.STUDIO_DEEP_CLEAN
+        return VocalIsolationProcessor.isolateSpokenAudio(
+            samples = input,
+            subtractionStrength = preset.subtractionStrength,
+            humRemovalStrength = preset.humRemovalStrength,
+            vocalClarityBoost = preset.vocalClarityBoost,
+            spectralFloorOverride = preset.spectralFloor,
+            vocalBandEmphasisOverride = preset.vocalBandEmphasis,
+            pauseGateFloorOverride = preset.pauseGateFloor,
+            highPassHz = preset.highPassHz,
+            sampleRate = sampleRate,
+            channels = channels,
+            fanMotorRemovalStrength = preset.fanMotorRemovalStrength,
+            studioMaxClean = true,
+            customNoisePrintPcm = customNoisePrintPcm
+        )
     }
 }

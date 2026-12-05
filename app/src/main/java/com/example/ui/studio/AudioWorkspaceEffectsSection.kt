@@ -369,6 +369,40 @@ fun AudioWorkspaceEffectsSection(
             }
 
             if (focusedDspEffect != null || showProChains) {
+                val visibleDspEffectsInFocus = remember(activeCategory) {
+                    StudioDspEffectType.entries.filter { activeCategory.matchesDspEffect(it) }
+                }
+                Card(
+                    modifier = Modifier.fillMaxWidth().testTag("card_fx_pro_dsp_buttons"),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (isHighContrast) Color(0xFF141414) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                    )
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Pro Mastering & Vocal DSP (${visibleDspEffectsInFocus.size})", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            visibleDspEffectsInFocus.forEach { effect ->
+                                OutlinedButton(
+                                    onClick = {
+                                        focusedDspEffect = effect
+                                        showProChains = false
+                                        focusedRackKey = null
+                                        AccessibilityHelper.announceAction(view, context, "Opened ${effect.titleEn}")
+                                    },
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("btn_fx_tab_dsp_${effect.id}")
+                                        .semantics(mergeDescendants = true) {
+                                            role = Role.Button
+                                            contentDescription = "Open ${effect.titleEn}"
+                                        }
+                                ) {
+                                    Text(effect.titleEn, fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
+                }
                 StudioMasteringDspRackCard(
                     sampleRate = sampleRate,
                     onApplyDspTransform = { ann, fn -> scopedTransform(ann, fn) },
@@ -380,6 +414,40 @@ fun AudioWorkspaceEffectsSection(
                     externalChain = sharedDspChain
                 )
             } else {
+                val visibleRackKeysInFocus = remember(activeCategory) {
+                    StudioSingleEffectKey.entries.filter { activeCategory.matchesRackKey(it) }
+                }
+                Card(
+                    modifier = Modifier.fillMaxWidth().testTag("card_fx_individual_rack_buttons"),
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (isHighContrast) Color(0xFF141414) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                    )
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Individual Studio Rack Effects", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            visibleRackKeysInFocus.forEach { key ->
+                                OutlinedButton(
+                                    onClick = {
+                                        focusedRackKey = key
+                                        focusedDspEffect = null
+                                        showProChains = false
+                                        AccessibilityHelper.announceAction(view, context, "Opened ${key.title} controls")
+                                    },
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("btn_fx_tab_${key.tag}")
+                                        .semantics(mergeDescendants = true) {
+                                            role = Role.Button
+                                            contentDescription = "Open ${key.title}"
+                                        }
+                                ) {
+                                    Text(key.title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
+                    }
+                }
                 when (focusedRackKey) {
                     StudioSingleEffectKey.ECHO -> EchoEffectCard(
                         echoEnabled = editSettings.echoEnabled,
@@ -620,8 +688,8 @@ fun AudioWorkspaceEffectsSection(
                         StudioAudioProcessor.deClickDeCrackle(src)
                     }
                 },
-                isEnabled = editSettings.noiseReductionEnabled,
-                onEnabledChange = { onUpdateEditSettings(editSettings.copy(noiseReductionEnabled = it)) }
+                isEnabled = true,
+                onEnabledChange = null
             )
 
             // Repair Utilities Card: Noise Gate, De-Hum 60Hz, De-Click, DC Offset, Filters, Censor

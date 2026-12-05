@@ -687,16 +687,33 @@ fun AccessiblePreviewPlaybackSlider(
                 .fillMaxWidth()
                 .testTag(testTag)
                 .pointerInput(Unit) {
+                    val slop = viewConfiguration.touchSlop
+                    val doubleTapTimeout = viewConfiguration.doubleTapTimeoutMillis
                     awaitPointerEventScope {
+                        var downPos = Offset.Zero
+                        var movedBeyondSlop = false
                         while (true) {
                             val event = awaitPointerEvent(PointerEventPass.Initial)
-                            if (event.changes.any { it.pressed && !it.previousPressed }) {
-                                val now = System.currentTimeMillis()
-                                if (now - lastTapUpMs in 1L..380L) {
+                            val change = event.changes.firstOrNull() ?: continue
+                            if (change.pressed && !change.previousPressed) {
+                                downPos = change.position
+                                movedBeyondSlop = false
+                            } else if (change.pressed && change.previousPressed) {
+                                if ((change.position - downPos).getDistance() > slop) {
+                                    movedBeyondSlop = true
                                     lastTapUpMs = 0L
-                                    latestTogglePlay?.invoke()
+                                }
+                            } else if (!change.pressed && change.previousPressed) {
+                                if (!movedBeyondSlop) {
+                                    val upTime = change.uptimeMillis
+                                    if (lastTapUpMs > 0L && (upTime - lastTapUpMs) in 1L..doubleTapTimeout) {
+                                        lastTapUpMs = 0L
+                                        latestTogglePlay?.invoke()
+                                    } else {
+                                        lastTapUpMs = upTime
+                                    }
                                 } else {
-                                    lastTapUpMs = now
+                                    lastTapUpMs = 0L
                                 }
                             }
                         }

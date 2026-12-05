@@ -50,6 +50,7 @@ import com.example.audio.AndroidRecordingCapabilityProbe
 import com.example.audio.RecordingCapabilityProbe
 import com.example.audio.RecordingConfigValidator
 import com.example.data.RecordingAudioSource
+import com.example.data.RecordingChannelMode
 import com.example.data.StudioPreferences
 import com.example.data.StudioSettingsState
 import kotlin.math.abs
@@ -158,7 +159,11 @@ fun RecordingSettingsCard(
                     FilterChip(
                         selected = selected,
                         onClick = {
-                            onUpdateSettings(settings.copy(recordingChannelCount = ch))
+                            onUpdateSettings(
+                                settings.copy(
+                                    recordingChannelMode = if (ch == 2) RecordingChannelMode.STEREO else RecordingChannelMode.MONO
+                                )
+                            )
                             AccessibilityHelper.announceSelection(view, "Recording channels", label)
                         },
                         label = { Text(label, fontWeight = FontWeight.Bold) },

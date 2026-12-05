@@ -318,7 +318,7 @@ fun VideoFeatureWorkspaceScreen(
                                 currentPositionMs = playerPosMs,
                                 multiTrimClips = draft.multiTrimClips,
                                 onUpdateMultiTrimClips = { draft = draft.copy(multiTrimClips = it) },
-                                onPlaySelection = { s, e -> videoPlayer.play(startFromMs = s, endLimitMs = e) },
+                                onPlaySelection = { s, e -> videoPlayer.play(startMs = s, endLimitMs = e) },
                                 currentPositionMsProvider = { videoPlayer.currentPositionMs.value }
                             )
                         }
@@ -330,7 +330,7 @@ fun VideoFeatureWorkspaceScreen(
                                 currentPositionMs = playerPosMs,
                                 cutSegments = draft.cutSegments,
                                 onUpdateCutSegments = { draft = draft.copy(cutSegments = it) },
-                                onPlaySelection = { s, e -> videoPlayer.play(startFromMs = s, endLimitMs = e) },
+                                onPlaySelection = { s, e -> videoPlayer.play(startMs = s, endLimitMs = e) },
                                 currentPositionMsProvider = { videoPlayer.currentPositionMs.value }
                             )
                         }
@@ -342,7 +342,7 @@ fun VideoFeatureWorkspaceScreen(
                                 currentPositionMs = playerPosMs,
                                 cutSegments = draft.cutSegments,
                                 onUpdateCutSegments = { draft = draft.copy(cutSegments = it) },
-                                onPlaySelection = { s, e -> videoPlayer.play(startFromMs = s, endLimitMs = e) },
+                                onPlaySelection = { s, e -> videoPlayer.play(startMs = s, endLimitMs = e) },
                                 currentPositionMsProvider = { videoPlayer.currentPositionMs.value }
                             )
                         }
@@ -356,7 +356,7 @@ fun VideoFeatureWorkspaceScreen(
                                 trimEndMs = draft.trimEndMs,
                                 splitPointsMs = draft.splitPointsMs,
                                 onUpdateSplitPoints = { draft = draft.copy(splitPointsMs = it) },
-                                onPlayFrom = { pt -> videoPlayer.play(startFromMs = pt, endLimitMs = effectiveDurationMs) },
+                                onPlayFrom = { pt -> videoPlayer.play(startMs = pt, endLimitMs = effectiveDurationMs) },
                                 currentPositionMsProvider = { videoPlayer.currentPositionMs.value }
                             )
                         }
@@ -377,7 +377,7 @@ fun VideoFeatureWorkspaceScreen(
                                 onUpdateAutoSplitConfig = { m, i, c, sz ->
                                     draft = draft.copy(autoSplitMode = m, autoSplitIntervalMs = i, autoSplitFileCount = c, autoSplitTargetSizeMb = sz)
                                 },
-                                onPlaySelection = { s, e -> videoPlayer.play(startFromMs = s, endLimitMs = e) },
+                                onPlaySelection = { s, e -> videoPlayer.play(startMs = s, endLimitMs = e) },
                                 currentPositionMsProvider = { videoPlayer.currentPositionMs.value }
                             )
                         }
@@ -392,7 +392,7 @@ fun VideoFeatureWorkspaceScreen(
                             cutSegments = draft.cutSegments,
                             onPlayPause = { if (isPlaying) videoPlayer.pause() else videoPlayer.play() },
                             onSeekTo = { videoPlayer.seekTo(it) },
-                            onReplayFromStart = { videoPlayer.play(startFromMs = draft.trimStartMs, endLimitMs = draft.trimEndMs) },
+                            onReplayFromStart = { videoPlayer.play(startMs = draft.trimStartMs, endLimitMs = draft.trimEndMs) },
                             onAddCutSegment = { s, e ->
                                 draft = draft.copy(cutSegments = draft.cutSegments + com.example.video.VideoCutSegment(startMs = s, endMs = e))
                             },
@@ -457,7 +457,7 @@ fun VideoFeatureWorkspaceScreen(
                                     isPlaying = isPlaying,
                                     onPlayPause = { if (isPlaying) videoPlayer.pause() else videoPlayer.play() },
                                     onSeekTo = { videoPlayer.seekTo(it) },
-                                    onReplayFromStart = { videoPlayer.play(startFromMs = 0L) },
+                                    onReplayFromStart = { videoPlayer.play(startMs = 0L) },
                                     cutSegments = draft.cutSegments,
                                     onAddCutSegment = { s, e -> draft = draft.copy(cutSegments = draft.cutSegments + com.example.video.VideoCutSegment(startMs = s, endMs = e)) },
                                     onRemoveCutSegment = { id -> draft = draft.copy(cutSegments = draft.cutSegments.filterNot { it.id == id }) },
@@ -477,7 +477,7 @@ fun VideoFeatureWorkspaceScreen(
                                     onUpdateAutoSplitConfig = { m, i, c, sz ->
                                         draft = draft.copy(autoSplitMode = m, autoSplitIntervalMs = i, autoSplitFileCount = c, autoSplitTargetSizeMb = sz)
                                     },
-                                    onPlayRange = { s, e -> videoPlayer.play(startFromMs = s, endLimitMs = e) },
+                                    onPlayRange = { s, e -> videoPlayer.play(startMs = s, endLimitMs = e) },
                                     showSectionFeatureButtons = !isSingleDirect
                                 )
                             }

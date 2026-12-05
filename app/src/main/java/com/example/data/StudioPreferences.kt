@@ -259,6 +259,15 @@ object StudioPreferences {
         }
     }
 
+    fun formatPlaybackRateLabel(rate: Float): String {
+        val clean = normalizePlaybackRate(rate)
+        return if (clean % 1.0f == 0f) {
+            "${clean.toInt()}.0x"
+        } else {
+            String.format(java.util.Locale.US, "%.2fx", clean).replace("0x", "x")
+        }
+    }
+
     fun normalizeScrubSpeed(speed: Float): Float = speed.coerceIn(0.25f, 8.0f)
 
     fun normalizePlaybackRate(rate: Float): Float = rate.coerceIn(0.5f, 2.0f)

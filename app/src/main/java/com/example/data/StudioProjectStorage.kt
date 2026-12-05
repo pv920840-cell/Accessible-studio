@@ -1,0 +1,163 @@
+package com.example.data
+
+import android.content.Context
+import android.net.Uri
+import com.example.ui.studio.ProjectMediaType
+import com.example.ui.studio.StudioProjectSummary
+import java.io.File
+import org.json.JSONArray
+import org.json.JSONObject
+
+object StudioProjectStorage {
+    private const val PREFS_NAME = "accessible_studio_projects_prefs"
+    private const val KEY_PROJECTS_JSON = "key_saved_projects_json"
+
+    fun loadSavedProjects(context: Context): List<StudioProjectSummary> {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val raw = prefs.getString(KEY_PROJECTS_JSON, null) ?: return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            val list = mutableListOf<StudioProjectSummary>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.getJSONObject(i)
+                val id = obj.optString("id", "")
+                val title = obj.optString("title", "Untitled Project")
+                val mediaTypeStr = obj.optString("mediaType", "AUDIO")
+                val mediaType = try { ProjectMediaType.valueOf(mediaTypeStr) } catch (_: Throwable) { ProjectMediaType.AUDIO }
+                val filePath = obj.optString("filePath", "").takeIf { it.isNotBlank() }
+                val sourceUriStr = obj.optString("sourceUri", "")
+                val sourceUri = if (sourceUriStr.isNotBlank()) Uri.parse(sourceUriStr) else filePath?.let { Uri.fromFile(File(it)) }
+                val durationMillis = obj.optLong("durationMillis", 0L)
+                val fileSizeBytes = obj.optLong("fileSizeBytes", 0L)
+                val lastModifiedMillis = obj.optLong("lastModifiedMillis", System.currentTimeMillis())
+                val statusBadge = obj.optString("statusBadge", "Saved")
+
+                if (id.isNotBlank()) {
+                    list.add(
+                        StudioProjectSummary(
+                            id = id,
+                            title = title,
+                            mediaType = mediaType,
+                            sourceUri = sourceUri,
+                            filePath = filePath,
+                            durationMillis = durationMillis,
+                            fileSizeBytes = fileSizeBytes,
+                            lastModifiedMillis = lastModifiedMillis,
+                            statusBadge = statusBadge
+                        )
+                    )
+                }
+            }
+            list
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
+    private fun persistProjects(context: Context, projects: List<StudioProjectSummary>) {
+        try {
+            val arr = JSONArray()
+            for (p in projects) {
+                val obj = JSONObject().apply {
+                    put("id", p.id)
+                    put("title", p.title)
+                    put("mediaType", p.mediaType.name)
+                    put("filePath", p.filePath ?: "")
+                    put("sourceUri", p.sourceUri?.toString() ?: "")
+                    put("durationMillis", p.durationMillis)
+                    put("fileSizeBytes", p.fileSizeBytes)
+                    put("lastModifiedMillis", p.lastModifiedMillis)
+                    put("statusBadge", p.statusBadge)
+                }
+                arr.put(obj)
+            }
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putString(KEY_PROJECTS_JSON, arr.toString())
+                .apply()
+        } catch (_: Throwable) {}
+    }
+
+    fun saveAudioProject(
+        context: Context,
+        project: StudioProjectSummary,
+        pcm: ShortArray,
+        sampleRate: Int,
+        writeWav: (File, ShortArray, Int, Int) -> Unit
+    ): StudioProjectSummary {
+        val projectsDir = File(context.filesDir, "studio_projects").apply { if (!exists()) mkdirs() }
+        val targetFile = File(projectsDir, "${project.id}.wav")
+        try {
+            writeWav(targetFile, pcm, sampleRate, 1)
+        } catch (_: Throwable) {}
+
+        val durMs = if (sampleRate > 0) ((pcm.size.toDouble() / sampleRate.toDouble()) * 1000.0).toLong() else 0L
+        val sizeBytes = if (targetFile.exists()) targetFile.length() else (pcm.size * 2L + 44L)
+
+        val updated = project.copy(
+            filePath = targetFile.absolutePath,
+            sourceUri = Uri.fromFile(targetFile),
+            durationMillis = durMs,
+            fileSizeBytes = sizeBytes,
+            lastModifiedMillis = System.currentTimeMillis(),
+            statusBadge = "Saved"
+        )
+
+        val current = loadSavedProjects(context).toMutableList()
+        val idx = current.indexOfFirst { it.id == project.id }
+        if (idx >= 0) {
+            current[idx] = updated
+        } else {
+            current.add(0, updated)
+        }
+        persistProjects(context, current)
+        return updated
+    }
+
+    fun saveVideoProject(
+        context: Context,
+        project: StudioProjectSummary,
+        sourceUri: Uri?,
+        durationMs: Long
+    ): StudioProjectSummary {
+        val projectsDir = File(context.filesDir, "studio_projects").apply { if (!exists()) mkdirs() }
+        val targetFile = File(projectsDir, "${project.id}.mp4")
+        var copiedBytes = 0L
+        if (sourceUri != null) {
+            try {
+                context.contentResolver.openInputStream(sourceUri)?.use { input ->
+                    targetFile.outputStream().use { output ->
+                        input.copyTo(output)
+                    }
+                }
+                if (targetFile.exists()) {
+                    copiedBytes = targetFile.length()
+                }
+            } catch (_: Throwable) {
+                // If stream copy fails, keep original sourceUri
+            }
+        }
+
+        val finalPath = if (targetFile.exists() && targetFile.length() > 0L) targetFile.absolutePath else project.filePath
+        val finalUri = if (targetFile.exists() && targetFile.length() > 0L) Uri.fromFile(targetFile) else sourceUri
+
+        val updated = project.copy(
+            filePath = finalPath,
+            sourceUri = finalUri,
+            durationMillis = durationMs.coerceAtLeast(project.durationMillis),
+            fileSizeBytes = copiedBytes.takeIf { it > 0L } ?: project.fileSizeBytes,
+            lastModifiedMillis = System.currentTimeMillis(),
+            statusBadge = "Saved"
+        )
+
+        val current = loadSavedProjects(context).toMutableList()
+        val idx = current.indexOfFirst { it.id == project.id }
+        if (idx >= 0) {
+            current[idx] = updated
+        } else {
+            current.add(0, updated)
+        }
+        persistProjects(context, current)
+        return updated
+    }
+}

@@ -50,9 +50,24 @@ jobs:
           if [ ! -f ".env" ] && [ -f ".env.example" ]; then
             cp .env.example .env
           fi
-          if [ ! -f "debug.keystore" ] && [ -f "debug.keystore.base64" ]; then
-            python3 -c 'import base64, pathlib; pathlib.Path("debug.keystore").write_bytes(base64.b64decode(pathlib.Path("debug.keystore.base64").read_text(encoding="utf-8").strip()))'
+          if [ ! -s "debug.keystore" ] && [ -s "debug.keystore.base64" ]; then
+            python3 -c 'import base64, pathlib; pathlib.Path("debug.keystore").write_bytes(base64.b64decode(pathlib.Path("debug.keystore.base64").read_text(encoding="utf-8").strip()))' || rm -f debug.keystore
           fi
+          if [ ! -s "debug.keystore" ] || ! keytool -list -keystore debug.keystore -storepass android >/dev/null 2>&1; then
+            echo "Generating debug.keystore for debugConfig signing..."
+            rm -f debug.keystore
+            keytool -genkeypair -noprompt \
+              -keystore debug.keystore \
+              -storetype PKCS12 \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
+          keytool -list -keystore debug.keystore -storepass android
           chmod +x gradlew
 
       - name: Read app version metadata

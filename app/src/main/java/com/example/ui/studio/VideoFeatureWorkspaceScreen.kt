@@ -79,14 +79,18 @@ import com.example.ui.components.VideoTransformPanel
 import com.example.ui.components.VideoTrimmerPrecisionPanel
 import com.example.ui.theme.LocalHighContrast
 import com.example.video.FullRenderRequest
+import android.net.Uri
 import com.example.video.MultiMusicPreviewController
 import com.example.video.NarrationSegment
 import com.example.video.SoundEffectOverlay
+import com.example.video.SubtitleCue
 import com.example.video.VideoAudioMixer
+import com.example.video.VideoCutSegment
 import com.example.video.VideoPlayerManager
 import com.example.video.VideoRenderEngine
 import com.example.video.VideoStudioFeatureButton
 import com.example.video.VideoToolkitProcessor
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -426,8 +430,43 @@ fun VideoFeatureWorkspaceScreen(
                                         draft = draft.copy(mergeClipUris = draft.mergeClipUris.filterIndexed { i, _ -> i != idx })
                                     },
                                     onExecuteMergeClips = {
-                                        if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.SUCCESS)
-                                        Toast.makeText(context, "Prepared ${draft.mergeClipUris.size} clips to merge on export", Toast.LENGTH_SHORT).show()
+                                        val clipsToMerge = (listOfNotNull(draft.sourceUri) + draft.mergeClipUris).distinct()
+                                        if (clipsToMerge.size < 2) {
+                                            Toast.makeText(context, "Select at least 2 clips to merge", Toast.LENGTH_SHORT).show()
+                                        } else if (!isBusy) {
+                                            isBusy = true
+                                            busyMessage = "Merging ${clipsToMerge.size} clips..."
+                                            scope.launch {
+                                                try {
+                                                    val mergedFile = toolkit.mergeVideoClips(
+                                                        clipUris = clipsToMerge,
+                                                        outputFileName = "${draft.baseFileName ?: "Merged"}_${System.currentTimeMillis()}",
+                                                        onProgress = { p -> progress = p }
+                                                    )
+                                                    val mergedUri = Uri.fromFile(mergedFile)
+                                                    val meta = withContext(Dispatchers.IO) { toolkit.inspectDetailedMetadata(mergedUri) }
+                                                    val dur = meta.durationMs.coerceAtLeast(1000L)
+                                                    draft = draft.copy(
+                                                        sourceUri = mergedUri,
+                                                        durationMs = dur,
+                                                        metadata = meta,
+                                                        trimStartMs = 0L,
+                                                        trimEndMs = dur,
+                                                        hasUnsavedChanges = true
+                                                    )
+                                                    videoPlayer.loadUri(mergedUri, autoPlay = false)
+                                                    mediaRepository.refreshExports()
+                                                    if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.SUCCESS)
+                                                    Toast.makeText(context, "Merged ${clipsToMerge.size} clips into ${mergedFile.name}", Toast.LENGTH_SHORT).show()
+                                                } catch (t: Throwable) {
+                                                    if (t is CancellationException) throw t
+                                                    Toast.makeText(context, t.localizedMessage ?: "Merge failed", Toast.LENGTH_LONG).show()
+                                                } finally {
+                                                    isBusy = false
+                                                    busyMessage = ""
+                                                }
+                                            }
+                                        }
                                     },
                                     slideshowImages = draft.slideshowImages,
                                     slideshowSecPerSlide = draft.slideshowSecPerSlide,
@@ -436,10 +475,73 @@ fun VideoFeatureWorkspaceScreen(
                                     onChangeSlideshowSec = { draft = draft.copy(slideshowSecPerSlide = it) },
                                     onPickSlideshowMusic = { draft = draft.copy(slideshowMusicUri = it) },
                                     onCreateSlideshow = {
-                                        Toast.makeText(context, "Slideshow ready for render (${draft.slideshowImages.size} photos)", Toast.LENGTH_SHORT).show()
+                                        if (draft.slideshowImages.isEmpty()) {
+                                            Toast.makeText(context, "Pick at least one photo for slideshow", Toast.LENGTH_SHORT).show()
+                                        } else if (!isBusy) {
+                                            isBusy = true
+                                            busyMessage = "Rendering slideshow MP4..."
+                                            scope.launch {
+                                                try {
+                                                    val slideFile = toolkit.createSlideshowVideo(
+                                                        imageUris = draft.slideshowImages,
+                                                        secPerSlide = draft.slideshowSecPerSlide,
+                                                        musicUri = draft.slideshowMusicUri,
+                                                        outputBaseName = "${draft.baseFileName ?: "Slideshow"}_${System.currentTimeMillis()}",
+                                                        onProgress = { p -> progress = p }
+                                                    )
+                                                    val slideUri = Uri.fromFile(slideFile)
+                                                    val meta = withContext(Dispatchers.IO) { toolkit.inspectDetailedMetadata(slideUri) }
+                                                    val dur = meta.durationMs.coerceAtLeast(1000L)
+                                                    draft = draft.copy(
+                                                        sourceUri = slideUri,
+                                                        durationMs = dur,
+                                                        metadata = meta,
+                                                        trimStartMs = 0L,
+                                                        trimEndMs = dur,
+                                                        hasUnsavedChanges = true
+                                                    )
+                                                    videoPlayer.loadUri(slideUri, autoPlay = false)
+                                                    mediaRepository.refreshExports()
+                                                    Toast.makeText(context, "Slideshow saved: ${slideFile.name}", Toast.LENGTH_SHORT).show()
+                                                } catch (t: Throwable) {
+                                                    if (t is CancellationException) throw t
+                                                    Toast.makeText(context, t.localizedMessage ?: "Slideshow render failed", Toast.LENGTH_LONG).show()
+                                                } finally {
+                                                    isBusy = false
+                                                    busyMessage = ""
+                                                }
+                                            }
+                                        }
                                     },
                                     onCreateBlankClip = {
-                                        Toast.makeText(context, "5s blank video canvas initialized", Toast.LENGTH_SHORT).show()
+                                        if (!isBusy) {
+                                            isBusy = true
+                                            busyMessage = "Creating 5s blank video clip..."
+                                            scope.launch {
+                                                try {
+                                                    val blankFile = toolkit.generateBlankVideoClip(durationSec = 5)
+                                                    val blankUri = Uri.fromFile(blankFile)
+                                                    val meta = withContext(Dispatchers.IO) { toolkit.inspectDetailedMetadata(blankUri) }
+                                                    val dur = meta.durationMs.coerceAtLeast(5000L)
+                                                    draft = draft.copy(
+                                                        sourceUri = blankUri,
+                                                        durationMs = dur,
+                                                        metadata = meta,
+                                                        trimStartMs = 0L,
+                                                        trimEndMs = dur,
+                                                        hasUnsavedChanges = true
+                                                    )
+                                                    videoPlayer.loadUri(blankUri, autoPlay = false)
+                                                    Toast.makeText(context, "5s blank video canvas ready", Toast.LENGTH_SHORT).show()
+                                                } catch (t: Throwable) {
+                                                    if (t is CancellationException) throw t
+                                                    Toast.makeText(context, t.localizedMessage ?: "Could not generate blank clip", Toast.LENGTH_LONG).show()
+                                                } finally {
+                                                    isBusy = false
+                                                    busyMessage = ""
+                                                }
+                                            }
+                                        }
                                     },
                                     snapshots = draft.snapshots,
                                     onCaptureSnapshot = {
@@ -451,7 +553,37 @@ fun VideoFeatureWorkspaceScreen(
                                         draft = draft.copy(snapshots = draft.snapshots + snap)
                                     },
                                     onRemoveSnapshot = { id -> draft = draft.copy(snapshots = draft.snapshots.filterNot { it.id == id }) },
-                                    onExportSnapshots = { Toast.makeText(context, "Glimpses queued for export", Toast.LENGTH_SHORT).show() },
+                                    onExportSnapshots = {
+                                        val src = draft.sourceUri
+                                        if (src == null || draft.snapshots.isEmpty()) {
+                                            Toast.makeText(context, "Capture at least one glimpse first", Toast.LENGTH_SHORT).show()
+                                        } else if (!isBusy) {
+                                            isBusy = true
+                                            busyMessage = "Exporting ${draft.snapshots.size} glimpses..."
+                                            scope.launch {
+                                                try {
+                                                    val list = draft.snapshots.toList()
+                                                    list.forEachIndexed { idx, snap ->
+                                                        toolkit.exportStreamCopyRanges(
+                                                            sourceUri = src,
+                                                            keepRangesMs = listOf(VideoCutSegment(startMs = snap.startMs, endMs = snap.endMs)),
+                                                            outputFileName = "${draft.baseFileName ?: "Glimpse"}_${idx + 1}",
+                                                            formatOption = draft.outputFormat,
+                                                            onProgress = { p -> progress = (idx + p) / list.size.toFloat() }
+                                                        )
+                                                    }
+                                                    mediaRepository.refreshExports()
+                                                    Toast.makeText(context, "Exported ${list.size} glimpses cleanly", Toast.LENGTH_SHORT).show()
+                                                } catch (t: Throwable) {
+                                                    if (t is CancellationException) throw t
+                                                    Toast.makeText(context, t.localizedMessage ?: "Glimpse export failed", Toast.LENGTH_LONG).show()
+                                                } finally {
+                                                    isBusy = false
+                                                    busyMessage = ""
+                                                }
+                                            }
+                                        }
+                                    },
                                     videoFileName = draft.title,
                                     videoMetadata = draft.metadata,
                                     isPlaying = isPlaying,
@@ -609,8 +741,38 @@ fun VideoFeatureWorkspaceScreen(
                                     },
                                     onUpdateImageOverlay = { draft = draft.copy(imageOverlay = it) },
                                     subtitleCues = draft.subtitleCues,
-                                    onImportSubtitleFile = {},
-                                    onLoadInlineSrtText = {},
+                                    onImportSubtitleFile = { uri ->
+                                        scope.launch {
+                                            try {
+                                                val rawText = withContext(Dispatchers.IO) {
+                                                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }.orEmpty()
+                                                }
+                                                val parsed = parseSrtOrVttSubtitles(rawText)
+                                                if (parsed.isNotEmpty()) {
+                                                    draft = draft.copy(subtitleCues = parsed, hasUnsavedChanges = true)
+                                                    val msg = "Loaded ${parsed.size} subtitle cues"
+                                                    AccessibilityHelper.announceAction(view, message = msg)
+                                                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                                } else {
+                                                    Toast.makeText(context, "No valid SRT or VTT cues found in file", Toast.LENGTH_LONG).show()
+                                                }
+                                            } catch (t: Throwable) {
+                                                if (t is CancellationException) throw t
+                                                Toast.makeText(context, "Could not read subtitle file: ${t.localizedMessage ?: "Unsupported file"}", Toast.LENGTH_LONG).show()
+                                            }
+                                        }
+                                    },
+                                    onLoadInlineSrtText = { rawSrt ->
+                                        val parsed = parseSrtOrVttSubtitles(rawSrt)
+                                        if (parsed.isNotEmpty()) {
+                                            draft = draft.copy(subtitleCues = parsed, hasUnsavedChanges = true)
+                                            val msg = "Loaded ${parsed.size} subtitle cues"
+                                            AccessibilityHelper.announceAction(view, message = msg)
+                                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                        } else {
+                                            Toast.makeText(context, "No valid SRT or VTT timestamps found", Toast.LENGTH_LONG).show()
+                                        }
+                                    },
                                     onClearSubtitles = { draft = draft.copy(subtitleCues = emptyList()) },
                                     selectedFilter = draft.selectedFilter,
                                     selectedVfx = draft.selectedVfx,
@@ -671,13 +833,17 @@ fun VideoFeatureWorkspaceScreen(
                                             isBusy = true
                                             busyMessage = "Extracting frame..."
                                             scope.launch {
-                                                runCatching {
+                                                try {
                                                     toolkit.extractFrameToPictures(src, playerPosMs, "${draft.baseFileName ?: "Frame"}_${playerPosMs}")
-                                                }.onSuccess {
                                                     mediaRepository.refreshExports()
                                                     Toast.makeText(context, "Frame saved to Pictures", Toast.LENGTH_SHORT).show()
+                                                } catch (t: Throwable) {
+                                                    if (t is CancellationException) throw t
+                                                    Toast.makeText(context, t.localizedMessage ?: "Frame extract failed", Toast.LENGTH_LONG).show()
+                                                } finally {
+                                                    isBusy = false
+                                                    busyMessage = ""
                                                 }
-                                                isBusy = false
                                             }
                                         }
                                     },
@@ -687,18 +853,63 @@ fun VideoFeatureWorkspaceScreen(
                                             isBusy = true
                                             busyMessage = "Rendering GIF..."
                                             scope.launch {
-                                                runCatching {
+                                                try {
                                                     toolkit.exportVideoToGif(src, s, e, "${draft.baseFileName ?: "Clip"}_gif") { p -> progress = p }
-                                                }.onSuccess {
                                                     mediaRepository.refreshExports()
                                                     Toast.makeText(context, "GIF exported offline", Toast.LENGTH_SHORT).show()
+                                                } catch (t: Throwable) {
+                                                    if (t is CancellationException) throw t
+                                                    Toast.makeText(context, t.localizedMessage ?: "GIF export failed", Toast.LENGTH_LONG).show()
+                                                } finally {
+                                                    isBusy = false
+                                                    busyMessage = ""
                                                 }
-                                                isBusy = false
                                             }
                                         }
                                     },
-                                    onScanSilenceAndRemove = { _, _ ->
-                                        Toast.makeText(context, "Silence scan complete", Toast.LENGTH_SHORT).show()
+                                    onScanSilenceAndRemove = { threshDb, minSilenceMs ->
+                                        val src = draft.sourceUri
+                                        if (src != null && !isBusy) {
+                                            isBusy = true
+                                            busyMessage = "Scanning audio for silent parts..."
+                                            scope.launch {
+                                                try {
+                                                    val silentCuts = withContext(Dispatchers.IO) {
+                                                        val pcm = audioMixer.decodeUriToPcm(src)
+                                                        if (pcm.isEmpty()) return@withContext emptyList<VideoCutSegment>()
+                                                        val audible = audioMixer.detectAudibleSegments(pcm, threshDb, minSilenceMs)
+                                                        val totalMs = ((pcm.size.toDouble() / audioMixer.sampleRate) * 1000.0).toLong().coerceAtLeast(effectiveDurationMs)
+                                                        if (audible.isEmpty()) return@withContext emptyList<VideoCutSegment>()
+                                                        val cuts = mutableListOf<VideoCutSegment>()
+                                                        var cursor = 0L
+                                                        audible.forEach { (aStart, aEnd) ->
+                                                            if (aStart - cursor >= minSilenceMs) {
+                                                                cuts += VideoCutSegment(startMs = cursor, endMs = aStart)
+                                                            }
+                                                            cursor = maxOf(cursor, aEnd)
+                                                        }
+                                                        if (totalMs - cursor >= minSilenceMs) {
+                                                            cuts += VideoCutSegment(startMs = cursor, endMs = totalMs)
+                                                        }
+                                                        cuts
+                                                    }
+                                                    if (silentCuts.isNotEmpty()) {
+                                                        draft = draft.copy(cutSegments = silentCuts, hasUnsavedChanges = true)
+                                                        val msg = "Marked ${silentCuts.size} silent gap(s) for removal"
+                                                        AccessibilityHelper.announceAction(view, message = msg)
+                                                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                                    } else {
+                                                        Toast.makeText(context, "No long silent gaps found above threshold", Toast.LENGTH_SHORT).show()
+                                                    }
+                                                } catch (t: Throwable) {
+                                                    if (t is CancellationException) throw t
+                                                    Toast.makeText(context, t.localizedMessage ?: "Silence scan failed", Toast.LENGTH_LONG).show()
+                                                } finally {
+                                                    isBusy = false
+                                                    busyMessage = ""
+                                                }
+                                            }
+                                        }
                                     },
                                     onUpdateMetadataTags = { t, a, alb ->
                                         draft = draft.copy(metadata = draft.metadata.copy(title = t, artist = a, album = alb))
@@ -709,7 +920,7 @@ fun VideoFeatureWorkspaceScreen(
                                             isBusy = true
                                             busyMessage = "Exporting ${draft.outputFormat.extension.uppercase()}..."
                                             scope.launch {
-                                                runCatching {
+                                                try {
                                                     renderEngine.renderVideo(
                                                         FullRenderRequest(
                                                             sourceUri = src,
@@ -722,11 +933,15 @@ fun VideoFeatureWorkspaceScreen(
                                                         ),
                                                         "${draft.baseFileName ?: "Video"}_${draft.compressorQuality.name.lowercase()}"
                                                     ) { p -> progress = p }
-                                                }.onSuccess {
                                                     mediaRepository.refreshExports()
                                                     onNavigateToExports()
+                                                } catch (t: Throwable) {
+                                                    if (t is CancellationException) throw t
+                                                    Toast.makeText(context, t.localizedMessage ?: "Video convert failed", Toast.LENGTH_LONG).show()
+                                                } finally {
+                                                    isBusy = false
+                                                    busyMessage = ""
                                                 }
-                                                isBusy = false
                                             }
                                         }
                                     },
@@ -771,4 +986,44 @@ fun VideoFeatureWorkspaceScreen(
             }
         }
     }
+}
+
+internal fun parseSrtOrVttSubtitles(raw: String): List<SubtitleCue> {
+    if (raw.isBlank()) return emptyList()
+    val timeRegex = Regex("""(?:(\d+):)?(\d{1,2}):(\d{2})[,.](\d{1,3})\s*-->\s*(?:(\d+):)?(\d{1,2}):(\d{2})[,.](\d{1,3})""")
+    fun toMs(hStr: String?, mStr: String, sStr: String, msStr: String): Long {
+        val h = hStr?.toLongOrNull() ?: 0L
+        val m = mStr.toLongOrNull() ?: 0L
+        val s = sStr.toLongOrNull() ?: 0L
+        val ms = msStr.padEnd(3, '0').take(3).toLongOrNull() ?: 0L
+        return ((h * 3600L) + (m * 60L) + s) * 1000L + ms
+    }
+
+    val normalized = raw.replace("\r\n", "\n").replace('\r', '\n')
+    val blocks = normalized.split(Regex("\n\\s*\n"))
+    val cues = mutableListOf<SubtitleCue>()
+    for (block in blocks) {
+        val lines = block.lines().map { it.trimEnd() }.filter { it.isNotBlank() }
+        if (lines.isEmpty()) continue
+        val arrowIdx = lines.indexOfFirst { timeRegex.containsMatchIn(it) }
+        if (arrowIdx < 0) continue
+        val match = timeRegex.find(lines[arrowIdx]) ?: continue
+        val startMs = toMs(
+            match.groupValues[1].ifBlank { null },
+            match.groupValues[2],
+            match.groupValues[3],
+            match.groupValues[4]
+        )
+        val endMs = toMs(
+            match.groupValues[5].ifBlank { null },
+            match.groupValues[6],
+            match.groupValues[7],
+            match.groupValues[8]
+        )
+        val text = lines.drop(arrowIdx + 1).joinToString("\n").trim()
+        if (text.isNotBlank() && endMs > startMs) {
+            cues += SubtitleCue(startMs = startMs, endMs = endMs, text = text)
+        }
+    }
+    return cues
 }

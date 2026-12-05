@@ -76,9 +76,14 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.example.accessibility.AccessibilityHelper
 import com.example.accessibility.VibrationType
+import com.example.audio.AdaptiveSpectralDenoiser
+import com.example.audio.AudioEffectsProEngine
 import com.example.audio.AudioPlayerManager
 import com.example.audio.AudioRecorderManager
+import com.example.audio.EqPreset
 import com.example.audio.ScrubDirection
+import com.example.audio.SpectralDenoiseParams
+import com.example.audio.SpectralNoiseProfile
 import com.example.audio.StudioAudioProcessor
 import com.example.audio.WavAudioProcessor
 import com.example.data.MediaRepository
@@ -146,11 +151,14 @@ fun AudioFeatureWorkspaceScreen(
     var selectedEq by remember(session.projectId) { mutableStateOf(session.selectedEq) }
     var clipboardPcm by remember(session.projectId) { mutableStateOf(session.clipboardPcm) }
     var cuePoints by remember(session.projectId) { mutableStateOf(session.cuePoints) }
+    var learnedNoiseProfile by remember(session.projectId) { mutableStateOf(session.learnedNoiseProfile) }
     var hasChanges by remember(session.projectId) { mutableStateOf(session.hasUnsavedChanges) }
     var trimMarkersDirtySinceLastEdit by remember(session.projectId) { mutableStateOf(false) }
 
     val undoStack = remember(session.projectId) { mutableStateListOf<ShortArray>() }
     var isProcessing by remember { mutableStateOf(false) }
+    var isAuditioningPreview by remember { mutableStateOf(false) }
+    var pendingQueueEdit by remember(session.projectId, tool) { mutableStateOf<QueuedAudioEdit?>(null) }
     var statusText by remember { mutableStateOf("") }
     var showGuideDialog by remember { mutableStateOf(false) }
     var showExportPickerDialog by remember { mutableStateOf(false) }
@@ -179,6 +187,15 @@ fun AudioFeatureWorkspaceScreen(
     // Load working PCM into PlayerManager cleanly when workspace opens or buffer changes
     LaunchedEffect(workingPcm, workingSampleRate) {
         if (workingPcm.isNotEmpty()) {
+            isAuditioningPreview = false
+            playerManager.loadPcmData(workingPcm, workingSampleRate)
+        }
+    }
+
+    // Restore main working PCM when audition preview stops so transport Play plays the real track
+    LaunchedEffect(isPlaying, isAuditioningPreview) {
+        if (!isPlaying && isAuditioningPreview && workingPcm.isNotEmpty()) {
+            isAuditioningPreview = false
             playerManager.loadPcmData(workingPcm, workingSampleRate)
         }
     }
@@ -197,13 +214,15 @@ fun AudioFeatureWorkspaceScreen(
     val openAudioFileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         uri ?: return@rememberLauncherForActivityResult
         isProcessing = true
-        scope.launch(Dispatchers.IO) {
-            val decoded = audioProcessor.decodeUriToPcm(uri, StudioAudioProcessor.SAMPLE_RATE)
-            val title = audioProcessor.queryAudioDisplayName(uri) ?: "Imported Audio"
-            val sr = StudioAudioProcessor.SAMPLE_RATE
-            val newDur = ((decoded.size.toDouble() / sr.toDouble()) * 1000.0).toLong()
-            withContext(Dispatchers.Main) {
-                isProcessing = false
+        scope.launch {
+            try {
+                val (decoded, title) = withContext(Dispatchers.IO) {
+                    val pcmRes = audioProcessor.decodeUriToPcm(uri, StudioAudioProcessor.SAMPLE_RATE)
+                    val nameRes = audioProcessor.queryAudioDisplayName(uri) ?: "Imported Audio"
+                    pcmRes to nameRes
+                }
+                val sr = StudioAudioProcessor.SAMPLE_RATE
+                val newDur = ((decoded.size.toDouble() / sr.toDouble()) * 1000.0).toLong()
                 if (decoded.isNotEmpty()) {
                     workingTitle = title
                     workingBaseFile = title.substringBeforeLast('.')
@@ -214,7 +233,14 @@ fun AudioFeatureWorkspaceScreen(
                     viewportSpanMs = null
                     hasChanges = true
                     AccessibilityHelper.announceAction(view, context, "Loaded $title")
+                } else {
+                    Toast.makeText(context, "Could not decode selected audio file.", Toast.LENGTH_LONG).show()
                 }
+            } catch (t: Throwable) {
+                if (t is kotlinx.coroutines.CancellationException) throw t
+                Toast.makeText(context, "Failed to load audio: ${t.localizedMessage ?: "Unsupported format"}", Toast.LENGTH_LONG).show()
+            } finally {
+                isProcessing = false
             }
         }
     }
@@ -224,6 +250,7 @@ fun AudioFeatureWorkspaceScreen(
         val out = transform(workingPcm)
         val newDur = ((out.size.toDouble() / workingSampleRate.toDouble()) * 1000.0).toLong().coerceAtLeast(0L)
         workingPcm = out
+        pendingQueueEdit = null
         if (resetTrimFlags) {
             trimMarkersDirtySinceLastEdit = false
         }
@@ -275,12 +302,21 @@ fun AudioFeatureWorkspaceScreen(
             selectedEq = selectedEq,
             clipboardPcm = clipboardPcm,
             cuePoints = cuePoints,
+            learnedNoiseProfile = learnedNoiseProfile,
             hasUnsavedChanges = hasChanges || undoStack.isNotEmpty()
         )
     }
 
+    fun ensureMainBufferLoadedForTransport() {
+        if (isAuditioningPreview && workingPcm.isNotEmpty()) {
+            isAuditioningPreview = false
+            playerManager.loadPcmData(workingPcm, workingSampleRate)
+        }
+    }
+
     fun triggerPreviewAroundCursorOrSelection() {
         if (workingPcm.isEmpty()) return
+        ensureMainBufferLoadedForTransport()
         val totalMs = initialDurationMs
         if (isPlaying) {
             playerManager.pause()
@@ -524,41 +560,63 @@ fun AudioFeatureWorkspaceScreen(
                 AccessibleTransportControls(
                     isPlaying = isPlaying,
                     onPlayPause = {
+                        ensureMainBufferLoadedForTransport()
                         if (isPlaying) playerManager.pause()
                         else playerManager.play(startFromMs = currentPosMs, endLimitMs = initialDurationMs, loopSegment = false)
                     },
                     onStop = {
                         playerManager.stop()
+                        ensureMainBufferLoadedForTransport()
                         playerManager.seekTo(0L)
                     },
-                    onRewind5s = { playerManager.seekTo((currentPosMs - 5000L).coerceAtLeast(0L)) },
-                    onForward5s = { playerManager.seekTo((currentPosMs + 5000L).coerceAtMost(initialDurationMs)) },
-                    onNudge = { delta -> playerManager.seekTo((currentPosMs + delta).coerceIn(0L, initialDurationMs)) },
+                    onRewind5s = {
+                        ensureMainBufferLoadedForTransport()
+                        playerManager.seekTo((currentPosMs - 5000L).coerceAtLeast(0L))
+                    },
+                    onForward5s = {
+                        ensureMainBufferLoadedForTransport()
+                        playerManager.seekTo((currentPosMs + 5000L).coerceAtMost(initialDurationMs))
+                    },
+                    onNudge = { delta ->
+                        ensureMainBufferLoadedForTransport()
+                        playerManager.seekTo((currentPosMs + delta).coerceIn(0L, initialDurationMs))
+                    },
                     activeScrubDirection = scrubDir,
                     scrubSpeed = recordingSettings?.audioScrubSpeed ?: 3.5f,
                     onChangeScrubSpeed = null,
                     onToggleScrubRewind = {
+                        ensureMainBufferLoadedForTransport()
                         if (scrubDir == ScrubDirection.REWIND) playerManager.stopScrub()
                         else playerManager.startScrub(ScrubDirection.REWIND)
                     },
                     onToggleScrubForward = {
+                        ensureMainBufferLoadedForTransport()
                         if (scrubDir == ScrubDirection.FORWARD) playerManager.stopScrub()
                         else playerManager.startScrub(ScrubDirection.FORWARD)
                     },
-                    onJumpStart = { playerManager.seekTo(0L) },
-                    onJumpEnd = { playerManager.seekTo(initialDurationMs) },
+                    onJumpStart = {
+                        ensureMainBufferLoadedForTransport()
+                        playerManager.seekTo(0L)
+                    },
+                    onJumpEnd = {
+                        ensureMainBufferLoadedForTransport()
+                        playerManager.seekTo(initialDurationMs)
+                    },
                     onPlaySelection = {
+                        ensureMainBufferLoadedForTransport()
                         val s = trimStartMs.coerceIn(0L, initialDurationMs)
                         val e = trimEndMs.coerceIn(s, initialDurationMs)
                         playerManager.play(startFromMs = s, endLimitMs = e, loopSegment = false)
                     },
                     onPlayLoop = {
+                        ensureMainBufferLoadedForTransport()
                         val s = trimStartMs.coerceIn(0L, initialDurationMs)
                         val e = trimEndMs.coerceIn(s, initialDurationMs)
                         playerManager.play(startFromMs = s, endLimitMs = e, loopSegment = true)
                     },
                     zoomStepMs = activeStepMs,
                     onStepSeek = { delta ->
+                        ensureMainBufferLoadedForTransport()
                         val next = (currentPosMs + delta).coerceIn(0L, initialDurationMs)
                         playerManager.seekTo(next)
                     },
@@ -775,6 +833,17 @@ fun AudioFeatureWorkspaceScreen(
                             fxSettings = fxSettings,
                             selectedEq = selectedEq,
                             audioProcessor = audioProcessor,
+                            learnedNoiseProfile = learnedNoiseProfile,
+                            onLearnedNoiseProfileChange = {
+                                learnedNoiseProfile = it
+                                hasChanges = true
+                            },
+                            isPlayingAudio = isPlaying,
+                            isAuditioningPreview = isAuditioningPreview,
+                            onStopPreview = {
+                                playerManager.stop()
+                                ensureMainBufferLoadedForTransport()
+                            },
                             onUpdateEditSettings = {
                                 editSettings = it
                                 hasChanges = true
@@ -800,15 +869,18 @@ fun AudioFeatureWorkspaceScreen(
                                     workingPcm
                                 }
                                 val rendered = fn(previewSlice)
+                                isAuditioningPreview = true
                                 playerManager.loadPcmData(rendered, workingSampleRate)
                                 playerManager.play(startFromMs = 0L, endLimitMs = null, loopSegment = false)
                                 AccessibilityHelper.announceAction(view, context, "Auditioning: $ann")
                             },
                             onAuditionPreviewBuffer = { buffer, ann ->
+                                isAuditioningPreview = true
                                 playerManager.loadPcmData(buffer, workingSampleRate)
                                 playerManager.play(startFromMs = 0L, endLimitMs = null, loopSegment = false)
                                 AccessibilityHelper.announceAction(view, context, ann)
-                            }
+                            },
+                            onUpdatePendingQueueEdit = { pendingQueueEdit = it }
                         )
                     }
                 }
@@ -837,11 +909,15 @@ fun AudioFeatureWorkspaceScreen(
                             },
                             onApplyPcmTransform = { ann, fn -> applyTransform(ann, resetTrimFlags = true, fn) },
                             onAuditionPreviewBuffer = { buffer, ann ->
+                                isAuditioningPreview = true
                                 playerManager.loadPcmData(buffer, workingSampleRate)
                                 playerManager.play(startFromMs = 0L, endLimitMs = null, loopSegment = false)
                                 AccessibilityHelper.announceAction(view, context, ann)
                             },
-                            onSeekTo = { playerManager.seekTo(it) },
+                            onSeekTo = {
+                                ensureMainBufferLoadedForTransport()
+                                playerManager.seekTo(it)
+                            },
                             onOpenRecordPermissionRequest = { grantedAction ->
                                 if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
                                     grantedAction()
@@ -849,7 +925,8 @@ fun AudioFeatureWorkspaceScreen(
                                     pendingRecordCallback = grantedAction
                                     micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                                 }
-                            }
+                            },
+                            onUpdatePendingQueueEdit = { pendingQueueEdit = it }
                         )
                     }
                 }
@@ -859,11 +936,78 @@ fun AudioFeatureWorkspaceScreen(
                 OutlinedButton(
                     onClick = {
                         val snapshot = buildUpdatedSession(forceCropTrimMarkers = false)
-                        val queued = QueuedAudioEdit(
-                            toolTitle = tool.title,
-                            summary = "Queued ${tool.title} on $workingTitle",
-                            transform = { src, _ -> src }
-                        )
+                        val capStart = trimStartMs
+                        val capEnd = trimEndMs
+                        val capEditSettings = editSettings.copy(studioFx = fxSettings, eqPreset = selectedEq)
+                        val capProfile = learnedNoiseProfile
+                        val queued = pendingQueueEdit ?: when (tool) {
+                            AudioFeatureTool.TRIM_CUT -> {
+                                if (StudioAudioProcessor.isSubRangeSelection(workingPcm.size, capStart, capEnd, workingSampleRate)) {
+                                    QueuedAudioEdit(
+                                        toolTitle = tool.title,
+                                        summary = "Crop selection (${AccessibilityHelper.formatTimeVisual(capStart)}–${AccessibilityHelper.formatTimeVisual(capEnd)})",
+                                        transform = { src, sr -> StudioAudioProcessor.cropToSelection(src, capStart, capEnd, sr) }
+                                    )
+                                } else {
+                                    QueuedAudioEdit(
+                                        toolTitle = tool.title,
+                                        summary = "Trim pass on $workingTitle",
+                                        transform = { src, _ -> src }
+                                    )
+                                }
+                            }
+                            AudioFeatureTool.EFFECTS_CLEANING -> {
+                                val scopedSub = StudioAudioProcessor.isSubRangeSelection(workingPcm.size, capStart, capEnd, workingSampleRate)
+                                val hasDenoise = capEditSettings.noiseReductionEnabled && !capEditSettings.noiseBypass
+                                val hasEq = capEditSettings.eqPreset != EqPreset.NORMAL
+                                val hasStudioFx = capEditSettings.studioFx != com.example.audio.StudioFxSettings()
+                                val hasAnySetting = capEditSettings.echoEnabled || capEditSettings.reverbEnabled ||
+                                    capEditSettings.noiseGateEnabled || hasDenoise || hasEq || hasStudioFx ||
+                                    kotlin.math.abs(capEditSettings.speedMultiplier - 1.0f) > 0.02f ||
+                                    kotlin.math.abs(capEditSettings.masterVolume - 1.0f) > 0.01f ||
+                                    capEditSettings.isReversed
+                                val scopeTag = if (scopedSub) "selection ${AccessibilityHelper.formatTimeVisual(capStart)}–${AccessibilityHelper.formatTimeVisual(capEnd)}" else "full track"
+                                QueuedAudioEdit(
+                                    toolTitle = tool.title,
+                                    summary = if (hasAnySetting) "Apply configured effects ($scopeTag)" else "Queued effects ($scopeTag)",
+                                    transform = { src, sr ->
+                                        val applyBlock: (ShortArray) -> ShortArray = { region ->
+                                            var cur = audioProcessor.processPcm(region, capEditSettings.copy(trimStartMs = 0L, trimEndMs = 0L), sr, 1)
+                                            if (hasDenoise && capProfile != null) {
+                                                cur = AdaptiveSpectralDenoiser.processOffline(
+                                                    samples = cur,
+                                                    sampleRate = sr,
+                                                    channels = 1,
+                                                    params = capEditSettings.effectiveDenoiseParams(),
+                                                    noiseProfile = capProfile
+                                                )
+                                            }
+                                            cur
+                                        }
+                                        if (StudioAudioProcessor.isSubRangeSelection(src.size, capStart, capEnd, sr)) {
+                                            StudioAudioProcessor.applyToSelectionRange(src, capStart, capEnd, sr, fadeMs = 8, applyBlock)
+                                        } else {
+                                            applyBlock(src)
+                                        }
+                                    }
+                                )
+                            }
+                            AudioFeatureTool.SILENCE_TRIMMER -> QueuedAudioEdit(
+                                toolTitle = tool.title,
+                                summary = "Truncate silence pauses",
+                                transform = { src, sr -> StudioAudioProcessor.truncateSilence(src, -40f, 450L, 160L, sr) }
+                            )
+                            AudioFeatureTool.AUDIO_STATS -> QueuedAudioEdit(
+                                toolTitle = tool.title,
+                                summary = "Normalize loudness to -16 LUFS",
+                                transform = { src, sr -> StudioAudioProcessor.normalizeLufs(src, -16f, sr) }
+                            )
+                            else -> QueuedAudioEdit(
+                                toolTitle = tool.title,
+                                summary = "Queued ${tool.title} on $workingTitle",
+                                transform = { src, _ -> src }
+                            )
+                        }
                         onQueueEditAndReturn(snapshot, queued)
                     },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_workspace_queue_edit")
@@ -892,11 +1036,12 @@ fun AudioFeatureWorkspaceScreen(
                                 showExportPickerDialog = false
                                 val uri = exp.contentUri ?: Uri.fromFile(java.io.File(exp.filePath))
                                 isProcessing = true
-                                scope.launch(Dispatchers.IO) {
-                                    val decoded = audioProcessor.decodeUriToPcm(uri, StudioAudioProcessor.SAMPLE_RATE)
-                                    val dur = ((decoded.size.toDouble() / StudioAudioProcessor.SAMPLE_RATE) * 1000.0).toLong()
-                                    withContext(Dispatchers.Main) {
-                                        isProcessing = false
+                                scope.launch {
+                                    try {
+                                        val decoded = withContext(Dispatchers.IO) {
+                                            audioProcessor.decodeUriToPcm(uri, StudioAudioProcessor.SAMPLE_RATE)
+                                        }
+                                        val dur = ((decoded.size.toDouble() / StudioAudioProcessor.SAMPLE_RATE) * 1000.0).toLong()
                                         if (decoded.isNotEmpty()) {
                                             workingTitle = exp.title
                                             workingBaseFile = exp.title
@@ -905,7 +1050,14 @@ fun AudioFeatureWorkspaceScreen(
                                             trimStartMs = 0L
                                             trimEndMs = dur
                                             hasChanges = true
+                                        } else {
+                                            Toast.makeText(context, "Selected export could not be decoded.", Toast.LENGTH_LONG).show()
                                         }
+                                    } catch (t: Throwable) {
+                                        if (t is kotlinx.coroutines.CancellationException) throw t
+                                        Toast.makeText(context, "Could not load export: ${t.localizedMessage ?: "Decode failed"}", Toast.LENGTH_LONG).show()
+                                    } finally {
+                                        isProcessing = false
                                     }
                                 }
                             },

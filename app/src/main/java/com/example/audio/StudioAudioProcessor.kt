@@ -400,9 +400,16 @@ object StudioAudioProcessor {
         frequencyHz: Float,
         durationSec: Int,
         sampleRate: Int = SAMPLE_RATE
+    ): ShortArray = generateToneMs(type, frequencyHz, durationSec.coerceAtLeast(1) * 1000L, sampleRate)
+
+    fun generateToneMs(
+        type: String,
+        frequencyHz: Float,
+        durationMs: Long,
+        sampleRate: Int = SAMPLE_RATE
     ): ShortArray {
         val safeRate = sampleRate.coerceAtLeast(8000)
-        val count = safeRate * durationSec
+        val count = ((durationMs.coerceAtLeast(50L).toDouble() / 1000.0) * safeRate).toInt().coerceAtLeast(1)
         val samples = ShortArray(count)
 
         for (i in 0 until count) {
@@ -733,8 +740,10 @@ object StudioAudioProcessor {
         val isClipped: Boolean
     )
 
-    fun computeStatistics(samples: ShortArray): AudioStats {
+    @JvmOverloads
+    fun computeStatistics(samples: ShortArray, sampleRate: Int = SAMPLE_RATE): AudioStats {
         if (samples.isEmpty()) return AudioStats(-100f, -100f, 0, 0f, 0, false)
+        val safeSr = sampleRate.coerceAtLeast(8000)
         var peak = 0
         var sumSquares = 0.0
 
@@ -747,7 +756,7 @@ object StudioAudioProcessor {
         val rms = kotlin.math.sqrt(sumSquares / samples.size)
         val peakDb = if (peak > 0) (20.0 * kotlin.math.log10(peak / 32767.0)).toFloat().coerceAtLeast(-96f) else -96f
         val rmsDb = if (rms > 0) (20.0 * kotlin.math.log10(rms / 32767.0)).toFloat().coerceAtLeast(-96f) else -96f
-        val durSec = samples.size.toFloat() / SAMPLE_RATE
+        val durSec = samples.size.toFloat() / safeSr.toFloat()
 
         return AudioStats(
             peakDb = peakDb,

@@ -122,19 +122,39 @@ object StudioProjectStorage {
     ): StudioProjectSummary {
         val projectsDir = File(context.filesDir, "studio_projects").apply { if (!exists()) mkdirs() }
         val targetFile = File(projectsDir, "${project.id}.mp4")
-        var copiedBytes = 0L
+        var copiedBytes = if (targetFile.exists() && targetFile.length() > 0L) targetFile.length() else 0L
         if (sourceUri != null) {
-            try {
-                context.contentResolver.openInputStream(sourceUri)?.use { input ->
-                    targetFile.outputStream().use { output ->
-                        input.copyTo(output)
-                    }
-                }
-                if (targetFile.exists()) {
-                    copiedBytes = targetFile.length()
-                }
+            val isSameFile = try {
+                sourceUri.scheme == "file" &&
+                    sourceUri.path != null &&
+                    File(sourceUri.path!!).canonicalPath == targetFile.canonicalPath
             } catch (_: Throwable) {
-                // If stream copy fails, keep original sourceUri
+                false
+            }
+            if (!isSameFile) {
+                val tmpFile = File(projectsDir, "${project.id}.mp4.tmp")
+                try {
+                    context.contentResolver.openInputStream(sourceUri)?.use { input ->
+                        tmpFile.outputStream().use { output ->
+                            input.copyTo(output)
+                        }
+                    }
+                    if (tmpFile.exists() && tmpFile.length() > 0L) {
+                        if (targetFile.exists()) targetFile.delete()
+                        if (tmpFile.renameTo(targetFile)) {
+                            copiedBytes = targetFile.length()
+                        } else {
+                            tmpFile.copyTo(targetFile, overwrite = true)
+                            copiedBytes = targetFile.length()
+                        }
+                    }
+                } catch (_: Throwable) {
+                    // Keep any valid existing targetFile or original sourceUri
+                } finally {
+                    try {
+                        if (tmpFile.exists()) tmpFile.delete()
+                    } catch (_: Throwable) {}
+                }
             }
         }
 

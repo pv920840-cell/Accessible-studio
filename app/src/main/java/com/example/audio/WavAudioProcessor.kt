@@ -2,7 +2,13 @@ package com.example.audio
 
 import android.content.Context
 import android.media.AudioFormat
+import android.media.MediaCodec
+import android.media.MediaCodecInfo
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.media.MediaMuxer
 import android.net.Uri
+import android.os.Build
 import com.example.storage.StorageExportManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -226,25 +232,263 @@ class WavAudioProcessor(val context: Context? = null) {
         val ctx = context ?: throw IllegalStateException("Context required to decode URI")
         try {
             ctx.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
-                val file = File("/proc/self/fd/${pfd.fd}")
-                if (file.exists()) {
-                    tryDecodeRiffWavDirect(file, targetSampleRate)?.let { return@withContext it }
+                val fdFile = File("/proc/self/fd/${pfd.fd}")
+                if (fdFile.exists()) {
+                    tryDecodeRiffWavDirect(fdFile, targetSampleRate)?.let { return@withContext it }
                 }
             }
         } catch (_: Throwable) {}
 
+        // Direct MediaExtractor + MediaCodec pass (MP3, M4A, AAC, FLAC, OGG, OPUS, video audio)
+        tryDecodeWithMediaExtractor(ctx, uri = uri, filePath = null, targetSampleRate = targetSampleRate)?.let {
+            if (it.isNotEmpty()) return@withContext it
+        }
+
+        // Fallback: stream URI into cacheDir temp file and decode (handles non-seekable streams/providers)
+        var temp: File? = null
         try {
             ctx.contentResolver.openInputStream(uri)?.use { input ->
-                val bytes = input.readBytes()
-                val temp = File.createTempFile("decode_", ".wav", ctx.cacheDir)
-                temp.writeBytes(bytes)
-                val decoded = tryDecodeRiffWavDirect(temp, targetSampleRate)
-                temp.delete()
-                if (decoded != null) return@withContext decoded
+                val stageFile = File.createTempFile("decode_", ".media", ctx.cacheDir)
+                temp = stageFile
+                stageFile.outputStream().use { out ->
+                    input.copyTo(out)
+                }
+                tryDecodeRiffWavDirect(stageFile, targetSampleRate)?.let {
+                    if (it.isNotEmpty()) return@withContext it
+                }
+                tryDecodeWithMediaExtractor(ctx, uri = null, filePath = stageFile.absolutePath, targetSampleRate = targetSampleRate)?.let {
+                    if (it.isNotEmpty()) return@withContext it
+                }
             }
-        } catch (_: Throwable) {}
+        } catch (_: Throwable) {
+        } finally {
+            try { temp?.delete() } catch (_: Throwable) {}
+        }
 
         ShortArray(0)
+    }
+
+    private fun tryDecodeWithMediaExtractor(
+        ctx: Context,
+        uri: Uri?,
+        filePath: String?,
+        targetSampleRate: Int
+    ): ShortArray? {
+        var extractor: MediaExtractor? = null
+        var codec: MediaCodec? = null
+        return try {
+            extractor = MediaExtractor()
+            if (uri != null) {
+                extractor.setDataSource(ctx, uri, null)
+            } else if (!filePath.isNullOrBlank()) {
+                extractor.setDataSource(filePath)
+            } else {
+                return null
+            }
+
+            var audioTrack = -1
+            var trackFormat: MediaFormat? = null
+            var mime = ""
+            for (i in 0 until extractor.trackCount) {
+                val fmt = extractor.getTrackFormat(i)
+                val m = fmt.getString(MediaFormat.KEY_MIME).orEmpty()
+                if (m.startsWith("audio/")) {
+                    audioTrack = i
+                    trackFormat = fmt
+                    mime = m
+                    break
+                }
+            }
+            if (audioTrack < 0 || trackFormat == null || mime.isBlank()) return null
+
+            extractor.selectTrack(audioTrack)
+            var sourceSampleRate = if (trackFormat.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+                trackFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE).coerceAtLeast(8000)
+            } else {
+                targetSampleRate
+            }
+            var channelCount = if (trackFormat.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
+                trackFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
+            } else {
+                1
+            }
+            var pcmEncoding = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && trackFormat.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
+                trackFormat.getInteger(MediaFormat.KEY_PCM_ENCODING)
+            } else {
+                AudioFormat.ENCODING_PCM_16BIT
+            }
+
+            codec = MediaCodec.createDecoderByType(mime)
+            codec.configure(trackFormat, null, null, 0)
+            codec.start()
+
+            val chunks = ArrayList<ShortArray>()
+            val info = MediaCodec.BufferInfo()
+            var inputDone = false
+            var outputDone = false
+            var idleLoops = 0
+
+            while (!outputDone && idleLoops < 4000) {
+                if (!inputDone) {
+                    val inIdx = codec.dequeueInputBuffer(5000)
+                    if (inIdx >= 0) {
+                        val inBuf = codec.getInputBuffer(inIdx)
+                        if (inBuf != null) {
+                            inBuf.clear()
+                            val sampleSize = extractor.readSampleData(inBuf, 0)
+                            if (sampleSize < 0) {
+                                codec.queueInputBuffer(inIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                                inputDone = true
+                            } else {
+                                val ptsUs = extractor.sampleTime.coerceAtLeast(0L)
+                                codec.queueInputBuffer(inIdx, 0, sampleSize, ptsUs, 0)
+                                extractor.advance()
+                            }
+                        }
+                    }
+                }
+
+                val outIdx = codec.dequeueOutputBuffer(info, 5000)
+                when {
+                    outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                        val outFmt = codec.outputFormat
+                        if (outFmt.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
+                            sourceSampleRate = outFmt.getInteger(MediaFormat.KEY_SAMPLE_RATE).coerceAtLeast(8000)
+                        }
+                        if (outFmt.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
+                            channelCount = outFmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceAtLeast(1)
+                        }
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && outFmt.containsKey(MediaFormat.KEY_PCM_ENCODING)) {
+                            pcmEncoding = outFmt.getInteger(MediaFormat.KEY_PCM_ENCODING)
+                        }
+                        idleLoops = 0
+                    }
+                    outIdx >= 0 -> {
+                        idleLoops = 0
+                        val outBuf = codec.getOutputBuffer(outIdx)
+                        if (outBuf != null && info.size > 0) {
+                            outBuf.position(info.offset)
+                            outBuf.limit(info.offset + info.size)
+                            val rawBytes = ByteArray(info.size)
+                            outBuf.get(rawBytes)
+                            val monoChunk = downmixPcmBytesToMono(rawBytes, rawBytes.size, channelCount, pcmEncoding)
+                            if (monoChunk.isNotEmpty()) {
+                                chunks.add(monoChunk)
+                            }
+                        }
+                        codec.releaseOutputBuffer(outIdx, false)
+                        if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                            outputDone = true
+                        }
+                    }
+                    else -> {
+                        idleLoops++
+                    }
+                }
+            }
+
+            val assembled = assembleAndResampleMonoChunks(chunks, sourceSampleRate, targetSampleRate)
+            if (assembled.isNotEmpty()) assembled else null
+        } catch (_: Throwable) {
+            null
+        } finally {
+            try { codec?.stop() } catch (_: Throwable) {}
+            try { codec?.release() } catch (_: Throwable) {}
+            try { extractor?.release() } catch (_: Throwable) {}
+        }
+    }
+
+    private fun encodePcmToM4aFile(
+        pcm: ShortArray,
+        outFile: File,
+        sampleRate: Int,
+        channels: Int,
+        bitrateBps: Int
+    ): Boolean {
+        if (pcm.isEmpty()) return false
+        var codec: MediaCodec? = null
+        var muxer: MediaMuxer? = null
+        var muxerStarted = false
+        return try {
+            val safeCh = channels.coerceIn(1, 2)
+            val safeSr = sampleRate.coerceIn(8000, 48000)
+            val format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, safeSr, safeCh).apply {
+                setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
+                setInteger(MediaFormat.KEY_BIT_RATE, bitrateBps.coerceIn(64_000, 320_000))
+                setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 32768)
+            }
+            codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
+            codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            codec.start()
+
+            muxer = MediaMuxer(outFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            var trackIndex = -1
+            val info = MediaCodec.BufferInfo()
+            val samplesPerChunk = 1024 * safeCh
+            var sampleOffset = 0
+            var inputDone = false
+            var outputDone = false
+            var idle = 0
+
+            while (!outputDone && idle < 2000) {
+                if (!inputDone) {
+                    val inIdx = codec.dequeueInputBuffer(5000)
+                    if (inIdx >= 0) {
+                        val inBuf = codec.getInputBuffer(inIdx)
+                        if (inBuf != null) {
+                            inBuf.clear()
+                            val frameOffset = sampleOffset / safeCh
+                            val ptsUs = (frameOffset * 1_000_000L) / safeSr
+                            if (sampleOffset >= pcm.size) {
+                                codec.queueInputBuffer(inIdx, 0, 0, ptsUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                                inputDone = true
+                            } else {
+                                val count = minOf(samplesPerChunk, pcm.size - sampleOffset)
+                                val bytes = ByteArray(count * 2)
+                                ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().put(pcm, sampleOffset, count)
+                                inBuf.put(bytes)
+                                codec.queueInputBuffer(inIdx, 0, bytes.size, ptsUs, 0)
+                                sampleOffset += count
+                            }
+                        }
+                    }
+                }
+
+                val outIdx = codec.dequeueOutputBuffer(info, 5000)
+                when {
+                    outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                        idle = 0
+                        if (!muxerStarted) {
+                            trackIndex = muxer.addTrack(codec.outputFormat)
+                            muxer.start()
+                            muxerStarted = true
+                        }
+                    }
+                    outIdx >= 0 -> {
+                        idle = 0
+                        val outBuf = codec.getOutputBuffer(outIdx)
+                        if (outBuf != null && (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0 && info.size > 0 && muxerStarted) {
+                            outBuf.position(info.offset)
+                            outBuf.limit(info.offset + info.size)
+                            muxer.writeSampleData(trackIndex, outBuf, info)
+                        }
+                        codec.releaseOutputBuffer(outIdx, false)
+                        if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                            outputDone = true
+                        }
+                    }
+                    else -> idle++
+                }
+            }
+            muxerStarted && outFile.exists() && outFile.length() > 0L
+        } catch (_: Throwable) {
+            false
+        } finally {
+            try { codec?.stop() } catch (_: Throwable) {}
+            try { codec?.release() } catch (_: Throwable) {}
+            try { if (muxerStarted) muxer?.stop() } catch (_: Throwable) {}
+            try { muxer?.release() } catch (_: Throwable) {}
+        }
     }
 
     fun applySpeed(pcm: ShortArray, speed: Float): ShortArray {
@@ -369,7 +613,11 @@ class WavAudioProcessor(val context: Context? = null) {
         }
 
         if (settings.noiseGateEnabled) {
-            val threshDb = (20.0 * kotlin.math.log10(settings.noiseGateThreshold.coerceIn(0.001f, 0.9f).toDouble())).toFloat()
+            val threshDb = if (settings.noiseGateThreshold <= 0f) {
+                settings.noiseGateThreshold.coerceIn(-80f, -1f)
+            } else {
+                (20.0 * kotlin.math.log10(settings.noiseGateThreshold.coerceIn(0.001f, 0.9f).toDouble())).toFloat()
+            }
             pcm = StudioMasteringDspEngine.applySingleEffect(
                 samples = pcm,
                 sampleRate = sr,
@@ -531,30 +779,67 @@ class WavAudioProcessor(val context: Context? = null) {
             .replace(Regex("\\.(wav|mp3|flac|m4a|aac|opus)$", RegexOption.IGNORE_CASE), "")
         val targetName = "$base.$ext"
 
-        val exportDir = context?.let { StorageExportManager.getAudioExportDirectory(it) }
-            ?: File(System.getProperty("java.io.tmpdir") ?: "/tmp")
-        if (!exportDir.exists()) exportDir.mkdirs()
+        val stagingDir = context?.cacheDir ?: File(System.getProperty("java.io.tmpdir") ?: "/tmp")
+        if (!stagingDir.exists()) stagingDir.mkdirs()
 
-        val tempFile = File(exportDir, targetName)
-        writeWavFile(
-            file = tempFile,
-            pcm = finalPcm,
-            sampleRate = sr,
-            channels = if (exportOptions.stereoOutput) 2 else 1,
-            bitDepth = exportOptions.bitDepth,
-            options = exportOptions
-        )
-        onProgress(0.92f)
-
-        val savedFile = if (context != null) {
-            StorageExportManager.saveAudioFile(
-                context = context,
-                sourceFile = tempFile,
-                targetFileName = targetName,
-                mimeType = StorageExportManager.getAudioMimeType(targetName)
-            )
+        val tempFile = if (context != null) {
+            File(stagingDir, "export_stage_${System.currentTimeMillis()}_$targetName")
         } else {
-            tempFile
+            File(stagingDir, targetName)
+        }
+        val outChannels = if (exportOptions.stereoOutput) 2 else 1
+        val savedFile = try {
+            val encodedM4a = if (ext == "m4a" || ext == "aac") {
+                val m4aStage = if (ext == "m4a") tempFile else File(stagingDir, "export_stage_${System.currentTimeMillis()}.m4a")
+                val ok = encodePcmToM4aFile(
+                    pcm = finalPcm,
+                    outFile = m4aStage,
+                    sampleRate = sr,
+                    channels = outChannels,
+                    bitrateBps = exportOptions.bitrateKbps.coerceIn(64, 320) * 1000
+                )
+                if (ok) {
+                    if (m4aStage !== tempFile) {
+                        m4aStage.copyTo(tempFile, overwrite = true)
+                        m4aStage.delete()
+                    }
+                    true
+                } else {
+                    try { if (m4aStage !== tempFile && m4aStage.exists()) m4aStage.delete() } catch (_: Throwable) {}
+                    false
+                }
+            } else {
+                false
+            }
+            if (!encodedM4a) {
+                writeWavFile(
+                    file = tempFile,
+                    pcm = finalPcm,
+                    sampleRate = sr,
+                    channels = outChannels,
+                    bitDepth = exportOptions.bitDepth,
+                    options = exportOptions
+                )
+            }
+            onProgress(0.92f)
+
+            if (context != null) {
+                StorageExportManager.saveAudioFile(
+                    context = context,
+                    sourceFile = tempFile,
+                    targetFileName = targetName,
+                    mimeType = StorageExportManager.getAudioMimeType(targetName),
+                    titleTag = exportOptions.title.takeIf { it.isNotBlank() },
+                    artistTag = exportOptions.artist.takeIf { it.isNotBlank() },
+                    albumTag = exportOptions.album.takeIf { it.isNotBlank() }
+                )
+            } else {
+                tempFile
+            }
+        } finally {
+            if (context != null) {
+                try { if (tempFile.exists()) tempFile.delete() } catch (_: Throwable) {}
+            }
         }
         onProgress(1.0f)
         savedFile
@@ -602,13 +887,23 @@ class WavAudioProcessor(val context: Context? = null) {
         return applyReverb(input, roomSize, damping, mix, StudioAudioProcessor.SAMPLE_RATE)
     }
 
-    fun applyNoiseGate(input: ShortArray, threshold: Float = 0.05f): ShortArray {
+    @JvmOverloads
+    fun applyNoiseGate(
+        input: ShortArray,
+        threshold: Float = 0.05f,
+        sampleRate: Int = StudioAudioProcessor.SAMPLE_RATE
+    ): ShortArray {
         if (input.isEmpty()) return input
         val threshDb = (20.0 * kotlin.math.log10(threshold.coerceIn(0.001f, 0.9f).toDouble())).toFloat()
-        return StudioMasteringDspEngine.applySingleEffect(samples = input, sampleRate = StudioAudioProcessor.SAMPLE_RATE, effect = StudioDspEffectType.NOISE_GATE, config = StudioDspConfig(gateThresholdDb = threshDb, gateRangeDb = -36f))
+        return StudioMasteringDspEngine.applySingleEffect(samples = input, sampleRate = sampleRate, effect = StudioDspEffectType.NOISE_GATE, config = StudioDspConfig(gateThresholdDb = threshDb, gateRangeDb = -36f))
     }
 
-    fun applyEqualizerPreset(input: ShortArray, preset: EqPreset): ShortArray {
+    @JvmOverloads
+    fun applyEqualizerPreset(
+        input: ShortArray,
+        preset: EqPreset,
+        sampleRate: Int = StudioAudioProcessor.SAMPLE_RATE
+    ): ShortArray {
         if (input.isEmpty()) return input
         val (low, mid, high) = when (preset) {
             EqPreset.BASS_BOOST -> Triple(6f, 0f, 0f)
@@ -617,7 +912,7 @@ class WavAudioProcessor(val context: Context? = null) {
             EqPreset.RADIO_LOFI -> Triple(-6f, 5f, -8f)
             else -> Triple(0f, 0f, 0f)
         }
-        return StudioMasteringDspEngine.applySingleEffect(samples = input, sampleRate = StudioAudioProcessor.SAMPLE_RATE, effect = StudioDspEffectType.PARAMETRIC_EQ, config = StudioDspConfig(paramLowShelfDb = low, paramHighMidDb = mid, paramHighShelfDb = high))
+        return StudioMasteringDspEngine.applySingleEffect(samples = input, sampleRate = sampleRate, effect = StudioDspEffectType.PARAMETRIC_EQ, config = StudioDspConfig(paramLowShelfDb = low, paramHighMidDb = mid, paramHighShelfDb = high))
     }
 
     fun applyNoiseReduction(

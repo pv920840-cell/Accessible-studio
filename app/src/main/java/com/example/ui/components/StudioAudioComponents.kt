@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -935,7 +936,7 @@ fun StudioCuePointsSection(
                                         onSeekToCue(cue)
                                     },
                                     modifier = Modifier
-                                        .height(36.dp)
+                                        .heightIn(min = 48.dp)
                                         .semantics {
                                             role = Role.Button
                                             contentDescription = "Jump playhead to ${cue.name} at ${AccessibilityHelper.formatTimeSpoken(cue.positionMs)}"
@@ -950,7 +951,7 @@ fun StudioCuePointsSection(
                                         onDeleteCue(cue)
                                     },
                                     modifier = Modifier
-                                        .size(36.dp)
+                                        .size(48.dp)
                                         .semantics {
                                             role = Role.Button
                                             contentDescription = "Delete ${cue.name}"
@@ -1124,7 +1125,7 @@ fun StudioToneGeneratorDialog(
                                     AccessibilityHelper.announceSelection(view, "Frequency", "${freq.toInt()} Hertz")
                                 },
                                 modifier = Modifier
-                                    .height(34.dp)
+                                    .heightIn(min = 48.dp)
                                     .semantics {
                                         role = Role.Button
                                         contentDescription = "Set frequency to ${freq.toInt()} Hertz"
@@ -1309,7 +1310,7 @@ fun StudioGainDialog(
                                 AccessibilityHelper.announceSelection(view, "Gain", "%+.0f decibels".format(g))
                             },
                             modifier = Modifier
-                                .height(34.dp)
+                                .heightIn(min = 48.dp)
                                 .semantics {
                                     role = Role.Button
                                     contentDescription = "Set gain to %+.0f decibels".format(g)

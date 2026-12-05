@@ -70,6 +70,7 @@ class AudioRecorderManager(private val context: Context) {
     @Volatile
     private var activeChannelCount: Int = 1
 
+    private val streamLock = Any()
     private val recordedByteStream = ByteArrayOutputStream()
 
     fun applySettings(settings: StudioSettingsState) {
@@ -177,7 +178,9 @@ class AudioRecorderManager(private val context: Context) {
             _isRecording.value = true
             _recordedDurationMs.value = 0L
             _isTooLoudWarning.value = false
-            recordedByteStream.reset()
+            synchronized(streamLock) {
+                recordedByteStream.reset()
+            }
 
             recordJob = scope.launch {
                 val frameSamples = bufferSizeOption.coerceAtLeast(512)
@@ -245,7 +248,9 @@ class AudioRecorderManager(private val context: Context) {
                             byteBuffer.putShort(safeShort)
                         }
 
-                        recordedByteStream.write(byteBuffer.array(), 0, validFrames * 2)
+                        synchronized(streamLock) {
+                            recordedByteStream.write(byteBuffer.array(), 0, validFrames * 2)
+                        }
                         _amplitude.value = (maxAmp.toFloat() / 32767f).coerceIn(0f, 1f)
                         _recordedDurationMs.value = System.currentTimeMillis() - startTime
                     }
@@ -254,6 +259,13 @@ class AudioRecorderManager(private val context: Context) {
 
             onSuccess()
         } catch (e: Exception) {
+            _isRecording.value = false
+            _amplitude.value = 0f
+            recordJob?.cancel()
+            recordJob = null
+            try { audioRecord?.stop() } catch (_: Throwable) {}
+            try { audioRecord?.release() } catch (_: Throwable) {}
+            audioRecord = null
             onError(e.message ?: "Failed to record audio")
         }
     }
@@ -275,7 +287,9 @@ class AudioRecorderManager(private val context: Context) {
         audioRecord = null
         _amplitude.value = 0f
 
-        val bytes = recordedByteStream.toByteArray()
+        val bytes = synchronized(streamLock) {
+            recordedByteStream.toByteArray()
+        }
         if (bytes.isEmpty()) return null
 
         val shortCount = bytes.size / 2

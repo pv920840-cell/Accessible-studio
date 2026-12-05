@@ -138,9 +138,11 @@ fun OpenProjectsTabBar(
                             {
                                 IconButton(
                                     onClick = { onCloseProject(idx) },
-                                    modifier = Modifier.size(28.dp)
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .semantics { role = Role.Button }
                                 ) {
-                                    Icon(Icons.Default.Close, contentDescription = "Close ${tab.title}", modifier = Modifier.size(14.dp))
+                                    Icon(Icons.Default.Close, contentDescription = "Close ${tab.title}", modifier = Modifier.size(16.dp))
                                 }
                             }
                         } else null,

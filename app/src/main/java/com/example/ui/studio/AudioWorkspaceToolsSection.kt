@@ -32,10 +32,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -72,14 +72,17 @@ import com.example.audio.StemSeparationMode
 import com.example.audio.StudioAudioProcessor
 import com.example.audio.WavAudioProcessor
 import com.example.data.MediaRepository
+import com.example.ui.components.AccessibleEffectSlider
 import com.example.ui.components.MusicRebalancePanel
 import com.example.ui.theme.LocalHighContrast
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -103,7 +106,8 @@ fun AudioWorkspaceToolsSection(
     onApplyPcmTransform: (announcement: String, transform: (ShortArray) -> ShortArray) -> Unit,
     onAuditionPreviewBuffer: (ShortArray, String) -> Unit,
     onSeekTo: (Long) -> Unit,
-    onOpenRecordPermissionRequest: (onGranted: () -> Unit) -> Unit
+    onOpenRecordPermissionRequest: (onGranted: () -> Unit) -> Unit,
+    onUpdatePendingQueueEdit: ((QueuedAudioEdit?) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -122,21 +126,48 @@ fun AudioWorkspaceToolsSection(
 
             val pickMixLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
                 uri ?: return@rememberLauncherForActivityResult
-                scope.launch(Dispatchers.IO) {
-                    val decoded = audioProcessor.decodeUriToPcm(uri, sampleRate)
-                    val title = audioProcessor.queryAudioDisplayName(uri) ?: "Second Track"
-                    withContext(Dispatchers.Main) {
+                scope.launch {
+                    try {
+                        val (decoded, title) = withContext(Dispatchers.IO) {
+                            val d = audioProcessor.decodeUriToPcm(uri, sampleRate)
+                            val t = audioProcessor.queryAudioDisplayName(uri) ?: "Second Track"
+                            d to t
+                        }
                         if (decoded.isNotEmpty()) {
                             overlayPcm = decoded
                             overlayTitle = title
                             AccessibilityHelper.announceAction(view, context, "Loaded $title for mixing")
+                        } else {
+                            Toast.makeText(context, "Could not decode selected mix track.", Toast.LENGTH_LONG).show()
                         }
+                    } catch (t: Throwable) {
+                        if (t is CancellationException) throw t
+                        Toast.makeText(context, "Failed to load track: ${t.localizedMessage ?: "Unsupported format"}", Toast.LENGTH_LONG).show()
                     }
                 }
             }
 
             val signedSec = String.format(Locale.US, "%+.2f s (%+d ms)", mixOffsetMs / 1000.0, mixOffsetMs)
             val signedDisplay = if (mixOffsetMs == 0L) "0.00 s (0 ms)" else signedSec
+
+            LaunchedEffect(overlayPcm, mixOffsetMs, mainVol, overlayVol, applyLimiter) {
+                if (overlayPcm.isNotEmpty()) {
+                    val capturedOverlay = overlayPcm
+                    val capOffset = mixOffsetMs
+                    val capMain = mainVol
+                    val capOver = overlayVol
+                    val capLim = applyLimiter
+                    onUpdatePendingQueueEdit?.invoke(
+                        QueuedAudioEdit(
+                            toolTitle = AudioFeatureTool.MIX_TRACKS.title,
+                            summary = "Mix $overlayTitle at $signedDisplay",
+                            transform = { src, sr ->
+                                StudioAudioProcessor.mixAudioTracks(src, capturedOverlay, capOffset, capMain, capOver, capLim, sr)
+                            }
+                        )
+                    )
+                }
+            }
 
             Card(
                 modifier = Modifier.fillMaxWidth().testTag("card_workspace_mix_tracks"),
@@ -179,28 +210,78 @@ fun AudioWorkspaceToolsSection(
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         OutlinedButton(
-                            onClick = { mixOffsetMs -= stepMs },
-                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_mix_time_decrease")
+                            onClick = {
+                                mixOffsetMs = (mixOffsetMs - stepMs).coerceAtLeast(-5000L)
+                                AccessibilityHelper.announceAction(view, context, "Mix offset $mixOffsetMs milliseconds")
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("btn_mix_time_decrease")
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    contentDescription = "Decrease mix sync offset by $stepMs milliseconds"
+                                }
                         ) { Text("- Offset") }
                         OutlinedButton(
-                            onClick = { mixOffsetMs = 0L },
-                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_mix_time_reset")
+                            onClick = {
+                                mixOffsetMs = 0L
+                                AccessibilityHelper.announceAction(view, context, "Reset mix offset to 0 milliseconds")
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("btn_mix_time_reset")
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    contentDescription = "Reset mix sync offset to 0 milliseconds"
+                                }
                         ) { Text("Reset") }
                         OutlinedButton(
-                            onClick = { mixOffsetMs += stepMs },
-                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_mix_time_increase")
+                            onClick = {
+                                mixOffsetMs = (mixOffsetMs + stepMs).coerceAtMost(5000L)
+                                AccessibilityHelper.announceAction(view, context, "Mix offset $mixOffsetMs milliseconds")
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("btn_mix_time_increase")
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    contentDescription = "Increase mix sync offset by $stepMs milliseconds"
+                                }
                         ) { Text("+ Offset") }
                     }
-                    Slider(
+                    AccessibleEffectSlider(
+                        title = "Sync Offset (ms)",
                         value = mixOffsetMs.toFloat(),
                         onValueChange = { mixOffsetMs = it.toLong() },
                         valueRange = -5000f..5000f,
-                        modifier = Modifier.testTag("slider_mix_offset")
+                        step = stepMs.toFloat().coerceAtLeast(50f),
+                        displayValue = signedDisplay,
+                        spokenDescription = "Mix sync timing offset $signedDisplay",
+                        testTag = "slider_mix_offset"
                     )
-                    Text("Main Volume: ${(mainVol * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
-                    Slider(value = mainVol, onValueChange = { mainVol = it }, valueRange = 0f..1.5f)
-                    Text("Second Track Volume: ${(overlayVol * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
-                    Slider(value = overlayVol, onValueChange = { overlayVol = it }, valueRange = 0f..1.5f)
+                    AccessibleEffectSlider(
+                        title = "Main Volume",
+                        value = mainVol,
+                        onValueChange = { mainVol = it },
+                        valueRange = 0f..1.5f,
+                        step = 0.05f,
+                        displayValue = "${(mainVol * 100).toInt()}%",
+                        spokenDescription = "Main track volume ${(mainVol * 100).toInt()} percent",
+                        testTag = "slider_mix_main_vol"
+                    )
+                    AccessibleEffectSlider(
+                        title = "Second Track Volume",
+                        value = overlayVol,
+                        onValueChange = { overlayVol = it },
+                        valueRange = 0f..1.5f,
+                        step = 0.05f,
+                        displayValue = "${(overlayVol * 100).toInt()}%",
+                        spokenDescription = "Second track volume ${(overlayVol * 100).toInt()} percent",
+                        testTag = "slider_mix_overlay_vol"
+                    )
                     Row(
                         modifier = Modifier.fillMaxWidth().accessibleToggleRow(view, "Anti-Clip Peak Limiter", applyLimiter) { applyLimiter = it },
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -245,15 +326,42 @@ fun AudioWorkspaceToolsSection(
 
             val pickVoiceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
                 uri ?: return@rememberLauncherForActivityResult
-                scope.launch(Dispatchers.IO) {
-                    val decoded = audioProcessor.decodeUriToPcm(uri, sampleRate)
-                    val title = audioProcessor.queryAudioDisplayName(uri) ?: "Voice Clip"
-                    withContext(Dispatchers.Main) {
+                scope.launch {
+                    try {
+                        val (decoded, title) = withContext(Dispatchers.IO) {
+                            val d = audioProcessor.decodeUriToPcm(uri, sampleRate)
+                            val t = audioProcessor.queryAudioDisplayName(uri) ?: "Voice Clip"
+                            d to t
+                        }
                         if (decoded.isNotEmpty()) {
                             voiceClipPcm = decoded
                             voiceClipName = title
+                            AccessibilityHelper.announceAction(view, context, "Loaded $title")
+                        } else {
+                            Toast.makeText(context, "Could not decode selected voice clip.", Toast.LENGTH_LONG).show()
                         }
+                    } catch (t: Throwable) {
+                        if (t is CancellationException) throw t
+                        Toast.makeText(context, "Failed to load voice clip: ${t.localizedMessage ?: "Unsupported format"}", Toast.LENGTH_LONG).show()
                     }
+                }
+            }
+
+            LaunchedEffect(voiceClipPcm, offsetMs, duckFactor, voiceGain) {
+                if (voiceClipPcm.isNotEmpty()) {
+                    val capClip = voiceClipPcm
+                    val capOffset = offsetMs
+                    val capDuck = duckFactor
+                    val capGain = voiceGain
+                    onUpdatePendingQueueEdit?.invoke(
+                        QueuedAudioEdit(
+                            toolTitle = AudioFeatureTool.VOICE_OVER.title,
+                            summary = "Voice Over $voiceClipName at ${AccessibilityHelper.formatTimeVisual(capOffset)}",
+                            transform = { src, sr ->
+                                AudioEffectsProEngine.applyVoiceOverDuck(src, capClip, capOffset, capDuck, capGain, sr)
+                            }
+                        )
+                    )
                 }
             }
 
@@ -283,10 +391,26 @@ fun AudioWorkspaceToolsSection(
                             )
                         }
                     }
-                    Text("Music Duck Level: ${(duckFactor * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
-                    Slider(value = duckFactor, onValueChange = { duckFactor = it }, valueRange = 0.1f..0.9f)
-                    Text("Voice Gain: ${(voiceGain * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
-                    Slider(value = voiceGain, onValueChange = { voiceGain = it }, valueRange = 0.5f..2.0f)
+                    AccessibleEffectSlider(
+                        title = "Music Duck Level",
+                        value = duckFactor,
+                        onValueChange = { duckFactor = it },
+                        valueRange = 0.1f..0.9f,
+                        step = 0.05f,
+                        displayValue = "${(duckFactor * 100).toInt()}%",
+                        spokenDescription = "Music ducking level ${(duckFactor * 100).toInt()} percent",
+                        testTag = "slider_vo_duck_level"
+                    )
+                    AccessibleEffectSlider(
+                        title = "Voice Gain",
+                        value = voiceGain,
+                        onValueChange = { voiceGain = it },
+                        valueRange = 0.5f..2.0f,
+                        step = 0.05f,
+                        displayValue = "${(voiceGain * 100).toInt()}%",
+                        spokenDescription = "Voice gain ${(voiceGain * 100).toInt()} percent",
+                        testTag = "slider_vo_voice_gain"
+                    )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         OutlinedButton(
                             onClick = { offsetMs = currentPosMs },
@@ -324,52 +448,72 @@ fun AudioWorkspaceToolsSection(
                 onSelectStemMode = { stemMode = it },
                 separatedStemNames = stemNames,
                 onPreviewRebalance = { v, b, p, o ->
-                    scope.launch(Dispatchers.Default) {
-                        val rebalanced = MusicRebalanceProcessor.rebalanceMix(
-                            samples = pcm,
-                            sampleRate = sampleRate,
-                            vocalsGain = v,
-                            bassGain = b,
-                            percussionGain = p,
-                            otherGain = o
-                        )
-                        withContext(Dispatchers.Main) {
+                    isProcessing = true
+                    scope.launch {
+                        try {
+                            val rebalanced = withContext(Dispatchers.Default) {
+                                MusicRebalanceProcessor.rebalanceMix(
+                                    samples = pcm,
+                                    sampleRate = sampleRate,
+                                    vocalsGain = v,
+                                    bassGain = b,
+                                    percussionGain = p,
+                                    otherGain = o
+                                )
+                            }
                             onAuditionPreviewBuffer(rebalanced, "Previewing Music Rebalance")
+                        } catch (t: Throwable) {
+                            if (t is CancellationException) throw t
+                            Toast.makeText(context, "Preview failed: ${t.localizedMessage ?: "Audio processing error"}", Toast.LENGTH_LONG).show()
+                        } finally {
+                            isProcessing = false
                         }
                     }
                 },
                 onApplyRebalance = { v, b, p, o ->
                     isProcessing = true
-                    scope.launch(Dispatchers.Default) {
-                        val rebalanced = MusicRebalanceProcessor.rebalanceMix(
-                            samples = pcm,
-                            sampleRate = sampleRate,
-                            vocalsGain = v,
-                            bassGain = b,
-                            percussionGain = p,
-                            otherGain = o
-                        )
-                        withContext(Dispatchers.Main) {
-                            isProcessing = false
+                    scope.launch {
+                        try {
+                            val rebalanced = withContext(Dispatchers.Default) {
+                                MusicRebalanceProcessor.rebalanceMix(
+                                    samples = pcm,
+                                    sampleRate = sampleRate,
+                                    vocalsGain = v,
+                                    bassGain = b,
+                                    percussionGain = p,
+                                    otherGain = o
+                                )
+                            }
                             onApplyPcmTransform("Applied Music Rebalance") { rebalanced }
+                        } catch (t: Throwable) {
+                            if (t is CancellationException) throw t
+                            Toast.makeText(context, "Rebalance failed: ${t.localizedMessage ?: "Audio processing error"}", Toast.LENGTH_LONG).show()
+                        } finally {
+                            isProcessing = false
                         }
                     }
                 },
                 onSeparateStems = { mode ->
                     isProcessing = true
                     progress = 0.2f
-                    scope.launch(Dispatchers.Default) {
-                        val stems = MusicRebalanceProcessor.separateStems(
-                            samples = pcm,
-                            sampleRate = sampleRate,
-                            mode = mode
-                        ) { pct -> progress = pct }
-                        withContext(Dispatchers.Main) {
-                            isProcessing = false
+                    scope.launch {
+                        try {
+                            val stems = withContext(Dispatchers.Default) {
+                                MusicRebalanceProcessor.separateStems(
+                                    samples = pcm,
+                                    sampleRate = sampleRate,
+                                    mode = mode
+                                ) { pct -> progress = pct }
+                            }
                             progress = 1f
                             separatedMap = stems
                             stemNames = stems.keys.toList()
                             AccessibilityHelper.announceAction(view, context, "Separated ${stems.size} stems")
+                        } catch (t: Throwable) {
+                            if (t is CancellationException) throw t
+                            Toast.makeText(context, "Stem separation failed: ${t.localizedMessage ?: "Audio processing error"}", Toast.LENGTH_LONG).show()
+                        } finally {
+                            isProcessing = false
                         }
                     }
                 },
@@ -377,18 +521,29 @@ fun AudioWorkspaceToolsSection(
                     separatedMap[name]?.let { onAuditionPreviewBuffer(it, "Auditioning $name stem") }
                 },
                 onExportStems = { mode ->
-                    scope.launch(Dispatchers.IO) {
-                        val stems = if (separatedMap.isEmpty()) MusicRebalanceProcessor.separateStems(pcm, sampleRate, mode) else separatedMap
-                        stems.forEach { (name, buffer) ->
-                            audioProcessor.exportSingleAudioFile(
-                                mainPcm = buffer,
-                                outputFileName = "${sessionTitle}_${name}",
-                                format = defaultExportFormat,
-                                onProgress = {}
-                            )
-                        }
-                        withContext(Dispatchers.Main) {
+                    isProcessing = true
+                    scope.launch {
+                        try {
+                            val stems = withContext(Dispatchers.IO) {
+                                val resolved = if (separatedMap.isEmpty()) MusicRebalanceProcessor.separateStems(pcm, sampleRate, mode) else separatedMap
+                                resolved.forEach { (name, buffer) ->
+                                    audioProcessor.exportSingleAudioFile(
+                                        mainPcm = buffer,
+                                        outputFileName = "${sessionTitle}_${name}",
+                                        format = defaultExportFormat,
+                                        exportOptions = AudioExportOptions(sampleRate = sampleRate),
+                                        onProgress = {}
+                                    )
+                                }
+                                resolved
+                            }
+                            mediaRepository.refreshExports()
                             Toast.makeText(context, "Exported ${stems.size} stems", Toast.LENGTH_SHORT).show()
+                        } catch (t: Throwable) {
+                            if (t is CancellationException) throw t
+                            Toast.makeText(context, "Export stems failed: ${t.localizedMessage ?: "Storage error"}", Toast.LENGTH_LONG).show()
+                        } finally {
+                            isProcessing = false
                         }
                     }
                 }
@@ -564,13 +719,27 @@ fun AudioWorkspaceToolsSection(
                     Button(
                         onClick = {
                             val parts = StudioAudioProcessor.splitAtPoints(pcm, points.toList(), sampleRate)
-                            scope.launch(Dispatchers.IO) {
-                                parts.forEachIndexed { idx, (_, _, buf) ->
-                                    audioProcessor.exportSingleAudioFile(buf, outputFileName = "${sessionTitle}_part_${idx + 1}", format = defaultExportFormat, onProgress = {})
-                                }
-                                withContext(Dispatchers.Main) {
+                            splitStatus = "Exporting ${parts.size} parts..."
+                            scope.launch {
+                                try {
+                                    withContext(Dispatchers.IO) {
+                                        parts.forEachIndexed { idx, (_, _, buf) ->
+                                            audioProcessor.exportSingleAudioFile(
+                                                mainPcm = buf,
+                                                outputFileName = "${sessionTitle}_part_${idx + 1}",
+                                                format = defaultExportFormat,
+                                                exportOptions = AudioExportOptions(sampleRate = sampleRate),
+                                                onProgress = {}
+                                            )
+                                        }
+                                    }
+                                    mediaRepository.refreshExports()
                                     splitStatus = "Exported ${parts.size} parts cleanly"
                                     AccessibilityHelper.announceAction(view, context, splitStatus)
+                                } catch (t: Throwable) {
+                                    if (t is CancellationException) throw t
+                                    splitStatus = "Split export failed: ${t.localizedMessage ?: "Storage error"}"
+                                    Toast.makeText(context, splitStatus, Toast.LENGTH_LONG).show()
                                 }
                             }
                         },
@@ -595,11 +764,27 @@ fun AudioWorkspaceToolsSection(
                         FilterChip(selected = mode == "SILENCE", onClick = { mode = "SILENCE" }, label = { Text("By Silence") }, modifier = Modifier.heightIn(min = 48.dp))
                     }
                     if (mode == "INTERVAL") {
-                        Text("Split every $intervalSec seconds")
-                        Slider(value = intervalSec.toFloat(), onValueChange = { intervalSec = it.roundToInt() }, valueRange = 5f..60f)
+                        AccessibleEffectSlider(
+                            title = "Split Interval",
+                            value = intervalSec.toFloat(),
+                            onValueChange = { intervalSec = it.roundToInt() },
+                            valueRange = 5f..60f,
+                            step = 1f,
+                            displayValue = "${intervalSec}s",
+                            spokenDescription = "Split every $intervalSec seconds",
+                            testTag = "slider_audio_auto_split_interval"
+                        )
                     } else if (mode == "COUNT") {
-                        Text("Divide into $partCount parts")
-                        Slider(value = partCount.toFloat(), onValueChange = { partCount = it.roundToInt() }, valueRange = 2f..12f)
+                        AccessibleEffectSlider(
+                            title = "Equal Parts",
+                            value = partCount.toFloat(),
+                            onValueChange = { partCount = it.roundToInt() },
+                            valueRange = 2f..12f,
+                            step = 1f,
+                            displayValue = "$partCount parts",
+                            spokenDescription = "Divide into $partCount equal parts",
+                            testTag = "slider_audio_auto_split_count"
+                        )
                     }
                     Button(
                         onClick = {
@@ -608,13 +793,27 @@ fun AudioWorkspaceToolsSection(
                                 "SILENCE" -> StudioAudioProcessor.autoSplitBySilence(pcm, -38f, 450L, sampleRate)
                                 else -> StudioAudioProcessor.autoSplitByIntervalOrCount(pcm, sampleRate, intervalMs = intervalSec * 1000L)
                             }
-                            scope.launch(Dispatchers.IO) {
-                                parts.forEachIndexed { idx, (_, _, buf) ->
-                                    audioProcessor.exportSingleAudioFile(buf, outputFileName = "${sessionTitle}_auto_${idx + 1}", format = defaultExportFormat, onProgress = {})
-                                }
-                                withContext(Dispatchers.Main) {
+                            status = "Auto-splitting into ${parts.size} files..."
+                            scope.launch {
+                                try {
+                                    withContext(Dispatchers.IO) {
+                                        parts.forEachIndexed { idx, (_, _, buf) ->
+                                            audioProcessor.exportSingleAudioFile(
+                                                mainPcm = buf,
+                                                outputFileName = "${sessionTitle}_auto_${idx + 1}",
+                                                format = defaultExportFormat,
+                                                exportOptions = AudioExportOptions(sampleRate = sampleRate),
+                                                onProgress = {}
+                                            )
+                                        }
+                                    }
+                                    mediaRepository.refreshExports()
                                     status = "Auto-split into ${parts.size} files"
                                     AccessibilityHelper.announceAction(view, context, status)
+                                } catch (t: Throwable) {
+                                    if (t is CancellationException) throw t
+                                    status = "Auto-split export failed: ${t.localizedMessage ?: "Storage error"}"
+                                    Toast.makeText(context, status, Toast.LENGTH_LONG).show()
                                 }
                             }
                         },
@@ -630,12 +829,38 @@ fun AudioWorkspaceToolsSection(
             var crossfadeMs by remember { mutableLongStateOf(20L) }
             val pickJoinLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
                 uri ?: return@rememberLauncherForActivityResult
-                scope.launch(Dispatchers.IO) {
-                    val decoded = audioProcessor.decodeUriToPcm(uri, sampleRate)
-                    val title = audioProcessor.queryAudioDisplayName(uri) ?: "Clip ${extraClips.size + 2}"
-                    withContext(Dispatchers.Main) {
-                        if (decoded.isNotEmpty()) extraClips.add(title to decoded)
+                scope.launch {
+                    try {
+                        val (decoded, title) = withContext(Dispatchers.IO) {
+                            val d = audioProcessor.decodeUriToPcm(uri, sampleRate)
+                            val t = audioProcessor.queryAudioDisplayName(uri) ?: "Clip ${extraClips.size + 2}"
+                            d to t
+                        }
+                        if (decoded.isNotEmpty()) {
+                            extraClips.add(title to decoded)
+                            AccessibilityHelper.announceAction(view, context, "Added $title to join sequence")
+                        } else {
+                            Toast.makeText(context, "Could not decode selected clip.", Toast.LENGTH_LONG).show()
+                        }
+                    } catch (t: Throwable) {
+                        if (t is CancellationException) throw t
+                        Toast.makeText(context, "Failed to load clip: ${t.localizedMessage ?: "Unsupported format"}", Toast.LENGTH_LONG).show()
                     }
+                }
+            }
+            LaunchedEffect(extraClips.size, crossfadeMs) {
+                if (extraClips.isNotEmpty()) {
+                    val extras = extraClips.map { it.second }.toList()
+                    val capFade = crossfadeMs
+                    onUpdatePendingQueueEdit?.invoke(
+                        QueuedAudioEdit(
+                            toolTitle = AudioFeatureTool.JOIN_MERGE_AUDIO.title,
+                            summary = "Join +${extras.size} clips (${capFade}ms crossfade)",
+                            transform = { src, sr ->
+                                StudioAudioProcessor.joinAudioTracks(listOf(src) + extras, capFade, sr)
+                            }
+                        )
+                    )
                 }
             }
             Card(modifier = Modifier.fillMaxWidth().testTag("card_workspace_join_merge")) {
@@ -650,8 +875,16 @@ fun AudioWorkspaceToolsSection(
                         Spacer(Modifier.width(6.dp))
                         Text("Add Audio Clip to Sequence")
                     }
-                    Text("Crossfade: ${crossfadeMs}ms")
-                    Slider(value = crossfadeMs.toFloat(), onValueChange = { crossfadeMs = it.toLong() }, valueRange = 0f..200f)
+                    AccessibleEffectSlider(
+                        title = "Crossfade",
+                        value = crossfadeMs.toFloat(),
+                        onValueChange = { crossfadeMs = it.toLong() },
+                        valueRange = 0f..200f,
+                        step = 10f,
+                        displayValue = "${crossfadeMs}ms",
+                        spokenDescription = "Join crossfade $crossfadeMs milliseconds",
+                        testTag = "slider_join_crossfade"
+                    )
                     Button(
                         onClick = {
                             val list = listOf(pcm) + extraClips.map { it.second }
@@ -669,15 +902,51 @@ fun AudioWorkspaceToolsSection(
             var thresholdDb by remember { mutableFloatStateOf(-40f) }
             var minSilenceMs by remember { mutableLongStateOf(450L) }
             var targetGapMs by remember { mutableLongStateOf(160L) }
+            LaunchedEffect(thresholdDb, minSilenceMs, targetGapMs) {
+                val capThresh = thresholdDb
+                val capMin = minSilenceMs
+                val capGap = targetGapMs
+                onUpdatePendingQueueEdit?.invoke(
+                    QueuedAudioEdit(
+                        toolTitle = AudioFeatureTool.SILENCE_TRIMMER.title,
+                        summary = "Truncate pauses < ${capThresh.roundToInt()} dBFS",
+                        transform = { src, sr -> StudioAudioProcessor.truncateSilence(src, capThresh, capMin, capGap, sr) }
+                    )
+                )
+            }
             Card(modifier = Modifier.fillMaxWidth().testTag("card_workspace_silence_trimmer")) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Silence Trimmer / Strip Silence", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                    Text("Threshold: ${thresholdDb.roundToInt()} dBFS")
-                    Slider(value = thresholdDb, onValueChange = { thresholdDb = it }, valueRange = -60f..-20f)
-                    Text("Min Pause Length: ${minSilenceMs}ms")
-                    Slider(value = minSilenceMs.toFloat(), onValueChange = { minSilenceMs = it.toLong() }, valueRange = 200f..1500f)
-                    Text("Keep Gap: ${targetGapMs}ms")
-                    Slider(value = targetGapMs.toFloat(), onValueChange = { targetGapMs = it.toLong() }, valueRange = 40f..400f)
+                    AccessibleEffectSlider(
+                        title = "Threshold",
+                        value = thresholdDb,
+                        onValueChange = { thresholdDb = it },
+                        valueRange = -60f..-20f,
+                        step = 1f,
+                        displayValue = "${thresholdDb.roundToInt()} dBFS",
+                        spokenDescription = "Silence threshold ${thresholdDb.roundToInt()} decibels full scale",
+                        testTag = "slider_silence_threshold"
+                    )
+                    AccessibleEffectSlider(
+                        title = "Min Pause Length",
+                        value = minSilenceMs.toFloat(),
+                        onValueChange = { minSilenceMs = it.toLong() },
+                        valueRange = 200f..1500f,
+                        step = 50f,
+                        displayValue = "${minSilenceMs}ms",
+                        spokenDescription = "Minimum pause length $minSilenceMs milliseconds",
+                        testTag = "slider_silence_min_pause"
+                    )
+                    AccessibleEffectSlider(
+                        title = "Keep Gap",
+                        value = targetGapMs.toFloat(),
+                        onValueChange = { targetGapMs = it.toLong() },
+                        valueRange = 40f..400f,
+                        step = 20f,
+                        displayValue = "${targetGapMs}ms",
+                        spokenDescription = "Keep gap $targetGapMs milliseconds",
+                        testTag = "slider_silence_keep_gap"
+                    )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         OutlinedButton(
                             onClick = {
@@ -705,6 +974,7 @@ fun AudioWorkspaceToolsSection(
             var outSr by remember { mutableIntStateOf(sampleRate) }
             var stereo by remember { mutableStateOf(false) }
             var status by remember { mutableStateOf("") }
+            var isConverting by remember { mutableStateOf(false) }
             Card(modifier = Modifier.fillMaxWidth().testTag("card_workspace_format_converter")) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Audio Format Converter", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
@@ -726,19 +996,36 @@ fun AudioWorkspaceToolsSection(
                         Text("Stereo 2-Channel Output")
                         Switch(checked = stereo, onCheckedChange = { stereo = it })
                     }
+                    if (isConverting) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
                     Button(
+                        enabled = !isConverting,
                         onClick = {
+                            if (pcm.isEmpty()) {
+                                Toast.makeText(context, "Load audio first before converting.", Toast.LENGTH_SHORT).show()
+                                return@Button
+                            }
+                            isConverting = true
                             scope.launch {
-                                val file = audioProcessor.exportSingleAudioFile(
-                                    mainPcm = pcm,
-                                    outputFileName = "${sessionTitle}_converted",
-                                    format = format,
-                                    exportOptions = AudioExportOptions(sampleRate = outSr, stereoOutput = stereo),
-                                    onProgress = {}
-                                )
-                                mediaRepository.refreshExports()
-                                status = "Converted & saved: ${file.name}"
-                                AccessibilityHelper.announceAction(view, context, status)
+                                try {
+                                    val file = audioProcessor.exportSingleAudioFile(
+                                        mainPcm = pcm,
+                                        outputFileName = "${sessionTitle}_converted",
+                                        format = format,
+                                        exportOptions = AudioExportOptions(sampleRate = outSr, stereoOutput = stereo),
+                                        onProgress = {}
+                                    )
+                                    mediaRepository.refreshExports()
+                                    status = "Converted & saved: ${file.name}"
+                                    AccessibilityHelper.announceAction(view, context, status)
+                                } catch (t: Throwable) {
+                                    if (t is CancellationException) throw t
+                                    status = "Conversion failed: ${t.localizedMessage ?: "Encoding error"}"
+                                    Toast.makeText(context, status, Toast.LENGTH_LONG).show()
+                                } finally {
+                                    isConverting = false
+                                }
                             }
                         },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_converter_export")
@@ -752,6 +1039,25 @@ fun AudioWorkspaceToolsSection(
             var freqHz by remember { mutableFloatStateOf(440f) }
             var durSec by remember { mutableFloatStateOf(2.0f) }
             var waveform by remember { mutableIntStateOf(0) } // 0=Sine, 1=Square, 2=WhiteNoise
+            LaunchedEffect(freqHz, durSec, waveform) {
+                val typeStr = when (waveform) {
+                    1 -> "square"
+                    2 -> "noise"
+                    else -> "sine"
+                }
+                val capFreq = freqHz
+                val capDurMs = (durSec * 1000f).roundToLong().coerceAtLeast(250L)
+                onUpdatePendingQueueEdit?.invoke(
+                    QueuedAudioEdit(
+                        toolTitle = AudioFeatureTool.TONE_GENERATOR.title,
+                        summary = "Append ${"%.1f".format(durSec)}s $typeStr (${capFreq.toInt()} Hz)",
+                        transform = { existing, sr ->
+                            val tone = StudioAudioProcessor.generateToneMs(typeStr, capFreq, capDurMs, sr)
+                            if (existing.isEmpty()) tone else existing + tone
+                        }
+                    )
+                )
+            }
             Card(modifier = Modifier.fillMaxWidth().testTag("card_workspace_tone_generator")) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Tone & Noise Generator", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
@@ -761,11 +1067,27 @@ fun AudioWorkspaceToolsSection(
                         }
                     }
                     if (waveform != 2) {
-                        Text("Frequency: ${freqHz.toInt()} Hz")
-                        Slider(value = freqHz, onValueChange = { freqHz = it }, valueRange = 100f..4000f)
+                        AccessibleEffectSlider(
+                            title = "Frequency",
+                            value = freqHz,
+                            onValueChange = { freqHz = it },
+                            valueRange = 100f..4000f,
+                            step = 10f,
+                            displayValue = "${freqHz.toInt()} Hz",
+                            spokenDescription = "Tone frequency ${freqHz.toInt()} Hertz",
+                            testTag = "slider_tone_gen_freq"
+                        )
                     }
-                    Text("Duration: ${"%.1f".format(durSec)} s")
-                    Slider(value = durSec, onValueChange = { durSec = it }, valueRange = 0.5f..10f)
+                    AccessibleEffectSlider(
+                        title = "Duration",
+                        value = durSec,
+                        onValueChange = { durSec = it },
+                        valueRange = 0.5f..10f,
+                        step = 0.5f,
+                        displayValue = "${"%.1f".format(durSec)} s",
+                        spokenDescription = "Tone duration ${"%.1f".format(durSec)} seconds",
+                        testTag = "slider_tone_gen_duration"
+                    )
                     Button(
                         onClick = {
                             val typeStr = when (waveform) {
@@ -773,10 +1095,10 @@ fun AudioWorkspaceToolsSection(
                                 2 -> "noise"
                                 else -> "sine"
                             }
-                            val tone = StudioAudioProcessor.generateTone(
+                            val tone = StudioAudioProcessor.generateToneMs(
                                 type = typeStr,
                                 frequencyHz = freqHz,
-                                durationSec = durSec.roundToInt().coerceAtLeast(1),
+                                durationMs = (durSec * 1000f).roundToLong().coerceAtLeast(250L),
                                 sampleRate = sampleRate
                             )
                             onApplyPcmTransform("Generated ${freqHz.toInt()}Hz tone") { existing ->
@@ -791,11 +1113,31 @@ fun AudioWorkspaceToolsSection(
 
         AudioFeatureTool.INSERT_SILENCE -> {
             var silenceMs by remember { mutableLongStateOf(1000L) }
+            LaunchedEffect(silenceMs, currentPosMs) {
+                val capSilence = silenceMs
+                val capPos = currentPosMs
+                onUpdatePendingQueueEdit?.invoke(
+                    QueuedAudioEdit(
+                        toolTitle = AudioFeatureTool.INSERT_SILENCE.title,
+                        summary = "Insert ${capSilence}ms silence at ${AccessibilityHelper.formatTimeVisual(capPos)}",
+                        transform = { src, sr -> StudioAudioProcessor.insertSilenceMs(src, capPos, capSilence, sr) }
+                    )
+                )
+            }
             Card(modifier = Modifier.fillMaxWidth().testTag("card_workspace_insert_silence")) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Insert Digital Silence", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                    Text("Duration: ${silenceMs}ms at ${AccessibilityHelper.formatTimeVisual(currentPosMs)}")
-                    Slider(value = silenceMs.toFloat(), onValueChange = { silenceMs = it.toLong() }, valueRange = 200f..5000f)
+                    Text("At Cursor: ${AccessibilityHelper.formatTimeVisual(currentPosMs)}")
+                    AccessibleEffectSlider(
+                        title = "Silence Duration",
+                        value = silenceMs.toFloat(),
+                        onValueChange = { silenceMs = it.toLong() },
+                        valueRange = 200f..5000f,
+                        step = 100f,
+                        displayValue = "${silenceMs}ms",
+                        spokenDescription = "Insert silence duration $silenceMs milliseconds",
+                        testTag = "slider_insert_silence_ms"
+                    )
                     Button(
                         onClick = {
                             onApplyPcmTransform("Inserted ${silenceMs}ms silence") { src ->
@@ -855,7 +1197,7 @@ fun AudioWorkspaceToolsSection(
         }
 
         AudioFeatureTool.AUDIO_STATS -> {
-            val stats = remember(pcm) { StudioAudioProcessor.computeStatistics(pcm) }
+            val stats = remember(pcm, sampleRate) { StudioAudioProcessor.computeStatistics(pcm, sampleRate) }
             val lufs = remember(pcm, sampleRate) { StudioAudioProcessor.computeIntegratedLufs(pcm, sampleRate) }
             Card(modifier = Modifier.fillMaxWidth().testTag("card_workspace_audio_stats")) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

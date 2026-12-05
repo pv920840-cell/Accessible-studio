@@ -1126,11 +1126,26 @@ fun AccessibleEffectSlider(
     displayValue: String,
     spokenDescription: String,
     testTag: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showStepButtons: Boolean = true
 ) {
+    val view = LocalView.current
+    val context = LocalContext.current
+    val clampedValue = value.coerceIn(valueRange.start, valueRange.endInclusive)
     val stepsCount = remember(valueRange, step) {
         if (step <= 0f) 0
         else (((valueRange.endInclusive - valueRange.start) / step).toInt() - 1).coerceAtLeast(0)
+    }
+    val effectiveStep = remember(valueRange, step) {
+        if (step > 0f) step else ((valueRange.endInclusive - valueRange.start) / 20f).coerceAtLeast(0.01f)
+    }
+    val snapValue: (Float) -> Float = { raw ->
+        if (step > 0f) {
+            val steps = kotlin.math.round((raw - valueRange.start) / step)
+            (valueRange.start + steps * step).coerceIn(valueRange.start, valueRange.endInclusive)
+        } else {
+            raw.coerceIn(valueRange.start, valueRange.endInclusive)
+        }
     }
 
     Column(
@@ -1155,24 +1170,60 @@ fun AccessibleEffectSlider(
             )
         }
         Slider(
-            value = value.coerceIn(valueRange.start, valueRange.endInclusive),
-            onValueChange = { raw ->
-                val snapped = if (step > 0f) {
-                    val steps = kotlin.math.round((raw - valueRange.start) / step)
-                    (valueRange.start + steps * step).coerceIn(valueRange.start, valueRange.endInclusive)
-                } else {
-                    raw.coerceIn(valueRange.start, valueRange.endInclusive)
-                }
-                onValueChange(snapped)
-            },
+            value = clampedValue,
+            onValueChange = { raw -> onValueChange(snapValue(raw)) },
             valueRange = valueRange,
-            steps = stepsCount,
+            steps = if (stepsCount in 1..50) stepsCount else 0,
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag(testTag)
                 .semantics {
                     contentDescription = spokenDescription
+                    stateDescription = displayValue
                 }
         )
+        if (showStepButtons) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        val next = snapValue(clampedValue - effectiveStep)
+                        onValueChange(next)
+                        AccessibilityHelper.announceAction(view, context, "Decreased $title")
+                    },
+                    enabled = clampedValue > valueRange.start,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("${testTag}_decrease")
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            contentDescription = "Decrease $title"
+                        }
+                ) {
+                    Text("-", fontWeight = FontWeight.Black)
+                }
+                OutlinedButton(
+                    onClick = {
+                        val next = snapValue(clampedValue + effectiveStep)
+                        onValueChange(next)
+                        AccessibilityHelper.announceAction(view, context, "Increased $title")
+                    },
+                    enabled = clampedValue < valueRange.endInclusive,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("${testTag}_increase")
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            contentDescription = "Increase $title"
+                        }
+                ) {
+                    Text("+", fontWeight = FontWeight.Black)
+                }
+            }
+        }
     }
 }

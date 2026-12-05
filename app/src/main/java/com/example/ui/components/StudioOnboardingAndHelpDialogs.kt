@@ -120,22 +120,22 @@ object StudioUserGuideContent {
             "• Settings में अपना Export Format (WAV, MP3, FLAC, M4A) सेव करें और Settings -> About में पूरी User Guide व What's New देखें।"
 
     const val WHATS_NEW_ENGLISH =
-        "What's New in Version 1.5.4.1 — Effects Categories, Settings Recordings/About & Smart Accessibility:\n\n" +
-            "1. Category Jump Buttons on Effects Screen:\n" +
-            "• Jump straight to All, Audio Repair, Volume / Compressor, Echo & Reverb, EQ & Tone, Voice & Pitch, or Creative FX & Channels so TalkBack users never have to swipe past dozens of unrelated sliders.\n\n" +
-            "2. Separate Recordings & About Buttons in Settings:\n" +
-            "• Distinct Recordings and About buttons replace the old cluttered pop-up and headings in Settings for fast screen-reader access.\n\n" +
-            "3. Smart Zoom Without Auto-Play, Aligned Step & Preview Button:\n" +
-            "• Zoom In/Out announces zoom, window span, active step size, and cursor position without auto-playing; Forward/Rewind steps align with zoom; Voice Recorder and editing tools open directly; and Share APK keeps What's New plus Direct APK & WhatsApp links at the end."
+        "What's New in Version 1.5.4.2 — Stability Audit, Queue & Range Reliability & TalkBack Polish:\n\n" +
+            "1. Audio & Video Processing Stability:\n" +
+            "• Fixed sample-rate awareness, noise-gate dB thresholds, non-truncating video saves, temp-file cleanup, and real offline Video Studio exports (SRT/VTT subtitles, silence removal, multi-clip merge, slideshows, and snapshots).\n\n" +
+            "2. Queue, Scope & Noise Profile Consistency:\n" +
+            "• Fixed Apply to Queue Edit, Start–End vs. Full Track range scoping, Noise Profile persistence across edits, audition playback restore, and Hub Export accuracy.\n\n" +
+            "3. TalkBack & Accessibility Polish:\n" +
+            "• Added 48dp accessible Decrease/Increase steppers on every slider plus clear spoken labels and announcements on S-/S+/F-/F+, splitter nudges, and toolbar controls."
 
     const val WHATS_NEW_HINDI =
-        "Version 1.5.4.1 में नया क्या है — इफ़ेक्ट्स कैटेगरी बटन, सेटिंग्स में Recordings/About और स्मार्ट ज़ूम:\n\n" +
-            "1. Effects स्क्रीन में Category Jump बटन:\n" +
-            "• All, Audio Repair, Volume / Compressor, Echo & Reverb, EQ & Tone, Voice & Pitch और Creative FX & Channels बटन से TalkBack यूज़र सीधे ज़रूरी टूल्स पर पहुँच सकते हैं।\n\n" +
-            "2. Settings में अलग Recordings और About बटन:\n" +
-            "• Settings में अलग और साफ़ Recordings और About बटन दिए गए हैं।\n\n" +
-            "3. बिना Auto-Play के Zoom घोषणा, Preview बटन व सीधे टूल्स:\n" +
-            "• Zoom In/Out बिना ऑडियो चलाए समय और स्टेप बोलता है, Preview बटन कर्सर/चयन के पास ऑडियो सुनाता है, और Share APK में हमेशा What's New, Direct APK व WhatsApp लिंक अंत में आते हैं।"
+        "Version 1.5.4.2 में नया क्या है — ऑडियो-वीडियो स्थिरता, Queue/Range सुधार और TalkBack पॉलिश:\n\n" +
+            "1. ऑडियो व वीडियो प्रोसेसिंग में सुधार:\n" +
+            "• सैंपल-रेट सुधार, नॉइज़-गेट dB सुधार, सुरक्षित वीडियो सेव, और Video Studio में SRT/VTT सबटाइटल, साइलेंस रिमूवल, मर्ज, स्लाइडशो व स्नैपशॉट एक्सपोर्ट।\n\n" +
+            "2. Queue, Start–End और Noise Profile:\n" +
+            "• Apply to Queue Edit, Start–End बनाम Full Track रेंज, Noise Profile बचत, Audition के बाद प्लेबैक बहाली और सटीक Hub Export।\n\n" +
+            "3. TalkBack व सुलभता सुधार:\n" +
+            "• हर स्लाइडर के नीचे 48dp Decrease/Increase बटन और S-/S+/F-/F+ व स्प्लिटर बटनों पर स्पष्ट बोलने वाले लेबल जोड़े गए हैं।"
 }
 
 @Composable

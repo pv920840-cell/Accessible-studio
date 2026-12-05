@@ -116,151 +116,173 @@ class VideoProcessor(private val context: Context) {
         onProgress: (Float) -> Unit
     ): File = withContext(Dispatchers.IO) {
         onProgress(0.05f)
-        val exportDir = com.example.storage.StorageExportManager.getVideoExportDirectory(context)
-
         val cleanName = if (outputFileName.endsWith(".mp4", true) || outputFileName.endsWith(".mkv", true)) {
             outputFileName
         } else {
             "$outputFileName.mp4"
         }
-        val outputFile = File(exportDir, cleanName)
-        if (outputFile.exists()) outputFile.delete()
+        val stageFile = File(context.cacheDir, "vp_export_${System.currentTimeMillis()}_$cleanName")
 
-        val videoExtractor = MediaExtractor()
-        videoExtractor.setDataSource(context, sourceUri, null)
+        var videoExtractor: MediaExtractor? = null
+        var muxer: MediaMuxer? = null
+        var muxerStarted = false
+        var wroteVideoSamples = false
 
-        var videoTrackIndex = -1
-        var audioTrackIndex = -1
-        var videoFormat: MediaFormat? = null
-        var audioFormat: MediaFormat? = null
+        try {
+            val extractor = MediaExtractor()
+            videoExtractor = extractor
+            extractor.setDataSource(context, sourceUri, null)
 
-        for (i in 0 until videoExtractor.trackCount) {
-            val format = videoExtractor.getTrackFormat(i)
-            val mime = format.getString(MediaFormat.KEY_MIME) ?: ""
-            if (mime.startsWith("video/") && videoTrackIndex < 0) {
-                videoTrackIndex = i
-                videoFormat = format
-            } else if (mime.startsWith("audio/") && audioTrackIndex < 0) {
-                audioTrackIndex = i
-                audioFormat = format
+            var videoTrackIndex = -1
+            var audioTrackIndex = -1
+            var videoFormat: MediaFormat? = null
+            var audioFormat: MediaFormat? = null
+
+            for (i in 0 until extractor.trackCount) {
+                val format = extractor.getTrackFormat(i)
+                val mime = format.getString(MediaFormat.KEY_MIME) ?: ""
+                if (mime.startsWith("video/") && videoTrackIndex < 0) {
+                    videoTrackIndex = i
+                    videoFormat = format
+                } else if (mime.startsWith("audio/") && audioTrackIndex < 0) {
+                    audioTrackIndex = i
+                    audioFormat = format
+                }
             }
-        }
 
-        if (videoTrackIndex < 0 || videoFormat == null) {
-            videoExtractor.release()
-            throw IllegalStateException("No valid video track found in selected media")
-        }
+            if (videoTrackIndex < 0 || videoFormat == null) {
+                throw IllegalStateException("No valid video track found in selected media")
+            }
 
-        val muxer = MediaMuxer(outputFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-        val muxerVideoTrack = muxer.addTrack(videoFormat)
+            val mMuxer = MediaMuxer(stageFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            muxer = mMuxer
+            val muxerVideoTrack = mMuxer.addTrack(videoFormat)
 
-        val shouldIncludeOriginalAudio = !settings.isMuted &&
+            val shouldIncludeOriginalAudio = !settings.isMuted &&
                 settings.audioOption == VideoAudioOption.ORIGINAL_AUDIO &&
                 audioTrackIndex >= 0 &&
                 audioFormat != null
 
-        var muxerAudioTrack = -1
-        val resolvedAudioFormat = audioFormat
-        if (shouldIncludeOriginalAudio && resolvedAudioFormat != null) {
-            muxerAudioTrack = muxer.addTrack(resolvedAudioFormat)
-        }
-
-        muxer.start()
-        onProgress(0.15f)
-
-        val startUs = settings.trimStartMs * 1000L
-        val endUs = settings.trimEndMs * 1000L
-        val maxBufferSize = 2 * 1024 * 1024
-        val buffer = ByteBuffer.allocate(maxBufferSize)
-        val bufferInfo = MediaCodec.BufferInfo()
-
-        // 1. Process Video Track (with speed scaling on PTS)
-        val speedFactor = settings.speed.coerceIn(0.25f, 3.0f)
-        videoExtractor.selectTrack(videoTrackIndex)
-        videoExtractor.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
-
-        var firstVideoPtsUs = -1L
-        while (true) {
-            buffer.clear()
-            val sampleSize = videoExtractor.readSampleData(buffer, 0)
-            if (sampleSize < 0) break
-
-            val sampleTimeUs = videoExtractor.sampleTime
-            if (sampleTimeUs > endUs) break
-
-            if (sampleTimeUs >= startUs) {
-                if (firstVideoPtsUs < 0) {
-                    firstVideoPtsUs = sampleTimeUs
-                }
-                val rawOffset = sampleTimeUs - firstVideoPtsUs
-                val scaledOffset = (rawOffset.toDouble() / speedFactor.toDouble()).toLong()
-
-                bufferInfo.offset = 0
-                bufferInfo.size = sampleSize
-                bufferInfo.presentationTimeUs = scaledOffset.coerceAtLeast(0L)
-                bufferInfo.flags = mapExtractorFlagsToBufferFlags(videoExtractor.sampleFlags)
-
-                muxer.writeSampleData(muxerVideoTrack, buffer, bufferInfo)
-
-                val progress = 0.15f + 0.65f * ((sampleTimeUs - startUs).toFloat() / (endUs - startUs).toFloat()).coerceIn(0f, 1f)
-                onProgress(progress)
+            var muxerAudioTrack = -1
+            val resolvedAudioFormat = audioFormat
+            if (shouldIncludeOriginalAudio && resolvedAudioFormat != null) {
+                muxerAudioTrack = mMuxer.addTrack(resolvedAudioFormat)
             }
-            videoExtractor.advance()
-        }
 
-        // 2. Process Audio Track if included
-        if (shouldIncludeOriginalAudio && muxerAudioTrack >= 0) {
-            videoExtractor.unselectTrack(videoTrackIndex)
-            videoExtractor.selectTrack(audioTrackIndex)
-            videoExtractor.seekTo(startUs, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+            mMuxer.start()
+            muxerStarted = true
+            onProgress(0.15f)
 
-            var firstAudioPtsUs = -1L
+            val safeStartMs = settings.trimStartMs.coerceAtLeast(0L)
+            val safeEndMs = settings.trimEndMs.coerceAtLeast(safeStartMs + 100L)
+            val startUs = safeStartMs * 1000L
+            val endUs = safeEndMs * 1000L
+            val maxInput = if (videoFormat.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) {
+                videoFormat.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE).coerceIn(512 * 1024, 4 * 1024 * 1024)
+            } else {
+                2 * 1024 * 1024
+            }
+            val buffer = ByteBuffer.allocate(maxInput)
+            val bufferInfo = MediaCodec.BufferInfo()
+
+            // 1. Process Video Track (with speed scaling on PTS)
+            val speedFactor = settings.speed.coerceIn(0.25f, 3.0f)
+            extractor.selectTrack(videoTrackIndex)
+            extractor.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+
+            var firstVideoPtsUs = -1L
             while (true) {
                 buffer.clear()
-                val sampleSize = videoExtractor.readSampleData(buffer, 0)
+                val sampleSize = extractor.readSampleData(buffer, 0)
                 if (sampleSize < 0) break
 
-                val sampleTimeUs = videoExtractor.sampleTime
-                if (sampleTimeUs > endUs) break
+                val sampleTimeUs = extractor.sampleTime
+                if (sampleTimeUs > endUs && wroteVideoSamples) break
 
-                if (sampleTimeUs >= startUs) {
-                    if (firstAudioPtsUs < 0) {
-                        firstAudioPtsUs = sampleTimeUs
+                if (sampleTimeUs >= startUs || !wroteVideoSamples) {
+                    if (firstVideoPtsUs < 0) {
+                        firstVideoPtsUs = sampleTimeUs
                     }
-                    val rawOffset = sampleTimeUs - firstAudioPtsUs
+                    val rawOffset = (sampleTimeUs - firstVideoPtsUs).coerceAtLeast(0L)
                     val scaledOffset = (rawOffset.toDouble() / speedFactor.toDouble()).toLong()
 
                     bufferInfo.offset = 0
                     bufferInfo.size = sampleSize
                     bufferInfo.presentationTimeUs = scaledOffset.coerceAtLeast(0L)
-                    bufferInfo.flags = mapExtractorFlagsToBufferFlags(videoExtractor.sampleFlags)
+                    bufferInfo.flags = mapExtractorFlagsToBufferFlags(extractor.sampleFlags)
 
-                    muxer.writeSampleData(muxerAudioTrack, buffer, bufferInfo)
+                    mMuxer.writeSampleData(muxerVideoTrack, buffer, bufferInfo)
+                    wroteVideoSamples = true
+
+                    val span = (endUs - startUs).coerceAtLeast(1L).toFloat()
+                    val progress = 0.15f + 0.65f * ((sampleTimeUs - startUs).toFloat() / span).coerceIn(0f, 1f)
+                    onProgress(progress)
                 }
-                videoExtractor.advance()
+                if (sampleTimeUs > endUs && wroteVideoSamples) break
+                extractor.advance()
             }
+
+            if (!wroteVideoSamples) {
+                throw IllegalStateException("Trim range yielded no video frames to export.")
+            }
+
+            // 2. Process Audio Track if included
+            if (shouldIncludeOriginalAudio && muxerAudioTrack >= 0) {
+                extractor.unselectTrack(videoTrackIndex)
+                extractor.selectTrack(audioTrackIndex)
+                extractor.seekTo(startUs, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+
+                var firstAudioPtsUs = -1L
+                while (true) {
+                    buffer.clear()
+                    val sampleSize = extractor.readSampleData(buffer, 0)
+                    if (sampleSize < 0) break
+
+                    val sampleTimeUs = extractor.sampleTime
+                    if (sampleTimeUs > endUs) break
+
+                    if (sampleTimeUs >= startUs) {
+                        if (firstAudioPtsUs < 0) {
+                            firstAudioPtsUs = sampleTimeUs
+                        }
+                        val rawOffset = (sampleTimeUs - firstAudioPtsUs).coerceAtLeast(0L)
+                        val scaledOffset = (rawOffset.toDouble() / speedFactor.toDouble()).toLong()
+
+                        bufferInfo.offset = 0
+                        bufferInfo.size = sampleSize
+                        bufferInfo.presentationTimeUs = scaledOffset.coerceAtLeast(0L)
+                        bufferInfo.flags = mapExtractorFlagsToBufferFlags(extractor.sampleFlags)
+
+                        mMuxer.writeSampleData(muxerAudioTrack, buffer, bufferInfo)
+                    }
+                    extractor.advance()
+                }
+            }
+
+            onProgress(0.95f)
+            try {
+                if (muxerStarted) {
+                    mMuxer.stop()
+                    muxerStarted = false
+                }
+            } catch (_: Throwable) {}
+
+            val savedFile = com.example.storage.StorageExportManager.saveVideoFile(
+                context = context,
+                sourceFile = stageFile,
+                targetFileName = cleanName,
+                mimeType = com.example.storage.StorageExportManager.getVideoMimeType(cleanName)
+            )
+            onProgress(1.0f)
+            savedFile
+        } finally {
+            try {
+                if (muxerStarted) muxer?.stop()
+            } catch (_: Throwable) {}
+            try { muxer?.release() } catch (_: Throwable) {}
+            try { videoExtractor?.release() } catch (_: Throwable) {}
+            try { if (stageFile.exists()) stageFile.delete() } catch (_: Throwable) {}
         }
-
-        onProgress(0.95f)
-
-        try {
-            muxer.stop()
-            muxer.release()
-        } catch (_: Throwable) {}
-
-        try {
-            videoExtractor.release()
-        } catch (_: Throwable) {}
-
-        val savedFile = com.example.storage.StorageExportManager.saveVideoFile(
-            context = context,
-            sourceFile = outputFile,
-            targetFileName = cleanName,
-            mimeType = com.example.storage.StorageExportManager.getVideoMimeType(cleanName)
-        )
-
-        onProgress(1.0f)
-        savedFile
     }
 
     /**
@@ -296,212 +318,216 @@ class VideoProcessor(private val context: Context) {
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
         }
 
-        val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
-        codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-        val surface = codec.createInputSurface()
-        codec.start()
-
-        val muxer = MediaMuxer(file.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        var codec: MediaCodec? = null
+        var surface: android.view.Surface? = null
+        var muxer: MediaMuxer? = null
         var trackIndex = -1
         var muxerStarted = false
 
-        // Filter Colors
-        val (bgColor, accentColor, secondaryColor) = when (settings.filter) {
-            VideoFilter.CINEMATIC -> Triple("#0B132B", "#F39C12", "#00B4D8")
-            VideoFilter.CYBERPUNK -> Triple("#10002B", "#00F5D4", "#F72585")
-            VideoFilter.NOIR_BW -> Triple("#111111", "#FFFFFF", "#888888")
-            VideoFilter.VINTAGE_90S -> Triple("#2B1E16", "#FFB703", "#DDA15E")
-            VideoFilter.VIVID_WARM -> Triple("#220901", "#FF5400", "#FFD166")
-            VideoFilter.EMERALD -> Triple("#081C15", "#52B788", "#74C69D")
-            VideoFilter.NORMAL -> Triple("#0F172A", "#00E5FF", "#FFD600")
-        }
+        try {
+            val enc = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+            codec = enc
+            enc.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            val surf = enc.createInputSurface()
+            surface = surf
+            enc.start()
 
-        val paintBg = Paint().apply { color = Color.parseColor(bgColor) }
-        val paintAccent = Paint().apply {
-            color = Color.parseColor(accentColor)
-            style = Paint.Style.STROKE
-            strokeWidth = 14f
-            isAntiAlias = true
-        }
-        val paintWave = Paint().apply {
-            color = Color.parseColor(secondaryColor)
-            style = Paint.Style.FILL
-            isAntiAlias = true
-        }
-        val paintText = Paint().apply {
-            color = Color.WHITE
-            textSize = 46f
-            textAlign = Paint.Align.CENTER
-            isAntiAlias = true
-            isFakeBoldText = true
-        }
-        val paintSubText = Paint().apply {
-            color = Color.parseColor("#94A3B8")
-            textSize = 30f
-            textAlign = Paint.Align.CENTER
-            isAntiAlias = true
-        }
+            val mMuxer = MediaMuxer(file.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            muxer = mMuxer
 
-        val bufferInfo = MediaCodec.BufferInfo()
-
-        for (frame in 0 until totalFrames) {
-            val canvas = surface.lockHardwareCanvas()
-            canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paintBg)
-
-            val timeSec = frame.toFloat() / fps.toFloat()
-            val centerY = height * 0.40f
-
-            // Dynamic Film Pulse Circle
-            val circleRadius = (width * 0.18f) + 20f * sin(timeSec.toDouble() * 4.0).toFloat()
-            canvas.drawCircle(width / 2f, centerY, circleRadius, paintAccent)
-
-            // Dynamic Audio Waveform Bars
-            val numBars = 14
-            val barWidth = width * 0.035f
-            val spacing = width * 0.02f
-            val startX = (width - (numBars * barWidth + (numBars - 1) * spacing)) / 2f
-            val waveCenterY = height * 0.65f
-
-            for (b in 0 until numBars) {
-                val h = (height * 0.06f) + (height * 0.12f) * abs(sin((timeSec * 3f + b * 0.4f).toDouble())).toFloat()
-                val left = startX + b * (barWidth + spacing)
-                val top = waveCenterY - h / 2f
-                val right = left + barWidth
-                val bottom = waveCenterY + h / 2f
-                canvas.drawRoundRect(RectF(left, top, right, bottom), 10f, 10f, paintWave)
+            // Filter Colors
+            val (bgColor, accentColor, secondaryColor) = when (settings.filter) {
+                VideoFilter.CINEMATIC -> Triple("#0B132B", "#F39C12", "#00B4D8")
+                VideoFilter.CYBERPUNK -> Triple("#10002B", "#00F5D4", "#F72585")
+                VideoFilter.NOIR_BW -> Triple("#111111", "#FFFFFF", "#888888")
+                VideoFilter.VINTAGE_90S -> Triple("#2B1E16", "#FFB703", "#DDA15E")
+                VideoFilter.VIVID_WARM -> Triple("#220901", "#FF5400", "#FFD166")
+                VideoFilter.EMERALD -> Triple("#081C15", "#52B788", "#74C69D")
+                VideoFilter.NORMAL -> Triple("#0F172A", "#00E5FF", "#FFD600")
             }
 
-            // Info Texts
-            canvas.drawText("ACCESSIBLE STUDIO", width / 2f, height * 0.82f, paintText)
-            canvas.drawText("${settings.filter.displayName} • ${String.format("%.1f", timeSec)}s / ${durationSec}s", width / 2f, height * 0.88f, paintSubText)
-
-            // Custom User Text / Subtitle Overlay (Accessible Studio feature)
-            if (settings.textOverlay.isNotBlank()) {
-                val bannerPaint = Paint().apply {
-                    color = Color.BLACK
-                    alpha = 180
-                }
-                val overlayTextPaint = Paint().apply {
-                    color = Color.WHITE
-                    textSize = 38f
-                    textAlign = Paint.Align.CENTER
-                    isAntiAlias = true
-                    isFakeBoldText = true
-                }
-
-                val textY = when (settings.textPosition) {
-                    TextOverlayPosition.TOP_HEADER -> height * 0.12f
-                    TextOverlayPosition.CENTER_TITLE -> centerY
-                    TextOverlayPosition.BOTTOM_SUBTITLE -> height * 0.76f
-                }
-                canvas.drawRect(0f, textY - 45f, width.toFloat(), textY + 25f, bannerPaint)
-                canvas.drawText(settings.textOverlay, width / 2f, textY + 12f, overlayTextPaint)
+            val paintBg = Paint().apply { color = Color.parseColor(bgColor) }
+            val paintAccent = Paint().apply {
+                color = Color.parseColor(accentColor)
+                style = Paint.Style.STROKE
+                strokeWidth = 14f
+                isAntiAlias = true
+            }
+            val paintWave = Paint().apply {
+                color = Color.parseColor(secondaryColor)
+                style = Paint.Style.FILL
+                isAntiAlias = true
+            }
+            val paintText = Paint().apply {
+                color = Color.WHITE
+                textSize = 46f
+                textAlign = Paint.Align.CENTER
+                isAntiAlias = true
+                isFakeBoldText = true
+            }
+            val paintSubText = Paint().apply {
+                color = Color.parseColor("#94A3B8")
+                textSize = 30f
+                textAlign = Paint.Align.CENTER
+                isAntiAlias = true
             }
 
-            // VFX Overlays
-            when (settings.vfx) {
-                VideoVfx.CINEMATIC_LETTERBOX -> {
-                    val barH = height * 0.10f
-                    val letterboxPaint = Paint().apply { color = Color.BLACK }
-                    canvas.drawRect(0f, 0f, width.toFloat(), barH, letterboxPaint)
-                    canvas.drawRect(0f, height - barH, width.toFloat(), height.toFloat(), letterboxPaint)
+            val bufferInfo = MediaCodec.BufferInfo()
+
+            for (frame in 0 until totalFrames) {
+                val canvas = surf.lockHardwareCanvas()
+                try {
+                    canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), paintBg)
+
+                    val timeSec = frame.toFloat() / fps.toFloat()
+                    val centerY = height * 0.40f
+
+                    // Dynamic Film Pulse Circle
+                    val circleRadius = (width * 0.18f) + 20f * sin(timeSec.toDouble() * 4.0).toFloat()
+                    canvas.drawCircle(width / 2f, centerY, circleRadius, paintAccent)
+
+                    // Dynamic Audio Waveform Bars
+                    val numBars = 14
+                    val barWidth = width * 0.035f
+                    val spacing = width * 0.02f
+                    val startX = (width - (numBars * barWidth + (numBars - 1) * spacing)) / 2f
+                    val waveCenterY = height * 0.65f
+
+                    for (b in 0 until numBars) {
+                        val h = (height * 0.06f) + (height * 0.12f) * abs(sin((timeSec * 3f + b * 0.4f).toDouble())).toFloat()
+                        val left = startX + b * (barWidth + spacing)
+                        val top = waveCenterY - h / 2f
+                        val right = left + barWidth
+                        val bottom = waveCenterY + h / 2f
+                        canvas.drawRoundRect(RectF(left, top, right, bottom), 10f, 10f, paintWave)
+                    }
+
+                    // Info Texts
+                    canvas.drawText("ACCESSIBLE STUDIO", width / 2f, height * 0.82f, paintText)
+                    canvas.drawText("${settings.filter.displayName} • ${String.format("%.1f", timeSec)}s / ${durationSec}s", width / 2f, height * 0.88f, paintSubText)
+
+                    // Custom User Text / Subtitle Overlay (Accessible Studio feature)
+                    if (settings.textOverlay.isNotBlank()) {
+                        val bannerPaint = Paint().apply {
+                            color = Color.BLACK
+                            alpha = 180
+                        }
+                        val overlayTextPaint = Paint().apply {
+                            color = Color.WHITE
+                            textSize = 38f
+                            textAlign = Paint.Align.CENTER
+                            isAntiAlias = true
+                            isFakeBoldText = true
+                        }
+
+                        val textY = when (settings.textPosition) {
+                            TextOverlayPosition.TOP_HEADER -> height * 0.12f
+                            TextOverlayPosition.CENTER_TITLE -> centerY
+                            TextOverlayPosition.BOTTOM_SUBTITLE -> height * 0.76f
+                        }
+                        canvas.drawRect(0f, textY - 45f, width.toFloat(), textY + 25f, bannerPaint)
+                        canvas.drawText(settings.textOverlay, width / 2f, textY + 12f, overlayTextPaint)
+                    }
+
+                    // VFX Overlays
+                    when (settings.vfx) {
+                        VideoVfx.CINEMATIC_LETTERBOX -> {
+                            val barH = height * 0.10f
+                            val letterboxPaint = Paint().apply { color = Color.BLACK }
+                            canvas.drawRect(0f, 0f, width.toFloat(), barH, letterboxPaint)
+                            canvas.drawRect(0f, height - barH, width.toFloat(), height.toFloat(), letterboxPaint)
+                        }
+                        VideoVfx.GLITCH_SCANLINES -> {
+                            val scanPaint = Paint().apply {
+                                color = Color.BLACK
+                                alpha = 60
+                                strokeWidth = 3f
+                            }
+                            var y = 0f
+                            while (y < height) {
+                                canvas.drawLine(0f, y, width.toFloat(), y, scanPaint)
+                                y += 8f
+                            }
+                        }
+                        VideoVfx.VHS_TIMESTAMP -> {
+                            val vhsPaint = Paint().apply {
+                                color = Color.YELLOW
+                                textSize = 28f
+                                isFakeBoldText = true
+                            }
+                            val recPaint = Paint().apply { color = Color.RED }
+                            if (frame % 30 < 20) {
+                                canvas.drawCircle(45f, 45f, 12f, recPaint)
+                            }
+                            canvas.drawText("REC [SP]", 70f, 53f, vhsPaint)
+                            canvas.drawText("NOV 13, 2026 00:${String.format("%02d", timeSec.toInt())}", 35f, height - 35f, vhsPaint)
+                        }
+                        VideoVfx.VIGNETTE, VideoVfx.NONE -> {}
+                    }
+                } finally {
+                    surf.unlockCanvasAndPost(canvas)
                 }
-                VideoVfx.GLITCH_SCANLINES -> {
-                    val scanPaint = Paint().apply {
-                        color = Color.BLACK
-                        alpha = 60
-                        strokeWidth = 3f
+
+                var outIndex = enc.dequeueOutputBuffer(bufferInfo, 0)
+                while (outIndex >= 0 || outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    if (outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                        val newFormat = enc.outputFormat
+                        trackIndex = mMuxer.addTrack(newFormat)
+                        mMuxer.start()
+                        muxerStarted = true
+                    } else if (muxerStarted && bufferInfo.size > 0) {
+                        val encodedData = enc.getOutputBuffer(outIndex)
+                        if (encodedData != null) {
+                            encodedData.position(bufferInfo.offset)
+                            encodedData.limit(bufferInfo.offset + bufferInfo.size)
+                            mMuxer.writeSampleData(trackIndex, encodedData, bufferInfo)
+                        }
+                        enc.releaseOutputBuffer(outIndex, false)
+                    } else {
+                        enc.releaseOutputBuffer(outIndex, false)
                     }
-                    var y = 0f
-                    while (y < height) {
-                        canvas.drawLine(0f, y, width.toFloat(), y, scanPaint)
-                        y += 8f
-                    }
+                    outIndex = enc.dequeueOutputBuffer(bufferInfo, 0)
                 }
-                VideoVfx.VHS_TIMESTAMP -> {
-                    val vhsPaint = Paint().apply {
-                        color = Color.YELLOW
-                        textSize = 28f
-                        isFakeBoldText = true
-                    }
-                    val recPaint = Paint().apply { color = Color.RED }
-                    if (frame % 30 < 20) {
-                        canvas.drawCircle(45f, 45f, 12f, recPaint)
-                    }
-                    canvas.drawText("REC [SP]", 70f, 53f, vhsPaint)
-                    canvas.drawText("NOV 13, 2026 00:${String.format("%02d", timeSec.toInt())}", 35f, height - 35f, vhsPaint)
-                }
-                VideoVfx.VIGNETTE, VideoVfx.NONE -> {}
+
+                onProgress((frame.toFloat() / totalFrames.toFloat()) * 0.9f)
             }
 
-            surface.unlockCanvasAndPost(canvas)
+            enc.signalEndOfInputStream()
 
-            var outIndex = codec.dequeueOutputBuffer(bufferInfo, 0)
-            while (outIndex >= 0 || outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-                if (outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-                    val newFormat = codec.outputFormat
-                    trackIndex = muxer.addTrack(newFormat)
-                    muxer.start()
+            var eos = false
+            while (!eos) {
+                val outIndex = enc.dequeueOutputBuffer(bufferInfo, 10000)
+                if (outIndex >= 0) {
+                    if (muxerStarted && bufferInfo.size > 0) {
+                        val encodedData = enc.getOutputBuffer(outIndex)
+                        if (encodedData != null) {
+                            encodedData.position(bufferInfo.offset)
+                            encodedData.limit(bufferInfo.offset + bufferInfo.size)
+                            mMuxer.writeSampleData(trackIndex, encodedData, bufferInfo)
+                        }
+                    }
+                    enc.releaseOutputBuffer(outIndex, false)
+                    if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                        eos = true
+                    }
+                } else if (outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED && !muxerStarted) {
+                    trackIndex = mMuxer.addTrack(enc.outputFormat)
+                    mMuxer.start()
                     muxerStarted = true
-                } else if (muxerStarted && bufferInfo.size > 0) {
-                    val encodedData = codec.getOutputBuffer(outIndex)
-                    if (encodedData != null) {
-                        encodedData.position(bufferInfo.offset)
-                        encodedData.limit(bufferInfo.offset + bufferInfo.size)
-                        muxer.writeSampleData(trackIndex, encodedData, bufferInfo)
-                    }
-                    codec.releaseOutputBuffer(outIndex, false)
-                } else {
-                    codec.releaseOutputBuffer(outIndex, false)
+                } else if (outIndex == MediaCodec.INFO_TRY_AGAIN_LATER) {
+                    break
                 }
-                outIndex = codec.dequeueOutputBuffer(bufferInfo, 0)
             }
 
-            onProgress((frame.toFloat() / totalFrames.toFloat()) * 0.9f)
+            onProgress(1.0f)
+            file
+        } finally {
+            try { codec?.stop() } catch (_: Throwable) {}
+            try { codec?.release() } catch (_: Throwable) {}
+            try { surface?.release() } catch (_: Throwable) {}
+            try { if (muxerStarted) muxer?.stop() } catch (_: Throwable) {}
+            try { muxer?.release() } catch (_: Throwable) {}
         }
-
-        codec.signalEndOfInputStream()
-
-        var eos = false
-        while (!eos) {
-            val outIndex = codec.dequeueOutputBuffer(bufferInfo, 10000)
-            if (outIndex >= 0) {
-                if (muxerStarted && bufferInfo.size > 0) {
-                    val encodedData = codec.getOutputBuffer(outIndex)
-                    if (encodedData != null) {
-                        encodedData.position(bufferInfo.offset)
-                        encodedData.limit(bufferInfo.offset + bufferInfo.size)
-                        muxer.writeSampleData(trackIndex, encodedData, bufferInfo)
-                    }
-                }
-                codec.releaseOutputBuffer(outIndex, false)
-                if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
-                    eos = true
-                }
-            } else if (outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED && !muxerStarted) {
-                trackIndex = muxer.addTrack(codec.outputFormat)
-                muxer.start()
-                muxerStarted = true
-            } else if (outIndex == MediaCodec.INFO_TRY_AGAIN_LATER) {
-                break
-            }
-        }
-
-        try {
-            codec.stop()
-            codec.release()
-            surface.release()
-        } catch (_: Throwable) {}
-
-        try {
-            if (muxerStarted) {
-                muxer.stop()
-            }
-            muxer.release()
-        } catch (_: Throwable) {}
-
-        onProgress(1.0f)
-        file
     }
 }
 

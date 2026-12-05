@@ -177,10 +177,10 @@ class BatchAudioProcessor(private val context: Context) {
 
                 // Step B: High-pass / Low-pass filtering
                 if (config.highPassFilter) {
-                    pcm = StudioAudioProcessor.applyHighPassFilter(pcm, 300f)
+                    pcm = StudioAudioProcessor.applyHighPassFilter(pcm, 300f, sampleRate)
                 }
                 if (config.lowPassFilter) {
-                    pcm = StudioAudioProcessor.applyLowPassFilter(pcm, 3000f)
+                    pcm = StudioAudioProcessor.applyLowPassFilter(pcm, 3000f, sampleRate)
                 }
 
                 // Step C: De-Click & De-Crackle / Noise Reduction
@@ -188,12 +188,12 @@ class BatchAudioProcessor(private val context: Context) {
                     pcm = StudioAudioProcessor.deClickDeCrackle(pcm)
                 }
                 if (config.noiseReduction) {
-                    pcm = wavProcessor.applyNoiseReduction(pcm, config.noiseReductionIntensity)
+                    pcm = wavProcessor.applyNoiseReduction(pcm, config.noiseReductionIntensity, sampleRate)
                 }
 
                 // Step D: Gain adjustment
                 if (abs(config.gainDb) > 0.05f) {
-                    pcm = StudioAudioProcessor.applyGainDb(pcm, config.gainDb)
+                    pcm = StudioAudioProcessor.applyGainDb(pcm, config.gainDb, sampleRate = sampleRate)
                 }
 
                 onProgress(index + 1, total, 0.70f, "Normalizing & shaping envelopes for ${item.name}...")
@@ -228,38 +228,60 @@ class BatchAudioProcessor(private val context: Context) {
 
                 onProgress(index + 1, total, 0.85f, "Writing ${item.name} (${config.outputFormat})...")
 
-                // 3. Export to Single Output File in Music / Accessible Studio/Audio directory
-                val exportDir = com.example.storage.StorageExportManager.getAudioExportDirectory(context)
-
                 val baseCleanName = item.name
-                    .removeSuffix(".wav").removeSuffix(".WAV")
-                    .removeSuffix(".mp3").removeSuffix(".MP3")
-                    .removeSuffix(".flac").removeSuffix(".FLAC")
-                    .removeSuffix(".m4a").removeSuffix(".M4A")
-                val ext = when (config.outputFormat.uppercase()) {
+                    .replace(Regex("\\.(wav|mp3|flac|m4a|aac|opus|ogg)$", RegexOption.IGNORE_CASE), "")
+                    .ifBlank { "audio_${index + 1}" }
+                val ext = when (config.outputFormat.trim().uppercase()) {
                     "MP3" -> "mp3"
                     "FLAC" -> "flac"
                     "M4A" -> "m4a"
+                    "AAC" -> "aac"
+                    "OPUS" -> "opus"
                     else -> "wav"
                 }
 
                 val outFileName = "${config.filePrefix}${baseCleanName}_processed.$ext"
-                val destFile = File(exportDir, outFileName)
-
-                wavProcessor.writeWavFile(destFile, pcm, sampleRate, 1)
-                com.example.storage.StorageExportManager.saveAudioFile(
-                    context = context,
-                    sourceFile = destFile,
-                    targetFileName = outFileName,
-                    mimeType = com.example.storage.StorageExportManager.getAudioMimeType(outFileName)
-                )
+                val stagingFile = File(context.cacheDir, "batch_${System.currentTimeMillis()}_$outFileName")
+                val savedFile = try {
+                    val encodedM4a = if (ext == "m4a" || ext == "aac") {
+                        val m4aStage = if (ext == "m4a") stagingFile else File(context.cacheDir, "batch_${System.currentTimeMillis()}.m4a")
+                        val ok = try {
+                            com.example.video.VideoAudioMixer(context).encodePcmToM4a(pcm, m4aStage)
+                        } catch (_: Throwable) {
+                            false
+                        }
+                        if (ok && m4aStage.exists() && m4aStage.length() > 0L) {
+                            if (m4aStage !== stagingFile) {
+                                m4aStage.copyTo(stagingFile, overwrite = true)
+                                m4aStage.delete()
+                            }
+                            true
+                        } else {
+                            try { if (m4aStage !== stagingFile) m4aStage.delete() } catch (_: Throwable) {}
+                            false
+                        }
+                    } else {
+                        false
+                    }
+                    if (!encodedM4a) {
+                        wavProcessor.writeWavFile(stagingFile, pcm, sampleRate, 1)
+                    }
+                    com.example.storage.StorageExportManager.saveAudioFile(
+                        context = context,
+                        sourceFile = stagingFile,
+                        targetFileName = outFileName,
+                        mimeType = com.example.storage.StorageExportManager.getAudioMimeType(outFileName)
+                    )
+                } finally {
+                    try { if (stagingFile.exists()) stagingFile.delete() } catch (_: Throwable) {}
+                }
 
                 results.add(
                     item.copy(
                         status = BatchItemStatus.COMPLETED,
-                        resultFile = destFile,
+                        resultFile = savedFile,
                         durationMs = (pcm.size * 1000L) / sampleRate,
-                        fileSizeBytes = destFile.length()
+                        fileSizeBytes = savedFile.length()
                     )
                 )
 

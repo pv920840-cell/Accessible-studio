@@ -169,25 +169,48 @@ fun VideoSplitterPanel(
             }
         }
 
-        Slider(
+        AccessibleEffectSlider(
+            title = "Split Point Position",
             value = pointMs.toFloat(),
             onValueChange = { pointMs = it.roundToLong().coerceIn(0L, safeDur) },
             valueRange = 0f..safeDur.toFloat(),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("slider_splitter_point")
+            step = 0f,
+            displayValue = AccessibilityHelper.formatTimeVisual(pointMs),
+            spokenDescription = "Split point at ${AccessibilityHelper.formatTimeSpoken(pointMs)}",
+            testTag = "slider_splitter_point",
+            showStepButtons = false
         )
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(
-                onClick = { pointMs = (pointMs - currentStep.stepMs).coerceAtLeast(0L) },
-                modifier = Modifier.weight(1f).height(48.dp)
+                onClick = {
+                    pointMs = (pointMs - currentStep.stepMs).coerceAtLeast(0L)
+                    AccessibilityHelper.announceAction(view, message = "Split point ${AccessibilityHelper.formatTimeSpoken(pointMs)}")
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .testTag("btn_splitter_point_back")
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        contentDescription = "Move split point back ${currentStep.label}"
+                    }
             ) {
                 Text("- ${currentStep.label}", fontWeight = FontWeight.Bold)
             }
             OutlinedButton(
-                onClick = { pointMs = (pointMs + currentStep.stepMs).coerceAtMost(safeDur) },
-                modifier = Modifier.weight(1f).height(48.dp)
+                onClick = {
+                    pointMs = (pointMs + currentStep.stepMs).coerceAtMost(safeDur)
+                    AccessibilityHelper.announceAction(view, message = "Split point ${AccessibilityHelper.formatTimeSpoken(pointMs)}")
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .height(48.dp)
+                    .testTag("btn_splitter_point_forward")
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        contentDescription = "Move split point forward ${currentStep.label}"
+                    }
             ) {
                 Text("+ ${currentStep.label}", fontWeight = FontWeight.Bold)
             }

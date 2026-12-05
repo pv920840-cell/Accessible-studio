@@ -171,22 +171,67 @@ fun VideoTrimmerPrecisionPanel(
             testTag = "slider_trimmer_step"
         )
 
+        val stepLabel = if (stepMs >= 1000L) "${stepMs / 1000L} seconds" else "${stepMs} milliseconds"
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             OutlinedButton(
-                onClick = { onUpdateTrim((trimStartMs - stepMs).coerceAtLeast(0L), trimEndMs, streamCopyTrim) },
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                onClick = {
+                    val nextStart = (trimStartMs - stepMs).coerceAtLeast(0L)
+                    onUpdateTrim(nextStart, trimEndMs, streamCopyTrim)
+                    AccessibilityHelper.announceAction(view, message = "Trim start ${AccessibilityHelper.formatTimeSpoken(nextStart)}")
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .testTag("btn_trimmer_start_minus")
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        contentDescription = "Move trim start backward $stepLabel"
+                    }
             ) { Text("S-", fontWeight = FontWeight.Bold) }
             OutlinedButton(
-                onClick = { onUpdateTrim((trimStartMs + stepMs).coerceAtMost((trimEndMs - 250L).coerceAtLeast(0L)), trimEndMs, streamCopyTrim) },
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                onClick = {
+                    val nextStart = (trimStartMs + stepMs).coerceAtMost((trimEndMs - 250L).coerceAtLeast(0L))
+                    onUpdateTrim(nextStart, trimEndMs, streamCopyTrim)
+                    AccessibilityHelper.announceAction(view, message = "Trim start ${AccessibilityHelper.formatTimeSpoken(nextStart)}")
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .testTag("btn_trimmer_start_plus")
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        contentDescription = "Move trim start forward $stepLabel"
+                    }
             ) { Text("S+", fontWeight = FontWeight.Bold) }
             OutlinedButton(
-                onClick = { onUpdateTrim(trimStartMs, (trimEndMs - stepMs).coerceAtLeast((trimStartMs + 250L).coerceAtMost(safeDur)), streamCopyTrim) },
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                onClick = {
+                    val nextEnd = (trimEndMs - stepMs).coerceAtLeast((trimStartMs + 250L).coerceAtMost(safeDur))
+                    onUpdateTrim(trimStartMs, nextEnd, streamCopyTrim)
+                    AccessibilityHelper.announceAction(view, message = "Trim end ${AccessibilityHelper.formatTimeSpoken(nextEnd)}")
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .testTag("btn_trimmer_end_minus")
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        contentDescription = "Move trim finish backward $stepLabel"
+                    }
             ) { Text("F-", fontWeight = FontWeight.Bold) }
             OutlinedButton(
-                onClick = { onUpdateTrim(trimStartMs, (trimEndMs + stepMs).coerceAtMost(safeDur), streamCopyTrim) },
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                onClick = {
+                    val nextEnd = (trimEndMs + stepMs).coerceAtMost(safeDur)
+                    onUpdateTrim(trimStartMs, nextEnd, streamCopyTrim)
+                    AccessibilityHelper.announceAction(view, message = "Trim end ${AccessibilityHelper.formatTimeSpoken(nextEnd)}")
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .testTag("btn_trimmer_end_plus")
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        contentDescription = "Move trim finish forward $stepLabel"
+                    }
             ) { Text("F+", fontWeight = FontWeight.Bold) }
         }
 

@@ -2,15 +2,27 @@ package com.example
 
 import android.content.Context
 import android.net.Uri
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
+import com.example.audio.AudioEditSettings
 import com.example.audio.AudioPlayerManager
 import com.example.audio.AudioRecorderManager
 import com.example.audio.ScrubDirection
+import com.example.audio.StudioAudioProcessor
 import com.example.audio.StudioDspChainStep
 import com.example.audio.StudioDspConfig
 import com.example.audio.StudioDspEffectType
@@ -20,11 +32,14 @@ import com.example.data.MediaRepository
 import com.example.data.StudioPreferences
 import com.example.data.StudioProjectStorage
 import com.example.ui.components.AccessibilitySettingsSheet
+import com.example.ui.components.AccessibleEffectSlider
 import com.example.ui.studio.AudioFeatureTool
 import com.example.ui.studio.AudioFeatureWorkspaceScreen
 import com.example.ui.studio.AudioProjectSessionState
 import com.example.ui.studio.ProjectMediaType
+import com.example.ui.studio.QueuedAudioEdit
 import com.example.ui.studio.StudioProjectSummary
+import com.example.ui.studio.parseSrtOrVttSubtitles
 import com.example.ui.theme.AccessibleStudioTheme
 import com.example.video.VideoPlayerManager
 import org.junit.Assert.assertEquals
@@ -38,6 +53,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.sin
 
 @RunWith(RobolectricTestRunner::class)
@@ -176,8 +192,9 @@ class ProDspAndBugFixesTest {
     }
 
     @Test
-    fun settingsSheet_exposesDirectRecordingAboutAndSpeedButtons_andVersionLocked1541() {
-        assertEquals("1.5.4.1", BuildConfig.VERSION_NAME)
+    fun settingsSheet_exposesDirectRecordingAboutAndSpeedButtons_andVersionLocked1542() {
+        assertEquals("1.5.4.2", BuildConfig.VERSION_NAME)
+        assertEquals(41, BuildConfig.VERSION_CODE)
 
         val context = ApplicationProvider.getApplicationContext<Context>()
         StudioPreferences.saveSettings(context, com.example.data.StudioSettingsState())
@@ -306,6 +323,209 @@ class ProDspAndBugFixesTest {
                 .performScrollTo()
                 .assertIsDisplayed()
             composeRule.onNodeWithTag("card_fx_echo").assertDoesNotExist()
+        } finally {
+            player.release()
+        }
+    }
+
+    @Test
+    fun generateToneMs_computeStatistics_andNegativeDbNoiseGate_respectSampleRateAndUnits() {
+        val sr = 48000
+        val tone = StudioAudioProcessor.generateToneMs(
+            type = "sine",
+            frequencyHz = 440f,
+            durationMs = 500L,
+            sampleRate = sr
+        )
+        assertEquals(24000, tone.size)
+
+        val stats = StudioAudioProcessor.computeStatistics(tone, sampleRate = sr)
+        assertEquals(0.5f, stats.durationSeconds, 0.01f)
+        assertTrue(stats.peakValue > 20000)
+
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val processor = WavAudioProcessor(context)
+        val processedLowThresh = processor.processPcm(
+            input = tone,
+            settings = AudioEditSettings(noiseGateEnabled = true, noiseGateThreshold = -60f),
+            sampleRate = sr
+        )
+        val processedPeak = processedLowThresh.maxOf { abs(it.toInt()) }
+        assertTrue("Expected tone above -60 dB threshold to remain audible, got peak $processedPeak", processedPeak > 15000)
+    }
+
+    @Test
+    fun saveVideoProject_resavingExistingInternalFile_doesNotTruncateFile() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val payload = ByteArray(1024) { idx -> (idx % 127).toByte() }
+        val sourceMp4 = File(context.cacheDir, "re_save_source.mp4").apply { writeBytes(payload) }
+        val project = StudioProjectSummary(
+            id = "vid_resave_non_trunc_01",
+            title = "ReSave Safe Video",
+            mediaType = ProjectMediaType.VIDEO,
+            sourceUri = Uri.fromFile(sourceMp4),
+            filePath = null,
+            durationMillis = 3000L,
+            fileSizeBytes = payload.size.toLong(),
+            lastModifiedMillis = System.currentTimeMillis(),
+            statusBadge = "Saved"
+        )
+
+        val firstSave = StudioProjectStorage.saveVideoProject(
+            context = context,
+            project = project,
+            sourceUri = Uri.fromFile(sourceMp4),
+            durationMs = 3000L
+        )
+        sourceMp4.delete()
+
+        val savedFile = File(firstSave.filePath!!)
+        assertTrue(savedFile.exists())
+        assertEquals(payload.size.toLong(), savedFile.length())
+
+        val secondSave = StudioProjectStorage.saveVideoProject(
+            context = context,
+            project = firstSave,
+            sourceUri = Uri.fromFile(savedFile),
+            durationMs = 3000L
+        )
+        val resavedFile = File(secondSave.filePath!!)
+        assertEquals(payload.size.toLong(), resavedFile.length())
+        assertTrue(resavedFile.readBytes().contentEquals(payload))
+    }
+
+    @Test
+    fun parseSrtOrVttSubtitles_parsesBothFormatsCleanly() {
+        val srt = """
+            1
+            00:00:01,500 --> 00:00:03,250
+            Hello world
+
+            2
+            00:00:04,000 --> 00:00:06,100
+            Line one
+            Line two
+        """.trimIndent()
+        val srtCues = parseSrtOrVttSubtitles(srt)
+        assertEquals(2, srtCues.size)
+        assertEquals(1500L, srtCues[0].startMs)
+        assertEquals(3250L, srtCues[0].endMs)
+        assertEquals("Hello world", srtCues[0].text)
+        assertEquals("Line one\nLine two", srtCues[1].text)
+
+        val vtt = """
+            WEBVTT
+
+            00:02.100 --> 00:05.450
+            Accessible captions
+        """.trimIndent()
+        val vttCues = parseSrtOrVttSubtitles(vtt)
+        assertEquals(1, vttCues.size)
+        assertEquals(2100L, vttCues[0].startMs)
+        assertEquals(5450L, vttCues[0].endMs)
+        assertEquals("Accessible captions", vttCues[0].text)
+    }
+
+    @Test
+    fun accessibleEffectSlider_provides48dpStepButtonsAndStateDescription() {
+        var observedValue = 10f
+        composeRule.setContent {
+            var sliderValue by remember { mutableFloatStateOf(10f) }
+            AccessibleStudioTheme {
+                AccessibleEffectSlider(
+                    title = "Echo Delay",
+                    value = sliderValue,
+                    onValueChange = {
+                        sliderValue = it
+                        observedValue = it
+                    },
+                    valueRange = 0f..100f,
+                    step = 5f,
+                    displayValue = "${sliderValue.toInt()} ms",
+                    spokenDescription = "Echo delay ${sliderValue.toInt()} milliseconds",
+                    testTag = "slider_test_echo"
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("slider_test_echo")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "10 ms"))
+        composeRule.onNodeWithContentDescription("Decrease Echo Delay")
+            .assertHeightIsAtLeast(48.dp)
+            .performClick()
+        composeRule.waitForIdle()
+        assertEquals(5f, observedValue, 0.01f)
+
+        composeRule.onNodeWithContentDescription("Increase Echo Delay")
+            .assertHeightIsAtLeast(48.dp)
+            .performClick()
+        composeRule.waitForIdle()
+        assertEquals(10f, observedValue, 0.01f)
+    }
+
+    @Test
+    fun trimWorkspace_queueEditAppliesTrimAndCallsSaveCallback() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val processor = WavAudioProcessor(context)
+        val player = AudioPlayerManager(context)
+        val recorder = AudioRecorderManager(context)
+        val mediaRepo = MediaRepository(context)
+        val sr = 16000
+        val samplePcm = ShortArray(sr * 2) { 3000 }
+        val session = AudioProjectSessionState(
+            projectId = "queue_edit_test",
+            title = "Queue Trim Test",
+            baseFileName = "QueueTrim",
+            pcm = samplePcm,
+            sampleRate = sr,
+            trimStartMs = 500L,
+            trimEndMs = 1500L
+        )
+        var updatedSession: AudioProjectSessionState? = null
+        var queuedEdit: QueuedAudioEdit? = null
+
+        try {
+            composeRule.setContent {
+                AccessibleStudioTheme {
+                    AudioFeatureWorkspaceScreen(
+                        tool = AudioFeatureTool.TRIM_CUT,
+                        session = session,
+                        audioProcessor = processor,
+                        playerManager = player,
+                        recorderManager = recorder,
+                        mediaRepository = mediaRepo,
+                        hapticsEnabled = false,
+                        isHighContrast = false,
+                        defaultExportFormat = "WAV",
+                        followCursor = true,
+                        onToggleHighContrast = {},
+                        onOpenAbout = {},
+                        onOpenSettings = {},
+                        onOpenHelp = {},
+                        onOpenWhatsNew = {},
+                        onOpenBatchProcessing = {},
+                        onSaveAndReturn = {},
+                        onCancelBack = {},
+                        onQueueEditAndReturn = { updated, queued ->
+                            updatedSession = updated
+                            queuedEdit = queued
+                        },
+                        recordingSettings = StudioPreferences.loadSettings(context)
+                    )
+                }
+            }
+            composeRule.waitForIdle()
+
+            composeRule.onNodeWithTag("btn_workspace_queue_edit")
+                .performScrollTo()
+                .performClick()
+            composeRule.waitForIdle()
+
+            assertNotNull("Expected Queue Edit callback to return snapshot", updatedSession)
+            assertNotNull("Expected Queue Edit callback to return transform", queuedEdit)
+            val transformed = queuedEdit!!.transform(updatedSession!!.pcm, sr)
+            assertEquals(sr, transformed.size)
         } finally {
             player.release()
         }

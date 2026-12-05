@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.example.accessibility.AccessibilityHelper
 import com.example.accessibility.VibrationType
+import com.example.audio.AudioEditSettings
 import com.example.audio.AudioExportOptions
 import com.example.audio.AudioPlayerManager
 import com.example.audio.AudioRecorderManager
@@ -766,6 +767,7 @@ fun StudioRootCoordinator(
                             if (aSession == null || aSession.pcm.isEmpty()) {
                                 Toast.makeText(context, "Audio track is empty. Record or import audio first.", Toast.LENGTH_SHORT).show()
                             } else {
+                                hubExportProgress = 0f
                                 hubExportedFile = null
                                 showHubExportDialog = true
                             }
@@ -820,6 +822,7 @@ fun StudioRootCoordinator(
                         onExportVideo = {
                             videoPlayer.pause()
                             videoMultiMusicPreview.stopAll()
+                            hubExportProgress = 0f
                             hubExportedFile = null
                             showHubExportDialog = true
                         }
@@ -916,6 +919,7 @@ fun StudioRootCoordinator(
                                 videoPlayer.pause()
                                 videoMultiMusicPreview.stopSoloPreview()
                                 videoMultiMusicPreview.pauseTimelineTracks()
+                                hubExportProgress = 0f
                                 hubExportedFile = null
                                 showHubExportDialog = true
                             },
@@ -955,6 +959,7 @@ fun StudioRootCoordinator(
                                 if (aSession == null || aSession.pcm.isEmpty()) {
                                     Toast.makeText(context, "Audio track is empty. Record or import audio first.", Toast.LENGTH_SHORT).show()
                                 } else {
+                                    hubExportProgress = 0f
                                     hubExportedFile = null
                                     showHubExportDialog = true
                                 }
@@ -1168,7 +1173,7 @@ fun StudioRootCoordinator(
             initialVideoFormat = activeVideoSession?.outputFormat ?: VideoFormatOption.MP4,
             initialVideoQualityPreset = activeVideoSession?.resolutionPreset ?: VideoResolutionPreset.ORIGINAL,
             initialCompressorQuality = activeVideoSession?.compressorQuality ?: CompressorQuality.HIGH,
-            onDismiss = { showHubExportDialog = false; isHubExporting = false },
+            onDismiss = { showHubExportDialog = false; isHubExporting = false; hubExportProgress = 0f },
             onConfirmVideoExport = { chosenName, vidFmt, vidRes, vidQual ->
                 val vs = activeVideoSession
                 if (vs == null) {
@@ -1366,17 +1371,19 @@ fun StudioRootCoordinator(
                         } else {
                             val asess = activeAudioSession ?: throw IllegalStateException("No active audio project to export.")
                             if (asess.pcm.isEmpty()) throw IllegalStateException("Audio track is empty.")
+                            val sr = asess.sampleRate.coerceAtLeast(8000)
+                            val fullDurMs = ((asess.pcm.size.toDouble() / sr) * 1000.0).toLong().coerceAtLeast(1L)
                             audioProcessor.exportSingleAudioFile(
                                 mainPcm = asess.pcm,
                                 bgTrackConfig = null,
                                 bgPcm = null,
-                                settings = asess.editSettings.copy(
-                                    trimStartMs = asess.trimStartMs,
-                                    trimEndMs = asess.trimEndMs,
-                                    eqPreset = asess.selectedEq
+                                settings = AudioEditSettings(
+                                    trimStartMs = 0L,
+                                    trimEndMs = fullDurMs
                                 ),
                                 outputFileName = chosenName,
                                 format = format,
+                                exportOptions = AudioExportOptions(sampleRate = sr),
                                 onProgress = { hubExportProgress = it }
                             )
                         }
@@ -1402,14 +1409,15 @@ fun StudioRootCoordinator(
                     try {
                         val asess = activeAudioSession ?: throw IllegalStateException("No active audio project to export.")
                         if (asess.pcm.isEmpty()) throw IllegalStateException("Audio track is empty.")
+                        val sr = asess.sampleRate.coerceAtLeast(8000)
+                        val fullDurMs = ((asess.pcm.size.toDouble() / sr) * 1000.0).toLong().coerceAtLeast(1L)
                         val outFile = audioProcessor.exportSingleAudioFile(
                             mainPcm = asess.pcm,
                             bgTrackConfig = null,
                             bgPcm = null,
-                            settings = asess.editSettings.copy(
-                                trimStartMs = asess.trimStartMs,
-                                trimEndMs = asess.trimEndMs,
-                                eqPreset = asess.selectedEq
+                            settings = AudioEditSettings(
+                                trimStartMs = 0L,
+                                trimEndMs = fullDurMs
                             ),
                             outputFileName = chosenName,
                             format = format,

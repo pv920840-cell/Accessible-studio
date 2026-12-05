@@ -23,10 +23,10 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -62,6 +62,7 @@ import com.example.audio.StudioDspEffectType
 import com.example.audio.StudioFxSettings
 import com.example.audio.StudioMasteringDspEngine
 import com.example.audio.WavAudioProcessor
+import com.example.ui.components.AccessibleEffectSlider
 import com.example.ui.components.AdaptiveNoiseReductionPanel
 import com.example.ui.components.ChorusEffectCard
 import com.example.ui.components.CompressorEffectCard
@@ -174,7 +175,13 @@ fun AudioWorkspaceEffectsSection(
     onApplyPcmTransform: (announcement: String, transform: (ShortArray) -> ShortArray) -> Unit,
     onApplyFullTrackTransform: (announcement: String, transform: (ShortArray) -> ShortArray) -> Unit,
     onAuditionTransform: (announcement: String, transform: (ShortArray) -> ShortArray) -> Unit,
-    onAuditionPreviewBuffer: (ShortArray, String) -> Unit
+    onAuditionPreviewBuffer: (ShortArray, String) -> Unit,
+    learnedNoiseProfile: SpectralNoiseProfile? = null,
+    onLearnedNoiseProfileChange: ((SpectralNoiseProfile?) -> Unit)? = null,
+    isPlayingAudio: Boolean = false,
+    isAuditioningPreview: Boolean = false,
+    onStopPreview: (() -> Unit)? = null,
+    onUpdatePendingQueueEdit: ((QueuedAudioEdit?) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -185,8 +192,20 @@ fun AudioWorkspaceEffectsSection(
     var focusedDspEffect by remember { mutableStateOf<StudioDspEffectType?>(null) }
     var showProChains by remember { mutableStateOf(false) }
 
-    var learnedNoiseProfile by remember { mutableStateOf<SpectralNoiseProfile?>(null) }
+    var internalNoiseProfile by remember { mutableStateOf<SpectralNoiseProfile?>(null) }
+    val activeNoiseProfile = learnedNoiseProfile ?: internalNoiseProfile
+    fun updateNoiseProfile(next: SpectralNoiseProfile?) {
+        internalNoiseProfile = next
+        onLearnedNoiseProfileChange?.invoke(next)
+    }
+
     var isAbPlayingPreview by remember { mutableStateOf(false) }
+    LaunchedEffect(isPlayingAudio, isAuditioningPreview) {
+        if (!isPlayingAudio || !isAuditioningPreview) {
+            isAbPlayingPreview = false
+        }
+    }
+
     var customGainDb by remember { mutableFloatStateOf(3.0f) }
     var customSpeed by remember { mutableFloatStateOf(editSettings.speedMultiplier.coerceIn(0.5f, 2.0f)) }
     var panLeftGain by remember { mutableFloatStateOf(1.0f) }
@@ -231,6 +250,26 @@ fun AudioWorkspaceEffectsSection(
                 fn(source)
             }
         }
+    }
+
+    fun queueScopedEffect(summary: String, fullTrackOnly: Boolean = false, fn: (ShortArray, Int) -> ShortArray) {
+        val capStart = trimStartMs
+        val capEnd = trimEndMs
+        onUpdatePendingQueueEdit?.invoke(
+            QueuedAudioEdit(
+                toolTitle = AudioFeatureTool.EFFECTS_CLEANING.title,
+                summary = summary,
+                transform = { src, sr ->
+                    if (!fullTrackOnly && StudioAudioProcessor.isSubRangeSelection(src.size, capStart, capEnd, sr)) {
+                        StudioAudioProcessor.applyToSelectionRange(src, capStart, capEnd, sr, fadeMs = 8) { region ->
+                            fn(region, sr)
+                        }
+                    } else {
+                        fn(src, sr)
+                    }
+                }
+            )
+        )
     }
 
     Column(
@@ -410,7 +449,20 @@ fun AudioWorkspaceEffectsSection(
                     focusedEffect = focusedDspEffect,
                     showChainBuilderOnly = showProChains,
                     externalConfig = sharedDspConfig,
-                    onExternalConfigChange = { sharedDspConfig = it },
+                    onExternalConfigChange = { nextCfg ->
+                        sharedDspConfig = nextCfg
+                        val eff = focusedDspEffect
+                        if (eff != null) {
+                            queueScopedEffect("Apply ${eff.titleEn}") { src, sr ->
+                                StudioMasteringDspEngine.applySingleEffect(src, sr, eff, nextCfg)
+                            }
+                        } else if (showProChains) {
+                            val chainCopy = sharedDspChain.toList()
+                            queueScopedEffect("Apply Pro Effect Chain") { src, sr ->
+                                StudioMasteringDspEngine.applyEffectChain(src, chainCopy, sr)
+                            }
+                        }
+                    },
                     externalChain = sharedDspChain
                 )
             } else {
@@ -451,33 +503,81 @@ fun AudioWorkspaceEffectsSection(
                 when (focusedRackKey) {
                     StudioSingleEffectKey.ECHO -> EchoEffectCard(
                         echoEnabled = editSettings.echoEnabled,
-                        onEchoEnabledChange = { onUpdateEditSettings(editSettings.copy(echoEnabled = it)) },
+                        onEchoEnabledChange = {
+                            val next = editSettings.copy(echoEnabled = it)
+                            onUpdateEditSettings(next)
+                            queueScopedEffect("Apply Echo delay") { src, sr ->
+                                audioProcessor.applyEcho(src, next.echoDelayMs, next.echoFeedback, next.echoMix, sr)
+                            }
+                        },
                         echoDelayMs = editSettings.echoDelayMs,
-                        onEchoDelayChange = { onUpdateEditSettings(editSettings.copy(echoDelayMs = it)) },
+                        onEchoDelayChange = {
+                            val next = editSettings.copy(echoDelayMs = it)
+                            onUpdateEditSettings(next)
+                            queueScopedEffect("Apply Echo delay") { src, sr ->
+                                audioProcessor.applyEcho(src, next.echoDelayMs, next.echoFeedback, next.echoMix, sr)
+                            }
+                        },
                         echoFeedback = editSettings.echoFeedback,
-                        onEchoFeedbackChange = { onUpdateEditSettings(editSettings.copy(echoFeedback = it)) },
+                        onEchoFeedbackChange = {
+                            val next = editSettings.copy(echoFeedback = it)
+                            onUpdateEditSettings(next)
+                            queueScopedEffect("Apply Echo delay") { src, sr ->
+                                audioProcessor.applyEcho(src, next.echoDelayMs, next.echoFeedback, next.echoMix, sr)
+                            }
+                        },
                         echoMix = editSettings.echoMix,
-                        onEchoMixChange = { onUpdateEditSettings(editSettings.copy(echoMix = it)) },
+                        onEchoMixChange = {
+                            val next = editSettings.copy(echoMix = it)
+                            onUpdateEditSettings(next)
+                            queueScopedEffect("Apply Echo delay") { src, sr ->
+                                audioProcessor.applyEcho(src, next.echoDelayMs, next.echoFeedback, next.echoMix, sr)
+                            }
+                        },
                         alwaysExpanded = true,
                         onApplySingleEffect = {
                             scopedTransform("Applied Echo delay") { src ->
-                                audioProcessor.applyEcho(src, editSettings.echoDelayMs, editSettings.echoFeedback, editSettings.echoMix)
+                                audioProcessor.applyEcho(src, editSettings.echoDelayMs, editSettings.echoFeedback, editSettings.echoMix, sampleRate)
                             }
                         }
                     )
                     StudioSingleEffectKey.REVERB -> ReverbEffectCard(
                         reverbEnabled = editSettings.reverbEnabled,
-                        onReverbEnabledChange = { onUpdateEditSettings(editSettings.copy(reverbEnabled = it)) },
+                        onReverbEnabledChange = {
+                            val next = editSettings.copy(reverbEnabled = it)
+                            onUpdateEditSettings(next)
+                            queueScopedEffect("Apply Reverb") { src, sr ->
+                                audioProcessor.applyReverb(src, next.reverbRoomSize, next.reverbDamping, next.reverbMix, sr)
+                            }
+                        },
                         reverbRoomSize = editSettings.reverbRoomSize,
-                        onReverbRoomSizeChange = { onUpdateEditSettings(editSettings.copy(reverbRoomSize = it)) },
+                        onReverbRoomSizeChange = {
+                            val next = editSettings.copy(reverbRoomSize = it)
+                            onUpdateEditSettings(next)
+                            queueScopedEffect("Apply Reverb") { src, sr ->
+                                audioProcessor.applyReverb(src, next.reverbRoomSize, next.reverbDamping, next.reverbMix, sr)
+                            }
+                        },
                         reverbDamping = editSettings.reverbDamping,
-                        onReverbDampingChange = { onUpdateEditSettings(editSettings.copy(reverbDamping = it)) },
+                        onReverbDampingChange = {
+                            val next = editSettings.copy(reverbDamping = it)
+                            onUpdateEditSettings(next)
+                            queueScopedEffect("Apply Reverb") { src, sr ->
+                                audioProcessor.applyReverb(src, next.reverbRoomSize, next.reverbDamping, next.reverbMix, sr)
+                            }
+                        },
                         reverbMix = editSettings.reverbMix,
-                        onReverbMixChange = { onUpdateEditSettings(editSettings.copy(reverbMix = it)) },
+                        onReverbMixChange = {
+                            val next = editSettings.copy(reverbMix = it)
+                            onUpdateEditSettings(next)
+                            queueScopedEffect("Apply Reverb") { src, sr ->
+                                audioProcessor.applyReverb(src, next.reverbRoomSize, next.reverbDamping, next.reverbMix, sr)
+                            }
+                        },
                         alwaysExpanded = true,
                         onApplySingleEffect = {
                             scopedTransform("Applied Reverb") { src ->
-                                audioProcessor.applyReverb(src, editSettings.reverbRoomSize, editSettings.reverbDamping, editSettings.reverbMix)
+                                audioProcessor.applyReverb(src, editSettings.reverbRoomSize, editSettings.reverbDamping, editSettings.reverbMix, sampleRate)
                             }
                         }
                     )
@@ -630,26 +730,41 @@ fun AudioWorkspaceEffectsSection(
                             noiseFftSize = next.fftSize
                         )
                     )
-                },
-                learnedProfile = learnedNoiseProfile,
-                isPlayingLivePreview = isAbPlayingPreview,
-                onToggleLivePreview = {
-                    val region = if (isSubRange) {
-                        StudioAudioProcessor.cropToSelection(pcm, trimStartMs, trimEndMs, sampleRate)
-                    } else pcm
-                    if (denoiseParams.bypass) {
-                        isAbPlayingPreview = true
-                        onAuditionPreviewBuffer(region, "A/B Preview Original")
-                    } else {
-                        isAbPlayingPreview = true
-                        val cleaned = AdaptiveSpectralDenoiser.processOffline(
-                            samples = region,
-                            sampleRate = sampleRate,
+                    val capturedProf = activeNoiseProfile
+                    queueScopedEffect("Adaptive Spectral De-Noise") { src, sr ->
+                        AdaptiveSpectralDenoiser.processOffline(
+                            samples = src,
+                            sampleRate = sr,
                             channels = 1,
-                            params = denoiseParams,
-                            noiseProfile = learnedNoiseProfile
+                            params = next.copy(bypass = false),
+                            noiseProfile = capturedProf
                         )
-                        onAuditionPreviewBuffer(cleaned, "A/B Preview De-Noised")
+                    }
+                },
+                learnedProfile = activeNoiseProfile,
+                isPlayingLivePreview = isAbPlayingPreview && isPlayingAudio,
+                onToggleLivePreview = {
+                    if (isAbPlayingPreview && isPlayingAudio) {
+                        isAbPlayingPreview = false
+                        onStopPreview?.invoke()
+                    } else {
+                        val region = if (isSubRange) {
+                            StudioAudioProcessor.cropToSelection(pcm, trimStartMs, trimEndMs, sampleRate)
+                        } else pcm
+                        if (denoiseParams.bypass) {
+                            isAbPlayingPreview = true
+                            onAuditionPreviewBuffer(region, "A/B Preview Original")
+                        } else {
+                            isAbPlayingPreview = true
+                            val cleaned = AdaptiveSpectralDenoiser.processOffline(
+                                samples = region,
+                                sampleRate = sampleRate,
+                                channels = 1,
+                                params = denoiseParams,
+                                noiseProfile = activeNoiseProfile
+                            )
+                            onAuditionPreviewBuffer(cleaned, "A/B Preview De-Noised")
+                        }
                     }
                 },
                 onLearnNoiseProfile = {
@@ -660,7 +775,18 @@ fun AudioWorkspaceEffectsSection(
                         StudioAudioProcessor.cropToSelection(pcm, 0L, endLearn, sampleRate)
                     }
                     val profile = AdaptiveSpectralDenoiser.captureNoiseProfile(slice, sampleRate, denoiseParams.fftSize)
-                    learnedNoiseProfile = profile
+                    updateNoiseProfile(profile)
+                    if (profile != null) {
+                        queueScopedEffect("Adaptive Spectral De-Noise (Learned Profile)") { src, sr ->
+                            AdaptiveSpectralDenoiser.processOffline(
+                                samples = src,
+                                sampleRate = sr,
+                                channels = 1,
+                                params = denoiseParams.copy(bypass = false),
+                                noiseProfile = profile
+                            )
+                        }
+                    }
                     val msg = if (profile != null) {
                         "Captured noise profile: ${profile.bandSummary}"
                     } else {
@@ -669,7 +795,7 @@ fun AudioWorkspaceEffectsSection(
                     AccessibilityHelper.announceAction(view, context, msg)
                 },
                 onClearNoiseProfile = {
-                    learnedNoiseProfile = null
+                    updateNoiseProfile(null)
                     AccessibilityHelper.announceAction(view, context, "Cleared learned noise profile, Auto Adaptive active")
                 },
                 onApplyOfflineClean = {
@@ -679,7 +805,7 @@ fun AudioWorkspaceEffectsSection(
                             sampleRate = sampleRate,
                             channels = 1,
                             params = denoiseParams.copy(bypass = false),
-                            noiseProfile = learnedNoiseProfile
+                            noiseProfile = activeNoiseProfile
                         )
                     }
                 },
@@ -693,6 +819,11 @@ fun AudioWorkspaceEffectsSection(
             )
 
             // Repair Utilities Card: Noise Gate, De-Hum 60Hz, De-Click, DC Offset, Filters, Censor
+            val gateDb = remember(editSettings.noiseGateThreshold) {
+                val raw = editSettings.noiseGateThreshold
+                if (raw <= 0f) raw.coerceIn(-70f, -15f)
+                else (20.0 * kotlin.math.log10(raw.coerceIn(0.001f, 0.9f).toDouble())).toFloat().coerceIn(-70f, -15f)
+            }
             Card(
                 modifier = Modifier.fillMaxWidth().testTag("card_fx_repair_tools"),
                 colors = CardDefaults.cardColors(
@@ -710,7 +841,7 @@ fun AudioWorkspaceEffectsSection(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Studio Noise Gate (${editSettings.noiseGateThreshold.roundToInt()} dB)", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        Text("Studio Noise Gate (${gateDb.roundToInt()} dB)", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                         Switch(
                             checked = editSettings.noiseGateEnabled,
                             onCheckedChange = { onUpdateEditSettings(editSettings.copy(noiseGateEnabled = it)) },
@@ -722,18 +853,28 @@ fun AudioWorkspaceEffectsSection(
                         onClick = { showNoiseGateGuide = true },
                         testTag = "btn_guide_fx_noise_gate"
                     )
-                    Slider(
-                        value = editSettings.noiseGateThreshold,
-                        onValueChange = { onUpdateEditSettings(editSettings.copy(noiseGateThreshold = it)) },
+                    AccessibleEffectSlider(
+                        title = "Noise Gate Threshold",
+                        value = gateDb,
+                        onValueChange = { nextDb ->
+                            onUpdateEditSettings(editSettings.copy(noiseGateThreshold = nextDb))
+                            val lin = Math.pow(10.0, (nextDb / 20.0)).toFloat().coerceIn(0.002f, 0.4f)
+                            queueScopedEffect("Noise Gate (${nextDb.roundToInt()} dB)") { src, sr ->
+                                audioProcessor.applyNoiseGate(src, lin, sr)
+                            }
+                        },
                         valueRange = -70f..-15f,
-                        modifier = Modifier.testTag("slider_fx_noise_gate_thresh")
+                        step = 1f,
+                        displayValue = "${gateDb.roundToInt()} dB",
+                        spokenDescription = "Noise Gate threshold ${gateDb.roundToInt()} decibels",
+                        testTag = "slider_fx_noise_gate_thresh"
                     )
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
                             onClick = {
                                 scopedTransform("Applied Studio Noise Gate") { src ->
-                                    val linearThresh = Math.pow(10.0, (editSettings.noiseGateThreshold / 20.0)).toFloat().coerceIn(0.002f, 0.4f)
-                                    audioProcessor.applyNoiseGate(src, linearThresh)
+                                    val linearThresh = Math.pow(10.0, (gateDb / 20.0)).toFloat().coerceIn(0.002f, 0.4f)
+                                    audioProcessor.applyNoiseGate(src, linearThresh, sampleRate)
                                 }
                             },
                             modifier = Modifier.heightIn(min = 48.dp).testTag("btn_fx_apply_noise_gate")
@@ -871,12 +1012,20 @@ fun AudioWorkspaceEffectsSection(
                         ) { Text("Volume Shape +") }
                     }
 
-                    Text("Custom Gain: ${"%+.1f".format(customGainDb)} dB", style = MaterialTheme.typography.bodySmall)
-                    Slider(
+                    AccessibleEffectSlider(
+                        title = "Custom Gain",
                         value = customGainDb,
-                        onValueChange = { customGainDb = it },
+                        onValueChange = { nextGain ->
+                            customGainDb = nextGain
+                            queueScopedEffect("Gain ${"%+.1f".format(nextGain)} dB") { src, sr ->
+                                StudioAudioProcessor.applyGainDb(src, nextGain, sampleRate = sr)
+                            }
+                        },
                         valueRange = -18f..18f,
-                        modifier = Modifier.testTag("slider_fx_custom_gain")
+                        step = 0.5f,
+                        displayValue = "%+.1f dB".format(customGainDb),
+                        spokenDescription = "Custom gain ${"%+.1f".format(customGainDb)} decibels",
+                        testTag = "slider_fx_custom_gain"
                     )
                     OutlinedButton(
                         onClick = {
@@ -908,6 +1057,9 @@ fun AudioWorkspaceEffectsSection(
                                 onClick = {
                                     onSelectEq(preset)
                                     onUpdateEditSettings(editSettings.copy(eqPreset = preset))
+                                    queueScopedEffect("EQ Preset ${preset.name}") { src, sr ->
+                                        audioProcessor.applyEqualizerPreset(src, preset, sr)
+                                    }
                                     AccessibilityHelper.announceSelection(view, "EQ Preset", preset.name, context)
                                 },
                                 label = { Text(preset.name.replace('_', ' '), fontSize = 11.sp) },
@@ -921,7 +1073,7 @@ fun AudioWorkspaceEffectsSection(
                     OutlinedButton(
                         onClick = {
                             scopedTransform("Applied EQ Preset ${selectedEq.name}") { src ->
-                                audioProcessor.applyEqualizerPreset(src, selectedEq)
+                                audioProcessor.applyEqualizerPreset(src, selectedEq, sampleRate)
                             }
                         },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_apply_eq_preset")
@@ -983,12 +1135,20 @@ fun AudioWorkspaceEffectsSection(
                     }
 
                     if (activeCategory == EffectsWorkspaceCategory.ALL || activeCategory == EffectsWorkspaceCategory.CREATIVE) {
-                        Text("Speed / Time Stretch: ${"%.2fx".format(customSpeed)}", style = MaterialTheme.typography.bodySmall)
-                        Slider(
+                        AccessibleEffectSlider(
+                            title = "Speed / Time Stretch",
                             value = customSpeed,
-                            onValueChange = { customSpeed = it },
+                            onValueChange = { nextSpd ->
+                                customSpeed = nextSpd
+                                queueScopedEffect("Speed ${"%.2fx".format(nextSpd)}", fullTrackOnly = true) { src, _ ->
+                                    audioProcessor.applySpeed(src, nextSpd)
+                                }
+                            },
                             valueRange = 0.5f..2.0f,
-                            modifier = Modifier.testTag("slider_fx_speed")
+                            step = 0.05f,
+                            displayValue = "%.2fx".format(customSpeed),
+                            spokenDescription = "Playback speed ${"%.2f".format(customSpeed)} times",
+                            testTag = "slider_fx_speed"
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                             OutlinedButton(

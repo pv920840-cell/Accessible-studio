@@ -256,6 +256,7 @@ data class AudioProjectSessionState(
     val clipboardPcm: ShortArray? = null,
     val cuePoints: List<com.example.audio.CuePoint> = emptyList(),
     val queuedEdits: List<QueuedAudioEdit> = emptyList(),
+    val learnedNoiseProfile: com.example.audio.SpectralNoiseProfile? = null,
     val hasUnsavedChanges: Boolean = false
 )
 

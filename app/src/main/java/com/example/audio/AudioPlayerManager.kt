@@ -230,6 +230,8 @@ class AudioPlayerManager(private val context: Context) {
     }
 
     fun loadPcmData(samples: ShortArray, sampleRate: Int = _sampleRate.value) {
+        previewPulseJob?.cancel()
+        previewPulseJob = null
         stop()
         pcmData = samples
         val safeSr = sampleRate.coerceIn(8000, 96000)
@@ -240,6 +242,8 @@ class AudioPlayerManager(private val context: Context) {
     }
 
     fun loadUri(uri: Uri) {
+        previewPulseJob?.cancel()
+        previewPulseJob = null
         stop()
         pcmData = null
         val gen = playbackGeneration.incrementAndGet()
@@ -435,6 +439,7 @@ class AudioPlayerManager(private val context: Context) {
             e.printStackTrace()
             _isPlaying.value = false
             _scrubDirection.value = ScrubDirection.NONE
+            abandonPlaybackAudioFocus()
             return
         }
 
@@ -664,6 +669,7 @@ class AudioPlayerManager(private val context: Context) {
         } catch (e: Throwable) {
             e.printStackTrace()
             _isPlaying.value = false
+            abandonPlaybackAudioFocus()
             return
         }
 
@@ -725,6 +731,8 @@ class AudioPlayerManager(private val context: Context) {
     }
 
     fun pause() {
+        previewPulseJob?.cancel()
+        previewPulseJob = null
         playbackGeneration.incrementAndGet()
         _scrubDirection.value = ScrubDirection.NONE
         _isPlaying.value = false
@@ -776,17 +784,23 @@ class AudioPlayerManager(private val context: Context) {
             return
         }
         previewPulseJob?.cancel()
+        previewPulseJob = null
         _currentPositionMs.value = safePos
         val endLimit = (safePos + previewDurationMs).coerceAtMost(_durationMs.value.coerceAtLeast(safePos))
         play(startFromMs = safePos, endLimitMs = endLimit)
+        val expectedGen = playbackGeneration.get()
         previewPulseJob = scope.launch {
             delay(previewDurationMs)
-            pause()
-            _currentPositionMs.value = safePos
+            if (isActive && playbackGeneration.get() == expectedGen) {
+                pause()
+                _currentPositionMs.value = safePos
+            }
         }
     }
 
     fun stop() {
+        previewPulseJob?.cancel()
+        previewPulseJob = null
         playbackGeneration.incrementAndGet()
         _scrubDirection.value = ScrubDirection.NONE
         _isPlaying.value = false

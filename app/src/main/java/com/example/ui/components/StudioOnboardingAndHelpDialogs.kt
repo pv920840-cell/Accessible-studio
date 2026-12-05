@@ -120,7 +120,7 @@ object StudioUserGuideContent {
             "• Settings में अपना Export Format (WAV, MP3, FLAC, M4A) सेव करें और Settings -> About में पूरी User Guide व What's New देखें।"
 
     const val WHATS_NEW_ENGLISH =
-        "What's New in Version 1.5.4.09 — Effects Categories, Settings Recordings/About & Smart Accessibility:\n\n" +
+        "What's New in Version 1.5.4.1 — Effects Categories, Settings Recordings/About & Smart Accessibility:\n\n" +
             "1. Category Jump Buttons on Effects Screen:\n" +
             "• Jump straight to All, Audio Repair, Volume / Compressor, Echo & Reverb, EQ & Tone, Voice & Pitch, or Creative FX & Channels so TalkBack users never have to swipe past dozens of unrelated sliders.\n\n" +
             "2. Separate Recordings & About Buttons in Settings:\n" +
@@ -129,7 +129,7 @@ object StudioUserGuideContent {
             "• Zoom In/Out announces zoom, window span, active step size, and cursor position without auto-playing; Forward/Rewind steps align with zoom; Voice Recorder and editing tools open directly; and Share APK keeps What's New plus Direct APK & WhatsApp links at the end."
 
     const val WHATS_NEW_HINDI =
-        "Version 1.5.4.09 में नया क्या है — इफ़ेक्ट्स कैटेगरी बटन, सेटिंग्स में Recordings/About और स्मार्ट ज़ूम:\n\n" +
+        "Version 1.5.4.1 में नया क्या है — इफ़ेक्ट्स कैटेगरी बटन, सेटिंग्स में Recordings/About और स्मार्ट ज़ूम:\n\n" +
             "1. Effects स्क्रीन में Category Jump बटन:\n" +
             "• All, Audio Repair, Volume / Compressor, Echo & Reverb, EQ & Tone, Voice & Pitch और Creative FX & Channels बटन से TalkBack यूज़र सीधे ज़रूरी टूल्स पर पहुँच सकते हैं।\n\n" +
             "2. Settings में अलग Recordings और About बटन:\n" +

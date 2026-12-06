@@ -54,11 +54,17 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import android.content.Intent
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -89,10 +95,19 @@ fun AudioEditorScreen(
     modifier: Modifier = Modifier,
     queuedEditsCount: Int = 0,
     queuedEditsSummary: List<String> = emptyList(),
-    onApplyAllQueuedEdits: () -> Unit = {}
+    onApplyAllQueuedEdits: () -> Unit = {},
+    onRenameProject: (StudioProjectSummary, String) -> Unit = { _, _ -> },
+    onChangeProjectType: (StudioProjectSummary, ProjectMediaType) -> Unit = { _, _ -> },
+    onDeleteProject: (StudioProjectSummary) -> Unit = {},
+    onShareProject: ((StudioProjectSummary) -> Unit)? = null
 ) {
     val isHighContrast = LocalHighContrast.current
+    val context = LocalContext.current
     val view = LocalView.current
+    var detailsTarget by remember { mutableStateOf<StudioProjectSummary?>(null) }
+    var typeTarget by remember { mutableStateOf<StudioProjectSummary?>(null) }
+    var renameTarget by remember { mutableStateOf<StudioProjectSummary?>(null) }
+    var deleteTarget by remember { mutableStateOf<StudioProjectSummary?>(null) }
 
     Column(
         modifier = modifier
@@ -466,34 +481,62 @@ fun AudioEditorScreen(
                         )
                     }
                     items(audioProjects, key = { "audio_proj_${it.id}" }) { proj ->
-                        OutlinedButton(
-                            onClick = {
-                                AccessibilityHelper.announceAction(view, message = "Loading ${proj.title}")
-                                onOpenExistingAudioProject(proj)
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 52.dp)
-                                .testTag("btn_audio_editor_saved_${proj.id}")
-                                .semantics(mergeDescendants = true) {
-                                    role = Role.Button
-                                    contentDescription = "Saved audio project ${proj.title}, status ${proj.statusBadge}"
-                                },
-                            shape = RoundedCornerShape(12.dp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Icon(Icons.Default.Audiotrack, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = proj.title,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Text(
-                                text = proj.statusBadge,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold
+                            OutlinedButton(
+                                onClick = {
+                                    AccessibilityHelper.announceAction(view, message = "Loading ${proj.title}")
+                                    onOpenExistingAudioProject(proj)
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 52.dp)
+                                    .testTag("btn_audio_editor_saved_${proj.id}")
+                                    .semantics(mergeDescendants = true) {
+                                        role = Role.Button
+                                        contentDescription = "${proj.title}, saved audio project, status ${proj.statusBadge}"
+                                    },
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Icon(Icons.Default.Audiotrack, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = proj.title,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = proj.statusBadge,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            ProjectItemMenuButton(
+                                project = proj,
+                                onProjectDetails = { detailsTarget = proj },
+                                onProjectType = { typeTarget = proj },
+                                onRename = { renameTarget = proj },
+                                onDelete = { deleteTarget = proj },
+                                onShare = {
+                                    if (onShareProject != null) {
+                                        onShareProject(proj)
+                                    } else {
+                                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/plain"
+                                            putExtra(Intent.EXTRA_TEXT, "${proj.title} (${proj.mediaType.label} Project) — Accessible Studio")
+                                        }
+                                        context.startActivity(
+                                            Intent.createChooser(shareIntent, "Share ${proj.title}").apply {
+                                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            }
+                                        )
+                                    }
+                                }
                             )
                         }
                     }
@@ -501,6 +544,29 @@ fun AudioEditorScreen(
             }
         }
     }
+
+    ProjectItemActionDialogs(
+        detailsTarget = detailsTarget,
+        typeTarget = typeTarget,
+        renameTarget = renameTarget,
+        deleteTarget = deleteTarget,
+        onDismissDetails = { detailsTarget = null },
+        onDismissType = { typeTarget = null },
+        onConfirmType = { proj, newType ->
+            onChangeProjectType(proj, newType)
+            typeTarget = null
+        },
+        onDismissRename = { renameTarget = null },
+        onConfirmRename = { proj, newName ->
+            onRenameProject(proj, newName)
+            renameTarget = null
+        },
+        onDismissDelete = { deleteTarget = null },
+        onConfirmDelete = { proj ->
+            onDeleteProject(proj)
+            deleteTarget = null
+        }
+    )
 }
 
 @Composable
@@ -515,10 +581,19 @@ fun VideoEditorScreen(
     onSaveProject: () -> Unit,
     onExportVideo: () -> Unit,
     modifier: Modifier = Modifier,
-    onOpenVideoFeature: (VideoStudioFeatureButton) -> Unit = { onOpenVideoTool(it.toParentTool()) }
+    onOpenVideoFeature: (VideoStudioFeatureButton) -> Unit = { onOpenVideoTool(it.toParentTool()) },
+    onRenameProject: (StudioProjectSummary, String) -> Unit = { _, _ -> },
+    onChangeProjectType: (StudioProjectSummary, ProjectMediaType) -> Unit = { _, _ -> },
+    onDeleteProject: (StudioProjectSummary) -> Unit = {},
+    onShareProject: ((StudioProjectSummary) -> Unit)? = null
 ) {
     val isHighContrast = LocalHighContrast.current
+    val context = LocalContext.current
     val view = LocalView.current
+    var detailsTarget by remember { mutableStateOf<StudioProjectSummary?>(null) }
+    var typeTarget by remember { mutableStateOf<StudioProjectSummary?>(null) }
+    var renameTarget by remember { mutableStateOf<StudioProjectSummary?>(null) }
+    var deleteTarget by remember { mutableStateOf<StudioProjectSummary?>(null) }
 
     Column(
         modifier = modifier
@@ -652,34 +727,62 @@ fun VideoEditorScreen(
                         )
                     }
                     items(videoProjects, key = { "video_proj_${it.id}" }) { proj ->
-                        OutlinedButton(
-                            onClick = {
-                                AccessibilityHelper.announceAction(view, message = "Loading ${proj.title}")
-                                onOpenExistingVideoProject(proj)
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 52.dp)
-                                .testTag("btn_video_editor_saved_${proj.id}")
-                                .semantics(mergeDescendants = true) {
-                                    role = Role.Button
-                                    contentDescription = "Saved video project ${proj.title}, status ${proj.statusBadge}"
-                                },
-                            shape = RoundedCornerShape(12.dp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Icon(Icons.Default.Movie, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = proj.title,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Text(
-                                text = proj.statusBadge,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold
+                            OutlinedButton(
+                                onClick = {
+                                    AccessibilityHelper.announceAction(view, message = "Loading ${proj.title}")
+                                    onOpenExistingVideoProject(proj)
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 52.dp)
+                                    .testTag("btn_video_editor_saved_${proj.id}")
+                                    .semantics(mergeDescendants = true) {
+                                        role = Role.Button
+                                        contentDescription = "${proj.title}, saved video project, status ${proj.statusBadge}"
+                                    },
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Icon(Icons.Default.Movie, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = proj.title,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = proj.statusBadge,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            ProjectItemMenuButton(
+                                project = proj,
+                                onProjectDetails = { detailsTarget = proj },
+                                onProjectType = { typeTarget = proj },
+                                onRename = { renameTarget = proj },
+                                onDelete = { deleteTarget = proj },
+                                onShare = {
+                                    if (onShareProject != null) {
+                                        onShareProject(proj)
+                                    } else {
+                                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/plain"
+                                            putExtra(Intent.EXTRA_TEXT, "${proj.title} (${proj.mediaType.label} Project) — Accessible Studio")
+                                        }
+                                        context.startActivity(
+                                            Intent.createChooser(shareIntent, "Share ${proj.title}").apply {
+                                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                            }
+                                        )
+                                    }
+                                }
                             )
                         }
                     }
@@ -687,6 +790,29 @@ fun VideoEditorScreen(
             }
         }
     }
+
+    ProjectItemActionDialogs(
+        detailsTarget = detailsTarget,
+        typeTarget = typeTarget,
+        renameTarget = renameTarget,
+        deleteTarget = deleteTarget,
+        onDismissDetails = { detailsTarget = null },
+        onDismissType = { typeTarget = null },
+        onConfirmType = { proj, newType ->
+            onChangeProjectType(proj, newType)
+            typeTarget = null
+        },
+        onDismissRename = { renameTarget = null },
+        onConfirmRename = { proj, newName ->
+            onRenameProject(proj, newName)
+            renameTarget = null
+        },
+        onDismissDelete = { deleteTarget = null },
+        onConfirmDelete = { proj ->
+            onDeleteProject(proj)
+            deleteTarget = null
+        }
+    )
 }
 
 @Composable

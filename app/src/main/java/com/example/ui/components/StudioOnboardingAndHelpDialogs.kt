@@ -120,22 +120,22 @@ object StudioUserGuideContent {
             "• Settings में अपना Export Format (WAV, MP3, FLAC, M4A) सेव करें और Settings -> About में पूरी User Guide व What's New देखें।"
 
     const val WHATS_NEW_ENGLISH =
-        "What's New in Version 1.5.4.3 — Welcome Greeting, Integrated Scrubbing & Focused Workspaces:\n\n" +
-            "1. Home Welcome & Share APK GitHub Download Links:\n" +
-            "• Added the spoken and visual greeting \"Welcome to Accessible Studio developed by Venus Patel\" on the Home screen, and ensured every shared article always includes the versioned GitHub APK download link at the bottom.\n\n" +
-            "2. Scrubbing Integrated into Rewind & Forward:\n" +
-            "• Removed redundant standalone scrub buttons and integrated audible scrubbing directly into Rewind and Forward controls.\n\n" +
-            "3. Focused Cutting vs. Non-Cutting Screens:\n" +
-            "• Kept waveform zoom, Rewind/Forward scrubbing, step seek, preview, loop, and selection playback on Trim, Multi Trim, Delete Part / Multi Delete, Splitter, and Auto Splitter while streamlining non-cutting workspaces around their own dedicated controls."
+        "What's New in Version 1.5.0 — Voiceover Audio Preview, Project Item Menu & Studio Header Update:\n\n" +
+            "1. Studio Header Subtitle:\n" +
+            "• Updated the main studio subtitle to \"Your offline audio & video studio — made with care by Venus Patel\", clearly visible and announced via TalkBack.\n\n" +
+            "2. Voiceover Audio Preview:\n" +
+            "• Added an accessible Audio Preview section on the Voiceover screen after setup so you can play and stop your voiceover mixed with background audio before finalizing.\n\n" +
+            "3. Project Item Menu (Name First, Menu Beside It):\n" +
+            "• Added a dedicated TalkBack-accessible menu button beside each saved or imported project item with options for Project Details, Project Type, Rename, Delete / Remove, and Share."
 
     const val WHATS_NEW_HINDI =
-        "Version 1.5.4.3 में नया क्या है — होम स्वागत संदेश, एकीकृत स्क्रबिंग और साफ़ वर्कस्पेस:\n\n" +
-            "1. होम स्क्रीन स्वागत व Share APK डाउनलोड लिंक:\n" +
-            "• होम स्क्रीन और TalkBack पर \"Welcome to Accessible Studio developed by Venus Patel\" जोड़ा गया है, और अब हर शेयर किए गए आर्टिकल के अंत में वर्तमान वर्जन का GitHub APK डाउनलोड लिंक हमेशा शामिल रहेगा।\n\n" +
-            "2. Rewind और Forward में एकीकृत स्क्रबिंग:\n" +
-            "• अलग स्क्रब बटन हटाकर ऑडिबल स्क्रबिंग को सीधे Rewind और Forward बटनों में जोड़ दिया गया है।\n\n" +
-            "3. साफ़ व केंद्रित ऑडियो वर्कस्पेस:\n" +
-            "• Trim, Multi Trim, Delete Part, Splitter और Auto Splitter पर कटिंग नेविगेशन सुरक्षित रखा गया है, जबकि अन्य नॉन-कटिंग स्क्रीन से अतिरिक्त शेयर किए गए नेविगेशन कंट्रोल हटाकर उन्हें और सरल बनाया गया है।"
+        "Version 1.5.0 में नया क्या है — वॉयसओवर ऑडियो प्रीव्यू, प्रोजेक्ट मेनू और नया हेडर संदेश:\n\n" +
+            "1. स्टूडियो हेडर सबटाइटल:\n" +
+            "• मुख्य स्टूडियो सबटाइटल को \"Your offline audio & video studio — made with care by Venus Patel\" में अपडेट किया गया है, जो स्पष्ट रूप से दिखाई देता है और TalkBack पर सुनाई देता है।\n\n" +
+            "2. वॉयसओवर ऑडियो प्रीव्यू:\n" +
+            "• वॉइसओवर स्क्रीन में सेटअप के बाद Play/Stop के साथ सुलभ Audio Preview जोड़ा गया है ताकि आप फ़ाइनल करने से पहले बैकग्राउंड ऑडियो के साथ वॉइसओवर सुन सकें।\n\n" +
+            "3. प्रोजेक्ट आइटम मेनू:\n" +
+            "• हर सेव या इम्पोर्ट किए गए प्रोजेक्ट के नाम के ठीक बगल में TalkBack-अनुकूल मेनू बटन जोड़ा गया है जिसमें Project Details, Project Type, Rename, Delete / Remove और Share विकल्प उपलब्ध हैं।"
 }
 
 @Composable

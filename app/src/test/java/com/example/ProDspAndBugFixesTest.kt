@@ -192,9 +192,9 @@ class ProDspAndBugFixesTest {
     }
 
     @Test
-    fun settingsSheet_exposesDirectRecordingAboutAndSpeedButtons_andVersionLocked1543() {
-        assertEquals("1.5.4.3", BuildConfig.VERSION_NAME)
-        assertEquals(42, BuildConfig.VERSION_CODE)
+    fun settingsSheet_exposesDirectRecordingAboutAndSpeedButtons_andVersionLocked150() {
+        assertEquals("1.5.0", BuildConfig.VERSION_NAME)
+        assertEquals(43, BuildConfig.VERSION_CODE)
 
         val context = ApplicationProvider.getApplicationContext<Context>()
         StudioPreferences.saveSettings(context, com.example.data.StudioSettingsState())
@@ -661,5 +661,197 @@ class ProDspAndBugFixesTest {
         } finally {
             player.release()
         }
+    }
+
+    @Test
+    fun headerSubtitle_displaysVenusPatelStudioMessage() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val mediaRepo = MediaRepository(context)
+        composeRule.setContent {
+            AccessibleStudioTheme {
+                com.example.ui.studio.StudioRootCoordinator(
+                    mediaRepository = mediaRepo,
+                    isHighContrast = false,
+                    hapticsEnabled = false,
+                    defaultExportFormat = "WAV",
+                    followCursor = true,
+                    onToggleHighContrast = {},
+                    onOpenSettings = {},
+                    onOpenHelp = {},
+                    onOpenWhatsNew = {},
+                    onOpenBatchProcessing = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("studio_header_subtitle")
+            .assertIsDisplayed()
+            .assert(
+                SemanticsMatcher("displays Venus Patel header subtitle") { node ->
+                    val desc = node.config.getOrElse(SemanticsProperties.ContentDescription) { emptyList() }
+                        .joinToString(" ")
+                    desc == "Your offline audio & video studio — made with care by Venus Patel"
+                }
+            )
+    }
+
+    @Test
+    fun voiceoverScreen_exposesAccessibleAudioPreviewPlayAndStop() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val processor = WavAudioProcessor(context)
+        val player = AudioPlayerManager(context)
+        val recorder = AudioRecorderManager(context)
+        val mediaRepo = MediaRepository(context)
+        val samplePcm = ShortArray(16000) { 600 }
+        val clipPcm = ShortArray(8000) { 1200 }
+        val session = AudioProjectSessionState(
+            projectId = "vo_preview_test",
+            title = "Voiceover Test Track",
+            baseFileName = "VoiceoverTest",
+            pcm = samplePcm,
+            sampleRate = 16000,
+            trimStartMs = 0L,
+            trimEndMs = 1000L,
+            clipboardPcm = clipPcm
+        )
+        try {
+            composeRule.setContent {
+                AccessibleStudioTheme {
+                    AudioFeatureWorkspaceScreen(
+                        tool = AudioFeatureTool.VOICE_OVER,
+                        session = session,
+                        audioProcessor = processor,
+                        playerManager = player,
+                        recorderManager = recorder,
+                        mediaRepository = mediaRepo,
+                        hapticsEnabled = false,
+                        isHighContrast = false,
+                        defaultExportFormat = "WAV",
+                        followCursor = true,
+                        onToggleHighContrast = {},
+                        onOpenAbout = {},
+                        onOpenSettings = {},
+                        onOpenHelp = {},
+                        onOpenWhatsNew = {},
+                        onOpenBatchProcessing = {},
+                        onSaveAndReturn = {},
+                        onCancelBack = {},
+                        recordingSettings = StudioPreferences.loadSettings(context)
+                    )
+                }
+            }
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("card_vo_audio_preview").performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithTag("btn_vo_preview_play").performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithTag("btn_vo_preview_stop").performScrollTo().assertExists()
+
+            composeRule.onNodeWithTag("btn_vo_preview_play").performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("btn_vo_preview_stop").performClick()
+            composeRule.waitForIdle()
+        } finally {
+            player.release()
+        }
+    }
+
+    @Test
+    fun projectItemMenu_showsNameFirstAndMenuBesideItWithAllFiveOptions() {
+        val sampleProject = StudioProjectSummary(
+            id = "proj_menu_1",
+            title = "Interview Master",
+            mediaType = ProjectMediaType.AUDIO,
+            sourceUri = null,
+            filePath = "/tmp/interview_master.wav",
+            durationMillis = 45_000L,
+            fileSizeBytes = 1024_000L,
+            lastModifiedMillis = 1_700_000_000_000L,
+            statusBadge = "Saved"
+        )
+        var renamedTo: String? = null
+        var updatedType: ProjectMediaType? = null
+        var deletedId: String? = null
+        var sharedId: String? = null
+
+        composeRule.setContent {
+            AccessibleStudioTheme {
+                com.example.ui.studio.StudioHomeScreen(
+                    projects = listOf(sampleProject),
+                    onCreateNewProject = {},
+                    onOpenExistingProject = {},
+                    onOpenExports = {},
+                    onOpenSettings = {},
+                    onOpenWhatsNew = {},
+                    onOpenHelp = {},
+                    onRenameProject = { _, name -> renamedTo = name },
+                    onChangeProjectType = { _, type -> updatedType = type },
+                    onDeleteProject = { proj -> deletedId = proj.id },
+                    onShareProject = { proj -> sharedId = proj.id }
+                )
+            }
+        }
+        composeRule.waitForIdle()
+
+        val cardBounds = composeRule.onNodeWithTag("project_card_proj_menu_1")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot
+        val menuBounds = composeRule.onNodeWithTag("btn_project_menu_proj_menu_1")
+            .assertIsDisplayed()
+            .fetchSemanticsNode().boundsInRoot
+        assertTrue("Menu button should appear beside (to the right of) project name card", menuBounds.left >= cardBounds.right - 2f)
+
+        // Verify all 5 menu items
+        composeRule.onNodeWithTag("btn_project_menu_proj_menu_1").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("menu_project_details_proj_menu_1").assertIsDisplayed()
+        composeRule.onNodeWithTag("menu_project_type_proj_menu_1").assertIsDisplayed()
+        composeRule.onNodeWithTag("menu_project_rename_proj_menu_1").assertIsDisplayed()
+        composeRule.onNodeWithTag("menu_project_delete_proj_menu_1").assertIsDisplayed()
+        composeRule.onNodeWithTag("menu_project_share_proj_menu_1").assertIsDisplayed()
+
+        // Test Project Details dialog
+        composeRule.onNodeWithTag("menu_project_details_proj_menu_1").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("dialog_project_details").assertIsDisplayed()
+        composeRule.onNodeWithTag("btn_close_project_details").performClick()
+        composeRule.waitForIdle()
+
+        // Test Project Type dialog
+        composeRule.onNodeWithTag("btn_project_menu_proj_menu_1").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("menu_project_type_proj_menu_1").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("dialog_project_type").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Video Project Type").performClick()
+        composeRule.onNodeWithTag("btn_confirm_project_type").performClick()
+        composeRule.waitForIdle()
+        assertEquals(ProjectMediaType.VIDEO, updatedType)
+
+        // Test Share callback
+        composeRule.onNodeWithTag("btn_project_menu_proj_menu_1").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("menu_project_share_proj_menu_1").performClick()
+        composeRule.waitForIdle()
+        assertEquals("proj_menu_1", sharedId)
+
+        // Test Rename dialog
+        composeRule.onNodeWithTag("btn_project_menu_proj_menu_1").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("menu_project_rename_proj_menu_1").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("dialog_project_rename").assertIsDisplayed()
+        composeRule.onNodeWithTag("btn_confirm_project_rename").performClick()
+        composeRule.waitForIdle()
+        assertEquals("Interview Master", renamedTo)
+
+        // Test Delete / Remove dialog
+        composeRule.onNodeWithTag("btn_project_menu_proj_menu_1").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("menu_project_delete_proj_menu_1").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("dialog_project_delete").assertIsDisplayed()
+        composeRule.onNodeWithTag("btn_confirm_project_delete").performClick()
+        composeRule.waitForIdle()
+        assertEquals("proj_menu_1", deletedId)
     }
 }

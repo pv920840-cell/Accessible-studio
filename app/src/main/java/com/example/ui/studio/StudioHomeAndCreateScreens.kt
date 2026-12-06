@@ -23,6 +23,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import android.content.Intent
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Help
@@ -30,27 +31,37 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.NewReleases
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -61,6 +72,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -96,11 +108,20 @@ fun StudioHomeScreen(
     hasActiveProject: Boolean = false,
     activeProjectTitle: String? = null,
     onSaveActiveProject: () -> Unit = {},
-    onResumeActiveProject: () -> Unit = {}
+    onResumeActiveProject: () -> Unit = {},
+    onRenameProject: (StudioProjectSummary, String) -> Unit = { _, _ -> },
+    onChangeProjectType: (StudioProjectSummary, ProjectMediaType) -> Unit = { _, _ -> },
+    onDeleteProject: (StudioProjectSummary) -> Unit = {},
+    onShareProject: ((StudioProjectSummary) -> Unit)? = null
 ) {
     val isHighContrast = LocalHighContrast.current
+    val context = LocalContext.current
     val view = LocalView.current
     var showExistingProjects by remember { mutableStateOf(true) }
+    var detailsTarget by remember { mutableStateOf<StudioProjectSummary?>(null) }
+    var typeTarget by remember { mutableStateOf<StudioProjectSummary?>(null) }
+    var renameTarget by remember { mutableStateOf<StudioProjectSummary?>(null) }
+    var deleteTarget by remember { mutableStateOf<StudioProjectSummary?>(null) }
 
     LaunchedEffect(Unit) {
         AccessibilityHelper.announceForAccessibility(
@@ -416,13 +437,58 @@ fun StudioHomeScreen(
                         ProjectSummaryCard(
                             project = project,
                             isHighContrast = isHighContrast,
-                            onClick = { onOpenExistingProject(project) }
+                            onClick = { onOpenExistingProject(project) },
+                            onOpenDetails = { detailsTarget = project },
+                            onOpenType = { typeTarget = project },
+                            onOpenRename = { renameTarget = project },
+                            onOpenDelete = { deleteTarget = project },
+                            onShareProject = {
+                                if (onShareProject != null) {
+                                    onShareProject(project)
+                                } else {
+                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(
+                                            Intent.EXTRA_TEXT,
+                                            "${project.title} (${project.mediaType.label} Project) — Accessible Studio"
+                                        )
+                                    }
+                                    context.startActivity(
+                                        Intent.createChooser(shareIntent, "Share ${project.title}").apply {
+                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        }
+                                    )
+                                }
+                            }
                         )
                     }
                 }
             }
         }
     }
+
+    ProjectItemActionDialogs(
+        detailsTarget = detailsTarget,
+        typeTarget = typeTarget,
+        renameTarget = renameTarget,
+        deleteTarget = deleteTarget,
+        onDismissDetails = { detailsTarget = null },
+        onDismissType = { typeTarget = null },
+        onConfirmType = { proj, newType ->
+            onChangeProjectType(proj, newType)
+            typeTarget = null
+        },
+        onDismissRename = { renameTarget = null },
+        onConfirmRename = { proj, newName ->
+            onRenameProject(proj, newName)
+            renameTarget = null
+        },
+        onDismissDelete = { deleteTarget = null },
+        onConfirmDelete = { proj ->
+            onDeleteProject(proj)
+            deleteTarget = null
+        }
+    )
 }
 
 @Composable
@@ -554,7 +620,12 @@ private fun HomeSecondaryNavButton(
 private fun ProjectSummaryCard(
     project: StudioProjectSummary,
     isHighContrast: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onOpenDetails: () -> Unit = {},
+    onOpenType: () -> Unit = {},
+    onOpenRename: () -> Unit = {},
+    onOpenDelete: () -> Unit = {},
+    onShareProject: () -> Unit = {}
 ) {
     val isVideo = project.mediaType == ProjectMediaType.VIDEO
     val formattedDate = SimpleDateFormat("MMM dd, HH:mm", Locale.US).format(Date(project.lastModifiedMillis))
@@ -568,16 +639,7 @@ private fun ProjectSummaryCard(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 72.dp)
-            .testTag("project_card_${project.id}")
-            .clickable(role = Role.Button, onClickLabel = "Load project ${project.title}") {
-                AccessibilityHelper.announceAction(view, message = "Selected ${project.title}")
-                onClick()
-            }
-            .semantics(mergeDescendants = true) {
-                role = Role.Button
-                contentDescription = "${project.mediaType.label} project ${project.title}, duration $formattedDur, status ${project.statusBadge}. Double tap to load."
-            },
+            .heightIn(min = 72.dp),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
             containerColor = if (isHighContrast) Color.Black else MaterialTheme.colorScheme.surface
@@ -590,74 +652,445 @@ private fun ProjectSummaryCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
+                .padding(start = 14.dp, top = 10.dp, bottom = 10.dp, end = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Surface(
-                shape = CircleShape,
-                color = if (isVideo) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.primaryContainer,
-                modifier = Modifier.size(46.dp)
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 52.dp)
+                    .testTag("project_card_${project.id}")
+                    .clickable(role = Role.Button, onClickLabel = "Load project ${project.title}") {
+                        AccessibilityHelper.announceAction(view, message = "Selected ${project.title}")
+                        onClick()
+                    }
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        contentDescription = "${project.title}, ${project.mediaType.label} project, duration $formattedDur, status ${project.statusBadge}. Double tap to load."
+                    },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = if (isVideo) Icons.Default.Movie else Icons.Default.Audiotrack,
-                        contentDescription = null,
-                        tint = if (isVideo) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-            }
-
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text(
-                    text = project.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    color = if (isHighContrast) Color.White else MaterialTheme.colorScheme.onSurface
-                )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                Surface(
+                    shape = CircleShape,
+                    color = if (isVideo) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.size(46.dp)
                 ) {
-                    Surface(
-                        color = if (isVideo) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.primaryContainer,
-                        shape = RoundedCornerShape(6.dp)
-                    ) {
-                        Text(
-                            text = project.mediaType.label.uppercase(),
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Black,
-                            fontSize = 10.sp,
-                            color = if (isVideo) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = if (isVideo) Icons.Default.Movie else Icons.Default.Audiotrack,
+                            contentDescription = null,
+                            tint = if (isVideo) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.size(24.dp)
                         )
                     }
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
                     Text(
-                        text = "$formattedDur • $formattedDate",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        text = project.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        color = if (isHighContrast) Color.White else MaterialTheme.colorScheme.onSurface
+                    )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Surface(
+                            color = if (isVideo) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.primaryContainer,
+                            shape = RoundedCornerShape(6.dp)
+                        ) {
+                            Text(
+                                text = project.mediaType.label.uppercase(),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Black,
+                                fontSize = 10.sp,
+                                color = if (isVideo) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                        Text(
+                            text = "$formattedDur • $formattedDate",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant
+                ) {
+                    Text(
+                        text = project.statusBadge,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                     )
                 }
             }
 
-            Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant
-            ) {
-                Text(
-                    text = project.statusBadge,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                )
-            }
+            ProjectItemMenuButton(
+                project = project,
+                onProjectDetails = onOpenDetails,
+                onProjectType = onOpenType,
+                onRename = onOpenRename,
+                onDelete = onOpenDelete,
+                onShare = onShareProject
+            )
         }
+    }
+}
+
+@Composable
+internal fun ProjectItemMenuButton(
+    project: StudioProjectSummary,
+    onProjectDetails: () -> Unit,
+    onProjectType: () -> Unit,
+    onRename: () -> Unit,
+    onDelete: () -> Unit,
+    onShare: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val view = LocalView.current
+    var expanded by remember(project.id) { mutableStateOf(false) }
+
+    Box(modifier = modifier) {
+        IconButton(
+            onClick = {
+                expanded = true
+                AccessibilityHelper.announceAction(view, message = "Opened project options menu for ${project.title}")
+            },
+            modifier = Modifier
+                .size(48.dp)
+                .testTag("btn_project_menu_${project.id}")
+                .semantics {
+                    role = Role.Button
+                    contentDescription = "Project menu for ${project.title}. Opens Project Details, Project Type, Rename, Delete or Remove, and Share."
+                }
+        ) {
+            Icon(
+                imageVector = Icons.Default.MoreVert,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary
+            )
+        }
+
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            modifier = Modifier.testTag("dropdown_project_menu_${project.id}")
+        ) {
+            DropdownMenuItem(
+                text = { Text("Project Details", fontWeight = FontWeight.SemiBold) },
+                leadingIcon = { Icon(Icons.Default.Info, contentDescription = null) },
+                onClick = {
+                    expanded = false
+                    AccessibilityHelper.announceAction(view, message = "Project Details for ${project.title}")
+                    onProjectDetails()
+                },
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("menu_project_details_${project.id}")
+                    .semantics {
+                        role = Role.Button
+                        contentDescription = "Project Details for ${project.title}"
+                    }
+            )
+            DropdownMenuItem(
+                text = { Text("Project Type", fontWeight = FontWeight.SemiBold) },
+                leadingIcon = { Icon(Icons.Default.SwapHoriz, contentDescription = null) },
+                onClick = {
+                    expanded = false
+                    AccessibilityHelper.announceAction(view, message = "Project Type for ${project.title}")
+                    onProjectType()
+                },
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("menu_project_type_${project.id}")
+                    .semantics {
+                        role = Role.Button
+                        contentDescription = "Project Type for ${project.title}, currently ${project.mediaType.label}"
+                    }
+            )
+            DropdownMenuItem(
+                text = { Text("Rename", fontWeight = FontWeight.SemiBold) },
+                leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
+                onClick = {
+                    expanded = false
+                    AccessibilityHelper.announceAction(view, message = "Rename ${project.title}")
+                    onRename()
+                },
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("menu_project_rename_${project.id}")
+                    .semantics {
+                        role = Role.Button
+                        contentDescription = "Rename ${project.title}"
+                    }
+            )
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        "Delete / Remove",
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        Icons.Default.Delete,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.error
+                    )
+                },
+                onClick = {
+                    expanded = false
+                    AccessibilityHelper.announceAction(view, message = "Delete or remove ${project.title}")
+                    onDelete()
+                },
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("menu_project_delete_${project.id}")
+                    .semantics {
+                        role = Role.Button
+                        contentDescription = "Delete or remove ${project.title}"
+                    }
+            )
+            DropdownMenuItem(
+                text = { Text("Share", fontWeight = FontWeight.SemiBold) },
+                leadingIcon = { Icon(Icons.Default.Share, contentDescription = null) },
+                onClick = {
+                    expanded = false
+                    AccessibilityHelper.announceAction(view, message = "Sharing ${project.title}")
+                    onShare()
+                },
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("menu_project_share_${project.id}")
+                    .semantics {
+                        role = Role.Button
+                        contentDescription = "Share ${project.title}"
+                    }
+            )
+        }
+    }
+}
+
+@Composable
+internal fun ProjectItemActionDialogs(
+    detailsTarget: StudioProjectSummary?,
+    typeTarget: StudioProjectSummary?,
+    renameTarget: StudioProjectSummary?,
+    deleteTarget: StudioProjectSummary?,
+    onDismissDetails: () -> Unit,
+    onDismissType: () -> Unit,
+    onConfirmType: (StudioProjectSummary, ProjectMediaType) -> Unit,
+    onDismissRename: () -> Unit,
+    onConfirmRename: (StudioProjectSummary, String) -> Unit,
+    onDismissDelete: () -> Unit,
+    onConfirmDelete: (StudioProjectSummary) -> Unit
+) {
+    val view = LocalView.current
+
+    detailsTarget?.let { project ->
+        val modifiedText = SimpleDateFormat("MMM dd, yyyy HH:mm", Locale.US).format(Date(project.lastModifiedMillis))
+        val durationText = if (project.durationMillis > 0L) AccessibilityHelper.formatTimeVisual(project.durationMillis) else "Ready"
+        val sizeText = when {
+            project.fileSizeBytes >= 1_048_576L -> String.format(Locale.US, "%.2f MB", project.fileSizeBytes / 1_048_576.0)
+            project.fileSizeBytes > 0L -> String.format(Locale.US, "%.1f KB", project.fileSizeBytes / 1024.0)
+            else -> "Session"
+        }
+        AlertDialog(
+            onDismissRequest = onDismissDetails,
+            modifier = Modifier.testTag("dialog_project_details"),
+            title = { Text("Project Details", fontWeight = FontWeight.Black) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Name: ${project.title}", fontWeight = FontWeight.Bold)
+                    Text("Type: ${project.mediaType.label} Project")
+                    Text("Status: ${project.statusBadge}")
+                    Text("Duration: $durationText")
+                    Text("Size: $sizeText")
+                    Text("Modified: $modifiedText")
+                    if (!project.filePath.isNullOrBlank()) {
+                        Text(
+                            text = "Location: ${project.filePath}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        AccessibilityHelper.announceAction(view, message = "Closed Project Details")
+                        onDismissDetails()
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("btn_close_project_details")
+                ) {
+                    Text("Close")
+                }
+            }
+        )
+    }
+
+    typeTarget?.let { project ->
+        var selectedType by remember(project.id) { mutableStateOf(project.mediaType) }
+        AlertDialog(
+            onDismissRequest = onDismissType,
+            modifier = Modifier.testTag("dialog_project_type"),
+            title = { Text("Project Type", fontWeight = FontWeight.Black) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Current type for ${project.title}: ${project.mediaType.label}",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    ProjectMediaType.entries.forEach { option ->
+                        val isSelected = selectedType == option
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clickable(role = Role.RadioButton) {
+                                    selectedType = option
+                                    AccessibilityHelper.announceAction(view, message = "${option.label} selected")
+                                }
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.RadioButton
+                                    stateDescription = if (isSelected) "Selected" else "Not selected"
+                                    contentDescription = "${option.label} Project Type"
+                                }
+                                .padding(horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            RadioButton(selected = isSelected, onClick = null)
+                            Column {
+                                Text(option.label, fontWeight = FontWeight.Bold)
+                                Text(
+                                    text = if (option == ProjectMediaType.AUDIO) {
+                                        "Open in Audio Studio & DSP workspace"
+                                    } else {
+                                        "Open in Video Studio workspace"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        AccessibilityHelper.announceAction(view, message = "Project type set to ${selectedType.label}")
+                        onConfirmType(project, selectedType)
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("btn_confirm_project_type")
+                ) {
+                    Text("Update Type")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = onDismissType,
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    renameTarget?.let { project ->
+        var nameInput by remember(project.id) { mutableStateOf(project.title) }
+        AlertDialog(
+            onDismissRequest = onDismissRename,
+            modifier = Modifier.testTag("dialog_project_rename"),
+            title = { Text("Rename Project", fontWeight = FontWeight.Black) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Enter a new name for ${project.title}:", style = MaterialTheme.typography.bodyMedium)
+                    OutlinedTextField(
+                        value = nameInput,
+                        onValueChange = { nameInput = it },
+                        singleLine = true,
+                        label = { Text("Project Name") },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("input_project_rename")
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val trimmed = nameInput.trim()
+                        if (trimmed.isNotEmpty()) {
+                            AccessibilityHelper.announceAction(view, message = "Renamed project to $trimmed")
+                            onConfirmRename(project, trimmed)
+                        }
+                    },
+                    enabled = nameInput.trim().isNotEmpty(),
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("btn_confirm_project_rename")
+                ) {
+                    Text("Save Name")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = onDismissRename,
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    deleteTarget?.let { project ->
+        AlertDialog(
+            onDismissRequest = onDismissDelete,
+            modifier = Modifier.testTag("dialog_project_delete"),
+            title = { Text("Delete / Remove Project?", fontWeight = FontWeight.Black) },
+            text = {
+                Text(
+                    text = "Remove \"${project.title}\" from your saved projects? This cannot be undone.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        AccessibilityHelper.announceAction(view, message = "Removed ${project.title}")
+                        onConfirmDelete(project)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("btn_confirm_project_delete")
+                ) {
+                    Text("Delete / Remove")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = onDismissDelete,
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 }
 

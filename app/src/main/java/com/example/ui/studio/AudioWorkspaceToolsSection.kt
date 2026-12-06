@@ -56,6 +56,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -323,6 +324,14 @@ fun AudioWorkspaceToolsSection(
             var duckFactor by remember { mutableFloatStateOf(preset.duckFactor) }
             var voiceGain by remember { mutableFloatStateOf(preset.voiceGain) }
             var offsetMs by remember { mutableLongStateOf(currentPosMs) }
+            val isPlayingAudio by playerManager.isPlaying.collectAsState()
+            var isPreviewingVoiceOver by remember { mutableStateOf(false) }
+
+            LaunchedEffect(isPlayingAudio) {
+                if (!isPlayingAudio) {
+                    isPreviewingVoiceOver = false
+                }
+            }
 
             val pickVoiceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
                 uri ?: return@rememberLauncherForActivityResult
@@ -421,6 +430,8 @@ fun AudioWorkspaceToolsSection(
                                 if (voiceClipPcm.isEmpty()) {
                                     Toast.makeText(context, "Pick a voice clip first", Toast.LENGTH_SHORT).show()
                                 } else {
+                                    isPreviewingVoiceOver = false
+                                    playerManager.stop()
                                     onApplyPcmTransform("Applied Voice Over with Auto-Ducking") { src ->
                                         AudioEffectsProEngine.applyVoiceOverDuck(src, voiceClipPcm, offsetMs, duckFactor, voiceGain, sampleRate)
                                     }
@@ -428,6 +439,107 @@ fun AudioWorkspaceToolsSection(
                             },
                             modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_vo_apply")
                         ) { Text("Apply Voice Over", fontWeight = FontWeight.Bold) }
+                    }
+
+                    // Accessible Audio Preview Section (Play/Stop before finalizing)
+                    Card(
+                        modifier = Modifier.fillMaxWidth().testTag("card_vo_audio_preview"),
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (isHighContrast) Color.Black else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+                        ),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = "Audio Preview",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = when {
+                                    isPreviewingVoiceOver && isPlayingAudio ->
+                                        "Playing voiceover preview with background audio..."
+                                    voiceClipPcm.isNotEmpty() ->
+                                        "Preview your voiceover mixed with audio at ${AccessibilityHelper.formatTimeVisual(offsetMs)} before finalizing."
+                                    else ->
+                                        "Pick or copy a voice clip above to preview your voiceover with background audio."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                val isActivePreview = isPreviewingVoiceOver && isPlayingAudio
+                                OutlinedButton(
+                                    onClick = {
+                                        if (voiceClipPcm.isEmpty()) {
+                                            AccessibilityHelper.announceAction(view, context, "Pick a voice clip first to play audio preview")
+                                            Toast.makeText(context, "Pick a voice clip first", Toast.LENGTH_SHORT).show()
+                                        } else {
+                                            val mixed = AudioEffectsProEngine.applyVoiceOverDuck(
+                                                pcm,
+                                                voiceClipPcm,
+                                                offsetMs,
+                                                duckFactor,
+                                                voiceGain,
+                                                sampleRate
+                                            )
+                                            val previewBuffer = if (offsetMs > 1500L && mixed.isNotEmpty()) {
+                                                val preSamples = (((offsetMs - 1000L).coerceAtLeast(0L) / 1000.0) * sampleRate).toInt()
+                                                    .coerceIn(0, (mixed.size - 1).coerceAtLeast(0))
+                                                mixed.copyOfRange(preSamples, mixed.size)
+                                            } else {
+                                                mixed
+                                            }
+                                            isPreviewingVoiceOver = true
+                                            onAuditionPreviewBuffer(previewBuffer, "Playing voiceover audio preview")
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 48.dp)
+                                        .testTag("btn_vo_preview_play")
+                                        .semantics(mergeDescendants = true) {
+                                            role = Role.Button
+                                            stateDescription = if (isActivePreview) "Playing" else "Stopped"
+                                            contentDescription = if (isActivePreview) {
+                                                "Replay voiceover audio preview with background audio"
+                                            } else {
+                                                "Play voiceover audio preview with background audio before finalizing"
+                                            }
+                                        }
+                                ) {
+                                    Icon(Icons.Default.PlayArrow, contentDescription = null)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = if (isActivePreview) "Playing Preview..." else "Play Audio Preview",
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+
+                                OutlinedButton(
+                                    onClick = {
+                                        isPreviewingVoiceOver = false
+                                        playerManager.stop()
+                                        AccessibilityHelper.announceAction(view, context, "Stopped voiceover audio preview")
+                                    },
+                                    enabled = isActivePreview || isPlayingAudio,
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("btn_vo_preview_stop")
+                                        .semantics(mergeDescendants = true) {
+                                            role = Role.Button
+                                            contentDescription = "Stop voiceover audio preview"
+                                        }
+                                ) {
+                                    Icon(Icons.Default.Stop, contentDescription = null)
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Stop", fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
                     }
                 }
             }

@@ -146,6 +146,11 @@ fun StudioRootCoordinator(
 
     LaunchedEffect(Unit) {
         mediaRepository.refreshExports()
+        delay(2200L)
+        AccessibilityHelper.announceForAccessibility(
+            view,
+            "Your offline audio & video studio — made with care by Venus Patel"
+        )
     }
 
     LaunchedEffect(studioSettings) {
@@ -252,6 +257,152 @@ fun StudioRootCoordinator(
         val idx = sessionProjects.indexOfFirst { it.id == summary.id }
         if (idx >= 0) sessionProjects[idx] = summary else sessionProjects.add(0, summary)
         activeProject = summary
+    }
+
+    fun renameProjectItem(project: StudioProjectSummary, rawTitle: String) {
+        val newTitle = rawTitle.trim().takeIf { it.isNotEmpty() } ?: return
+        val updated = StudioProjectStorage.renameProject(context, project.id, newTitle).find { it.id == project.id }
+        val idx = sessionProjects.indexOfFirst { it.id == project.id }
+        if (idx >= 0) {
+            sessionProjects[idx] = updated ?: sessionProjects[idx].copy(
+                title = newTitle,
+                lastModifiedMillis = System.currentTimeMillis()
+            )
+        }
+        if (activeProject?.id == project.id) {
+            activeProject = activeProject?.copy(title = newTitle)
+        }
+        if (activeAudioSession?.projectId == project.id) {
+            activeAudioSession = activeAudioSession?.copy(title = newTitle)
+        }
+        if (activeVideoSession?.projectId == project.id) {
+            activeVideoSession = activeVideoSession?.copy(title = newTitle)
+        }
+        val exportedItem = mediaRepository.exportedFiles.value.find { it.id == project.id }
+        if (exportedItem != null) {
+            scope.launch {
+                withContext(Dispatchers.IO) {
+                    val oldFile = File(exportedItem.filePath)
+                    if (oldFile.exists()) {
+                        val ext = oldFile.extension.ifBlank { if (exportedItem.isVideo) "mp4" else "wav" }
+                        val safeBase = newTitle.replace(Regex("[^a-zA-Z0-9._ -]"), "_").trim().ifBlank { "Renamed_Project" }
+                        val cleanBase = if (safeBase.endsWith(".$ext", ignoreCase = true)) {
+                            safeBase.dropLast(ext.length + 1)
+                        } else {
+                            safeBase
+                        }
+                        val targetFile = File(oldFile.parentFile, "$cleanBase.$ext")
+                        if (targetFile.absolutePath != oldFile.absolutePath && !targetFile.exists()) {
+                            oldFile.renameTo(targetFile)
+                        }
+                    }
+                }
+                mediaRepository.refreshExports()
+            }
+        }
+        if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.CLICK)
+        AccessibilityHelper.announceAction(view, context, "Renamed project to $newTitle")
+        Toast.makeText(context, "Renamed to $newTitle", Toast.LENGTH_SHORT).show()
+    }
+
+    fun changeProjectItemType(project: StudioProjectSummary, newType: ProjectMediaType) {
+        if (project.mediaType == newType) return
+        val updated = StudioProjectStorage.updateProjectType(context, project.id, newType).find { it.id == project.id }
+        val idx = sessionProjects.indexOfFirst { it.id == project.id }
+        if (idx >= 0) {
+            sessionProjects[idx] = updated ?: sessionProjects[idx].copy(
+                mediaType = newType,
+                lastModifiedMillis = System.currentTimeMillis()
+            )
+        } else {
+            sessionProjects.add(0, project.copy(mediaType = newType, lastModifiedMillis = System.currentTimeMillis()))
+        }
+        if (activeProject?.id == project.id) {
+            activeProject = activeProject?.copy(mediaType = newType)
+        }
+        if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.CLICK)
+        AccessibilityHelper.announceAction(view, context, "Project type set to ${newType.label}")
+        Toast.makeText(context, "Project type changed to ${newType.label}", Toast.LENGTH_SHORT).show()
+    }
+
+    fun deleteProjectItem(project: StudioProjectSummary) {
+        sessionProjects.removeAll { it.id == project.id }
+        StudioProjectStorage.deleteProject(context, project.id)
+        if (activeProject?.id == project.id) {
+            audioPlayer.stop()
+            videoMultiMusicPreview.stopAll()
+            videoPlayer.pause()
+            activeProject = null
+            activeAudioSession = null
+            activeVideoSession = null
+        }
+        val exportedItem = mediaRepository.exportedFiles.value.find { it.id == project.id }
+        if (exportedItem != null) {
+            scope.launch {
+                mediaRepository.deleteExport(exportedItem)
+            }
+        }
+        if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.CLICK)
+        AccessibilityHelper.announceAction(view, context, "Removed ${project.title}")
+        Toast.makeText(context, "Removed ${project.title}", Toast.LENGTH_SHORT).show()
+    }
+
+    fun shareProjectItem(project: StudioProjectSummary) {
+        try {
+            val exportedItem = mediaRepository.exportedFiles.value.find {
+                it.id == project.id || (!project.filePath.isNullOrBlank() && it.filePath == project.filePath)
+            }
+            if (exportedItem != null) {
+                mediaRepository.shareExport(exportedItem)
+                return
+            }
+            val localFile = project.filePath
+                ?.takeIf { it.isNotBlank() }
+                ?.let(::File)
+                ?.takeIf { it.exists() && it.length() > 0L }
+            if (localFile != null) {
+                val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", localFile)
+                val share = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                    type = if (project.mediaType == ProjectMediaType.VIDEO) "video/*" else "audio/*"
+                    putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                    addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                context.startActivity(
+                    android.content.Intent.createChooser(share, "Share ${project.title}").apply {
+                        addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                )
+                return
+            }
+            val uri = project.sourceUri
+            if (uri != null && uri.scheme != "file") {
+                val share = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                    type = if (project.mediaType == ProjectMediaType.VIDEO) "video/*" else "audio/*"
+                    putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                    addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                context.startActivity(
+                    android.content.Intent.createChooser(share, "Share ${project.title}").apply {
+                        addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                )
+                return
+            }
+            val textShare = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(
+                    android.content.Intent.EXTRA_TEXT,
+                    "${project.title} (${project.mediaType.label} Project, ${project.statusBadge}) — Accessible Studio"
+                )
+            }
+            context.startActivity(
+                android.content.Intent.createChooser(textShare, "Share ${project.title}").apply {
+                    addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            )
+        } catch (t: Throwable) {
+            Toast.makeText(context, "Could not share project: ${t.localizedMessage ?: "Unsupported file"}", Toast.LENGTH_LONG).show()
+        }
     }
 
     fun openAudioProjectIntoHub(
@@ -635,9 +786,14 @@ fun StudioRootCoordinator(
                                     fontWeight = FontWeight.Black
                                 )
                                 Text(
-                                    text = "v${com.example.BuildConfig.VERSION_NAME} Offline Audio & Video Studio",
+                                    text = "Your offline audio & video studio — made with care by Venus Patel",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier
+                                        .testTag("studio_header_subtitle")
+                                        .semantics {
+                                            contentDescription = "Your offline audio & video studio — made with care by Venus Patel"
+                                        }
                                 )
                             }
                         }
@@ -704,7 +860,11 @@ fun StudioRootCoordinator(
                             if (activeProject != null) {
                                 destination = StudioRootDestination.PROJECT_HUB
                             }
-                        }
+                        },
+                        onRenameProject = { proj, newName -> renameProjectItem(proj, newName) },
+                        onChangeProjectType = { proj, newType -> changeProjectItemType(proj, newType) },
+                        onDeleteProject = { proj -> deleteProjectItem(proj) },
+                        onShareProject = { proj -> shareProjectItem(proj) }
                     )
                 }
 
@@ -774,7 +934,11 @@ fun StudioRootCoordinator(
                         },
                         queuedEditsCount = activeAudioSession?.queuedEdits?.size ?: 0,
                         queuedEditsSummary = activeAudioSession?.queuedEdits?.mapIndexed { idx, e -> "${idx + 1}. ${e.toolTitle}: ${e.summary}" } ?: emptyList(),
-                        onApplyAllQueuedEdits = { applyAllQueuedAudioEdits() }
+                        onApplyAllQueuedEdits = { applyAllQueuedAudioEdits() },
+                        onRenameProject = { proj, newName -> renameProjectItem(proj, newName) },
+                        onChangeProjectType = { proj, newType -> changeProjectItemType(proj, newType) },
+                        onDeleteProject = { proj -> deleteProjectItem(proj) },
+                        onShareProject = { proj -> shareProjectItem(proj) }
                     )
                 }
 
@@ -825,7 +989,11 @@ fun StudioRootCoordinator(
                             hubExportProgress = 0f
                             hubExportedFile = null
                             showHubExportDialog = true
-                        }
+                        },
+                        onRenameProject = { proj, newName -> renameProjectItem(proj, newName) },
+                        onChangeProjectType = { proj, newType -> changeProjectItemType(proj, newType) },
+                        onDeleteProject = { proj -> deleteProjectItem(proj) },
+                        onShareProject = { proj -> shareProjectItem(proj) }
                     )
                 }
 

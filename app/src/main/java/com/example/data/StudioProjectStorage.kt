@@ -180,4 +180,59 @@ object StudioProjectStorage {
         persistProjects(context, current)
         return updated
     }
+
+    fun renameProject(
+        context: Context,
+        projectId: String,
+        newTitle: String
+    ): List<StudioProjectSummary> {
+        val cleanTitle = newTitle.trim().ifBlank { "Untitled Project" }
+        val current = loadSavedProjects(context).toMutableList()
+        val idx = current.indexOfFirst { it.id == projectId }
+        if (idx >= 0) {
+            current[idx] = current[idx].copy(
+                title = cleanTitle,
+                lastModifiedMillis = System.currentTimeMillis()
+            )
+            persistProjects(context, current)
+        }
+        return current
+    }
+
+    fun updateProjectType(
+        context: Context,
+        projectId: String,
+        newType: ProjectMediaType
+    ): List<StudioProjectSummary> {
+        val current = loadSavedProjects(context).toMutableList()
+        val idx = current.indexOfFirst { it.id == projectId }
+        if (idx >= 0) {
+            current[idx] = current[idx].copy(
+                mediaType = newType,
+                lastModifiedMillis = System.currentTimeMillis()
+            )
+            persistProjects(context, current)
+        }
+        return current
+    }
+
+    fun deleteProject(
+        context: Context,
+        projectId: String
+    ): List<StudioProjectSummary> {
+        val current = loadSavedProjects(context).toMutableList()
+        val target = current.firstOrNull { it.id == projectId }
+        current.removeAll { it.id == projectId }
+        persistProjects(context, current)
+        try {
+            val projectsDir = File(context.filesDir, "studio_projects").canonicalFile
+            target?.filePath?.let { path ->
+                val f = File(path).canonicalFile
+                if (f.parentFile == projectsDir && f.exists()) {
+                    f.delete()
+                }
+            }
+        } catch (_: Throwable) {}
+        return current
+    }
 }

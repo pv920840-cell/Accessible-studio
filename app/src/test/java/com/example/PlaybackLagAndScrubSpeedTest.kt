@@ -161,7 +161,7 @@ class PlaybackLagAndScrubSpeedTest {
         val recorder = AudioRecorderManager(context)
         val processor = WavAudioProcessor(context)
         val mediaRepo = MediaRepository(context)
-        val samplePcm = ShortArray(44100) { 100 }
+        val samplePcm = ShortArray(44100 * 10) { 100 }
         val session = AudioProjectSessionState(
             projectId = "test_scrub_ws",
             title = "Speed Test Track",

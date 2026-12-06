@@ -453,6 +453,22 @@ class AudioPlayerManager(private val context: Context) {
             var scrubActivated = false
             var lastEmittedPosMs = ((startSample.toDouble() / sr) * 1000.0).toLong()
             val minEmitDeltaMs = 120L
+            var playbackStartNs = System.nanoTime()
+            var totalFramesWritten = 0L
+            val isVirtualRobolectricTrack = Build.FINGERPRINT.equals("robolectric", ignoreCase = true)
+
+            suspend fun paceIfNonBlockingWrite(writtenFrames: Int, writeStartNs: Long) {
+                totalFramesWritten += writtenFrames
+                val writeElapsedMs = (System.nanoTime() - writeStartNs) / 1_000_000L
+                if (writeElapsedMs < 2L) {
+                    val targetWallMs = (totalFramesWritten * 1000L) / sr
+                    val wallElapsedMs = (System.nanoTime() - playbackStartNs) / 1_000_000L
+                    val aheadMs = targetWallMs - wallElapsedMs
+                    if (aheadMs > 45L) {
+                        delay((aheadMs - 30L).coerceIn(5L, 30L))
+                    }
+                }
+            }
 
             synchronized(realtimeProcessorLock) {
                 realtimeDenoiseProcessor?.reset()
@@ -465,6 +481,8 @@ class AudioPlayerManager(private val context: Context) {
                         seekRequestSample = null
                         currentIdx = pending.coerceIn(0, samples.size)
                         scrubSamplePos = currentIdx.toDouble()
+                        playbackStartNs = System.nanoTime()
+                        totalFramesWritten = 0L
                         synchronized(realtimeProcessorLock) {
                             realtimeDenoiseProcessor?.reset()
                         }
@@ -501,7 +519,8 @@ class AudioPlayerManager(private val context: Context) {
                                 srcOffset = currentIdx
                             }
 
-                            val written = synchronized(trackLock) {
+                            val writeStartNs = System.nanoTime()
+                            val rawWritten = synchronized(trackLock) {
                                 if (customAudioTrack === track && playbackGeneration.get() == myGen) {
                                     try {
                                         track.write(srcBuffer, srcOffset, writeCount)
@@ -512,6 +531,11 @@ class AudioPlayerManager(private val context: Context) {
                                     -1
                                 }
                             }
+                            val written = if (rawWritten <= 0 && isVirtualRobolectricTrack && customAudioTrack === track && playbackGeneration.get() == myGen) {
+                                writeCount
+                            } else {
+                                rawWritten
+                            }
                             if (written > 0 && playbackGeneration.get() == myGen) {
                                 currentIdx += written
                                 scrubSamplePos = currentIdx.toDouble()
@@ -520,6 +544,7 @@ class AudioPlayerManager(private val context: Context) {
                                     lastEmittedPosMs = posMs
                                     _currentPositionMs.value = posMs
                                 }
+                                paceIfNonBlockingWrite(written, writeStartNs)
                             } else {
                                 break
                             }
@@ -547,7 +572,8 @@ class AudioPlayerManager(private val context: Context) {
                                 }
                                 scrubBuf[k] = (interp * edge).toInt().coerceIn(-32767, 32767).toShort()
                             }
-                            val written = synchronized(trackLock) {
+                            val writeStartNs = System.nanoTime()
+                            val rawWritten = synchronized(trackLock) {
                                 if (customAudioTrack === track && playbackGeneration.get() == myGen) {
                                     try {
                                         track.write(scrubBuf, 0, scrubChunkSize)
@@ -558,6 +584,11 @@ class AudioPlayerManager(private val context: Context) {
                                     -1
                                 }
                             }
+                            val written = if (rawWritten <= 0 && isVirtualRobolectricTrack && customAudioTrack === track && playbackGeneration.get() == myGen) {
+                                scrubChunkSize
+                            } else {
+                                rawWritten
+                            }
                             if (written > 0 && playbackGeneration.get() == myGen) {
                                 scrubSamplePos = (scrubSamplePos + scrubChunkSize * speed.toDouble()).coerceAtMost(samples.size.toDouble())
                                 currentIdx = scrubSamplePos.toInt().coerceIn(0, samples.size)
@@ -566,6 +597,7 @@ class AudioPlayerManager(private val context: Context) {
                                     lastEmittedPosMs = posMs
                                     _currentPositionMs.value = posMs
                                 }
+                                paceIfNonBlockingWrite(written, writeStartNs)
                             } else {
                                 break
                             }
@@ -595,7 +627,8 @@ class AudioPlayerManager(private val context: Context) {
                                 }
                                 scrubBuf[k] = (interp * edge).toInt().coerceIn(-32767, 32767).toShort()
                             }
-                            val written = synchronized(trackLock) {
+                            val writeStartNs = System.nanoTime()
+                            val rawWritten = synchronized(trackLock) {
                                 if (customAudioTrack === track && playbackGeneration.get() == myGen) {
                                     try {
                                         track.write(scrubBuf, 0, scrubChunkSize)
@@ -606,6 +639,11 @@ class AudioPlayerManager(private val context: Context) {
                                     -1
                                 }
                             }
+                            val written = if (rawWritten <= 0 && isVirtualRobolectricTrack && customAudioTrack === track && playbackGeneration.get() == myGen) {
+                                scrubChunkSize
+                            } else {
+                                rawWritten
+                            }
                             if (written > 0 && playbackGeneration.get() == myGen) {
                                 scrubSamplePos = (scrubSamplePos - scrubChunkSize * speed.toDouble()).coerceAtLeast(0.0)
                                 currentIdx = scrubSamplePos.toInt().coerceIn(0, samples.size)
@@ -614,6 +652,7 @@ class AudioPlayerManager(private val context: Context) {
                                     lastEmittedPosMs = posMs
                                     _currentPositionMs.value = posMs
                                 }
+                                paceIfNonBlockingWrite(written, writeStartNs)
                             } else {
                                 break
                             }

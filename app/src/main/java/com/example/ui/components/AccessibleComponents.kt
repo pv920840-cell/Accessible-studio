@@ -740,8 +740,8 @@ fun AccessibleTransportControls(
     activeScrubDirection: ScrubDirection = ScrubDirection.NONE,
     scrubSpeed: Float = 3.5f,
     onChangeScrubSpeed: ((Float) -> Unit)? = null,
-    onToggleScrubRewind: () -> Unit = {},
-    onToggleScrubForward: () -> Unit = {},
+    onToggleScrubRewind: (() -> Unit)? = null,
+    onToggleScrubForward: (() -> Unit)? = null,
     onJumpStart: () -> Unit = {},
     onJumpEnd: () -> Unit = {},
     onPlaySelection: () -> Unit = {},
@@ -788,15 +788,22 @@ fun AccessibleTransportControls(
             }
         }
 
-        // Primary Transport Row
+        // Primary Transport Row (Rewind with integrated scrub | Play/Pause | Forward with integrated scrub)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            val isRewinding = activeScrubDirection == ScrubDirection.REWIND
             OutlinedButton(
                 onClick = {
-                    if (onRewind5s != {}) onRewind5s() else onNudge(-5000L)
+                    if (onToggleScrubRewind != null) {
+                        onToggleScrubRewind.invoke()
+                    } else if (onRewind5s != {}) {
+                        onRewind5s()
+                    } else {
+                        onNudge(-5000L)
+                    }
                 },
                 modifier = Modifier
                     .weight(1f)
@@ -804,19 +811,28 @@ fun AccessibleTransportControls(
                     .testTag("btn_rewind_5s")
                     .semantics(mergeDescendants = true) {
                         role = Role.Button
-                        contentDescription = "Rewind 5 seconds at $speedLabel speed"
+                        stateDescription = if (isRewinding) "Rewinding" else "Ready"
+                        contentDescription = if (isRewinding) {
+                            "Stop audible rewind at $speedLabel speed"
+                        } else {
+                            "Rewind with audible scrub at $speedLabel speed"
+                        }
                     },
                 shape = RoundedCornerShape(10.dp)
             ) {
                 Icon(Icons.Default.FastRewind, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
-                Text("-5s", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    text = if (isRewinding) "Rewinding..." else "Rewind",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
             }
 
             Button(
                 onClick = onPlayPause,
                 modifier = Modifier
-                    .weight(1.3f)
+                    .weight(1.25f)
                     .heightIn(min = 48.dp)
                     .testTag("btn_play_pause")
                     .semantics(mergeDescendants = true) {
@@ -834,9 +850,16 @@ fun AccessibleTransportControls(
                 Text(if (isPlaying) "Pause" else "Play", fontSize = 13.sp, fontWeight = FontWeight.Black)
             }
 
+            val isForwarding = activeScrubDirection == ScrubDirection.FORWARD
             OutlinedButton(
                 onClick = {
-                    if (onForward5s != {}) onForward5s() else onNudge(5000L)
+                    if (onToggleScrubForward != null) {
+                        onToggleScrubForward.invoke()
+                    } else if (onForward5s != {}) {
+                        onForward5s()
+                    } else {
+                        onNudge(5000L)
+                    }
                 },
                 modifier = Modifier
                     .weight(1f)
@@ -844,47 +867,34 @@ fun AccessibleTransportControls(
                     .testTag("btn_forward_5s")
                     .semantics(mergeDescendants = true) {
                         role = Role.Button
-                        contentDescription = "Fast forward 5 seconds at $speedLabel speed"
-                    },
-                shape = RoundedCornerShape(10.dp)
-            ) {
-                Text("+5s", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.width(4.dp))
-                Icon(Icons.Default.FastForward, contentDescription = null, modifier = Modifier.size(16.dp))
-            }
-        }
-
-        // Audible Scrub + Stop + Loop Row
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            FilledTonalButton(
-                onClick = onToggleScrubRewind,
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 48.dp)
-                    .testTag("btn_workspace_rewind_scrub")
-                    .semantics(mergeDescendants = true) {
-                        role = Role.Button
-                        contentDescription = if (activeScrubDirection == ScrubDirection.REWIND) {
-                            "Stop audible rewind at $speedLabel"
+                        stateDescription = if (isForwarding) "Forwarding" else "Ready"
+                        contentDescription = if (isForwarding) {
+                            "Stop audible fast forward at $speedLabel speed"
                         } else {
-                            "Start audible rewind scrub at $speedLabel"
+                            "Fast forward with audible scrub at $speedLabel speed"
                         }
                     },
                 shape = RoundedCornerShape(10.dp)
             ) {
                 Text(
-                    text = if (activeScrubDirection == ScrubDirection.REWIND) "Rewinding..." else "Scrub <<",
+                    text = if (isForwarding) "Forwarding..." else "Forward",
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold
                 )
+                Spacer(Modifier.width(4.dp))
+                Icon(Icons.Default.FastForward, contentDescription = null, modifier = Modifier.size(16.dp))
             }
+        }
 
+        // Stop + Loop Row
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
             OutlinedButton(
                 onClick = onStop,
                 modifier = Modifier
+                    .weight(1f)
                     .heightIn(min = 48.dp)
                     .testTag("btn_stop_playback")
                     .semantics(mergeDescendants = true) {
@@ -894,11 +904,14 @@ fun AccessibleTransportControls(
                 shape = RoundedCornerShape(10.dp)
             ) {
                 Icon(Icons.Default.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Stop", fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }
 
             OutlinedButton(
                 onClick = onToggleLoop,
                 modifier = Modifier
+                    .weight(1f)
                     .heightIn(min = 48.dp)
                     .testTag("btn_toggle_loop")
                     .semantics(mergeDescendants = true) {
@@ -909,29 +922,8 @@ fun AccessibleTransportControls(
                 shape = RoundedCornerShape(10.dp)
             ) {
                 Icon(Icons.Default.Repeat, contentDescription = null, modifier = Modifier.size(18.dp))
-            }
-
-            FilledTonalButton(
-                onClick = onToggleScrubForward,
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 48.dp)
-                    .testTag("btn_workspace_forward_scrub")
-                    .semantics(mergeDescendants = true) {
-                        role = Role.Button
-                        contentDescription = if (activeScrubDirection == ScrubDirection.FORWARD) {
-                            "Stop audible fast forward at $speedLabel"
-                        } else {
-                            "Start audible fast forward scrub at $speedLabel"
-                        }
-                    },
-                shape = RoundedCornerShape(10.dp)
-            ) {
-                Text(
-                    text = if (activeScrubDirection == ScrubDirection.FORWARD) "Forwarding..." else ">> Scrub",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold
-                )
+                Spacer(Modifier.width(4.dp))
+                Text(if (isLooping) "Loop On" else "Loop", fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }
         }
 

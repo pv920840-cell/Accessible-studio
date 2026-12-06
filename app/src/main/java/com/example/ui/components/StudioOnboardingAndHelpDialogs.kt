@@ -120,22 +120,22 @@ object StudioUserGuideContent {
             "• Settings में अपना Export Format (WAV, MP3, FLAC, M4A) सेव करें और Settings -> About में पूरी User Guide व What's New देखें।"
 
     const val WHATS_NEW_ENGLISH =
-        "What's New in Version 1.5.4.2 — Stability Audit, Queue & Range Reliability & TalkBack Polish:\n\n" +
-            "1. Audio & Video Processing Stability:\n" +
-            "• Fixed sample-rate awareness, noise-gate dB thresholds, non-truncating video saves, temp-file cleanup, and real offline Video Studio exports (SRT/VTT subtitles, silence removal, multi-clip merge, slideshows, and snapshots).\n\n" +
-            "2. Queue, Scope & Noise Profile Consistency:\n" +
-            "• Fixed Apply to Queue Edit, Start–End vs. Full Track range scoping, Noise Profile persistence across edits, audition playback restore, and Hub Export accuracy.\n\n" +
-            "3. TalkBack & Accessibility Polish:\n" +
-            "• Added 48dp accessible Decrease/Increase steppers on every slider plus clear spoken labels and announcements on S-/S+/F-/F+, splitter nudges, and toolbar controls."
+        "What's New in Version 1.5.4.3 — Welcome Greeting, Integrated Scrubbing & Focused Workspaces:\n\n" +
+            "1. Home Welcome & Share APK GitHub Download Links:\n" +
+            "• Added the spoken and visual greeting \"Welcome to Accessible Studio developed by Venus Patel\" on the Home screen, and ensured every shared article always includes the versioned GitHub APK download link at the bottom.\n\n" +
+            "2. Scrubbing Integrated into Rewind & Forward:\n" +
+            "• Removed redundant standalone scrub buttons and integrated audible scrubbing directly into Rewind and Forward controls.\n\n" +
+            "3. Focused Cutting vs. Non-Cutting Screens:\n" +
+            "• Kept waveform zoom, Rewind/Forward scrubbing, step seek, preview, loop, and selection playback on Trim, Multi Trim, Delete Part / Multi Delete, Splitter, and Auto Splitter while streamlining non-cutting workspaces around their own dedicated controls."
 
     const val WHATS_NEW_HINDI =
-        "Version 1.5.4.2 में नया क्या है — ऑडियो-वीडियो स्थिरता, Queue/Range सुधार और TalkBack पॉलिश:\n\n" +
-            "1. ऑडियो व वीडियो प्रोसेसिंग में सुधार:\n" +
-            "• सैंपल-रेट सुधार, नॉइज़-गेट dB सुधार, सुरक्षित वीडियो सेव, और Video Studio में SRT/VTT सबटाइटल, साइलेंस रिमूवल, मर्ज, स्लाइडशो व स्नैपशॉट एक्सपोर्ट।\n\n" +
-            "2. Queue, Start–End और Noise Profile:\n" +
-            "• Apply to Queue Edit, Start–End बनाम Full Track रेंज, Noise Profile बचत, Audition के बाद प्लेबैक बहाली और सटीक Hub Export।\n\n" +
-            "3. TalkBack व सुलभता सुधार:\n" +
-            "• हर स्लाइडर के नीचे 48dp Decrease/Increase बटन और S-/S+/F-/F+ व स्प्लिटर बटनों पर स्पष्ट बोलने वाले लेबल जोड़े गए हैं।"
+        "Version 1.5.4.3 में नया क्या है — होम स्वागत संदेश, एकीकृत स्क्रबिंग और साफ़ वर्कस्पेस:\n\n" +
+            "1. होम स्क्रीन स्वागत व Share APK डाउनलोड लिंक:\n" +
+            "• होम स्क्रीन और TalkBack पर \"Welcome to Accessible Studio developed by Venus Patel\" जोड़ा गया है, और अब हर शेयर किए गए आर्टिकल के अंत में वर्तमान वर्जन का GitHub APK डाउनलोड लिंक हमेशा शामिल रहेगा।\n\n" +
+            "2. Rewind और Forward में एकीकृत स्क्रबिंग:\n" +
+            "• अलग स्क्रब बटन हटाकर ऑडिबल स्क्रबिंग को सीधे Rewind और Forward बटनों में जोड़ दिया गया है।\n\n" +
+            "3. साफ़ व केंद्रित ऑडियो वर्कस्पेस:\n" +
+            "• Trim, Multi Trim, Delete Part, Splitter और Auto Splitter पर कटिंग नेविगेशन सुरक्षित रखा गया है, जबकि अन्य नॉन-कटिंग स्क्रीन से अतिरिक्त शेयर किए गए नेविगेशन कंट्रोल हटाकर उन्हें और सरल बनाया गया है।"
 }
 
 @Composable

@@ -192,9 +192,9 @@ class ProDspAndBugFixesTest {
     }
 
     @Test
-    fun settingsSheet_exposesDirectRecordingAboutAndSpeedButtons_andVersionLocked1542() {
-        assertEquals("1.5.4.2", BuildConfig.VERSION_NAME)
-        assertEquals(41, BuildConfig.VERSION_CODE)
+    fun settingsSheet_exposesDirectRecordingAboutAndSpeedButtons_andVersionLocked1543() {
+        assertEquals("1.5.4.3", BuildConfig.VERSION_NAME)
+        assertEquals(42, BuildConfig.VERSION_CODE)
 
         val context = ApplicationProvider.getApplicationContext<Context>()
         StudioPreferences.saveSettings(context, com.example.data.StudioSettingsState())
@@ -526,6 +526,138 @@ class ProDspAndBugFixesTest {
             assertNotNull("Expected Queue Edit callback to return transform", queuedEdit)
             val transformed = queuedEdit!!.transform(updatedSession!!.pcm, sr)
             assertEquals(sr, transformed.size)
+        } finally {
+            player.release()
+        }
+    }
+
+    @Test
+    fun homeScreen_displaysWelcomeForVenusPatel_andShareArticleAlwaysIncludesVersionedGithubLink() {
+        composeRule.setContent {
+            AccessibleStudioTheme {
+                com.example.ui.studio.StudioHomeScreen(
+                    projects = emptyList(),
+                    onCreateNewProject = {},
+                    onOpenExistingProject = {},
+                    onOpenExports = {},
+                    onOpenSettings = {},
+                    onOpenWhatsNew = {},
+                    onOpenHelp = {}
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("home_welcome_text")
+            .assertIsDisplayed()
+            .assert(
+                SemanticsMatcher("displays Venus Patel welcome") { node ->
+                    val desc = node.config.getOrElse(SemanticsProperties.ContentDescription) { emptyList() }
+                        .joinToString(" ")
+                    desc == "Welcome to Accessible Studio developed by Venus Patel"
+                }
+            )
+
+        // Blank URL or releases/latest URL must still resolve to direct versioned GitHub APK link at end
+        val articleWithBlankUrl = com.example.update.AppUpdateChecker.buildShareApkArticleText(
+            apkUrl = "",
+            versionName = "1.5.4.3"
+        )
+        assertTrue(articleWithBlankUrl.contains("Download Accessible Studio v1.5.4.3 (GitHub APK): https://github.com/pv920840-cell/Accessible-studio/releases/download/v1.5.4.3/AccessibleStudio_V1.5.4.3.apk"))
+        assertTrue(articleWithBlankUrl.endsWith(com.example.update.AppUpdateChecker.WHATSAPP_INVITE_URL))
+
+        val articleFromTemplate = com.example.update.AppUpdateChecker.buildShareApkArticleText(
+            apkUrl = "https://github.com/pv920840-cell/Accessible-studio/releases/latest",
+            versionName = "v1.5.3",
+            customArticleTemplate = "Custom Article v{{VERSION}}\n• Direct Android APK Download: https://github.com/old/stale.apk"
+        )
+        assertTrue(articleFromTemplate.contains("Download Accessible Studio v1.5.3 (GitHub APK): https://github.com/pv920840-cell/Accessible-studio/releases/download/v1.5.3/AccessibleStudio_V1.5.3.apk"))
+        assertFalse(articleFromTemplate.contains("old/stale.apk"))
+        assertTrue(articleFromTemplate.endsWith(com.example.update.AppUpdateChecker.WHATSAPP_INVITE_URL))
+    }
+
+    @Test
+    fun workspaceTools_keepNavigationOnCuttingTools_andRemoveFromNonCuttingTools() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val processor = WavAudioProcessor(context)
+        val player = AudioPlayerManager(context)
+        val recorder = AudioRecorderManager(context)
+        val mediaRepo = MediaRepository(context)
+        val samplePcm = ShortArray(16000) { 500 }
+        val session = AudioProjectSessionState(
+            projectId = "tool_filter_test",
+            title = "Filter Test Track",
+            baseFileName = "FilterTest",
+            pcm = samplePcm,
+            sampleRate = 16000,
+            trimStartMs = 0L,
+            trimEndMs = 1000L
+        )
+        val toolState = androidx.compose.runtime.mutableStateOf(AudioFeatureTool.MULTI_TRIM)
+
+        try {
+            composeRule.setContent {
+                AccessibleStudioTheme {
+                    AudioFeatureWorkspaceScreen(
+                        tool = toolState.value,
+                        session = session,
+                        audioProcessor = processor,
+                        playerManager = player,
+                        recorderManager = recorder,
+                        mediaRepository = mediaRepo,
+                        hapticsEnabled = false,
+                        isHighContrast = false,
+                        defaultExportFormat = "WAV",
+                        followCursor = true,
+                        onToggleHighContrast = {},
+                        onOpenAbout = {},
+                        onOpenSettings = {},
+                        onOpenHelp = {},
+                        onOpenWhatsNew = {},
+                        onOpenBatchProcessing = {},
+                        onSaveAndReturn = {},
+                        onCancelBack = {},
+                        recordingSettings = StudioPreferences.loadSettings(context)
+                    )
+                }
+            }
+
+            // Cutting tools keep Rewind/Forward + cutting/trimming controls and omit standalone Scrub buttons
+            listOf(
+                AudioFeatureTool.TRIM_CUT,
+                AudioFeatureTool.MULTI_TRIM,
+                AudioFeatureTool.DELETE_PART_MULTI,
+                AudioFeatureTool.SPLITTER,
+                AudioFeatureTool.AUTO_SPLITTER
+            ).forEach { cuttingTool ->
+                composeRule.runOnUiThread { toolState.value = cuttingTool }
+                composeRule.waitForIdle()
+                composeRule.onNodeWithTag("btn_rewind_5s").assertExists()
+                composeRule.onNodeWithTag("btn_forward_5s").assertExists()
+                composeRule.onNodeWithTag("btn_workspace_play_selection").assertExists()
+                composeRule.onNodeWithTag("btn_workspace_loop_selection").assertExists()
+                composeRule.onNodeWithTag("btn_workspace_rewind_scrub").assertDoesNotExist()
+                composeRule.onNodeWithTag("btn_workspace_forward_scrub").assertDoesNotExist()
+            }
+
+            // Non-cutting tools remove shared zoom/scrubbing/loop/selection-play/step navigation
+            listOf(
+                AudioFeatureTool.SILENCE_TRIMMER to "card_workspace_silence_trimmer",
+                AudioFeatureTool.MIX_TRACKS to "btn_workspace_mix_preview",
+                AudioFeatureTool.MUSIC_REBALANCE to "card_music_rebalance",
+                AudioFeatureTool.CUE_POINTS to "card_workspace_cue_points",
+                AudioFeatureTool.AUDIO_STATS to "card_workspace_audio_stats"
+            ).forEach { (nonCuttingTool, coreTag) ->
+                composeRule.runOnUiThread { toolState.value = nonCuttingTool }
+                composeRule.waitForIdle()
+                composeRule.onNodeWithTag(coreTag).assertExists()
+                composeRule.onNodeWithTag("btn_rewind_5s").assertDoesNotExist()
+                composeRule.onNodeWithTag("btn_forward_5s").assertDoesNotExist()
+                composeRule.onNodeWithTag("btn_workspace_play_selection").assertDoesNotExist()
+                composeRule.onNodeWithTag("btn_workspace_loop_selection").assertDoesNotExist()
+                composeRule.onNodeWithTag("btn_zoom_in").assertDoesNotExist()
+                composeRule.onNodeWithTag("btn_workspace_rewind_scrub").assertDoesNotExist()
+                composeRule.onNodeWithTag("btn_workspace_forward_scrub").assertDoesNotExist()
+            }
         } finally {
             player.release()
         }

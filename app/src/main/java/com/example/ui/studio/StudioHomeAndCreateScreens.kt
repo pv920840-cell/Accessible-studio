@@ -52,6 +52,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -101,6 +102,13 @@ fun StudioHomeScreen(
     val view = LocalView.current
     var showExistingProjects by remember { mutableStateOf(true) }
 
+    LaunchedEffect(Unit) {
+        AccessibilityHelper.announceForAccessibility(
+            view,
+            "Welcome to Accessible Studio developed by Venus Patel"
+        )
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -147,7 +155,7 @@ fun StudioHomeScreen(
                             .padding(12.dp)
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Column(modifier = Modifier.fillMaxWidth()) {
+                            Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(
                                     text = "ACCESSIBLE STUDIO • 100% OFFLINE",
                                     style = MaterialTheme.typography.labelSmall,
@@ -156,11 +164,22 @@ fun StudioHomeScreen(
                                     color = if (isHighContrast) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary
                                 )
                                 Text(
-                                    text = "Create & Edit Audio or Video",
+                                    text = "Welcome to Accessible Studio developed by Venus Patel",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Black,
                                     color = if (isHighContrast) Color.White else MaterialTheme.colorScheme.onSurface,
-                                    modifier = Modifier.semantics { heading() }
+                                    modifier = Modifier
+                                        .testTag("home_welcome_text")
+                                        .semantics {
+                                            heading()
+                                            contentDescription = "Welcome to Accessible Studio developed by Venus Patel"
+                                        }
+                                )
+                                Text(
+                                    text = "Create & Edit Audio or Video",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isHighContrast) Color(0xFFDDEEFF) else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
 

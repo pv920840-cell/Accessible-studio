@@ -497,8 +497,16 @@ fun AudioFeatureWorkspaceScreen(
                 }
             }
 
-            // Shared Waveform + Step Controls + Dedicated Preview + Transport (when audio is loaded & not strictly recorder empty)
-            if (workingPcm.isNotEmpty() && tool != AudioFeatureTool.RECORD_VOICE) {
+            val isCuttingNavigationTool = tool in setOf(
+                AudioFeatureTool.TRIM_CUT,
+                AudioFeatureTool.MULTI_TRIM,
+                AudioFeatureTool.DELETE_PART_MULTI,
+                AudioFeatureTool.SPLITTER,
+                AudioFeatureTool.AUTO_SPLITTER
+            )
+
+            // Waveform + Step Controls + Dedicated Preview + Transport strictly for cutting/splitting workspaces
+            if (workingPcm.isNotEmpty() && isCuttingNavigationTool) {
                 AccessibleAudioWaveform(
                     currentMs = currentPosMs,
                     durationMs = initialDurationMs,
@@ -586,13 +594,11 @@ fun AudioFeatureWorkspaceScreen(
                     onChangeScrubSpeed = null,
                     onToggleScrubRewind = {
                         ensureMainBufferLoadedForTransport()
-                        if (scrubDir == ScrubDirection.REWIND) playerManager.stopScrub()
-                        else playerManager.startScrub(ScrubDirection.REWIND)
+                        playerManager.toggleScrub(ScrubDirection.REWIND)
                     },
                     onToggleScrubForward = {
                         ensureMainBufferLoadedForTransport()
-                        if (scrubDir == ScrubDirection.FORWARD) playerManager.stopScrub()
-                        else playerManager.startScrub(ScrubDirection.FORWARD)
+                        playerManager.toggleScrub(ScrubDirection.FORWARD)
                     },
                     onJumpStart = {
                         ensureMainBufferLoadedForTransport()
@@ -887,6 +893,36 @@ fun AudioFeatureWorkspaceScreen(
 
                 else -> {
                     if (workingPcm.isNotEmpty() || tool == AudioFeatureTool.RECORD_VOICE || tool == AudioFeatureTool.TONE_GENERATOR) {
+                        if (workingPcm.isNotEmpty() && (tool == AudioFeatureTool.MULTI_TRIM || tool == AudioFeatureTool.DELETE_PART_MULTI)) {
+                            AccessibleTrimSection(
+                                currentMs = currentPosMs,
+                                durationMs = initialDurationMs,
+                                trimStartMs = trimStartMs,
+                                trimEndMs = trimEndMs,
+                                currentPositionMsProvider = { playerManager.currentPositionMs.value },
+                                stepMs = activeStepMs,
+                                onPreviewCursor = { triggerPreviewAroundCursorOrSelection() },
+                                onSetTrimStart = { next ->
+                                    trimStartMs = next.coerceIn(0L, (trimEndMs - 50L).coerceAtLeast(0L))
+                                    trimMarkersDirtySinceLastEdit = true
+                                },
+                                onSetTrimEnd = { next ->
+                                    trimEndMs = next.coerceIn((trimStartMs + 50L).coerceAtMost(initialDurationMs), initialDurationMs)
+                                    trimMarkersDirtySinceLastEdit = true
+                                },
+                                onFineTuneStart = { delta ->
+                                    trimStartMs = (trimStartMs + delta).coerceIn(0L, (trimEndMs - 50L).coerceAtLeast(0L))
+                                    trimMarkersDirtySinceLastEdit = true
+                                },
+                                onFineTuneEnd = { delta ->
+                                    trimEndMs = (trimEndMs + delta).coerceIn((trimStartMs + 50L).coerceAtMost(initialDurationMs), initialDurationMs)
+                                    trimMarkersDirtySinceLastEdit = true
+                                },
+                                onPreviewTrim = {
+                                    playerManager.play(startFromMs = trimStartMs, endLimitMs = trimEndMs, loopSegment = false)
+                                }
+                            )
+                        }
                         AudioWorkspaceToolsSection(
                             tool = tool,
                             sessionTitle = workingTitle,

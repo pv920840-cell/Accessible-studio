@@ -885,13 +885,13 @@ object AppUpdateChecker {
     private fun buildWhatsNewSection(cleanVersion: String): String = buildString {
         appendLine("What's New in Accessible Studio (v$cleanVersion) / नया क्या है:")
         appendLine("• Smart Zoom & Dedicated Preview: Zoom In/Out now announces zoom level, window span, active step size, and cursor time via TalkBack without auto-playing, keeps exact cursor position, scales Rewind/Forward/Seek step size with zoom, and adds a dedicated Preview button around cursor/selection.")
-        appendLine("• Direct Feature Entry & Direct Voice Recorder: Open Trim, Mix, Voiceover, Peak & RMS, Multi Trim, Delete Part, Splitter, Auto Splitter, Join/Merge, Silence Trimmer, and Format Converter directly without a Create Project prompt; Voice Recorder opens straight to recording.")
+        appendLine("• Direct Feature Entry & Direct Voice Recorder: Open Trim, Mix, Voiceover, Peak & RMS, Multi Trim, Delete Part, Splitter, Auto Splitter, Join/Merge, Silence Trimmer, and Format Converter directly without a Create Project prompt; Voice Recorder opens straight to recording, with audible scrubbing integrated into Rewind/Forward on cutting workspaces.")
         append("• Per-Effect Target Range & 20 Pro DSP Buttons: Effects process only the marked Start–End range (or full track when unselected) with separate Noise Profile learning, alongside 20 Pro Mastering & Vocal DSP buttons, Settings Speed/Recording/About controls, and Share APK with Download & WhatsApp links at the end.")
     }
 
     private fun buildBottomLinksSection(cleanVersion: String, apkUrl: String): String = buildString {
         appendLine("📥 Download & Community Links (Accessible Studio v$cleanVersion):")
-        appendLine("• Direct Android APK Download: $apkUrl")
+        appendLine("• Download Accessible Studio v$cleanVersion (GitHub APK): $apkUrl")
         append("• Join Our WhatsApp Group (Feedback & Support): $WHATSAPP_INVITE_URL")
     }
 
@@ -901,7 +901,12 @@ object AppUpdateChecker {
         customArticleTemplate: String? = null
     ): String {
         val cleanVersion = normalizeVersionTag(versionName).ifBlank { BuildConfig.VERSION_NAME }
-        val cleanApkUrl = resolveDownloadUrl(apkUrl)
+        val resolvedInputUrl = resolveDownloadUrl(apkUrl)
+        val cleanApkUrl = if (isDirectApkUrl(resolvedInputUrl) && !resolvedInputUrl.contains("releases/latest", ignoreCase = true)) {
+            resolvedInputUrl
+        } else {
+            buildDirectApkDownloadUrl(versionName = cleanVersion)
+        }
 
         if (!customArticleTemplate.isNullOrBlank()) {
             val strippedLines = customArticleTemplate
@@ -912,8 +917,12 @@ object AppUpdateChecker {
                         line.contains("{{RELEASES_URL}}") ||
                         line.contains("{{WHATSAPP_URL}}") ||
                         line.contains("releases/latest", ignoreCase = true) ||
+                        line.contains("/releases/download/", ignoreCase = true) ||
                         line.contains(WHATSAPP_INVITE_URL) ||
-                        line.contains("Download & Community Links", ignoreCase = true)
+                        line.contains("Download & Community Links", ignoreCase = true) ||
+                        line.contains("Direct Android APK Download", ignoreCase = true) ||
+                        line.contains("Download Accessible Studio", ignoreCase = true) ||
+                        line.contains("Join Our WhatsApp Group", ignoreCase = true)
                 }
             val cleanedBody = strippedLines.joinToString("\n").trim()
             val hasWhatsNew = cleanedBody.contains("What's New in Accessible Studio (v$cleanVersion)")

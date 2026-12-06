@@ -151,7 +151,7 @@ class PlaybackLagAndScrubSpeedTest {
     }
 
     @Test
-    fun audioFeatureWorkspace_appliesScrubAndPlaybackSpeedFromSettings_andKeepsLoopSelectionOutside() {
+    fun audioFeatureWorkspace_appliesScrubAndPlaybackSpeedFromSettings_andFiltersTransportByToolType() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         StudioPreferences.saveSettings(
             context,
@@ -172,12 +172,13 @@ class PlaybackLagAndScrubSpeedTest {
             trimEndMs = 1000L
         )
         val settingsState = mutableStateOf(StudioPreferences.loadSettings(context))
+        val activeTool = mutableStateOf(AudioFeatureTool.EFFECTS_CLEANING)
 
         try {
             composeRule.setContent {
                 AccessibleStudioTheme {
                     AudioFeatureWorkspaceScreen(
-                        tool = AudioFeatureTool.EFFECTS_CLEANING,
+                        tool = activeTool.value,
                         session = session,
                         audioProcessor = processor,
                         playerManager = player,
@@ -201,17 +202,17 @@ class PlaybackLagAndScrubSpeedTest {
             }
             composeRule.waitForIdle()
 
-            // Play Selection, Loop Selection, Start, and End stay outside on the workspace screen
-            composeRule.onNodeWithTag("btn_workspace_rewind_scrub").performScrollTo().assertIsDisplayed()
-            composeRule.onNodeWithTag("btn_workspace_forward_scrub").performScrollTo().assertIsDisplayed()
-            composeRule.onNodeWithTag("btn_workspace_play_selection").performScrollTo().assertIsDisplayed()
-            composeRule.onNodeWithTag("btn_workspace_loop_selection").performScrollTo().assertIsDisplayed()
-            composeRule.onNodeWithTag("btn_workspace_jump_start").performScrollTo().assertIsDisplayed()
-            composeRule.onNodeWithTag("btn_workspace_jump_end").performScrollTo().assertIsDisplayed()
-
-            // Inline speed controls are moved to Settings
-            composeRule.onNodeWithTag("btn_workspace_toggle_speed_deck").assertDoesNotExist()
-            composeRule.onNodeWithTag("card_workspace_scrub_controls").assertDoesNotExist()
+            // Non-cutting screens like Effects omit shared waveform/zoom/loop/scrub/jump navigation controls
+            composeRule.onNodeWithTag("btn_workspace_rewind_scrub").assertDoesNotExist()
+            composeRule.onNodeWithTag("btn_workspace_forward_scrub").assertDoesNotExist()
+            composeRule.onNodeWithTag("btn_workspace_play_selection").assertDoesNotExist()
+            composeRule.onNodeWithTag("btn_workspace_loop_selection").assertDoesNotExist()
+            composeRule.onNodeWithTag("btn_workspace_jump_start").assertDoesNotExist()
+            composeRule.onNodeWithTag("btn_workspace_jump_end").assertDoesNotExist()
+            composeRule.onNodeWithTag("btn_zoom_in").assertDoesNotExist()
+            composeRule.onNodeWithTag("btn_rewind_5s").assertDoesNotExist()
+            composeRule.onNodeWithTag("btn_forward_5s").assertDoesNotExist()
+            composeRule.onNodeWithTag("card_effects_target_scope").assertExists()
 
             assertEquals(0.5f, player.scrubSpeedMultiplier, 0.01f)
             assertEquals(1.5f, player.playbackRate.value, 0.01f)
@@ -221,11 +222,28 @@ class PlaybackLagAndScrubSpeedTest {
                     audioScrubSpeed = 5.0f,
                     audioPlaybackRate = 0.75f
                 )
+                activeTool.value = AudioFeatureTool.TRIM_CUT
             }
             composeRule.waitForIdle()
 
             assertEquals(5.0f, player.scrubSpeedMultiplier, 0.01f)
             assertEquals(0.75f, player.playbackRate.value, 0.01f)
+
+            // Cutting screens keep Rewind/Forward (with integrated scrubbing), Play/Loop Sel, Start/End, and Zoom
+            composeRule.onNodeWithTag("btn_workspace_rewind_scrub").assertDoesNotExist()
+            composeRule.onNodeWithTag("btn_workspace_forward_scrub").assertDoesNotExist()
+            composeRule.onNodeWithTag("btn_rewind_5s").performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithTag("btn_forward_5s").performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithTag("btn_workspace_play_selection").performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithTag("btn_workspace_loop_selection").performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithTag("btn_workspace_jump_start").performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithTag("btn_workspace_jump_end").performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithTag("btn_zoom_in").performScrollTo().assertIsDisplayed()
+
+            // Clicking Rewind starts integrated audible rewind scrub
+            composeRule.onNodeWithTag("btn_rewind_5s").performScrollTo().performClick()
+            composeRule.waitForIdle()
+            assertEquals(com.example.audio.ScrubDirection.REWIND, player.scrubDirection.value)
         } finally {
             player.release()
         }

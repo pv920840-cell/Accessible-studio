@@ -82,18 +82,18 @@ fun StudioEffectMenuDialog(
                 modifier = Modifier.fillMaxWidth().heightIn(max = 380.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("Select an Effect Suite Category:", style = MaterialTheme.typography.bodySmall)
-                MenuActionButton("Effect (Censor, Doppler, Pitch, Time, Voice Over...)", "menu_eff_cat_effect") {
-                    onCommand(AudioStudioCommand.OpenProSuiteTab(0)); onDismiss()
+                Text("Select an Effect Category:", style = MaterialTheme.typography.bodySmall)
+                MenuActionButton("Echo & Reverb (Delay, Room Reverb)", "menu_eff_cat_effect") {
+                    onCommand(AudioStudioCommand.OpenEffectsTab(0)); onDismiss()
                 }
-                MenuActionButton("Channels (Channel Mixer, MaxMatch, Pan, Stereo Center)", "menu_eff_cat_channels") {
-                    onCommand(AudioStudioCommand.OpenProSuiteTab(1)); onDismiss()
+                MenuActionButton("Noise Reduction & Repair (De-Noise, De-Click)", "menu_eff_cat_channels") {
+                    onCommand(AudioStudioCommand.OpenEffectsTab(1)); onDismiss()
                 }
-                MenuActionButton("Filter (Parametric EQ, Bandpass/stop, Pop/Click, Silence)", "menu_eff_cat_filter") {
-                    onCommand(AudioStudioCommand.OpenProSuiteTab(2)); onDismiss()
+                MenuActionButton("Tone, Filters & Parametric EQ (7-Band EQ)", "menu_eff_cat_filter") {
+                    onCommand(AudioStudioCommand.OpenEffectsTab(2)); onDismiss()
                 }
-                MenuActionButton("Volume (Auto Gain, Loudness, Match, Shape Volume)", "menu_eff_cat_volume") {
-                    onCommand(AudioStudioCommand.OpenProSuiteTab(3)); onDismiss()
+                MenuActionButton("Dynamics, Compressor, Pitch & Creative FX", "menu_eff_cat_volume") {
+                    onCommand(AudioStudioCommand.OpenEffectsTab(4)); onDismiss()
                 }
             }
         },

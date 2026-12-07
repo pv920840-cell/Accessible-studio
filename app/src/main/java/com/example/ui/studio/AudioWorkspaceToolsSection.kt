@@ -21,12 +21,15 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -53,7 +56,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -664,88 +669,267 @@ fun AudioWorkspaceToolsSection(
 
         AudioFeatureTool.RECORD_VOICE -> {
             val isRecording by recorderManager.isRecording.collectAsState()
+            val isPaused by recorderManager.isPaused.collectAsState()
+            val recordedDurationMs by recorderManager.recordedDurationMs.collectAsState()
             val amplitude by recorderManager.amplitude.collectAsState()
-            var recordMode by remember { mutableStateOf("APPEND") }
+            val isPlayingTake by playerManager.isPlaying.collectAsState()
+            var isSavingMp3 by remember { mutableStateOf(false) }
+            var savedMp3Summary by remember { mutableStateOf("") }
+            val hasRecordedAudio = pcm.isNotEmpty()
+
+            val stableStatusLine = when {
+                isSavingMp3 -> "Saving recording as MP3..."
+                isRecording && isPaused -> "Recording paused (${AccessibilityHelper.formatTimeVisual(recordedDurationMs)}). Tap Resume, Stop, or Save MP3."
+                isRecording -> "Recording in progress. Tap Pause or Stop Recording."
+                savedMp3Summary.isNotEmpty() -> savedMp3Summary
+                hasRecordedAudio -> "Recorded audio ready (${AccessibilityHelper.formatTimeVisual(durationMs)}). Tap Play or Save Recording (MP3)."
+                else -> "Ready. Tap Start Recording to capture voice."
+            }
 
             Card(
-                modifier = Modifier.fillMaxWidth().testTag("card_workspace_voice_recorder"),
-                colors = CardDefaults.cardColors(containerColor = if (isHighContrast) Color(0xFF141414) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("card_workspace_voice_recorder"),
+                colors = CardDefaults.cardColors(
+                    containerColor = if (isHighContrast) Color(0xFF141414) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+                )
             ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Accessible Voice Recorder", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
-                        if (isRecording) "Recording in progress..." else "Tap Start Recording to capture microphone audio directly.",
-                        style = MaterialTheme.typography.bodySmall
+                        text = "Voice Recorder",
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.semantics { heading() }
                     )
-                    if (isRecording) {
-                        LinearProgressIndicator(progress = { amplitude.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+
+                    Text(
+                        text = stableStatusLine,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("txt_voice_recorder_status")
+                    )
+
+                    // Permanently mounted level meter hidden from TalkBack so 20Hz amplitude updates never jump accessibility focus.
+                    LinearProgressIndicator(
+                        progress = { if (isRecording && !isPaused) amplitude.coerceIn(0f, 1f) else 0f },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clearAndSetSemantics { }
+                    )
+
+                    // 1. Start / Stop Recording (Single persistent button slot so TalkBack focus stays anchored on tap)
+                    Button(
+                        onClick = {
+                            if (!isRecording) {
+                                if (isPlayingTake) playerManager.stop()
+                                savedMp3Summary = ""
+                                onOpenRecordPermissionRequest {
+                                    recorderManager.startRecording(
+                                        onSuccess = {
+                                            AccessibilityHelper.announceAction(view, context, "Recording started")
+                                        },
+                                        onError = { err ->
+                                            Toast.makeText(context, err, Toast.LENGTH_LONG).show()
+                                        }
+                                    )
+                                }
+                            } else {
+                                val recorded = recorderManager.stopRecording()
+                                if (recorded != null && recorded.isNotEmpty()) {
+                                    onApplyPcmTransform("Recording stopped. Ready to play or save as MP3") {
+                                        recorded
+                                    }
+                                } else {
+                                    AccessibilityHelper.announceAction(view, context, "Recording stopped")
+                                }
+                            }
+                        },
+                        enabled = !isSavingMp3,
+                        colors = if (isRecording) {
+                            ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                        } else {
+                            ButtonDefaults.buttonColors()
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 52.dp)
+                            .testTag("btn_workspace_start_record")
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                stateDescription = when {
+                                    isRecording && isPaused -> "Recording paused"
+                                    isRecording -> "Recording active"
+                                    else -> "Idle"
+                                }
+                                contentDescription = if (isRecording) {
+                                    "Stop Recording"
+                                } else {
+                                    "Start Recording"
+                                }
+                            }
+                    ) {
+                        Icon(if (isRecording) Icons.Default.Stop else Icons.Default.Mic, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = if (isRecording) "Stop Recording" else "Start Recording",
+                            fontWeight = FontWeight.Bold
+                        )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("APPEND" to "Append", "PUNCH_IN" to "Insert / Punch", "REPLACE" to "Replace All").forEach { (id, lbl) ->
-                            FilterChip(
-                                selected = recordMode == id,
-                                onClick = { recordMode = id },
-                                label = { Text(lbl, fontSize = 11.sp) },
-                                modifier = Modifier.heightIn(min = 48.dp)
-                            )
-                        }
+
+                    // 2. Pause / Resume Recording (Single persistent button slot)
+                    OutlinedButton(
+                        onClick = {
+                            if (isRecording && !isPaused) {
+                                recorderManager.pauseRecording()
+                                AccessibilityHelper.announceAction(view, context, "Recording paused")
+                            } else if (isRecording && isPaused) {
+                                recorderManager.resumeRecording(
+                                    onSuccess = {
+                                        AccessibilityHelper.announceAction(view, context, "Recording resumed")
+                                    },
+                                    onError = { err ->
+                                        Toast.makeText(context, err, Toast.LENGTH_LONG).show()
+                                    }
+                                )
+                            }
+                        },
+                        enabled = isRecording && !isSavingMp3,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 52.dp)
+                            .testTag("btn_workspace_pause_resume_record")
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                stateDescription = when {
+                                    !isRecording -> "Inactive"
+                                    isPaused -> "Paused"
+                                    else -> "Recording"
+                                }
+                                contentDescription = when {
+                                    !isRecording -> "Pause or Resume Recording, available after starting recording"
+                                    isPaused -> "Resume Recording"
+                                    else -> "Pause Recording"
+                                }
+                            }
+                    ) {
+                        Icon(if (isPaused) Icons.Default.Mic else Icons.Default.Pause, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = if (isPaused) "Resume Recording" else "Pause Recording",
+                            fontWeight = FontWeight.Bold
+                        )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        if (!isRecording) {
-                            Button(
-                                onClick = {
-                                    onOpenRecordPermissionRequest {
-                                        recorderManager.startRecording(
-                                            onSuccess = {
-                                                AccessibilityHelper.announceAction(view, context, "Recording started")
-                                            },
-                                            onError = { err ->
-                                                Toast.makeText(context, err, Toast.LENGTH_LONG).show()
-                                            }
+
+                    // 3. Play Recording (Single persistent button slot)
+                    FilledTonalButton(
+                        onClick = {
+                            if (isPlayingTake) {
+                                playerManager.stop()
+                                AccessibilityHelper.announceAction(view, context, "Stopped playback")
+                            } else if (hasRecordedAudio) {
+                                playerManager.loadPcmData(pcm, sampleRate)
+                                playerManager.play(startFromMs = 0L, endLimitMs = durationMs.coerceAtLeast(1L), loopSegment = false)
+                                AccessibilityHelper.announceAction(view, context, "Playing recording")
+                            }
+                        },
+                        enabled = hasRecordedAudio && !isRecording && !isSavingMp3,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 52.dp)
+                            .testTag("btn_workspace_play_record")
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                stateDescription = if (isPlayingTake) "Playing" else "Stopped"
+                                contentDescription = when {
+                                    isRecording -> "Play Recording, stop recording first"
+                                    !hasRecordedAudio -> "Play Recording, record audio first"
+                                    isPlayingTake -> "Stop Playing Recording"
+                                    else -> "Play Recording"
+                                }
+                            }
+                    ) {
+                        Icon(if (isPlayingTake) Icons.Default.Stop else Icons.Default.PlayArrow, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = if (isPlayingTake) "Stop Playback" else "Play Recording",
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    // 4. Save Recording directly as MP3 (Single persistent button slot)
+                    Button(
+                        onClick = {
+                            if (isSavingMp3) return@Button
+                            if (isPlayingTake) playerManager.stop()
+                            val capturedIfActive = if (isRecording) recorderManager.stopRecording() else null
+                            val targetPcm = if (capturedIfActive != null && capturedIfActive.isNotEmpty()) {
+                                onApplyPcmTransform("Recording stopped for MP3 save") { capturedIfActive }
+                                capturedIfActive
+                            } else {
+                                pcm
+                            }
+                            if (targetPcm.isEmpty()) {
+                                Toast.makeText(context, "Record audio before saving MP3.", Toast.LENGTH_SHORT).show()
+                                return@Button
+                            }
+                            isSavingMp3 = true
+                            val basePrefix = sessionTitle.trim().ifBlank { "VoiceRecording" }
+                                .replace(Regex("[^A-Za-z0-9_-]+"), "_")
+                                .trim('_')
+                                .ifBlank { "VoiceRecording" }
+                            val timestamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(java.util.Date())
+                            val outputName = "${basePrefix}_$timestamp"
+                            scope.launch {
+                                try {
+                                    val savedFile = withContext(Dispatchers.IO) {
+                                        audioProcessor.exportSingleAudioFile(
+                                            mainPcm = targetPcm,
+                                            settings = com.example.audio.AudioEditSettings(),
+                                            outputFileName = outputName,
+                                            format = "MP3",
+                                            onProgress = {},
+                                            exportOptions = AudioExportOptions(
+                                                sampleRate = sampleRate,
+                                                bitrateKbps = 192,
+                                                title = outputName
+                                            )
                                         )
                                     }
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 52.dp)
-                                    .testTag("btn_workspace_start_record")
-                                    .semantics(mergeDescendants = true) {
-                                        role = Role.Button
-                                        contentDescription = "Start Voice Recording"
+                                    withContext(Dispatchers.Main) {
+                                        mediaRepository.refreshExports()
+                                        savedMp3Summary = "Saved MP3: ${savedFile.name}"
+                                        AccessibilityHelper.announceAction(view, context, "Saved recording as MP3: ${savedFile.name}")
+                                        Toast.makeText(context, "Saved MP3: ${savedFile.name}", Toast.LENGTH_SHORT).show()
                                     }
-                            ) {
-                                Icon(Icons.Default.Mic, contentDescription = null)
-                                Spacer(Modifier.width(8.dp))
-                                Text("Start Recording", fontWeight = FontWeight.Bold)
-                            }
-                        } else {
-                            Button(
-                                onClick = {
-                                    val recorded = recorderManager.stopRecording()
-                                    if (recorded != null && recorded.isNotEmpty()) {
-                                        onApplyPcmTransform("Added recorded voice take") { existing ->
-                                            when (recordMode) {
-                                                "REPLACE" -> recorded
-                                                "PUNCH_IN" -> {
-                                                    val idx = ((currentPosMs.toDouble() / 1000.0) * sampleRate).toInt().coerceIn(0, existing.size)
-                                                    existing.copyOfRange(0, idx) + recorded + existing.copyOfRange(idx, existing.size)
-                                                }
-                                                else -> if (existing.isEmpty()) recorded else existing + recorded
-                                            }
-                                        }
+                                } catch (t: Throwable) {
+                                    if (t is CancellationException) throw t
+                                    withContext(Dispatchers.Main) {
+                                        Toast.makeText(context, "MP3 save failed: ${t.localizedMessage ?: "Storage error"}", Toast.LENGTH_LONG).show()
                                     }
-                                },
-                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 52.dp)
-                                    .testTag("btn_workspace_stop_record")
-                            ) {
-                                Icon(Icons.Default.Stop, contentDescription = null)
-                                Spacer(Modifier.width(8.dp))
-                                Text("Stop & Commit Recording", fontWeight = FontWeight.Bold)
+                                } finally {
+                                    withContext(Dispatchers.Main) {
+                                        isSavingMp3 = false
+                                    }
+                                }
                             }
-                        }
+                        },
+                        enabled = !isSavingMp3 && (hasRecordedAudio || isRecording),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 52.dp)
+                            .testTag("btn_workspace_save_record_mp3")
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                contentDescription = if (isSavingMp3) "Saving MP3 file" else "Save Recording as MP3 file"
+                            }
+                    ) {
+                        Icon(Icons.Default.Save, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = if (isSavingMp3) "Saving MP3..." else "Save Recording (MP3)",
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
             }

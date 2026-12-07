@@ -311,4 +311,133 @@ object AudioEffectsProEngine {
         }
         return out
     }
+
+    fun applySingleBandParametricEq(
+        samples: ShortArray,
+        centerHz: Float = 1000f,
+        q: Float = 1.4f,
+        gainDb: Float = 0f,
+        sampleRate: Int = StudioAudioProcessor.SAMPLE_RATE
+    ): ShortArray {
+        if (samples.isEmpty() || abs(gainDb) < 0.05f) return samples.copyOf()
+        val sr = sampleRate.coerceAtLeast(8000).toDouble()
+        val freq = centerHz.coerceIn(40f, (sr * 0.45).toFloat()).toDouble()
+        val safeQ = q.coerceIn(0.3f, 8.0f).toDouble()
+        val aGain = 10.0.pow(gainDb.coerceIn(-18f, 18f) / 40.0)
+        val w0 = 2.0 * PI * freq / sr
+        val alpha = sin(w0) / (2.0 * safeQ)
+        val cosW0 = cos(w0)
+
+        val b0 = 1.0 + alpha * aGain
+        val b1 = -2.0 * cosW0
+        val b2 = 1.0 - alpha * aGain
+        val a0 = 1.0 + alpha / aGain
+        val a1 = -2.0 * cosW0
+        val a2 = 1.0 - alpha / aGain
+
+        val nb0 = b0 / a0
+        val nb1 = b1 / a0
+        val nb2 = b2 / a0
+        val na1 = a1 / a0
+        val na2 = a2 / a0
+
+        var x1 = 0.0
+        var x2 = 0.0
+        var y1 = 0.0
+        var y2 = 0.0
+        val out = ShortArray(samples.size)
+        for (i in samples.indices) {
+            val x0 = samples[i].toDouble()
+            val y0 = nb0 * x0 + nb1 * x1 + nb2 * x2 - na1 * y1 - na2 * y2
+            x2 = x1
+            x1 = x0
+            y2 = y1
+            y1 = y0
+            out[i] = y0.roundToInt().coerceIn(-32767, 32767).toShort()
+        }
+        return out
+    }
+
+    fun applyDopplerAndBias(
+        samples: ShortArray,
+        dopplerIntensity: Float = 0.70f,
+        dcBiasOffset: Float = 0f,
+        sampleRate: Int = StudioAudioProcessor.SAMPLE_RATE
+    ): ShortArray {
+        if (samples.isEmpty()) return samples
+        val sr = sampleRate.coerceAtLeast(8000)
+        val depth = dopplerIntensity.coerceIn(0f, 1f)
+        val biasSamples = (dcBiasOffset.coerceIn(-0.2f, 0.2f) * 32767f)
+        val len = samples.size
+        val maxDelay = (sr * 0.018 * depth).toDouble()
+        val out = ShortArray(len)
+        for (i in 0 until len) {
+            val progress = i.toDouble() / len.coerceAtLeast(1)
+            val env = sin(PI * progress)
+            val delay = maxDelay * (1.0 - env)
+            val srcPos = (i.toDouble() - delay).coerceIn(0.0, (len - 1).toDouble())
+            val idx0 = srcPos.toInt()
+            val idx1 = (idx0 + 1).coerceAtMost(len - 1)
+            val frac = srcPos - idx0
+            val interp = samples[idx0] * (1.0 - frac) + samples[idx1] * frac
+            val ampSweep = if (depth > 0.01f) (1.0 - depth * 0.35 + depth * 0.35 * env) else 1.0
+            val mixed = interp * ampSweep + biasSamples
+            out[i] = mixed.roundToInt().coerceIn(-32767, 32767).toShort()
+        }
+        return out
+    }
+
+    fun applyFilterSweep(
+        samples: ShortArray,
+        isBandStop: Boolean,
+        bandCenterHz: Float,
+        hpCutoffHz: Float,
+        lpCutoffHz: Float,
+        sampleRate: Int = StudioAudioProcessor.SAMPLE_RATE
+    ): ShortArray {
+        if (samples.isEmpty()) return samples
+        val sr = sampleRate.coerceAtLeast(8000)
+        var cur = StudioAudioProcessor.applyHighPassFilter(samples, hpCutoffHz.coerceIn(20f, 4000f), sr)
+        cur = StudioAudioProcessor.applyLowPassFilter(cur, lpCutoffHz.coerceIn(400f, 18000f), sr)
+        cur = if (isBandStop) {
+            StudioAudioProcessor.applyNotchFilter(cur, bandCenterHz.coerceIn(40f, 12000f), (bandCenterHz * 0.35f).coerceIn(40f, 1200f), sr)
+        } else {
+            StudioAudioProcessor.applyBandPassFilter(cur, bandCenterHz.coerceIn(80f, 10000f), (lpCutoffHz - hpCutoffHz).coerceIn(400f, 8000f), sr)
+        }
+        return cur
+    }
+
+    fun applyCensorEffect(
+        samples: ShortArray,
+        mode: String,
+        bleepHz: Float = 1000f,
+        sampleRate: Int = StudioAudioProcessor.SAMPLE_RATE
+    ): ShortArray {
+        if (samples.isEmpty()) return samples
+        val sr = sampleRate.coerceAtLeast(8000)
+        return when (mode) {
+            "SILENCE" -> ShortArray(samples.size)
+            "REVERSE_SCRAMBLE" -> StudioAudioProcessor.reverseAudio(samples)
+            "WHITE_NOISE" -> {
+                var seed = 0x5EED1234L
+                ShortArray(samples.size) {
+                    seed = (seed * 1664525L + 1013904223L) and 0xFFFFFFFFL
+                    val rnd = ((seed.toFloat() / 0xFFFFFFFFL.toFloat()) * 2f - 1f)
+                    (rnd * 6500f).roundToInt().coerceIn(-32767, 32767).toShort()
+                }
+            }
+            else -> {
+                val freq = bleepHz.coerceIn(200f, 4000f).toDouble()
+                val fadeSamples = (sr * 0.010).toInt().coerceIn(1, samples.size / 4 + 1)
+                ShortArray(samples.size) { i ->
+                    val env = when {
+                        i < fadeSamples -> i.toFloat() / fadeSamples
+                        i >= samples.size - fadeSamples -> (samples.size - i).coerceAtLeast(0).toFloat() / fadeSamples
+                        else -> 1f
+                    }
+                    (sin(2.0 * PI * freq * i / sr) * 14000.0 * env).roundToInt().coerceIn(-32767, 32767).toShort()
+                }
+            }
+        }
+    }
 }

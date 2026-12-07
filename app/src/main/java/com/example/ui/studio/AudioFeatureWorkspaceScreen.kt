@@ -336,6 +336,9 @@ fun AudioFeatureWorkspaceScreen(
 
     BackHandler {
         playerManager.stop()
+        if (tool == AudioFeatureTool.RECORD_VOICE) {
+            recorderManager.discardRecording()
+        }
         onCancelBack()
     }
 
@@ -360,6 +363,9 @@ fun AudioFeatureWorkspaceScreen(
                 IconButton(
                     onClick = {
                         playerManager.stop()
+                        if (tool == AudioFeatureTool.RECORD_VOICE) {
+                            recorderManager.discardRecording()
+                        }
                         onCancelBack()
                     },
                     modifier = Modifier
@@ -438,15 +444,17 @@ fun AudioFeatureWorkspaceScreen(
             if (isProcessing) {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
-            if (statusText.isNotEmpty()) {
+            if (tool != AudioFeatureTool.RECORD_VOICE && statusText.isNotEmpty()) {
                 Text(statusText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             }
 
-            FeatureGuideButton(
-                featureTitle = tool.title,
-                onClick = { showGuideDialog = true },
-                testTag = "btn_workspace_feature_guide"
-            )
+            if (tool != AudioFeatureTool.RECORD_VOICE) {
+                FeatureGuideButton(
+                    featureTitle = tool.title,
+                    onClick = { showGuideDialog = true },
+                    testTag = "btn_workspace_feature_guide"
+                )
+            }
 
             // Direct Entry Inline Audio Loader (NEVER shown on RECORD_VOICE!)
             if (tool != AudioFeatureTool.RECORD_VOICE && workingPcm.isEmpty()) {

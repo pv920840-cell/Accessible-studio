@@ -461,9 +461,9 @@ fun StudioDawTopBar(
                             openMenu = TopDropdownMenuKey.NONE
                             onAudioCommand(AudioStudioCommand.OpenSingleEffect(StudioSingleEffectKey.PITCH_POLARITY))
                         }
-                        StudioMenuItem("Pitch / Time Stretch / Censor", Icons.Default.AutoAwesome, "menu_eff_pitch_censor") {
+                        StudioMenuItem("Speed / Pitch / Time Stretch", Icons.Default.AutoAwesome, "menu_eff_pitch_censor") {
                             openMenu = TopDropdownMenuKey.NONE
-                            onAudioCommand(AudioStudioCommand.OpenProSuiteTab(0))
+                            onAudioCommand(AudioStudioCommand.OpenEffectsTab(3))
                         }
                         StudioMenuItem("Mechanize (Robot Ring Mod)", Icons.Default.AutoAwesome, "menu_eff_mechanize") {
                             openMenu = TopDropdownMenuKey.NONE

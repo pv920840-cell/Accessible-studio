@@ -120,22 +120,22 @@ object StudioUserGuideContent {
             "• Settings में अपना Export Format (WAV, MP3, FLAC, M4A) सेव करें और Settings -> About में पूरी User Guide व What's New देखें।"
 
     const val WHATS_NEW_ENGLISH =
-        "What's New in Version 1.5.0 — Voiceover Audio Preview, Project Item Menu & Studio Header Update:\n\n" +
-            "1. Studio Header Subtitle:\n" +
-            "• Updated the main studio subtitle to \"Your offline audio & video studio — made with care by Venus Patel\", clearly visible and announced via TalkBack.\n\n" +
-            "2. Voiceover Audio Preview:\n" +
-            "• Added an accessible Audio Preview section on the Voiceover screen after setup so you can play and stop your voiceover mixed with background audio before finalizing.\n\n" +
-            "3. Project Item Menu (Name First, Menu Beside It):\n" +
-            "• Added a dedicated TalkBack-accessible menu button beside each saved or imported project item with options for Project Details, Project Type, Rename, Delete / Remove, and Share."
+        "What's New in Version 5.1 — Streamlined MP3 Voice Recorder & Category-Wise Effects with Preview:\n\n" +
+            "1. Voice Recorder Simplification, Direct MP3 Save & TalkBack Focus Fix:\n" +
+            "• Focused on the four essential controls: Start / Stop Recording, Pause / Resume Recording, Play / Stop Recording, and Save Recording (directly as MP3).\n" +
+            "• Fixed TalkBack focus and status announcements so screen-reader focus stays steady while recording.\n\n" +
+            "2. Category-Wise Audio Effects with Presets, Custom Sliders & Preview:\n" +
+            "• Rebuilt every studio effect cleanly inside Audio Repair, Volume / Compressor, Echo & Reverb, EQ & Tone, Voice & Pitch, and Creative FX & Channels.\n" +
+            "• Every effect includes factory presets, accessible custom sliders, and a dedicated Play/Stop Preview button before applying."
 
     const val WHATS_NEW_HINDI =
-        "Version 1.5.0 में नया क्या है — वॉयसओवर ऑडियो प्रीव्यू, प्रोजेक्ट मेनू और नया हेडर संदेश:\n\n" +
-            "1. स्टूडियो हेडर सबटाइटल:\n" +
-            "• मुख्य स्टूडियो सबटाइटल को \"Your offline audio & video studio — made with care by Venus Patel\" में अपडेट किया गया है, जो स्पष्ट रूप से दिखाई देता है और TalkBack पर सुनाई देता है।\n\n" +
-            "2. वॉयसओवर ऑडियो प्रीव्यू:\n" +
-            "• वॉइसओवर स्क्रीन में सेटअप के बाद Play/Stop के साथ सुलभ Audio Preview जोड़ा गया है ताकि आप फ़ाइनल करने से पहले बैकग्राउंड ऑडियो के साथ वॉइसओवर सुन सकें।\n\n" +
-            "3. प्रोजेक्ट आइटम मेनू:\n" +
-            "• हर सेव या इम्पोर्ट किए गए प्रोजेक्ट के नाम के ठीक बगल में TalkBack-अनुकूल मेनू बटन जोड़ा गया है जिसमें Project Details, Project Type, Rename, Delete / Remove और Share विकल्प उपलब्ध हैं।"
+        "Version 5.1 में नया क्या है — सरल MP3 वॉयस रिकॉर्डर और प्रीव्यू के साथ श्रेणी-वार इफ़ेक्ट्स:\n\n" +
+            "1. सरल वॉयस रिकॉर्डर, सीधा MP3 सेव और TalkBack फ़ोकस सुधार:\n" +
+            "• अब मुख्य 4 ज़रूरी बटन हैं: Start / Stop Recording, Pause / Resume Recording, Play / Stop Recording, और Save Recording (सीधे MP3 फ़ाइल के रूप में सेव)।\n" +
+            "• TalkBack फ़ोकस को स्थिर किया गया है ताकि रिकॉर्डिंग के दौरान कर्सर न भटके।\n\n" +
+            "2. प्रीव्यू, प्रीसेट और स्लाइडर के साथ श्रेणी-वार ऑडियो इफ़ेक्ट्स:\n" +
+            "• सभी इफ़ेक्ट्स को Audio Repair, Volume / Compressor, Echo & Reverb, EQ & Tone, Voice & Pitch और Creative FX & Channels श्रेणियों में व्यवस्थित किया गया है।\n" +
+            "• अब हर इफ़ेक्ट में प्रीसेट मेनू, कस्टम स्लाइडर और अप्लाई करने से पहले Play/Stop Preview बटन उपलब्ध है।"
 }
 
 @Composable

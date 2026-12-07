@@ -107,7 +107,6 @@ import com.example.ui.components.AccessibleAudioWaveform
 import com.example.ui.components.AccessibleEffectSlider
 import com.example.ui.components.AccessibleExportDialog
 import com.example.ui.components.AccessiblePreviewPlaybackSlider
-import com.example.ui.components.AccessibleProSuiteSection
 import com.example.ui.components.AccessibleTransportControls
 import com.example.ui.components.AccessibleTrimSection
 import com.example.ui.components.ActiveEffectChipData
@@ -385,8 +384,6 @@ fun AudioStudioScreen(
     var showEffectsRackDialog by remember { mutableStateOf(false) }
     var effectsCategoryIndex by remember { mutableIntStateOf(0) }
     var selectedSingleEffect by remember { mutableStateOf<StudioSingleEffectKey?>(null) }
-    var showProSuiteDialog by remember { mutableIntStateOf(0) }.let { mutableStateOf(false) }
-    var proSuiteCategoryIndex by remember { mutableIntStateOf(0) }
     var isApplyingProFx by remember { mutableStateOf(false) }
     var showMusicRebalanceDialog by remember { mutableStateOf(false) }
     var activeGuideTopic by remember { mutableStateOf<FeatureGuideTopic?>(null) }
@@ -1447,10 +1444,6 @@ fun AudioStudioScreen(
                 selectedSingleEffect = cmd.effectKey
                 effectsCategoryIndex = cmd.effectKey.rackTabIndex
                 showEffectsRackDialog = true
-            }
-            is AudioStudioCommand.OpenProSuiteTab -> {
-                proSuiteCategoryIndex = cmd.tabIndex.coerceIn(0, 3)
-                showProSuiteDialog = true
             }
             AudioStudioCommand.OpenMusicRebalance -> showMusicRebalanceDialog = true
             AudioStudioCommand.OpenFeatureGuide -> activeGuideTopic = FeatureGuideTopic.AUDIO_TRIM_CUT
@@ -2791,144 +2784,6 @@ fun AudioStudioScreen(
                 showEffectsRackDialog = false
             }
         )
-    }
-
-    if (showProSuiteDialog) {
-        Dialog(
-            onDismissRequest = { showProSuiteDialog = false },
-            properties = DialogProperties(usePlatformDefaultWidth = false)
-        ) {
-            BackHandler { showProSuiteDialog = false }
-            val categoryTitles = listOf("Creative DSP Suite", "Channels Suite", "Filter Suite", "Volume & Dynamics")
-            val currentTitle = categoryTitles[proSuiteCategoryIndex.coerceIn(0, 3)]
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth(0.95f)
-                    .heightIn(max = 640.dp)
-                    .testTag("dialog_pro_dsp_suite"),
-                shape = RoundedCornerShape(20.dp),
-                color = if (isHighContrast) Color.Black else MaterialTheme.colorScheme.background,
-                border = if (isHighContrast) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
-                tonalElevation = 8.dp
-            ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = currentTitle,
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Black,
-                            color = if (isHighContrast) Color.White else MaterialTheme.colorScheme.onBackground
-                        )
-                        IconButton(
-                            onClick = {
-                                AccessibilityHelper.announceAction(view, context, "Closed $currentTitle")
-                                showProSuiteDialog = false
-                            },
-                            modifier = Modifier
-                                .size(48.dp)
-                                .testTag("btn_close_pro_suite_dialog")
-                                .semantics {
-                                    role = Role.Button
-                                    contentDescription = "Close $currentTitle"
-                                }
-                        ) {
-                            Icon(Icons.Default.Close, contentDescription = null)
-                        }
-                    }
-
-                    Column(
-                        modifier = Modifier
-                            .weight(1f, fill = false)
-                            .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 12.dp)
-                    ) {
-                        AccessibleProSuiteSection(
-                            selectedCategoryIndex = proSuiteCategoryIndex,
-                            onSelectCategoryIndex = { idx ->
-                                proSuiteCategoryIndex = idx
-                                if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.TICK)
-                            },
-                            hasClipboard = clipboardPcm != null && clipboardPcm!!.isNotEmpty(),
-                            trimStartMs = trimStartMs,
-                            trimEndMs = trimEndMs,
-                            currentPositionMs = playerManager.currentPositionMs.value,
-                            currentSampleRate = workingSampleRate,
-                            currentPlaybackRate = livePlaybackRate,
-                            clipboardPcm = clipboardPcm,
-                            onApplyPcmTransform = { msg, fn -> applyTransform(msg, resetTrimStart = false, transform = fn) },
-                            onSetSampleRate = { sr -> playerManager.setWorkingSampleRate(sr) },
-                            onSetPlaybackRate = { rate -> playerManager.setPlaybackRate(rate) },
-                            onOpenEchoReverbTab = { showProSuiteDialog = false; effectsCategoryIndex = 0; showEffectsRackDialog = true },
-                            onOpenNoiseTab = { showProSuiteDialog = false; effectsCategoryIndex = 1; showEffectsRackDialog = true },
-                            onOpenEqTab = { showProSuiteDialog = false; effectsCategoryIndex = 2; showEffectsRackDialog = true },
-                            onOpenGainDialog = { showProSuiteDialog = false; showGainDialog = true },
-                            onApplyEcho = {
-                                applyScopedEffect("Applied Echo (${echoDelayMs}ms)") { pcm ->
-                                    audioProcessor.applyEcho(pcm, echoDelayMs, echoFeedback, echoMix)
-                                }
-                            },
-                            onApplyReverb = {
-                                applyScopedEffect("Applied Acoustic Reverb") { pcm ->
-                                    audioProcessor.applyReverb(pcm, reverbRoomSize, reverbDamping, reverbMix)
-                                }
-                            },
-                            onApplyNoiseGate = {
-                                applyScopedEffect("Applied Noise Gate") { pcm ->
-                                    audioProcessor.applyNoiseGate(pcm, noiseGateThreshold)
-                                }
-                            },
-                            onApplyNoiseReduction = {
-                                val applied = denoiseParams.copy(bypass = false).clamped()
-                                val profile = capturedNoiseProfile
-                                liveDenoiseArmed = false
-                                playerManager.setRealtimeDenoiseEnabled(false)
-                                val sr = workingSampleRate
-                                applyScopedEffect("Applied Studio Adaptive De-Noise") { pcm ->
-                                    AdaptiveSpectralDenoiser.processOffline(
-                                        samples = pcm,
-                                        sampleRate = sr,
-                                        channels = 1,
-                                        params = applied,
-                                        noiseProfile = profile
-                                    )
-                                }
-                            },
-                            onApplyEqualizer = {
-                                applyScopedEffect("Applied 7-Band Vocal Clarity EQ") { pcm ->
-                                    StudioAudioProcessor.apply7BandEq(pcm, -1f, 0f, 1.5f, 3f, 3f, 2f, 1f)
-                                }
-                            }
-                        )
-                        Spacer(Modifier.height(12.dp))
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.End
-                    ) {
-                        Button(
-                            onClick = {
-                                AccessibilityHelper.announceAction(view, context, "Closed $currentTitle")
-                                showProSuiteDialog = false
-                            },
-                            modifier = Modifier
-                                .height(48.dp)
-                                .testTag("btn_done_pro_suite_dialog")
-                                .semantics(mergeDescendants = true) {
-                                    role = Role.Button
-                                    contentDescription = "Done with $currentTitle"
-                                }
-                        ) {
-                            Text("Done", fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-            }
-        }
     }
 
     if (showSpecifyViewDialog) {

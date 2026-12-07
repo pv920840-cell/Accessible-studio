@@ -264,7 +264,9 @@ fun StudioEffectsRackDialog(
                                 echoFeedback = echoFeedback,
                                 onEchoFeedbackChange = onEchoFeedbackChange,
                                 echoMix = echoMix,
-                                onEchoMixChange = onEchoMixChange
+                                onEchoMixChange = onEchoMixChange,
+                                onPreviewSingleEffect = onAudition,
+                                isPreviewPlaying = isPlayingLivePreview
                             )
                             StudioSingleEffectKey.REVERB -> ReverbEffectCard(
                                 reverbEnabled = reverbEnabled,
@@ -274,35 +276,51 @@ fun StudioEffectsRackDialog(
                                 reverbDamping = reverbDamping,
                                 onReverbDampingChange = onReverbDampingChange,
                                 reverbMix = reverbMix,
-                                onReverbMixChange = onReverbMixChange
+                                onReverbMixChange = onReverbMixChange,
+                                onPreviewSingleEffect = onAudition,
+                                isPreviewPlaying = isPlayingLivePreview
                             )
                             StudioSingleEffectKey.COMPRESSOR -> CompressorEffectCard(
                                 settings = studioFxSettings,
-                                onSettingsChanged = onStudioFxSettingsChange
+                                onSettingsChanged = onStudioFxSettingsChange,
+                                onPreviewSingleEffect = onAudition,
+                                isPreviewPlaying = isPlayingLivePreview
                             )
                             StudioSingleEffectKey.PEAK_LIMITER -> PeakLimiterEffectCard(
                                 settings = studioFxSettings,
-                                onSettingsChanged = onStudioFxSettingsChange
+                                onSettingsChanged = onStudioFxSettingsChange,
+                                onPreviewSingleEffect = onAudition,
+                                isPreviewPlaying = isPlayingLivePreview
                             )
                             StudioSingleEffectKey.FLANGER -> FlangerEffectCard(
                                 settings = studioFxSettings,
-                                onSettingsChanged = onStudioFxSettingsChange
+                                onSettingsChanged = onStudioFxSettingsChange,
+                                onPreviewSingleEffect = onAudition,
+                                isPreviewPlaying = isPlayingLivePreview
                             )
                             StudioSingleEffectKey.CHORUS -> ChorusEffectCard(
                                 settings = studioFxSettings,
-                                onSettingsChanged = onStudioFxSettingsChange
+                                onSettingsChanged = onStudioFxSettingsChange,
+                                onPreviewSingleEffect = onAudition,
+                                isPreviewPlaying = isPlayingLivePreview
                             )
                             StudioSingleEffectKey.DISTORTION -> DistortionEffectCard(
                                 settings = studioFxSettings,
-                                onSettingsChanged = onStudioFxSettingsChange
+                                onSettingsChanged = onStudioFxSettingsChange,
+                                onPreviewSingleEffect = onAudition,
+                                isPreviewPlaying = isPlayingLivePreview
                             )
                             StudioSingleEffectKey.EQ_7_BAND -> Eq7BandEffectCard(
                                 settings = studioFxSettings,
-                                onSettingsChanged = onStudioFxSettingsChange
+                                onSettingsChanged = onStudioFxSettingsChange,
+                                onPreviewSingleEffect = onAudition,
+                                isPreviewPlaying = isPlayingLivePreview
                             )
                             StudioSingleEffectKey.PITCH_POLARITY -> PitchPolarityEffectCard(
                                 settings = studioFxSettings,
-                                onSettingsChanged = onStudioFxSettingsChange
+                                onSettingsChanged = onStudioFxSettingsChange,
+                                onPreviewSingleEffect = onAudition,
+                                isPreviewPlaying = isPlayingLivePreview
                             )
                         }
                     } else when (selectedTabIndex.coerceIn(0, 4)) {
@@ -315,7 +333,9 @@ fun StudioEffectsRackDialog(
                                 echoFeedback = echoFeedback,
                                 onEchoFeedbackChange = onEchoFeedbackChange,
                                 echoMix = echoMix,
-                                onEchoMixChange = onEchoMixChange
+                                onEchoMixChange = onEchoMixChange,
+                                onPreviewSingleEffect = onAudition,
+                                isPreviewPlaying = isPlayingLivePreview
                             )
                             ReverbEffectCard(
                                 reverbEnabled = reverbEnabled,
@@ -325,7 +345,9 @@ fun StudioEffectsRackDialog(
                                 reverbDamping = reverbDamping,
                                 onReverbDampingChange = onReverbDampingChange,
                                 reverbMix = reverbMix,
-                                onReverbMixChange = onReverbMixChange
+                                onReverbMixChange = onReverbMixChange,
+                                onPreviewSingleEffect = onAudition,
+                                isPreviewPlaying = isPlayingLivePreview
                             )
                         }
 

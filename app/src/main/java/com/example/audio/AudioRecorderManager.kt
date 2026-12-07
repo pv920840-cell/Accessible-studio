@@ -40,6 +40,9 @@ class AudioRecorderManager(private val context: Context) {
     private val _isRecording = MutableStateFlow(false)
     val isRecording: StateFlow<Boolean> = _isRecording.asStateFlow()
 
+    private val _isPaused = MutableStateFlow(false)
+    val isPaused: StateFlow<Boolean> = _isPaused.asStateFlow()
+
     private val _recordedDurationMs = MutableStateFlow(0L)
     val recordedDurationMs: StateFlow<Long> = _recordedDurationMs.asStateFlow()
 
@@ -150,6 +153,86 @@ class AudioRecorderManager(private val context: Context) {
         return null
     }
 
+    private fun launchReadLoop(effectiveResolved: ResolvedRecordingConfig, targetStreamRateHz: Int) {
+        recordJob?.cancel()
+        recordJob = scope.launch {
+            val frameSamples = bufferSizeOption.coerceAtLeast(512)
+            val chCount = effectiveResolved.channelCount.coerceIn(1, 2)
+            val buffer = ShortArray(frameSamples * chCount)
+            val segRateHz = effectiveResolved.sampleRateHz.coerceAtLeast(8000)
+            val safeTargetRateHz = targetStreamRateHz.coerceAtLeast(8000)
+
+            var runningAgcGain = 1.0f
+
+            while (isActive && _isRecording.value && !_isPaused.value) {
+                val read = audioRecord?.read(buffer, 0, buffer.size) ?: 0
+                if (read > 0) {
+                    val validFrames = if (chCount == 2) read / 2 else read
+                    if (validFrames <= 0) continue
+
+                    var maxAmp = 0
+                    for (f in 0 until validFrames) {
+                        val sampleVal = if (chCount == 2) {
+                            (buffer[f * 2].toInt() + buffer[f * 2 + 1].toInt()) / 2
+                        } else {
+                            buffer[f].toInt()
+                        }
+                        val a = kotlin.math.abs(sampleVal)
+                        if (a > maxAmp) maxAmp = a
+                    }
+
+                    if (autoGainEnabled) {
+                        if (maxAmp > 28000) {
+                            val target = 26000f / maxAmp.toFloat()
+                            runningAgcGain = (runningAgcGain * 0.7f) + (target * 0.3f)
+                            _isTooLoudWarning.value = true
+                        } else if (maxAmp in 301..5999) {
+                            runningAgcGain = kotlin.math.min(1.4f, runningAgcGain + 0.02f)
+                            _isTooLoudWarning.value = false
+                        } else {
+                            runningAgcGain = (runningAgcGain * 0.98f) + (1.0f * 0.02f)
+                            _isTooLoudWarning.value = false
+                        }
+                    } else {
+                        runningAgcGain = 1.0f
+                        _isTooLoudWarning.value = (maxAmp >= 31500)
+                    }
+
+                    val effectiveGain = runningAgcGain * micGainVolume
+                    val monoChunk = ShortArray(validFrames) { f ->
+                        val rawSample = if (chCount == 2) {
+                            (buffer[f * 2].toFloat() + buffer[f * 2 + 1].toFloat()) * 0.5f
+                        } else {
+                            buffer[f].toFloat()
+                        }
+                        var scaled = rawSample * effectiveGain
+                        if (kotlin.math.abs(scaled) > 30000f) {
+                            val excess = kotlin.math.abs(scaled) - 30000f
+                            val limited = 30000f + (kotlin.math.atan(excess / 2500f) * 1500f)
+                            scaled = if (scaled > 0) limited else -limited
+                        }
+                        scaled.toInt().coerceIn(-32767, 32767).toShort()
+                    }
+                    val alignedChunk = if (segRateHz != safeTargetRateHz) {
+                        resampleLinear(monoChunk, segRateHz, safeTargetRateHz)
+                    } else {
+                        monoChunk
+                    }
+                    val outBytes = ByteArray(alignedChunk.size * 2)
+                    ByteBuffer.wrap(outBytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().put(alignedChunk)
+
+                    val totalBytes = synchronized(streamLock) {
+                        recordedByteStream.write(outBytes, 0, outBytes.size)
+                        recordedByteStream.size()
+                    }
+                    _amplitude.value = (maxAmp.toFloat() / 32767f).coerceIn(0f, 1f)
+                    val totalSamples = totalBytes / 2L
+                    _recordedDurationMs.value = (totalSamples * 1000L) / safeTargetRateHz
+                }
+            }
+        }
+    }
+
     @SuppressLint("MissingPermission")
     fun startRecording(onSuccess: () -> Unit, onError: (String) -> Unit) {
         if (_isRecording.value) return
@@ -176,90 +259,18 @@ class AudioRecorderManager(private val context: Context) {
 
             audioRecord?.startRecording()
             _isRecording.value = true
+            _isPaused.value = false
             _recordedDurationMs.value = 0L
             _isTooLoudWarning.value = false
             synchronized(streamLock) {
                 recordedByteStream.reset()
             }
 
-            recordJob = scope.launch {
-                val frameSamples = bufferSizeOption.coerceAtLeast(512)
-                val chCount = effectiveResolved.channelCount.coerceIn(1, 2)
-                val buffer = ShortArray(frameSamples * chCount)
-                val byteBuffer = ByteBuffer.allocate(frameSamples * 2).order(ByteOrder.LITTLE_ENDIAN)
-                val startTime = System.currentTimeMillis()
-
-                var runningAgcGain = 1.0f
-
-                while (isActive && _isRecording.value) {
-                    val read = audioRecord?.read(buffer, 0, buffer.size) ?: 0
-                    if (read > 0) {
-                        val validFrames = if (chCount == 2) read / 2 else read
-                        if (validFrames <= 0) continue
-
-                        byteBuffer.clear()
-                        var maxAmp = 0
-
-                        // 1. Calculate peak across frames (downmixing stereo L+R cleanly)
-                        for (f in 0 until validFrames) {
-                            val sampleVal = if (chCount == 2) {
-                                (buffer[f * 2].toInt() + buffer[f * 2 + 1].toInt()) / 2
-                            } else {
-                                buffer[f].toInt()
-                            }
-                            val a = kotlin.math.abs(sampleVal)
-                            if (a > maxAmp) maxAmp = a
-                        }
-
-                        // 2. Auto Mic Gain (AGC): If signal is near clipping (> 28000), back off smoothly
-                        if (autoGainEnabled) {
-                            if (maxAmp > 28000) {
-                                val target = 26000f / maxAmp.toFloat()
-                                runningAgcGain = (runningAgcGain * 0.7f) + (target * 0.3f)
-                                _isTooLoudWarning.value = true
-                            } else if (maxAmp in 301..5999) {
-                                runningAgcGain = kotlin.math.min(1.4f, runningAgcGain + 0.02f)
-                                _isTooLoudWarning.value = false
-                            } else {
-                                runningAgcGain = (runningAgcGain * 0.98f) + (1.0f * 0.02f)
-                                _isTooLoudWarning.value = false
-                            }
-                        } else {
-                            runningAgcGain = 1.0f
-                            _isTooLoudWarning.value = (maxAmp >= 31500)
-                        }
-
-                        val effectiveGain = runningAgcGain * micGainVolume
-
-                        // 3. Apply safe soft-limiting and write mono-normalized PCM stream
-                        for (f in 0 until validFrames) {
-                            val rawSample = if (chCount == 2) {
-                                (buffer[f * 2].toFloat() + buffer[f * 2 + 1].toFloat()) * 0.5f
-                            } else {
-                                buffer[f].toFloat()
-                            }
-                            var scaled = rawSample * effectiveGain
-                            if (kotlin.math.abs(scaled) > 30000f) {
-                                val excess = kotlin.math.abs(scaled) - 30000f
-                                val limited = 30000f + (kotlin.math.atan(excess / 2500f) * 1500f)
-                                scaled = if (scaled > 0) limited else -limited
-                            }
-                            val safeShort = scaled.toInt().coerceIn(-32767, 32767).toShort()
-                            byteBuffer.putShort(safeShort)
-                        }
-
-                        synchronized(streamLock) {
-                            recordedByteStream.write(byteBuffer.array(), 0, validFrames * 2)
-                        }
-                        _amplitude.value = (maxAmp.toFloat() / 32767f).coerceIn(0f, 1f)
-                        _recordedDurationMs.value = System.currentTimeMillis() - startTime
-                    }
-                }
-            }
-
+            launchReadLoop(effectiveResolved, activeHardwareSampleRateHz)
             onSuccess()
         } catch (e: Exception) {
             _isRecording.value = false
+            _isPaused.value = false
             _amplitude.value = 0f
             recordJob?.cancel()
             recordJob = null
@@ -270,6 +281,69 @@ class AudioRecorderManager(private val context: Context) {
         }
     }
 
+    fun pauseRecording() {
+        if (!_isRecording.value || _isPaused.value) return
+        _isPaused.value = true
+        recordJob?.cancel()
+        recordJob = null
+        try {
+            audioRecord?.stop()
+            audioRecord?.release()
+        } catch (_: Throwable) {}
+        audioRecord = null
+        _amplitude.value = 0f
+        _isTooLoudWarning.value = false
+    }
+
+    @SuppressLint("MissingPermission")
+    fun resumeRecording(onSuccess: () -> Unit = {}, onError: (String) -> Unit = {}) {
+        if (!_isRecording.value || !_isPaused.value) return
+        try {
+            val syncedSettings = configuredSettings.copy(
+                recordingAutoGainEnabled = autoGainEnabled,
+                recordingInputGain = StudioPreferences.normalizeInputGain(micGainVolume),
+                recordingSampleRateHz = activeHardwareSampleRateHz
+            )
+            val initialResolved = RecordingConfigValidator.resolve(syncedSettings)
+            val opened = tryOpenAudioRecord(initialResolved)
+            if (opened == null) {
+                onError("Could not resume microphone recorder with device audio inputs.")
+                return
+            }
+            val (recordInstance, effectiveResolved, _) = opened
+            audioRecord = recordInstance
+            _resolvedConfig.value = effectiveResolved
+            audioRecord?.startRecording()
+            _isPaused.value = false
+            launchReadLoop(effectiveResolved, activeHardwareSampleRateHz)
+            onSuccess()
+        } catch (e: Exception) {
+            _isPaused.value = true
+            try { audioRecord?.stop() } catch (_: Throwable) {}
+            try { audioRecord?.release() } catch (_: Throwable) {}
+            audioRecord = null
+            onError(e.message ?: "Failed to resume audio recording")
+        }
+    }
+
+    fun discardRecording() {
+        _isRecording.value = false
+        _isPaused.value = false
+        recordJob?.cancel()
+        recordJob = null
+        try {
+            audioRecord?.stop()
+            audioRecord?.release()
+        } catch (_: Throwable) {}
+        audioRecord = null
+        _amplitude.value = 0f
+        _isTooLoudWarning.value = false
+        _recordedDurationMs.value = 0L
+        synchronized(streamLock) {
+            recordedByteStream.reset()
+        }
+    }
+
     fun stopRecording(): ShortArray? {
         return stopRecordingWithDetails()?.studioPcm
     }
@@ -277,6 +351,7 @@ class AudioRecorderManager(private val context: Context) {
     fun stopRecordingWithDetails(): RecordedAudioResult? {
         if (!_isRecording.value) return null
         _isRecording.value = false
+        _isPaused.value = false
         recordJob?.cancel()
         recordJob = null
 
@@ -286,6 +361,7 @@ class AudioRecorderManager(private val context: Context) {
         } catch (_: Exception) {}
         audioRecord = null
         _amplitude.value = 0f
+        _isTooLoudWarning.value = false
 
         val bytes = synchronized(streamLock) {
             recordedByteStream.toByteArray()
@@ -310,6 +386,25 @@ class AudioRecorderManager(private val context: Context) {
             channelCount = activeChannelCount,
             resolvedConfig = _resolvedConfig.value
         )
+    }
+
+    internal fun seedRecordingStateForTest(
+        samples: ShortArray,
+        sampleRateHz: Int = StudioAudioProcessor.SAMPLE_RATE,
+        isRecordingState: Boolean = true,
+        isPausedState: Boolean = false
+    ) {
+        activeHardwareSampleRateHz = sampleRateHz.coerceAtLeast(8000)
+        sampleRate = activeHardwareSampleRateHz
+        val outBytes = ByteArray(samples.size * 2)
+        ByteBuffer.wrap(outBytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().put(samples)
+        synchronized(streamLock) {
+            recordedByteStream.reset()
+            recordedByteStream.write(outBytes, 0, outBytes.size)
+        }
+        _isRecording.value = isRecordingState
+        _isPaused.value = isPausedState
+        _recordedDurationMs.value = (samples.size * 1000L) / activeHardwareSampleRateHz
     }
 
     companion object {

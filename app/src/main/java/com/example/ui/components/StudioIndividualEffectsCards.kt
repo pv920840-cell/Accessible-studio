@@ -149,6 +149,8 @@ fun EchoEffectCard(
     onEchoMixChange: (Float) -> Unit,
     alwaysExpanded: Boolean = false,
     onApplySingleEffect: (() -> Unit)? = null,
+    onPreviewSingleEffect: (() -> Unit)? = null,
+    isPreviewPlaying: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val isHighContrast = LocalHighContrast.current
@@ -235,6 +237,25 @@ fun EchoEffectCard(
                         spokenDescription = "${(echoMix * 100).toInt()} percent wet mix",
                         testTag = "slider_echo_mix"
                     )
+                    if (onPreviewSingleEffect != null) {
+                        Spacer(Modifier.height(2.dp))
+                        OutlinedButton(
+                            onClick = {
+                                AccessibilityHelper.announceAction(view, message = if (isPreviewPlaying) "Stopping Echo Delay Preview" else "Playing Echo Delay Preview")
+                                onPreviewSingleEffect()
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("btn_preview_single_effect_echo")
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    contentDescription = if (isPreviewPlaying) "Stop Echo Delay Preview" else "Play Echo Delay Preview"
+                                }
+                        ) {
+                            Text(if (isPreviewPlaying) "Stop Preview" else "Play Preview", fontWeight = FontWeight.Bold)
+                        }
+                    }
                     if (onApplySingleEffect != null) {
                         Spacer(Modifier.height(2.dp))
                         Button(
@@ -278,6 +299,8 @@ fun ReverbEffectCard(
     onReverbMixChange: (Float) -> Unit,
     alwaysExpanded: Boolean = false,
     onApplySingleEffect: (() -> Unit)? = null,
+    onPreviewSingleEffect: (() -> Unit)? = null,
+    isPreviewPlaying: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val isHighContrast = LocalHighContrast.current
@@ -364,6 +387,25 @@ fun ReverbEffectCard(
                         spokenDescription = "${(reverbMix * 100).toInt()} percent reverb mix",
                         testTag = "slider_reverb_mix"
                     )
+                    if (onPreviewSingleEffect != null) {
+                        Spacer(Modifier.height(2.dp))
+                        OutlinedButton(
+                            onClick = {
+                                AccessibilityHelper.announceAction(view, message = if (isPreviewPlaying) "Stopping Reverb Preview" else "Playing Reverb Preview")
+                                onPreviewSingleEffect()
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("btn_preview_single_effect_reverb")
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    contentDescription = if (isPreviewPlaying) "Stop Reverb Acoustic Space Preview" else "Play Reverb Acoustic Space Preview"
+                                }
+                        ) {
+                            Text(if (isPreviewPlaying) "Stop Preview" else "Play Preview", fontWeight = FontWeight.Bold)
+                        }
+                    }
                     if (onApplySingleEffect != null) {
                         Spacer(Modifier.height(2.dp))
                         Button(
@@ -401,6 +443,8 @@ fun CompressorEffectCard(
     onSettingsChanged: (StudioFxSettings) -> Unit,
     alwaysExpanded: Boolean = false,
     onApplySingleEffect: (() -> Unit)? = null,
+    onPreviewSingleEffect: (() -> Unit)? = null,
+    isPreviewPlaying: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val isHighContrast = LocalHighContrast.current
@@ -504,6 +548,24 @@ fun CompressorEffectCard(
                         spokenDescription = "Plus %.1f decibels makeup gain".format(settings.compressorMakeupGainDb),
                         testTag = "slider_compressor_makeup"
                     )
+                    if (onPreviewSingleEffect != null) {
+                        OutlinedButton(
+                            onClick = {
+                                AccessibilityHelper.announceAction(view, message = if (isPreviewPlaying) "Stopping Dynamics Compressor Preview" else "Playing Dynamics Compressor Preview")
+                                onPreviewSingleEffect()
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("btn_preview_single_effect_compressor")
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    contentDescription = if (isPreviewPlaying) "Stop Dynamics Compressor Preview" else "Play Dynamics Compressor Preview"
+                                }
+                        ) {
+                            Text(if (isPreviewPlaying) "Stop Preview" else "Play Preview", fontWeight = FontWeight.Bold)
+                        }
+                    }
                     if (onApplySingleEffect != null) {
                         Button(
                             onClick = {
@@ -540,6 +602,8 @@ fun PeakLimiterEffectCard(
     onSettingsChanged: (StudioFxSettings) -> Unit,
     alwaysExpanded: Boolean = false,
     onApplySingleEffect: (() -> Unit)? = null,
+    onPreviewSingleEffect: (() -> Unit)? = null,
+    isPreviewPlaying: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val isHighContrast = LocalHighContrast.current
@@ -609,6 +673,24 @@ fun PeakLimiterEffectCard(
                         spokenDescription = "%.1f decibels full scale peak limiter ceiling".format(settings.peakLimiterCeilingDb),
                         testTag = "slider_limiter_ceiling"
                     )
+                    if (onPreviewSingleEffect != null) {
+                        OutlinedButton(
+                            onClick = {
+                                AccessibilityHelper.announceAction(view, message = if (isPreviewPlaying) "Stopping Peak Limiter Preview" else "Playing Peak Limiter Preview")
+                                onPreviewSingleEffect()
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("btn_preview_single_effect_peak_limiter")
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    contentDescription = if (isPreviewPlaying) "Stop Peak Limiter Preview" else "Play Peak Limiter Preview"
+                                }
+                        ) {
+                            Text(if (isPreviewPlaying) "Stop Preview" else "Play Preview", fontWeight = FontWeight.Bold)
+                        }
+                    }
                     if (onApplySingleEffect != null) {
                         Button(
                             onClick = {
@@ -645,6 +727,8 @@ fun FlangerEffectCard(
     onSettingsChanged: (StudioFxSettings) -> Unit,
     alwaysExpanded: Boolean = false,
     onApplySingleEffect: (() -> Unit)? = null,
+    onPreviewSingleEffect: (() -> Unit)? = null,
+    isPreviewPlaying: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val isHighContrast = LocalHighContrast.current
@@ -761,6 +845,24 @@ fun FlangerEffectCard(
                         spokenDescription = "${(settings.flangerMix * 100).toInt()} percent mix",
                         testTag = "slider_flanger_mix"
                     )
+                    if (onPreviewSingleEffect != null) {
+                        OutlinedButton(
+                            onClick = {
+                                AccessibilityHelper.announceAction(view, message = if (isPreviewPlaying) "Stopping Flanger Preview" else "Playing Flanger Preview")
+                                onPreviewSingleEffect()
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("btn_preview_single_effect_flanger")
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    contentDescription = if (isPreviewPlaying) "Stop Flanger Preview" else "Play Flanger Preview"
+                                }
+                        ) {
+                            Text(if (isPreviewPlaying) "Stop Preview" else "Play Preview", fontWeight = FontWeight.Bold)
+                        }
+                    }
                     if (onApplySingleEffect != null) {
                         Button(
                             onClick = {
@@ -797,6 +899,8 @@ fun ChorusEffectCard(
     onSettingsChanged: (StudioFxSettings) -> Unit,
     alwaysExpanded: Boolean = false,
     onApplySingleEffect: (() -> Unit)? = null,
+    onPreviewSingleEffect: (() -> Unit)? = null,
+    isPreviewPlaying: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val isHighContrast = LocalHighContrast.current
@@ -900,6 +1004,24 @@ fun ChorusEffectCard(
                         spokenDescription = "${(settings.chorusMix * 100).toInt()} percent mix",
                         testTag = "slider_chorus_mix"
                     )
+                    if (onPreviewSingleEffect != null) {
+                        OutlinedButton(
+                            onClick = {
+                                AccessibilityHelper.announceAction(view, message = if (isPreviewPlaying) "Stopping Chorus Preview" else "Playing Chorus Preview")
+                                onPreviewSingleEffect()
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("btn_preview_single_effect_chorus")
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    contentDescription = if (isPreviewPlaying) "Stop Chorus Multi-Voice Preview" else "Play Chorus Multi-Voice Preview"
+                                }
+                        ) {
+                            Text(if (isPreviewPlaying) "Stop Preview" else "Play Preview", fontWeight = FontWeight.Bold)
+                        }
+                    }
                     if (onApplySingleEffect != null) {
                         Button(
                             onClick = {
@@ -936,6 +1058,8 @@ fun DistortionEffectCard(
     onSettingsChanged: (StudioFxSettings) -> Unit,
     alwaysExpanded: Boolean = false,
     onApplySingleEffect: (() -> Unit)? = null,
+    onPreviewSingleEffect: (() -> Unit)? = null,
+    isPreviewPlaying: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val isHighContrast = LocalHighContrast.current
@@ -1023,6 +1147,24 @@ fun DistortionEffectCard(
                         spokenDescription = "${(settings.distortionTone * 100).toInt()} percent tone",
                         testTag = "slider_distortion_tone"
                     )
+                    if (onPreviewSingleEffect != null) {
+                        OutlinedButton(
+                            onClick = {
+                                AccessibilityHelper.announceAction(view, message = if (isPreviewPlaying) "Stopping Overdrive and Distortion Preview" else "Playing Overdrive and Distortion Preview")
+                                onPreviewSingleEffect()
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("btn_preview_single_effect_distortion")
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    contentDescription = if (isPreviewPlaying) "Stop Overdrive and Distortion Preview" else "Play Overdrive and Distortion Preview"
+                                }
+                        ) {
+                            Text(if (isPreviewPlaying) "Stop Preview" else "Play Preview", fontWeight = FontWeight.Bold)
+                        }
+                    }
                     if (onApplySingleEffect != null) {
                         Button(
                             onClick = {
@@ -1059,6 +1201,8 @@ fun Eq7BandEffectCard(
     onSettingsChanged: (StudioFxSettings) -> Unit,
     alwaysExpanded: Boolean = false,
     onApplySingleEffect: (() -> Unit)? = null,
+    onPreviewSingleEffect: (() -> Unit)? = null,
+    isPreviewPlaying: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val isHighContrast = LocalHighContrast.current
@@ -1215,6 +1359,24 @@ fun Eq7BandEffectCard(
                         spokenDescription = "%+.0f decibels at 15 kiloHertz".format(settings.eqBand15kHz),
                         testTag = "slider_eq_15k"
                     )
+                    if (onPreviewSingleEffect != null) {
+                        OutlinedButton(
+                            onClick = {
+                                AccessibilityHelper.announceAction(view, message = if (isPreviewPlaying) "Stopping 7-Band Graphic Equalizer Preview" else "Playing 7-Band Graphic Equalizer Preview")
+                                onPreviewSingleEffect()
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("btn_preview_single_effect_eq7band")
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    contentDescription = if (isPreviewPlaying) "Stop 7-Band Graphic Equalizer Preview" else "Play 7-Band Graphic Equalizer Preview"
+                                }
+                        ) {
+                            Text(if (isPreviewPlaying) "Stop Preview" else "Play Preview", fontWeight = FontWeight.Bold)
+                        }
+                    }
                     if (onApplySingleEffect != null) {
                         Button(
                             onClick = {
@@ -1250,6 +1412,8 @@ fun PitchPolarityEffectCard(
     settings: StudioFxSettings,
     onSettingsChanged: (StudioFxSettings) -> Unit,
     onApplySingleEffect: (() -> Unit)? = null,
+    onPreviewSingleEffect: (() -> Unit)? = null,
+    isPreviewPlaying: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val isHighContrast = LocalHighContrast.current
@@ -1359,6 +1523,24 @@ fun PitchPolarityEffectCard(
                         )
                     }
 
+                    if (onPreviewSingleEffect != null) {
+                        OutlinedButton(
+                            onClick = {
+                                AccessibilityHelper.announceAction(view, message = if (isPreviewPlaying) "Stopping Pitch and Polarity Preview" else "Playing Pitch and Polarity Preview")
+                                onPreviewSingleEffect()
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("btn_preview_single_effect_pitch_polarity")
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    contentDescription = if (isPreviewPlaying) "Stop Pitch and Polarity Preview" else "Play Pitch and Polarity Preview"
+                                }
+                        ) {
+                            Text(if (isPreviewPlaying) "Stop Preview" else "Play Preview", fontWeight = FontWeight.Bold)
+                        }
+                    }
                     if (onApplySingleEffect != null) {
                         Button(
                             onClick = {

@@ -200,16 +200,14 @@ fun AudioWorkspaceEffectsSection(
     }
 
     var isAbPlayingPreview by remember { mutableStateOf(false) }
+    var activePreviewKey by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(isPlayingAudio, isAuditioningPreview) {
         if (!isPlayingAudio || !isAuditioningPreview) {
             isAbPlayingPreview = false
+            activePreviewKey = null
         }
     }
 
-    var customGainDb by remember { mutableFloatStateOf(3.0f) }
-    var customSpeed by remember { mutableFloatStateOf(editSettings.speedMultiplier.coerceIn(0.5f, 2.0f)) }
-    var panLeftGain by remember { mutableFloatStateOf(1.0f) }
-    var panRightGain by remember { mutableFloatStateOf(1.0f) }
     var showSpeedReverseGuide by remember { mutableStateOf(false) }
     var showNoiseGateGuide by remember { mutableStateOf(false) }
 
@@ -238,6 +236,23 @@ fun AudioWorkspaceEffectsSection(
         "Selection: ${AccessibilityHelper.formatTimeVisual(trimStartMs)} to ${AccessibilityHelper.formatTimeVisual(trimEndMs)}"
     } else {
         "Full Track: 00:00.0 to ${AccessibilityHelper.formatTimeVisual(durationMs)}"
+    }
+
+    fun toggleEffectPreview(key: String, label: String, transform: (ShortArray) -> ShortArray) {
+        if (activePreviewKey == key && isPlayingAudio && isAuditioningPreview) {
+            activePreviewKey = null
+            onStopPreview?.invoke()
+        } else {
+            val region = if (isSubRange) {
+                StudioAudioProcessor.cropToSelection(pcm, trimStartMs, trimEndMs, sampleRate)
+            } else {
+                pcm
+            }
+            activePreviewKey = key
+            isAbPlayingPreview = false
+            val previewPcm = transform(region)
+            onAuditionPreviewBuffer(previewPcm, "Preview $label")
+        }
     }
 
     fun scopedTransform(label: String, fn: (ShortArray) -> ShortArray) {
@@ -535,6 +550,12 @@ fun AudioWorkspaceEffectsSection(
                             }
                         },
                         alwaysExpanded = true,
+                        onPreviewSingleEffect = {
+                            toggleEffectPreview("rack_echo", "Echo Delay") { src ->
+                                audioProcessor.applyEcho(src, editSettings.echoDelayMs, editSettings.echoFeedback, editSettings.echoMix, sampleRate)
+                            }
+                        },
+                        isPreviewPlaying = activePreviewKey == "rack_echo" && isPlayingAudio && isAuditioningPreview,
                         onApplySingleEffect = {
                             scopedTransform("Applied Echo delay") { src ->
                                 audioProcessor.applyEcho(src, editSettings.echoDelayMs, editSettings.echoFeedback, editSettings.echoMix, sampleRate)
@@ -575,6 +596,12 @@ fun AudioWorkspaceEffectsSection(
                             }
                         },
                         alwaysExpanded = true,
+                        onPreviewSingleEffect = {
+                            toggleEffectPreview("rack_reverb", "Reverb") { src ->
+                                audioProcessor.applyReverb(src, editSettings.reverbRoomSize, editSettings.reverbDamping, editSettings.reverbMix, sampleRate)
+                            }
+                        },
+                        isPreviewPlaying = activePreviewKey == "rack_reverb" && isPlayingAudio && isAuditioningPreview,
                         onApplySingleEffect = {
                             scopedTransform("Applied Reverb") { src ->
                                 audioProcessor.applyReverb(src, editSettings.reverbRoomSize, editSettings.reverbDamping, editSettings.reverbMix, sampleRate)
@@ -588,6 +615,12 @@ fun AudioWorkspaceEffectsSection(
                             onUpdateEditSettings(editSettings.copy(studioFx = next))
                         },
                         alwaysExpanded = true,
+                        onPreviewSingleEffect = {
+                            toggleEffectPreview("rack_compressor", "Dynamics Compressor") { src ->
+                                StudioAudioProcessor.applyCompressor(src, fxSettings.compressorThresholdDb, fxSettings.compressorRatio, fxSettings.compressorMakeupGainDb, peakLimiter = false)
+                            }
+                        },
+                        isPreviewPlaying = activePreviewKey == "rack_compressor" && isPlayingAudio && isAuditioningPreview,
                         onApplySingleEffect = {
                             scopedTransform("Applied Dynamics Compressor") { src ->
                                 StudioAudioProcessor.applyCompressor(
@@ -607,6 +640,12 @@ fun AudioWorkspaceEffectsSection(
                             onUpdateEditSettings(editSettings.copy(studioFx = next))
                         },
                         alwaysExpanded = true,
+                        onPreviewSingleEffect = {
+                            toggleEffectPreview("rack_peak_limiter", "Peak Limiter") { src ->
+                                StudioAudioProcessor.applyTruePeakLimiter(src, fxSettings.peakLimiterCeilingDb)
+                            }
+                        },
+                        isPreviewPlaying = activePreviewKey == "rack_peak_limiter" && isPlayingAudio && isAuditioningPreview,
                         onApplySingleEffect = {
                             scopedTransform("Applied Peak Limiter") { src ->
                                 StudioAudioProcessor.applyTruePeakLimiter(src, fxSettings.peakLimiterCeilingDb)
@@ -620,6 +659,12 @@ fun AudioWorkspaceEffectsSection(
                             onUpdateEditSettings(editSettings.copy(studioFx = next))
                         },
                         alwaysExpanded = true,
+                        onPreviewSingleEffect = {
+                            toggleEffectPreview("rack_flanger", "Flanger") { src ->
+                                StudioAudioProcessor.applyFlanger(src, fxSettings.flangerRateHz, fxSettings.flangerDepthMs, fxSettings.flangerFeedback, fxSettings.flangerMix, sampleRate)
+                            }
+                        },
+                        isPreviewPlaying = activePreviewKey == "rack_flanger" && isPlayingAudio && isAuditioningPreview,
                         onApplySingleEffect = {
                             scopedTransform("Applied Flanger") { src ->
                                 StudioAudioProcessor.applyFlanger(
@@ -640,6 +685,12 @@ fun AudioWorkspaceEffectsSection(
                             onUpdateEditSettings(editSettings.copy(studioFx = next))
                         },
                         alwaysExpanded = true,
+                        onPreviewSingleEffect = {
+                            toggleEffectPreview("rack_chorus", "Chorus") { src ->
+                                StudioAudioProcessor.applyChorus(src, fxSettings.chorusRateHz, fxSettings.chorusDepthMs, fxSettings.chorusMix, sampleRate)
+                            }
+                        },
+                        isPreviewPlaying = activePreviewKey == "rack_chorus" && isPlayingAudio && isAuditioningPreview,
                         onApplySingleEffect = {
                             scopedTransform("Applied Chorus") { src ->
                                 StudioAudioProcessor.applyChorus(
@@ -659,6 +710,12 @@ fun AudioWorkspaceEffectsSection(
                             onUpdateEditSettings(editSettings.copy(studioFx = next))
                         },
                         alwaysExpanded = true,
+                        onPreviewSingleEffect = {
+                            toggleEffectPreview("rack_distortion", "Distortion") { src ->
+                                StudioAudioProcessor.applyDistortion(src, fxSettings.distortionDrive, fxSettings.distortionTone)
+                            }
+                        },
+                        isPreviewPlaying = activePreviewKey == "rack_distortion" && isPlayingAudio && isAuditioningPreview,
                         onApplySingleEffect = {
                             scopedTransform("Applied Overdrive Distortion") { src ->
                                 StudioAudioProcessor.applyDistortion(src, fxSettings.distortionDrive, fxSettings.distortionTone)
@@ -672,6 +729,12 @@ fun AudioWorkspaceEffectsSection(
                             onUpdateEditSettings(editSettings.copy(studioFx = next))
                         },
                         alwaysExpanded = true,
+                        onPreviewSingleEffect = {
+                            toggleEffectPreview("rack_eq7band", "7-Band EQ") { src ->
+                                StudioAudioProcessor.apply7BandEq(src, fxSettings.eqBand60Hz, fxSettings.eqBand150Hz, fxSettings.eqBand400Hz, fxSettings.eqBand1kHz, fxSettings.eqBand2_5kHz, fxSettings.eqBand6kHz, fxSettings.eqBand15kHz)
+                            }
+                        },
+                        isPreviewPlaying = activePreviewKey == "rack_eq7band" && isPlayingAudio && isAuditioningPreview,
                         onApplySingleEffect = {
                             scopedTransform("Applied 7-Band Graphic EQ") { src ->
                                 StudioAudioProcessor.apply7BandEq(
@@ -693,6 +756,15 @@ fun AudioWorkspaceEffectsSection(
                             onUpdateFxSettings(next)
                             onUpdateEditSettings(editSettings.copy(studioFx = next))
                         },
+                        onPreviewSingleEffect = {
+                            toggleEffectPreview("rack_pitch_polarity", "Pitch & Polarity") { src ->
+                                var out = src
+                                if (fxSettings.pitchShiftSemitones != 0) out = StudioAudioProcessor.applyPitchShift(out, fxSettings.pitchShiftSemitones)
+                                if (fxSettings.invertPhase) out = AudioEffectsProEngine.invertPhase(out, sampleRate = sampleRate)
+                                out
+                            }
+                        },
+                        isPreviewPlaying = activePreviewKey == "rack_pitch_polarity" && isPlayingAudio && isAuditioningPreview,
                         onApplySingleEffect = {
                             scopedTransform("Applied Pitch and Polarity") { src ->
                                 var out = src
@@ -818,365 +890,169 @@ fun AudioWorkspaceEffectsSection(
                 onEnabledChange = null
             )
 
-            // Repair Utilities Card: Noise Gate, De-Hum 60Hz, De-Click, DC Offset, Filters, Censor
-            val gateDb = remember(editSettings.noiseGateThreshold) {
-                val raw = editSettings.noiseGateThreshold
-                if (raw <= 0f) raw.coerceIn(-70f, -15f)
-                else (20.0 * kotlin.math.log10(raw.coerceIn(0.001f, 0.9f).toDouble())).toFloat().coerceIn(-70f, -15f)
-            }
-            Card(
-                modifier = Modifier.fillMaxWidth().testTag("card_fx_repair_tools"),
-                colors = CardDefaults.cardColors(
-                    containerColor = if (isHighContrast) Color(0xFF141414) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-                )
-            ) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Audio Repair & Filters", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .accessibleToggleRow(view, "Studio Noise Gate", editSettings.noiseGateEnabled, "Silences background below threshold") {
-                                onUpdateEditSettings(editSettings.copy(noiseGateEnabled = it))
-                            },
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Studio Noise Gate (${gateDb.roundToInt()} dB)", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                        Switch(
-                            checked = editSettings.noiseGateEnabled,
-                            onCheckedChange = { onUpdateEditSettings(editSettings.copy(noiseGateEnabled = it)) },
-                            modifier = Modifier.testTag("switch_fx_noise_gate")
-                        )
-                    }
-                    FeatureGuideButton(
-                        featureTitle = "Studio Noise Gate",
-                        onClick = { showNoiseGateGuide = true },
-                        testTag = "btn_guide_fx_noise_gate"
-                    )
-                    AccessibleEffectSlider(
-                        title = "Noise Gate Threshold",
-                        value = gateDb,
-                        onValueChange = { nextDb ->
-                            onUpdateEditSettings(editSettings.copy(noiseGateThreshold = nextDb))
-                            val lin = Math.pow(10.0, (nextDb / 20.0)).toFloat().coerceIn(0.002f, 0.4f)
-                            queueScopedEffect("Noise Gate (${nextDb.roundToInt()} dB)") { src, sr ->
-                                audioProcessor.applyNoiseGate(src, lin, sr)
-                            }
-                        },
-                        valueRange = -70f..-15f,
-                        step = 1f,
-                        displayValue = "${gateDb.roundToInt()} dB",
-                        spokenDescription = "Noise Gate threshold ${gateDb.roundToInt()} decibels",
-                        testTag = "slider_fx_noise_gate_thresh"
-                    )
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = {
-                                scopedTransform("Applied Studio Noise Gate") { src ->
-                                    val linearThresh = Math.pow(10.0, (gateDb / 20.0)).toFloat().coerceIn(0.002f, 0.4f)
-                                    audioProcessor.applyNoiseGate(src, linearThresh, sampleRate)
-                                }
-                            },
-                            modifier = Modifier.heightIn(min = 48.dp).testTag("btn_fx_apply_noise_gate")
-                        ) { Text("Apply Gate") }
-
-                        OutlinedButton(
-                            onClick = {
-                                scopedTransform("Removed 60 Hz Hum") { src ->
-                                    StudioAudioProcessor.removeMainsHum(src, is50Hz = false, sampleRate = sampleRate)
-                                }
-                            },
-                            modifier = Modifier.heightIn(min = 48.dp).testTag("btn_fx_de_hum")
-                        ) { Text("De-Hum 60Hz") }
-
-                        OutlinedButton(
-                            onClick = { scopedTransform("Applied De-Click") { StudioAudioProcessor.deClickDeCrackle(it) } },
-                            modifier = Modifier.heightIn(min = 48.dp).testTag("btn_fx_de_click")
-                        ) { Text("De-Click") }
-
-                        OutlinedButton(
-                            onClick = { scopedTransform("Removed DC Offset") { StudioAudioProcessor.removeDcOffset(it) } },
-                            modifier = Modifier.heightIn(min = 48.dp).testTag("btn_fx_dc_offset")
-                        ) { Text("DC Offset") }
-
-                        OutlinedButton(
-                            onClick = { scopedTransform("Applied High-Pass 300 Hz") { StudioAudioProcessor.applyHighPassFilter(it, 300f, sampleRate) } },
-                            modifier = Modifier.heightIn(min = 48.dp).testTag("btn_fx_high_pass")
-                        ) { Text("High-Pass 300Hz") }
-
-                        OutlinedButton(
-                            onClick = { scopedTransform("Applied Low-Pass 3 kHz") { StudioAudioProcessor.applyLowPassFilter(it, 3000f, sampleRate) } },
-                            modifier = Modifier.heightIn(min = 48.dp).testTag("btn_fx_low_pass")
-                        ) { Text("Low-Pass 3kHz") }
-
-                        OutlinedButton(
-                            onClick = { scopedTransform("Applied Band-Pass Voice") { StudioAudioProcessor.applyBandPassFilter(it, 1200f, 1600f, sampleRate) } },
-                            modifier = Modifier.heightIn(min = 48.dp).testTag("btn_fx_band_pass")
-                        ) { Text("Band-Pass Voice") }
-
-                        OutlinedButton(
-                            onClick = {
-                                onApplyFullTrackTransform("Censored selection") { src ->
-                                    val s = if (isSubRange) trimStartMs else 0L
-                                    val e = if (isSubRange) trimEndMs else (1000L).coerceAtMost(durationMs)
-                                    StudioAudioProcessor.muteSelection(src, s, e, sampleRate)
-                                }
-                            },
-                            modifier = Modifier.heightIn(min = 48.dp).testTag("btn_fx_censor_mute")
-                        ) { Text("Censor Selection") }
-                    }
-                }
-            }
+            AudioRepairUtilitiesCard(
+                sampleRate = sampleRate,
+                editSettings = editSettings,
+                audioProcessor = audioProcessor,
+                activePreviewKey = if (isPlayingAudio && isAuditioningPreview) activePreviewKey else null,
+                onTogglePreview = ::toggleEffectPreview,
+                onUpdateEditSettings = onUpdateEditSettings,
+                onQueueScopedEffect = ::queueScopedEffect,
+                onScopedTransform = ::scopedTransform,
+                onOpenNoiseGateGuide = { showNoiseGateGuide = true }
+            )
         }
 
         // 2. VOLUME / COMPRESSOR SECTION
         if (activeCategory == EffectsWorkspaceCategory.ALL || activeCategory == EffectsWorkspaceCategory.VOLUME) {
-            Card(
-                modifier = Modifier.fillMaxWidth().testTag("card_fx_volume_tools"),
-                colors = CardDefaults.cardColors(
-                    containerColor = if (isHighContrast) Color(0xFF141414) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-                )
-            ) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Volume, Normalization & Dynamics", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
-                    Button(
-                        onClick = {
-                            scopedTransform("Applied Auto Gain Leveler") { src ->
-                                StudioAudioProcessor.applyAutoGain(src, sampleRate = sampleRate)
-                            }
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .testTag("btn_fx_auto_gain")
-                            .semantics(mergeDescendants = true) {
-                                role = Role.Button
-                                contentDescription = "Apply Auto Gain Leveler"
-                            }
-                    ) {
-                        Text("Auto Gain (Even Speech & Music)", fontWeight = FontWeight.Bold)
-                    }
-
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = { scopedTransform("Normalized Peak") { StudioAudioProcessor.normalize(it, 0.96f) } },
-                            modifier = Modifier.heightIn(min = 48.dp).testTag("btn_fx_norm_peak")
-                        ) { Text("Normalize Peak") }
-
-                        OutlinedButton(
-                            onClick = { scopedTransform("Normalized RMS -16dB") { StudioAudioProcessor.normalizeRms(it, -16f) } },
-                            modifier = Modifier.heightIn(min = 48.dp).testTag("btn_fx_norm_rms")
-                        ) { Text("Normalize RMS") }
-
-                        OutlinedButton(
-                            onClick = { scopedTransform("Normalized Loudness -16 LUFS") { StudioAudioProcessor.normalizeLufs(it, -16f, sampleRate) } },
-                            modifier = Modifier.heightIn(min = 48.dp).testTag("btn_fx_norm_lufs")
-                        ) { Text("Normalize -16 LUFS") }
-
-                        OutlinedButton(
-                            onClick = {
-                                onApplyFullTrackTransform("Applied Fade In") { src ->
-                                    val e = if (isSubRange) trimEndMs else (1500L).coerceAtMost(durationMs)
-                                    val s = if (isSubRange) trimStartMs else 0L
-                                    StudioAudioProcessor.fadeInSelection(src, s, e, sampleRate)
-                                }
-                            },
-                            modifier = Modifier.heightIn(min = 48.dp).testTag("btn_fx_fade_in")
-                        ) { Text("Fade In") }
-
-                        OutlinedButton(
-                            onClick = {
-                                onApplyFullTrackTransform("Applied Fade Out") { src ->
-                                    val e = if (isSubRange) trimEndMs else durationMs
-                                    val s = if (isSubRange) trimStartMs else (durationMs - 1500L).coerceAtLeast(0L)
-                                    StudioAudioProcessor.fadeOutSelection(src, s, e, sampleRate)
-                                }
-                            },
-                            modifier = Modifier.heightIn(min = 48.dp).testTag("btn_fx_fade_out")
-                        ) { Text("Fade Out") }
-
-                        OutlinedButton(
-                            onClick = { scopedTransform("Applied Expander") { StudioAudioProcessor.applyExpander(it) } },
-                            modifier = Modifier.heightIn(min = 48.dp).testTag("btn_fx_expander")
-                        ) { Text("Expander") }
-
-                        OutlinedButton(
-                            onClick = {
-                                onApplyFullTrackTransform("Applied Volume Shaping Bell Boost") { src ->
-                                    val s = if (isSubRange) trimStartMs else 0L
-                                    val e = if (isSubRange) trimEndMs else durationMs
-                                    AudioEffectsProEngine.applyShapeVolume(src, s, e, AudioEffectsProEngine.VolumeShapeType.BOOST_PEAK, 0.45f, sampleRate)
-                                }
-                            },
-                            modifier = Modifier.heightIn(min = 48.dp).testTag("btn_fx_volume_shape")
-                        ) { Text("Volume Shape +") }
-                    }
-
-                    AccessibleEffectSlider(
-                        title = "Custom Gain",
-                        value = customGainDb,
-                        onValueChange = { nextGain ->
-                            customGainDb = nextGain
-                            queueScopedEffect("Gain ${"%+.1f".format(nextGain)} dB") { src, sr ->
-                                StudioAudioProcessor.applyGainDb(src, nextGain, sampleRate = sr)
-                            }
-                        },
-                        valueRange = -18f..18f,
-                        step = 0.5f,
-                        displayValue = "%+.1f dB".format(customGainDb),
-                        spokenDescription = "Custom gain ${"%+.1f".format(customGainDb)} decibels",
-                        testTag = "slider_fx_custom_gain"
-                    )
-                    OutlinedButton(
-                        onClick = {
-                            scopedTransform("Applied ${"%+.1f".format(customGainDb)} dB Gain") { src ->
-                                StudioAudioProcessor.applyGainDb(src, customGainDb, sampleRate = sampleRate)
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_apply_gain")
-                    ) { Text("Apply Custom Gain (${"%+.1f".format(customGainDb)} dB)") }
-                }
-            }
+            VolumeDynamicsCategoryCard(
+                sampleRate = sampleRate,
+                durationMs = durationMs,
+                trimStartMs = trimStartMs,
+                trimEndMs = trimEndMs,
+                isSubRange = isSubRange,
+                activePreviewKey = if (isPlayingAudio && isAuditioningPreview) activePreviewKey else null,
+                onTogglePreview = ::toggleEffectPreview,
+                onQueueScopedEffect = ::queueScopedEffect,
+                onScopedTransform = ::scopedTransform,
+                onFullTrackTransform = onApplyFullTrackTransform
+            )
         }
 
-        // 3. EQ & TONE SECTION
+        // 3. ECHO & REVERB INLINE CARDS (when Echo & Reverb category is selected)
+        if (activeCategory == EffectsWorkspaceCategory.SPACE) {
+            EchoEffectCard(
+                echoEnabled = editSettings.echoEnabled,
+                onEchoEnabledChange = {
+                    val next = editSettings.copy(echoEnabled = it)
+                    onUpdateEditSettings(next)
+                    queueScopedEffect("Apply Echo delay") { src, sr ->
+                        audioProcessor.applyEcho(src, next.echoDelayMs, next.echoFeedback, next.echoMix, sr)
+                    }
+                },
+                echoDelayMs = editSettings.echoDelayMs,
+                onEchoDelayChange = {
+                    val next = editSettings.copy(echoDelayMs = it)
+                    onUpdateEditSettings(next)
+                    queueScopedEffect("Apply Echo delay") { src, sr ->
+                        audioProcessor.applyEcho(src, next.echoDelayMs, next.echoFeedback, next.echoMix, sr)
+                    }
+                },
+                echoFeedback = editSettings.echoFeedback,
+                onEchoFeedbackChange = {
+                    val next = editSettings.copy(echoFeedback = it)
+                    onUpdateEditSettings(next)
+                    queueScopedEffect("Apply Echo delay") { src, sr ->
+                        audioProcessor.applyEcho(src, next.echoDelayMs, next.echoFeedback, next.echoMix, sr)
+                    }
+                },
+                echoMix = editSettings.echoMix,
+                onEchoMixChange = {
+                    val next = editSettings.copy(echoMix = it)
+                    onUpdateEditSettings(next)
+                    queueScopedEffect("Apply Echo delay") { src, sr ->
+                        audioProcessor.applyEcho(src, next.echoDelayMs, next.echoFeedback, next.echoMix, sr)
+                    }
+                },
+                alwaysExpanded = true,
+                onPreviewSingleEffect = {
+                    toggleEffectPreview("space_echo", "Echo Delay") { src ->
+                        audioProcessor.applyEcho(src, editSettings.echoDelayMs, editSettings.echoFeedback, editSettings.echoMix, sampleRate)
+                    }
+                },
+                isPreviewPlaying = activePreviewKey == "space_echo" && isPlayingAudio && isAuditioningPreview,
+                onApplySingleEffect = {
+                    scopedTransform("Applied Echo delay") { src ->
+                        audioProcessor.applyEcho(src, editSettings.echoDelayMs, editSettings.echoFeedback, editSettings.echoMix, sampleRate)
+                    }
+                }
+            )
+            ReverbEffectCard(
+                reverbEnabled = editSettings.reverbEnabled,
+                onReverbEnabledChange = {
+                    val next = editSettings.copy(reverbEnabled = it)
+                    onUpdateEditSettings(next)
+                    queueScopedEffect("Apply Reverb") { src, sr ->
+                        audioProcessor.applyReverb(src, next.reverbRoomSize, next.reverbDamping, next.reverbMix, sr)
+                    }
+                },
+                reverbRoomSize = editSettings.reverbRoomSize,
+                onReverbRoomSizeChange = {
+                    val next = editSettings.copy(reverbRoomSize = it)
+                    onUpdateEditSettings(next)
+                    queueScopedEffect("Apply Reverb") { src, sr ->
+                        audioProcessor.applyReverb(src, next.reverbRoomSize, next.reverbDamping, next.reverbMix, sr)
+                    }
+                },
+                reverbDamping = editSettings.reverbDamping,
+                onReverbDampingChange = {
+                    val next = editSettings.copy(reverbDamping = it)
+                    onUpdateEditSettings(next)
+                    queueScopedEffect("Apply Reverb") { src, sr ->
+                        audioProcessor.applyReverb(src, next.reverbRoomSize, next.reverbDamping, next.reverbMix, sr)
+                    }
+                },
+                reverbMix = editSettings.reverbMix,
+                onReverbMixChange = {
+                    val next = editSettings.copy(reverbMix = it)
+                    onUpdateEditSettings(next)
+                    queueScopedEffect("Apply Reverb") { src, sr ->
+                        audioProcessor.applyReverb(src, next.reverbRoomSize, next.reverbDamping, next.reverbMix, sr)
+                    }
+                },
+                alwaysExpanded = true,
+                onPreviewSingleEffect = {
+                    toggleEffectPreview("space_reverb", "Reverb") { src ->
+                        audioProcessor.applyReverb(src, editSettings.reverbRoomSize, editSettings.reverbDamping, editSettings.reverbMix, sampleRate)
+                    }
+                },
+                isPreviewPlaying = activePreviewKey == "space_reverb" && isPlayingAudio && isAuditioningPreview,
+                onApplySingleEffect = {
+                    scopedTransform("Applied Reverb") { src ->
+                        audioProcessor.applyReverb(src, editSettings.reverbRoomSize, editSettings.reverbDamping, editSettings.reverbMix, sampleRate)
+                    }
+                }
+            )
+        }
+
+        // 4. EQ & TONE SECTION
         if (activeCategory == EffectsWorkspaceCategory.ALL || activeCategory == EffectsWorkspaceCategory.EQ) {
-            Card(
-                modifier = Modifier.fillMaxWidth().testTag("card_fx_eq_presets"),
-                colors = CardDefaults.cardColors(
-                    containerColor = if (isHighContrast) Color(0xFF141414) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-                )
-            ) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("EQ Presets", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        EqPreset.entries.forEach { preset ->
-                            val selected = selectedEq == preset
-                            FilterChip(
-                                selected = selected,
-                                onClick = {
-                                    onSelectEq(preset)
-                                    onUpdateEditSettings(editSettings.copy(eqPreset = preset))
-                                    queueScopedEffect("EQ Preset ${preset.name}") { src, sr ->
-                                        audioProcessor.applyEqualizerPreset(src, preset, sr)
-                                    }
-                                    AccessibilityHelper.announceSelection(view, "EQ Preset", preset.name, context)
-                                },
-                                label = { Text(preset.name.replace('_', ' '), fontSize = 11.sp) },
-                                modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .testTag("chip_fx_eq_${preset.name.lowercase()}")
-                                    .accessibleChipSemantics("EQ Preset ${preset.name}", selected)
-                            )
-                        }
-                    }
-                    OutlinedButton(
-                        onClick = {
-                            scopedTransform("Applied EQ Preset ${selectedEq.name}") { src ->
-                                audioProcessor.applyEqualizerPreset(src, selectedEq, sampleRate)
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_apply_eq_preset")
-                    ) { Text("Apply Selected EQ Preset") }
-                }
-            }
+            EqToneCategoryCard(
+                sampleRate = sampleRate,
+                editSettings = editSettings,
+                selectedEq = selectedEq,
+                audioProcessor = audioProcessor,
+                activePreviewKey = if (isPlayingAudio && isAuditioningPreview) activePreviewKey else null,
+                onTogglePreview = ::toggleEffectPreview,
+                onSelectEq = onSelectEq,
+                onUpdateEditSettings = onUpdateEditSettings,
+                onQueueScopedEffect = ::queueScopedEffect,
+                onScopedTransform = ::scopedTransform
+            )
         }
 
-        // 4. CREATIVE / VOICE ACTIONS SECTION (Reverse, Speed, Phase, Channels, Mechanize)
+        // 5. VOICE & CREATIVE / CHANNELS SECTION
         if (activeCategory == EffectsWorkspaceCategory.ALL ||
             activeCategory == EffectsWorkspaceCategory.CREATIVE ||
             activeCategory == EffectsWorkspaceCategory.VOICE
         ) {
-            Card(
-                modifier = Modifier.fillMaxWidth().testTag("card_fx_creative_actions"),
-                colors = CardDefaults.cardColors(
-                    containerColor = if (isHighContrast) Color(0xFF141414) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-                )
-            ) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Speed, Reverse, Voice & Channels", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (activeCategory == EffectsWorkspaceCategory.ALL || activeCategory == EffectsWorkspaceCategory.CREATIVE) {
-                            OutlinedButton(
-                                onClick = {
-                                    scopedTransform("Reversed audio") { src ->
-                                        StudioAudioProcessor.reverseAudio(src)
-                                    }
-                                },
-                                modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .testTag("btn_fx_reverse")
-                                    .semantics(mergeDescendants = true) {
-                                        role = Role.Button
-                                        contentDescription = "Reverse audio selection or track"
-                                    }
-                            ) { Text("Reverse") }
-
-                            OutlinedButton(
-                                onClick = {
-                                    scopedTransform("Inverted waveform phase") { src ->
-                                        AudioEffectsProEngine.invertPhase(src, sampleRate = sampleRate)
-                                    }
-                                },
-                                modifier = Modifier.heightIn(min = 48.dp).testTag("btn_fx_invert_phase")
-                            ) { Text("Invert Phase") }
-                        }
-
-                        if (activeCategory == EffectsWorkspaceCategory.ALL || activeCategory == EffectsWorkspaceCategory.VOICE) {
-                            OutlinedButton(
-                                onClick = {
-                                    scopedTransform("Applied Mechanize robot modulation") { src ->
-                                        StudioAudioProcessor.applyMechanize(src, 120f, 0.85f, sampleRate)
-                                    }
-                                },
-                                modifier = Modifier.heightIn(min = 48.dp).testTag("btn_fx_mechanize")
-                            ) { Text("Mechanize") }
-                        }
-                    }
-
-                    if (activeCategory == EffectsWorkspaceCategory.ALL || activeCategory == EffectsWorkspaceCategory.CREATIVE) {
-                        AccessibleEffectSlider(
-                            title = "Speed / Time Stretch",
-                            value = customSpeed,
-                            onValueChange = { nextSpd ->
-                                customSpeed = nextSpd
-                                queueScopedEffect("Speed ${"%.2fx".format(nextSpd)}", fullTrackOnly = true) { src, _ ->
-                                    audioProcessor.applySpeed(src, nextSpd)
-                                }
-                            },
-                            valueRange = 0.5f..2.0f,
-                            step = 0.05f,
-                            displayValue = "%.2fx".format(customSpeed),
-                            spokenDescription = "Playback speed ${"%.2f".format(customSpeed)} times",
-                            testTag = "slider_fx_speed"
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                            OutlinedButton(
-                                onClick = {
-                                    onApplyFullTrackTransform("Applied ${"%.2fx".format(customSpeed)} Speed") { src ->
-                                        audioProcessor.applySpeed(src, customSpeed)
-                                    }
-                                },
-                                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_fx_apply_speed")
-                            ) { Text("Apply Speed") }
-
-                            OutlinedButton(
-                                onClick = {
-                                    scopedTransform("Applied Channel Gain Balance") { src ->
-                                        AudioEffectsProEngine.applyChannelMixer(src, panLeftGain, panRightGain)
-                                    }
-                                },
-                                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_fx_channel_mix")
-                            ) { Text("Channel Mix") }
-                        }
-                        FeatureGuideButton(
-                            featureTitle = "Speed & Reverse",
-                            onClick = { showSpeedReverseGuide = true },
-                            testTag = "btn_guide_fx_speed_reverse"
-                        )
-                    }
-                }
-            }
+            VoiceAndCreativeCategoryCards(
+                showVoice = activeCategory == EffectsWorkspaceCategory.ALL || activeCategory == EffectsWorkspaceCategory.VOICE,
+                showCreative = activeCategory == EffectsWorkspaceCategory.ALL || activeCategory == EffectsWorkspaceCategory.CREATIVE,
+                sampleRate = sampleRate,
+                durationMs = durationMs,
+                trimStartMs = trimStartMs,
+                trimEndMs = trimEndMs,
+                isSubRange = isSubRange,
+                editSettings = editSettings,
+                audioProcessor = audioProcessor,
+                activePreviewKey = if (isPlayingAudio && isAuditioningPreview) activePreviewKey else null,
+                onTogglePreview = ::toggleEffectPreview,
+                onQueueScopedEffect = ::queueScopedEffect,
+                onScopedTransform = ::scopedTransform,
+                onFullTrackTransform = onApplyFullTrackTransform,
+                onOpenSpeedReverseGuide = { showSpeedReverseGuide = true }
+            )
         }
 
         // 5. INDIVIDUAL RACK PROCESSORS (Echo, Reverb, Compressor, Limiter, Flanger, Chorus, Distortion, 7-Band EQ, Pitch)

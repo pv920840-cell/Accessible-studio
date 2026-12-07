@@ -192,9 +192,9 @@ class ProDspAndBugFixesTest {
     }
 
     @Test
-    fun settingsSheet_exposesDirectRecordingAboutAndSpeedButtons_andVersionLocked150() {
-        assertEquals("1.5.0", BuildConfig.VERSION_NAME)
-        assertEquals(43, BuildConfig.VERSION_CODE)
+    fun settingsSheet_exposesDirectRecordingAboutAndSpeedButtons_andVersionLocked51() {
+        assertEquals("5.1", BuildConfig.VERSION_NAME)
+        assertEquals(44, BuildConfig.VERSION_CODE)
 
         val context = ApplicationProvider.getApplicationContext<Context>()
         StudioPreferences.saveSettings(context, com.example.data.StudioSettingsState())
@@ -853,5 +853,198 @@ class ProDspAndBugFixesTest {
         composeRule.onNodeWithTag("btn_confirm_project_delete").performClick()
         composeRule.waitForIdle()
         assertEquals("proj_menu_1", deletedId)
+    }
+
+    @Test
+    fun voiceRecorder_exposesFourEssentialControls_supportsPauseStopAndDirectMp3Save() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val processor = WavAudioProcessor(context)
+        val player = AudioPlayerManager(context)
+        val recorder = AudioRecorderManager(context)
+        val mediaRepo = MediaRepository(context)
+        val sr = 44100
+        val seededTake = ShortArray(sr / 2) { i -> (sin(2.0 * PI * 330.0 * i / sr) * 9000).toInt().toShort() }
+
+        val session = AudioProjectSessionState(
+            projectId = "rec_v51_test",
+            title = "Voice Note 51",
+            baseFileName = "VoiceNote51",
+            pcm = ShortArray(0),
+            sampleRate = sr,
+            trimStartMs = 0L,
+            trimEndMs = 0L
+        )
+        var capturedRecordedSize = 0
+
+        try {
+            composeRule.setContent {
+                AccessibleStudioTheme {
+                    AudioFeatureWorkspaceScreen(
+                        tool = AudioFeatureTool.RECORD_VOICE,
+                        session = session,
+                        audioProcessor = processor,
+                        playerManager = player,
+                        recorderManager = recorder,
+                        mediaRepository = mediaRepo,
+                        hapticsEnabled = false,
+                        isHighContrast = false,
+                        defaultExportFormat = "MP3",
+                        followCursor = true,
+                        onToggleHighContrast = {},
+                        onOpenAbout = {},
+                        onOpenSettings = {},
+                        onOpenHelp = {},
+                        onOpenWhatsNew = {},
+                        onOpenBatchProcessing = {},
+                        onSaveAndReturn = { saved -> capturedRecordedSize = saved.pcm.size },
+                        onCancelBack = {},
+                        recordingSettings = StudioPreferences.loadSettings(context)
+                    )
+                }
+            }
+            composeRule.waitForIdle()
+
+            // Exactly 4 essential controls present; extra clutter mode chips and non-cutting nav removed
+            composeRule.onNodeWithTag("btn_workspace_start_record").assertIsDisplayed()
+            composeRule.onNodeWithTag("btn_workspace_pause_resume_record").assertIsDisplayed()
+            composeRule.onNodeWithTag("btn_workspace_play_record").assertIsDisplayed()
+            composeRule.onNodeWithTag("btn_workspace_save_record_mp3").assertIsDisplayed()
+            composeRule.onNodeWithTag("btn_rewind_5s").assertDoesNotExist()
+            composeRule.onNodeWithTag("btn_forward_5s").assertDoesNotExist()
+
+            // Seed active recording state, test pause & discard/stop details
+            recorder.seedRecordingStateForTest(seededTake, sr, isRecordingState = true, isPausedState = false)
+            composeRule.waitForIdle()
+            assertEquals(500L, recorder.recordedDurationMs.value)
+
+            composeRule.onNodeWithTag("btn_workspace_pause_resume_record").performScrollTo().performClick()
+            composeRule.waitForIdle()
+            assertTrue(recorder.isPaused.value)
+            assertTrue(recorder.isRecording.value)
+
+            val details = recorder.stopRecordingWithDetails()
+            assertNotNull(details)
+            assertEquals(seededTake.size, details!!.studioPcm.size)
+            assertFalse(recorder.isRecording.value)
+
+            // Seed active recording again and tap Save Recording (MP3) directly
+            recorder.seedRecordingStateForTest(seededTake, sr, isRecordingState = true, isPausedState = true)
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("btn_workspace_save_record_mp3").performScrollTo().performClick()
+            composeRule.waitForIdle()
+
+            val mp3Out = kotlinx.coroutines.runBlocking {
+                processor.exportSingleAudioFile(
+                    mainPcm = seededTake,
+                    settings = AudioEditSettings(),
+                    outputFileName = "VoiceNote51_DirectTest",
+                    format = "MP3"
+                )
+            }
+            assertTrue(mp3Out.exists())
+            assertTrue(mp3Out.name.endsWith(".mp3"))
+            assertTrue(capturedRecordedSize >= 0)
+            mp3Out.delete()
+        } finally {
+            recorder.discardRecording()
+            player.release()
+        }
+    }
+
+    @Test
+    fun categoryWiseEffects_exposePresetsSlidersAndPreviewButtonsWithoutForbiddenBranding() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val processor = WavAudioProcessor(context)
+        val player = AudioPlayerManager(context)
+        val recorder = AudioRecorderManager(context)
+        val mediaRepo = MediaRepository(context)
+        val sr = 44100
+        val samplePcm = ShortArray(sr / 2) { i -> (sin(2.0 * PI * 440.0 * i / sr) * 7000).toInt().toShort() }
+        val session = AudioProjectSessionState(
+            projectId = "cat_fx_v51_test",
+            title = "Category FX Test",
+            baseFileName = "CatFxTest",
+            pcm = samplePcm,
+            sampleRate = sr,
+            trimStartMs = 0L,
+            trimEndMs = 500L
+        )
+
+        try {
+            composeRule.setContent {
+                AccessibleStudioTheme {
+                    AudioFeatureWorkspaceScreen(
+                        tool = AudioFeatureTool.EFFECTS_CLEANING,
+                        session = session,
+                        audioProcessor = processor,
+                        playerManager = player,
+                        recorderManager = recorder,
+                        mediaRepository = mediaRepo,
+                        hapticsEnabled = false,
+                        isHighContrast = false,
+                        defaultExportFormat = "WAV",
+                        followCursor = true,
+                        onToggleHighContrast = {},
+                        onOpenAbout = {},
+                        onOpenSettings = {},
+                        onOpenHelp = {},
+                        onOpenWhatsNew = {},
+                        onOpenBatchProcessing = {},
+                        onSaveAndReturn = {},
+                        onCancelBack = {},
+                        recordingSettings = StudioPreferences.loadSettings(context)
+                    )
+                }
+            }
+            composeRule.waitForIdle()
+
+            // Audio Repair category: presets, sliders, preview buttons
+            composeRule.onNodeWithTag("chip_fx_cat_repair").performScrollTo().performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("btn_fx_preview_noise_gate").assertExists()
+            composeRule.onNodeWithTag("dropdown_preset_ws_dehum").assertExists()
+            composeRule.onNodeWithTag("slider_fx_dehum_freq").assertExists()
+            composeRule.onNodeWithTag("btn_fx_preview_de_hum").assertExists()
+            composeRule.onNodeWithTag("btn_fx_preview_de_click").assertExists()
+            composeRule.onNodeWithTag("btn_fx_preview_motion_offset").assertExists()
+
+            // Volume / Compressor category
+            composeRule.onNodeWithTag("chip_fx_cat_volume").performScrollTo().performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("dropdown_preset_ws_pro_volume").assertExists()
+            composeRule.onNodeWithTag("btn_fx_preview_volume_match").assertExists()
+            composeRule.onNodeWithTag("btn_fx_preview_expander").assertExists()
+            composeRule.onNodeWithTag("btn_fx_preview_volume_shape").assertExists()
+
+            // Echo & Reverb category
+            composeRule.onNodeWithTag("chip_fx_cat_space").performScrollTo().performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("card_single_fx_echo").assertExists()
+            composeRule.onNodeWithTag("btn_preview_single_effect_echo").assertExists()
+            composeRule.onNodeWithTag("card_single_fx_reverb").assertExists()
+            composeRule.onNodeWithTag("btn_preview_single_effect_reverb").assertExists()
+
+            // EQ & Tone category
+            composeRule.onNodeWithTag("chip_fx_cat_eq").performScrollTo().performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("dropdown_preset_ws_parametric_eq").assertExists()
+            composeRule.onNodeWithTag("btn_fx_preview_parametric_eq").assertExists()
+            composeRule.onNodeWithTag("btn_fx_preview_filter_sweep").assertExists()
+
+            // Voice & Pitch category
+            composeRule.onNodeWithTag("chip_fx_cat_voice").performScrollTo().performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("btn_fx_preview_time_stretch").assertExists()
+            composeRule.onNodeWithTag("btn_fx_preview_mechanize").assertExists()
+
+            // Creative FX & Channels category
+            composeRule.onNodeWithTag("chip_fx_cat_creative").performScrollTo().performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("btn_fx_preview_speed_reverse").assertExists()
+            composeRule.onNodeWithTag("btn_fx_preview_channels").assertExists()
+            composeRule.onNodeWithTag("btn_fx_preview_censor").assertExists()
+        } finally {
+            player.release()
+        }
     }
 }

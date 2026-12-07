@@ -496,4 +496,36 @@ object EffectPanelPresetsCatalog {
         PanelPresetOption("broadcast_loud", "Loud Mastering (-12 dBFS)", "Target -12 dBFS • Boost +6.0 dB", ProVolumeParams(-12f, 6.0f, 0)),
         PanelPresetOption("gentle_narration", "Gentle Narration (-19 dBFS)", "Target -19 dBFS • Boost +2.0 dB", ProVolumeParams(-19f, 2.0f, 1))
     )
+
+    data class DeHumParams(val freqHz: Float, val bandwidthHz: Float)
+    val deHumDefault = PanelPresetOption("default_reset", "Default / Reset (60 Hz Hum)", "60 Hz Mains • 80 Hz Width", DeHumParams(60f, 80f))
+    val deHumPresets = listOf(
+        PanelPresetOption("us_60hz", "60 Hz Mains Hum", "60 Hz Electrical • 80 Hz Width", DeHumParams(60f, 80f)),
+        PanelPresetOption("eu_50hz", "50 Hz Mains Hum", "50 Hz Electrical • 80 Hz Width", DeHumParams(50f, 80f)),
+        PanelPresetOption("buzz_120hz", "120 Hz Transformer Buzz", "120 Hz Harmonic • 100 Hz Width", DeHumParams(120f, 100f)),
+        PanelPresetOption("notch_200hz", "200 Hz Notch Cut", "200 Hz Tone • 140 Hz Width", DeHumParams(200f, 140f))
+    )
+
+    val deClickDefault = PanelPresetOption("default_reset", "Default / Reset (4200)", "Standard click & crackle threshold", 4200)
+    val deClickPresets = listOf(
+        PanelPresetOption("light_decrackle", "Gentle De-Crackle (6000)", "Preserves sharp vocal transients", 6000),
+        PanelPresetOption("mouth_click", "Mouth Click Repair (3400)", "Targets lip smacks and speech clicks", 3400),
+        PanelPresetOption("heavy_pop", "Strong Vinyl & Pop Repair (2000)", "Deep impulse suppression", 2000)
+    )
+
+    data class ExpanderParams(val thresholdDb: Float, val ratio: Float)
+    val expanderDefault = PanelPresetOption("default_reset", "Default / Reset", "Threshold -28 dB • 2.0:1", ExpanderParams(-28f, 2.0f))
+    val expanderPresets = listOf(
+        PanelPresetOption("soft_breath", "Soft Vocal Contrast (-34 dB)", "Threshold -34 dB • 1.5:1", ExpanderParams(-34f, 1.5f)),
+        PanelPresetOption("podcast_room", "Podcast Room Floor (-24 dB)", "Threshold -24 dB • 2.5:1", ExpanderParams(-24f, 2.5f)),
+        PanelPresetOption("tight_gate", "Tight Dynamic Expander (-18 dB)", "Threshold -18 dB • 3.5:1", ExpanderParams(-18f, 3.5f))
+    )
+
+    data class MechanizeParams(val carrierHz: Float, val depth: Float)
+    val mechanizeDefault = PanelPresetOption("default_reset", "Default / Reset (Classic Robot)", "120 Hz • 85% Depth", MechanizeParams(120f, 0.85f))
+    val mechanizePresets = listOf(
+        PanelPresetOption("deep_cyber", "Deep Cyber Droid (70 Hz)", "70 Hz • 90% Depth", MechanizeParams(70f, 0.90f)),
+        PanelPresetOption("metallic_android", "Metallic Android (240 Hz)", "240 Hz • 80% Depth", MechanizeParams(240f, 0.80f)),
+        PanelPresetOption("subtle_vocoder", "Subtle Vocoder (160 Hz)", "160 Hz • 50% Depth", MechanizeParams(160f, 0.50f))
+    )
 }

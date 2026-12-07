@@ -147,7 +147,6 @@ sealed class AudioStudioCommand {
     object OpenFeatureGuide : AudioStudioCommand()
     data class OpenEffectsTab(val tabIndex: Int) : AudioStudioCommand()
     data class OpenSingleEffect(val effectKey: StudioSingleEffectKey) : AudioStudioCommand()
-    data class OpenProSuiteTab(val tabIndex: Int) : AudioStudioCommand()
 
     // Transport Controls
     object Play2Continuous : AudioStudioCommand()

@@ -192,9 +192,9 @@ class ProDspAndBugFixesTest {
     }
 
     @Test
-    fun settingsSheet_exposesDirectRecordingAboutAndSpeedButtons_andVersionLocked51() {
-        assertEquals("5.1", BuildConfig.VERSION_NAME)
-        assertEquals(44, BuildConfig.VERSION_CODE)
+    fun settingsSheet_exposesDirectRecordingAboutAndSpeedButtons_andVersionLocked52() {
+        assertEquals("5.2", BuildConfig.VERSION_NAME)
+        assertEquals(45, BuildConfig.VERSION_CODE)
 
         val context = ApplicationProvider.getApplicationContext<Context>()
         StudioPreferences.saveSettings(context, com.example.data.StudioSettingsState())
@@ -303,7 +303,7 @@ class ProDspAndBugFixesTest {
             composeRule.onNodeWithTag("chip_fx_cat_voice").performScrollTo().performClick()
             composeRule.waitForIdle()
             composeRule.onNodeWithTag("btn_fx_tab_dsp_${StudioDspEffectType.VOCAL_HARMONIZER.id}").assertExists()
-            composeRule.onNodeWithTag("btn_fx_auto_gain").assertDoesNotExist()
+            composeRule.onNodeWithTag("btn_fx_tab_auto_gain").assertDoesNotExist()
 
             composeRule.onNodeWithTag("chip_fx_cat_all").performScrollTo().performClick()
             composeRule.waitForIdle()
@@ -998,51 +998,67 @@ class ProDspAndBugFixesTest {
             }
             composeRule.waitForIdle()
 
-            // Audio Repair category: presets, sliders, preview buttons
+            // Audio Repair category: clean individual buttons, no inline slider dump until clicked
             composeRule.onNodeWithTag("chip_fx_cat_repair").performScrollTo().performClick()
             composeRule.waitForIdle()
-            composeRule.onNodeWithTag("btn_fx_preview_noise_gate").assertExists()
+            composeRule.onNodeWithTag("slider_fx_dehum_freq").assertDoesNotExist()
+            composeRule.onNodeWithTag("btn_fx_tab_noise_gate").assertExists()
+            composeRule.onNodeWithTag("btn_fx_tab_de_hum").performScrollTo().performClick()
+            composeRule.waitForIdle()
             composeRule.onNodeWithTag("dropdown_preset_ws_dehum").assertExists()
             composeRule.onNodeWithTag("slider_fx_dehum_freq").assertExists()
             composeRule.onNodeWithTag("btn_fx_preview_de_hum").assertExists()
-            composeRule.onNodeWithTag("btn_fx_preview_de_click").assertExists()
-            composeRule.onNodeWithTag("btn_fx_preview_motion_offset").assertExists()
+            composeRule.onNodeWithTag("btn_fx_back_to_list").performScrollTo().performClick()
+            composeRule.waitForIdle()
 
             // Volume / Compressor category
             composeRule.onNodeWithTag("chip_fx_cat_volume").performScrollTo().performClick()
             composeRule.waitForIdle()
+            composeRule.onNodeWithTag("btn_fx_tab_auto_gain").performScrollTo().performClick()
+            composeRule.waitForIdle()
             composeRule.onNodeWithTag("dropdown_preset_ws_pro_volume").assertExists()
             composeRule.onNodeWithTag("btn_fx_preview_volume_match").assertExists()
-            composeRule.onNodeWithTag("btn_fx_preview_expander").assertExists()
-            composeRule.onNodeWithTag("btn_fx_preview_volume_shape").assertExists()
+            composeRule.onNodeWithTag("btn_fx_back_to_list").performScrollTo().performClick()
+            composeRule.waitForIdle()
 
-            // Echo & Reverb category
+            // Echo & Reverb category: shows individual buttons (no inline slider wall)
             composeRule.onNodeWithTag("chip_fx_cat_space").performScrollTo().performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("card_single_fx_echo").assertDoesNotExist()
+            composeRule.onNodeWithTag("btn_fx_tab_echo").performScrollTo().performClick()
             composeRule.waitForIdle()
             composeRule.onNodeWithTag("card_single_fx_echo").assertExists()
             composeRule.onNodeWithTag("btn_preview_single_effect_echo").assertExists()
-            composeRule.onNodeWithTag("card_single_fx_reverb").assertExists()
-            composeRule.onNodeWithTag("btn_preview_single_effect_reverb").assertExists()
+            composeRule.onNodeWithTag("btn_fx_back_to_list").performScrollTo().performClick()
+            composeRule.waitForIdle()
 
             // EQ & Tone category
             composeRule.onNodeWithTag("chip_fx_cat_eq").performScrollTo().performClick()
             composeRule.waitForIdle()
+            composeRule.onNodeWithTag("btn_fx_tab_parametric_eq").performScrollTo().performClick()
+            composeRule.waitForIdle()
             composeRule.onNodeWithTag("dropdown_preset_ws_parametric_eq").assertExists()
             composeRule.onNodeWithTag("btn_fx_preview_parametric_eq").assertExists()
-            composeRule.onNodeWithTag("btn_fx_preview_filter_sweep").assertExists()
+            composeRule.onNodeWithTag("btn_fx_back_to_list").performScrollTo().performClick()
+            composeRule.waitForIdle()
 
             // Voice & Pitch category
             composeRule.onNodeWithTag("chip_fx_cat_voice").performScrollTo().performClick()
             composeRule.waitForIdle()
+            composeRule.onNodeWithTag("btn_fx_tab_time_stretch").performScrollTo().performClick()
+            composeRule.waitForIdle()
             composeRule.onNodeWithTag("btn_fx_preview_time_stretch").assertExists()
-            composeRule.onNodeWithTag("btn_fx_preview_mechanize").assertExists()
+            composeRule.onNodeWithTag("btn_fx_back_to_list").performScrollTo().performClick()
+            composeRule.waitForIdle()
 
             // Creative FX & Channels category
             composeRule.onNodeWithTag("chip_fx_cat_creative").performScrollTo().performClick()
             composeRule.waitForIdle()
+            composeRule.onNodeWithTag("btn_fx_tab_speed_reverse").performScrollTo().performClick()
+            composeRule.waitForIdle()
             composeRule.onNodeWithTag("btn_fx_preview_speed_reverse").assertExists()
-            composeRule.onNodeWithTag("btn_fx_preview_channels").assertExists()
-            composeRule.onNodeWithTag("btn_fx_preview_censor").assertExists()
+            composeRule.onNodeWithTag("btn_fx_back_to_list").performScrollTo().performClick()
+            composeRule.waitForIdle()
         } finally {
             player.release()
         }

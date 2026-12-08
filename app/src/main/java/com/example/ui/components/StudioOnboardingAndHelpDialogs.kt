@@ -120,22 +120,24 @@ object StudioUserGuideContent {
             "• Settings में अपना Export Format (WAV, MP3, FLAC, M4A) सेव करें और Settings -> About में पूरी User Guide व What's New देखें।"
 
     const val WHATS_NEW_ENGLISH =
-        "What's New in Version 5.1 — Streamlined MP3 Voice Recorder & Category-Wise Effects with Preview:\n\n" +
-            "1. Voice Recorder Simplification, Direct MP3 Save & TalkBack Focus Fix:\n" +
-            "• Focused on the four essential controls: Start / Stop Recording, Pause / Resume Recording, Play / Stop Recording, and Save Recording (directly as MP3).\n" +
-            "• Fixed TalkBack focus and status announcements so screen-reader focus stays steady while recording.\n\n" +
-            "2. Category-Wise Audio Effects with Presets, Custom Sliders & Preview:\n" +
-            "• Rebuilt every studio effect cleanly inside Audio Repair, Volume / Compressor, Echo & Reverb, EQ & Tone, Voice & Pitch, and Creative FX & Channels.\n" +
-            "• Every effect includes factory presets, accessible custom sliders, and a dedicated Play/Stop Preview button before applying."
+        "What's New in Version 5.2 — Dedicated Single-Effect Panels, Precision 1 ms Editing & Faster Performance:\n\n" +
+            "1. Category-Based Single-Effect Panels with Auto-Close & TalkBack Focus Return:\n" +
+            "• Every category now displays clean individual effect buttons. Tapping an effect opens only that effect's panel with Presets, Custom Sliders, Play/Stop Preview, Apply, and Cancel/Back.\n" +
+            "• Applying an effect automatically respects your active Start–End range (or full track), closes cleanly, and returns TalkBack focus right back to the category effects list.\n\n" +
+            "2. Precision Trimmer, Deleter & Splitter Controls (1 ms – 10 s + MM:SS:mmm Entry):\n" +
+            "• Video Trimmer/Deleter/Splitter and Audio Multi-Delete/Splitter tools support live Now-Playing marker buttons, throttled scrub preview, double-tap MM:SS:mmm direct time entry, and 1 ms to 10 s stepping.\n\n" +
+            "3. Speed & Stability Polish:\n" +
+            "• Previews run asynchronously off the UI thread and waveform peaks are cached for smooth, responsive editing."
 
     const val WHATS_NEW_HINDI =
-        "Version 5.1 में नया क्या है — सरल MP3 वॉयस रिकॉर्डर और प्रीव्यू के साथ श्रेणी-वार इफ़ेक्ट्स:\n\n" +
-            "1. सरल वॉयस रिकॉर्डर, सीधा MP3 सेव और TalkBack फ़ोकस सुधार:\n" +
-            "• अब मुख्य 4 ज़रूरी बटन हैं: Start / Stop Recording, Pause / Resume Recording, Play / Stop Recording, और Save Recording (सीधे MP3 फ़ाइल के रूप में सेव)।\n" +
-            "• TalkBack फ़ोकस को स्थिर किया गया है ताकि रिकॉर्डिंग के दौरान कर्सर न भटके।\n\n" +
-            "2. प्रीव्यू, प्रीसेट और स्लाइडर के साथ श्रेणी-वार ऑडियो इफ़ेक्ट्स:\n" +
-            "• सभी इफ़ेक्ट्स को Audio Repair, Volume / Compressor, Echo & Reverb, EQ & Tone, Voice & Pitch और Creative FX & Channels श्रेणियों में व्यवस्थित किया गया है।\n" +
-            "• अब हर इफ़ेक्ट में प्रीसेट मेनू, कस्टम स्लाइडर और अप्लाई करने से पहले Play/Stop Preview बटन उपलब्ध है।"
+        "Version 5.2 में नया क्या है — सिंगल-इफ़ेक्ट पैनल, 1 ms सटीक एडिटिंग और तेज़ परफ़ॉर्मेंस:\n\n" +
+            "1. श्रेणी-वार सिंगल-इफ़ेक्ट पैनल, ऑटो-क्लोज़ और TalkBack फ़ोकस वापसी:\n" +
+            "• अब हर श्रेणी में साफ़ अलग-अलग इफ़ेक्ट बटन हैं। किसी भी इफ़ेक्ट को खोलने पर केवल उसी का पैनल (Presets, Sliders, Play/Stop Preview, Apply और Cancel/Back) खुलता है।\n" +
+            "• Apply दबाते ही चुनी गई रेंज या पूरे ट्रैक पर इफ़ेक्ट लग जाता है, पैनल अपने-आप बंद हो जाता है और TalkBack फ़ोकस वापस इफ़ेक्ट सूची पर आ जाता है।\n\n" +
+            "2. वीडियो व ऑडियो ट्रिम/डिलीट/स्प्लिट में 1 ms से 10 s स्टेपिंग और MM:SS:mmm टाइपिंग:\n" +
+            "• Start/Finish/Point समय पर डबल-टैप करके सीधे MM:SS:mmm समय लिखें, 1 ms तक सूक्ष्म स्टेप चुनें और स्लाइडर स्क्रब प्रीव्यू सुनें।\n\n" +
+            "3. तेज़ और स्मूथ परफ़ॉर्मेंस:\n" +
+            "• प्रीव्यू प्रोसेसिंग बैकग्राउंड में चलती है और वेवफ़ॉर्म रेंडरिंग तेज़ की गई है।"
 }
 
 @Composable

@@ -87,7 +87,8 @@ fun StudioMasteringDspRackCard(
     showChainBuilderOnly: Boolean = false,
     externalConfig: StudioDspConfig? = null,
     onExternalConfigChange: ((StudioDspConfig) -> Unit)? = null,
-    externalChain: SnapshotStateList<StudioDspChainStep>? = null
+    externalChain: SnapshotStateList<StudioDspChainStep>? = null,
+    onAfterApplySingleEffect: (() -> Unit)? = null
 ) {
     val isHighContrast = LocalHighContrast.current
     val view = LocalView.current
@@ -377,6 +378,47 @@ fun StudioMasteringDspRackCard(
                         }
                     }
 
+                    if (focusedEffect != null) {
+                        val presetsList = remember(selectedEffect) {
+                            listOf("Default", "Subtle", "Studio Balanced", "Bold Boost")
+                        }
+                        var activePresetLabel by remember(selectedEffect) { mutableStateOf("Default") }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("row_dsp_single_presets"),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "Presets (${selectedEffect.titleEn})",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isHighContrast) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                presetsList.forEach { presetLabel ->
+                                    val isPresetSel = activePresetLabel == presetLabel
+                                    FilterChip(
+                                        selected = isPresetSel,
+                                        onClick = {
+                                            activePresetLabel = presetLabel
+                                            updateConfig(presetDspConfigFor(selectedEffect, dspConfig, presetLabel))
+                                            AccessibilityHelper.announceSelection(view, "Preset", "$presetLabel for ${selectedEffect.titleEn}")
+                                        },
+                                        label = { Text(presetLabel, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) },
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("chip_dsp_preset_${presetLabel.lowercase().replace(' ', '_')}")
+                                            .accessibleChipSemantics("Preset $presetLabel for ${selectedEffect.titleEn}", isPresetSel)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     DspEffectParameterControls(
                         effect = selectedEffect,
                         config = dspConfig,
@@ -428,6 +470,7 @@ fun StudioMasteringDspRackCard(
                                         config = cfg
                                     )
                                 }
+                                onAfterApplySingleEffect?.invoke()
                             },
                             modifier = Modifier
                                 .weight(1f)
@@ -796,5 +839,122 @@ private fun DspEffectParameterControls(
             AccessibleEffectSlider("Loudness Push", config.maximizerPushDb, { onConfigChange(config.copy(maximizerPushDb = it)) }, 0f..12f, 0.5f, "+${"%.1f".format(config.maximizerPushDb)} dB", "Loudness push", "slider_dsp_max_push")
             AccessibleEffectSlider("True Ceiling", config.maximizerCeilingDb, { onConfigChange(config.copy(maximizerCeilingDb = it)) }, -3.0f..-0.1f, 0.1f, "${"%.1f".format(config.maximizerCeilingDb)} dBFS", "Maximizer ceiling", "slider_dsp_max_ceil")
         }
+    }
+}
+
+private fun presetDspConfigFor(
+    effect: StudioDspEffectType,
+    base: StudioDspConfig,
+    presetLabel: String
+): StudioDspConfig {
+    if (presetLabel == "Default") return StudioDspConfig()
+    val scale = when (presetLabel) {
+        "Subtle" -> 0.55f
+        "Bold Boost" -> 1.45f
+        else -> 1.0f // Studio Balanced
+    }
+    return when (effect) {
+        StudioDspEffectType.PARAMETRIC_EQ -> base.copy(
+            paramLowShelfDb = (2.0f * scale).coerceIn(-12f, 12f),
+            paramLowMidDb = (-1.5f * scale).coerceIn(-12f, 12f),
+            paramHighMidDb = (2.5f * scale).coerceIn(-12f, 12f),
+            paramHighShelfDb = (3.0f * scale).coerceIn(-12f, 12f)
+        )
+        StudioDspEffectType.COMPRESSOR -> base.copy(
+            compThresholdDb = when (presetLabel) {
+                "Subtle" -> -14f
+                "Bold Boost" -> -24f
+                else -> -18f
+            },
+            compRatio = (3.2f * scale).coerceIn(1.5f, 12f),
+            compMakeupDb = (3.0f * scale).coerceIn(0f, 14f)
+        )
+        StudioDspEffectType.NOISE_GATE -> base.copy(
+            gateThresholdDb = when (presetLabel) {
+                "Subtle" -> -48f
+                "Bold Boost" -> -30f
+                else -> -38f
+            },
+            gateRangeDb = (-36f * scale).coerceIn(-60f, -6f)
+        )
+        StudioDspEffectType.SPECTRAL_DENOISE -> base.copy(
+            spectralThresholdDb = when (presetLabel) {
+                "Subtle" -> -36f
+                "Bold Boost" -> -22f
+                else -> -28f
+            },
+            spectralReductionDb = (12f * scale).coerceIn(2f, 28f)
+        )
+        StudioDspEffectType.MULTIBAND_COMPRESSOR -> base.copy(
+            mbLowCompDb = when (presetLabel) { "Subtle" -> -14f; "Bold Boost" -> -24f; else -> -18f },
+            mbMidCompDb = when (presetLabel) { "Subtle" -> -12f; "Bold Boost" -> -22f; else -> -16f },
+            mbHighCompDb = when (presetLabel) { "Subtle" -> -14f; "Bold Boost" -> -24f; else -> -18f },
+            mbRatio = (3.0f * scale).coerceIn(1.5f, 10f)
+        )
+        StudioDspEffectType.MASTERING_LIMITER -> base.copy(
+            limiterCeilingDb = when (presetLabel) { "Subtle" -> -1.5f; "Bold Boost" -> -0.3f; else -> -0.8f },
+            limiterReleaseMs = when (presetLabel) { "Subtle" -> 140f; "Bold Boost" -> 50f; else -> 85f }
+        )
+        StudioDspEffectType.STEREO_DELAY -> base.copy(
+            delayMs = when (presetLabel) { "Subtle" -> 180L; "Bold Boost" -> 360L; else -> 260L },
+            delayFeedback = (0.30f * scale).coerceIn(0.05f, 0.78f),
+            delayMix = (0.28f * scale).coerceIn(0.05f, 0.85f)
+        )
+        StudioDspEffectType.CONVOLUTION_REVERB -> base.copy(
+            reverbRoomSize = (0.50f * scale).coerceIn(0.2f, 0.95f),
+            reverbDamping = 0.35f,
+            reverbMix = (0.28f * scale).coerceIn(0.05f, 0.80f)
+        )
+        StudioDspEffectType.PITCH_CORRECTION -> base.copy(
+            pitchCorrectStrength = (0.55f * scale).coerceIn(0.1f, 1.0f)
+        )
+        StudioDspEffectType.PITCH_SHIFTER -> base.copy(
+            pitchShiftSemitones = when (presetLabel) { "Subtle" -> 1f; "Bold Boost" -> 5f; else -> 2f },
+            pitchShiftMix = (0.65f * scale).coerceIn(0.1f, 1.0f)
+        )
+        StudioDspEffectType.DE_ESSER -> base.copy(
+            deEsserFreqHz = 6200f,
+            deEsserThresholdDb = when (presetLabel) { "Subtle" -> -20f; "Bold Boost" -> -28f; else -> -24f },
+            deEsserReductionDb = (6f * scale).coerceIn(2f, 16f)
+        )
+        StudioDspEffectType.MULTIBAND_EQ -> base.copy(
+            eq8BandsDb = listOf(2f, 1.5f, 0f, -1f, 1.5f, 2.5f, 2f, 1.5f).map { (it * scale).coerceIn(-12f, 12f) }
+        )
+        StudioDspEffectType.DYNAMIC_EQ -> base.copy(
+            dynamicEqFreqHz = 2800f,
+            dynamicEqThresholdDb = when (presetLabel) { "Subtle" -> -18f; "Bold Boost" -> -28f; else -> -22f },
+            dynamicEqRangeDb = (-4.0f * scale).coerceIn(-10f, 10f)
+        )
+        StudioDspEffectType.STEREO_IMAGER -> base.copy(
+            stereoWidth = (1.15f * scale).coerceIn(0f, 2.0f),
+            stereoLowMonoHz = 120f
+        )
+        StudioDspEffectType.ANALOG_SATURATION -> base.copy(
+            saturationDrive = (2.2f * scale).coerceIn(1.0f, 6.0f),
+            saturationWarmth = (0.45f * scale).coerceIn(0f, 1f),
+            saturationMix = (0.40f * scale).coerceIn(0.1f, 1f)
+        )
+        StudioDspEffectType.VOCAL_HARMONIZER -> base.copy(
+            harmonyInterval1Semis = 4f,
+            harmonyInterval2Semis = 7f,
+            harmonyMix = (0.35f * scale).coerceIn(0.1f, 0.85f)
+        )
+        StudioDspEffectType.VOCAL_DOUBLER -> base.copy(
+            doublerDetuneCents = (14f * scale).coerceIn(4f, 40f),
+            doublerDelayMs = 18f,
+            doublerMix = (0.35f * scale).coerceIn(0.1f, 0.8f)
+        )
+        StudioDspEffectType.HARMONIC_EXCITER -> base.copy(
+            exciterCrossoverHz = 3600f,
+            exciterMix = (0.30f * scale).coerceIn(0.05f, 0.75f)
+        )
+        StudioDspEffectType.TRANSIENT_SHAPER -> base.copy(
+            transientAttack = (0.30f * scale).coerceIn(-0.9f, 0.9f),
+            transientSustain = (0.15f * scale).coerceIn(-0.9f, 0.9f)
+        )
+        StudioDspEffectType.MASTERING_MAXIMIZER -> base.copy(
+            maximizerPushDb = (4.0f * scale).coerceIn(0f, 12f),
+            maximizerCeilingDb = when (presetLabel) { "Subtle" -> -1.0f; "Bold Boost" -> -0.2f; else -> -0.5f }
+        )
     }
 }

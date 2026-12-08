@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -23,8 +24,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -42,6 +41,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.accessibility.AccessibilityHelper
 import com.example.accessibility.accessibleChipSemantics
 import com.example.video.AutoSplitMode
@@ -53,6 +53,7 @@ private val STANDARD_TIMELINE_STEPS = listOf(
     TimelineStepOption("1 ms", 1L),
     TimelineStepOption("10 ms", 10L),
     TimelineStepOption("100 ms", 100L),
+    TimelineStepOption("500 ms", 500L),
     TimelineStepOption("1 s", 1000L),
     TimelineStepOption("5 s", 5000L),
     TimelineStepOption("10 s", 10_000L),
@@ -70,7 +71,7 @@ private fun StandardStepSliderSelector(
     val safeIdx = selectedIndex.coerceIn(0, STANDARD_TIMELINE_STEPS.lastIndex)
     val current = STANDARD_TIMELINE_STEPS[safeIdx]
     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("Step size: ${current.label}", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
+        Text("Step size: ${current.label} (1 ms – 1 min)", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             STANDARD_TIMELINE_STEPS.forEachIndexed { idx, opt ->
                 val isSelected = idx == safeIdx
@@ -82,6 +83,7 @@ private fun StandardStepSliderSelector(
                     },
                     label = { Text(opt.label, fontWeight = FontWeight.Bold) },
                     modifier = Modifier
+                        .heightIn(min = 48.dp)
                         .testTag("chip_${testTagPrefix}_step_${idx}")
                         .accessibleChipSemantics("Step size ${opt.label}", isSelected)
                 )
@@ -100,13 +102,15 @@ fun VideoSplitterPanel(
     onUpdateSplitPoints: (List<Long>) -> Unit,
     onPlayFrom: (Long) -> Unit,
     currentPositionMsProvider: (() -> Long)? = null,
+    onScrubPreview: ((Long) -> Unit)? = null,
     onOpenFeatureGuide: (() -> Unit)? = null
 ) {
     val view = LocalView.current
     val safeDur = durationMs.coerceAtLeast(1000L)
     var pointMs by remember(safeDur) { mutableLongStateOf((safeDur / 2L).coerceIn(250L, safeDur)) }
-    var stepIndex by remember { mutableStateOf(3) }
+    var stepIndex by remember { mutableStateOf(4) } // 1 s default
     var showLocalGuide by remember { mutableStateOf(false) }
+    val throttledScrub = rememberThrottledScrubCallback(onScrubPreview)
 
     Column(
         modifier = Modifier
@@ -122,7 +126,7 @@ fun VideoSplitterPanel(
             testTag = "btn_feature_guide_splitter"
         )
 
-        val currentStep = STANDARD_TIMELINE_STEPS.getOrElse(stepIndex) { STANDARD_TIMELINE_STEPS[3] }
+        val currentStep = STANDARD_TIMELINE_STEPS.getOrElse(stepIndex) { STANDARD_TIMELINE_STEPS[4] }
         StandardStepSliderSelector(
             selectedIndex = stepIndex,
             onSelectIndex = { stepIndex = it },
@@ -133,7 +137,7 @@ fun VideoSplitterPanel(
             onClick = {
                 val nowMs = (currentPositionMsProvider?.invoke() ?: currentPositionMs).coerceIn(0L, safeDur)
                 pointMs = nowMs
-                AccessibilityHelper.announceAction(view, message = "Moved split point to ${AccessibilityHelper.formatTimeVisual(nowMs)}")
+                AccessibilityHelper.announceAction(view, message = "Moved Point slider to ${AccessibilityHelper.formatTimePrecise(nowMs)}")
             },
             modifier = Modifier
                 .fillMaxWidth()
@@ -149,33 +153,32 @@ fun VideoSplitterPanel(
             Text("Move Point slider to now playing", fontWeight = FontWeight.Bold)
         }
 
-        Surface(
-            color = MaterialTheme.colorScheme.surfaceVariant,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Point time:", fontWeight = FontWeight.Bold)
-                Text(
-                    text = AccessibilityHelper.formatTimeVisual(pointMs),
-                    fontWeight = FontWeight.Black,
-                    modifier = Modifier.testTag("text_splitter_point_time")
-                )
-            }
-        }
+        PrecisionTimeReadoutButton(
+            label = "Point time",
+            timeMs = pointMs,
+            minMs = 0L,
+            maxMs = safeDur,
+            durationPreviewLabel = { cand ->
+                "Left part: ${AccessibilityHelper.formatTimePrecise(cand)} • Right part: ${AccessibilityHelper.formatTimePrecise((safeDur - cand).coerceAtLeast(0L))}"
+            },
+            onApplyTimeMs = { nextPt ->
+                pointMs = nextPt
+                throttledScrub(nextPt)
+            },
+            testTag = "text_splitter_point_time"
+        )
 
         AccessibleEffectSlider(
             title = "Split Point Position",
             value = pointMs.toFloat(),
-            onValueChange = { pointMs = it.roundToLong().coerceIn(0L, safeDur) },
+            onValueChange = { raw ->
+                val nextPt = raw.roundToLong().coerceIn(0L, safeDur)
+                pointMs = nextPt
+                throttledScrub(nextPt)
+            },
             valueRange = 0f..safeDur.toFloat(),
             step = 0f,
-            displayValue = AccessibilityHelper.formatTimeVisual(pointMs),
+            displayValue = AccessibilityHelper.formatTimePrecise(pointMs),
             spokenDescription = "Split point at ${AccessibilityHelper.formatTimeSpoken(pointMs)}",
             testTag = "slider_splitter_point",
             showStepButtons = false
@@ -184,8 +187,10 @@ fun VideoSplitterPanel(
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(
                 onClick = {
-                    pointMs = (pointMs - currentStep.stepMs).coerceAtLeast(0L)
-                    AccessibilityHelper.announceAction(view, message = "Split point ${AccessibilityHelper.formatTimeSpoken(pointMs)}")
+                    val nextPt = (pointMs - currentStep.stepMs).coerceAtLeast(0L)
+                    pointMs = nextPt
+                    throttledScrub(nextPt)
+                    AccessibilityHelper.announceAction(view, message = "Split point ${AccessibilityHelper.formatTimePrecise(nextPt)}")
                 },
                 modifier = Modifier
                     .weight(1f)
@@ -200,8 +205,10 @@ fun VideoSplitterPanel(
             }
             OutlinedButton(
                 onClick = {
-                    pointMs = (pointMs + currentStep.stepMs).coerceAtMost(safeDur)
-                    AccessibilityHelper.announceAction(view, message = "Split point ${AccessibilityHelper.formatTimeSpoken(pointMs)}")
+                    val nextPt = (pointMs + currentStep.stepMs).coerceAtMost(safeDur)
+                    pointMs = nextPt
+                    throttledScrub(nextPt)
+                    AccessibilityHelper.announceAction(view, message = "Split point ${AccessibilityHelper.formatTimePrecise(nextPt)}")
                 },
                 modifier = Modifier
                     .weight(1f)
@@ -219,7 +226,7 @@ fun VideoSplitterPanel(
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(
                 onClick = {
-                    AccessibilityHelper.announceAction(view, message = "Playing from ${AccessibilityHelper.formatTimeVisual(pointMs)}")
+                    AccessibilityHelper.announceAction(view, message = "Playing from ${AccessibilityHelper.formatTimePrecise(pointMs)}")
                     onPlayFrom(pointMs)
                 },
                 modifier = Modifier
@@ -239,7 +246,7 @@ fun VideoSplitterPanel(
                 onClick = {
                     val next = (splitPointsMs + pointMs).distinct().sorted()
                     onUpdateSplitPoints(next)
-                    AccessibilityHelper.announceAction(view, message = "Added split point at ${AccessibilityHelper.formatTimeVisual(pointMs)}")
+                    AccessibilityHelper.announceAction(view, message = "Added split point at ${AccessibilityHelper.formatTimePrecise(pointMs)}")
                 },
                 modifier = Modifier
                     .weight(1f)
@@ -266,7 +273,7 @@ fun VideoSplitterPanel(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Icon(Icons.Default.CallSplit, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Text("Point ${idx + 1}: ${AccessibilityHelper.formatTimeVisual(pt)}", style = MaterialTheme.typography.bodySmall)
+                        Text("Point ${idx + 1}: ${AccessibilityHelper.formatTimePrecise(pt)}", style = MaterialTheme.typography.bodySmall)
                     }
                     IconButton(
                         onClick = { onUpdateSplitPoints(splitPointsMs.filterNot { it == pt }) },
@@ -308,11 +315,17 @@ fun VideoAutoSplitterPanel(
     onUpdateAutoSplitConfig: (AutoSplitMode, Long, Int, Float) -> Unit,
     onPlaySelection: (Long, Long) -> Unit,
     currentPositionMsProvider: (() -> Long)? = null,
+    onScrubPreview: ((Long) -> Unit)? = null,
     onOpenFeatureGuide: (() -> Unit)? = null
 ) {
     val view = LocalView.current
     val safeDur = durationMs.coerceAtLeast(1000L)
+    val minGapMs = minOf(50L, safeDur / 4L).coerceAtLeast(1L)
+    var stepMs by remember { mutableLongStateOf(1000L) }
     var showLocalGuide by remember { mutableStateOf(false) }
+    val throttledScrub = rememberThrottledScrubCallback(onScrubPreview)
+    val stepShort = formatTimelineStepShort(stepMs)
+    val stepLabel = formatTimelineStepSpoken(stepMs)
 
     Column(
         modifier = Modifier
@@ -338,7 +351,7 @@ fun VideoAutoSplitterPanel(
                         AccessibilityHelper.announceSelection(view, "Auto split mode", mode.label)
                     },
                     label = { Text(mode.label, fontWeight = FontWeight.SemiBold) },
-                    modifier = Modifier.accessibleChipSemantics("Mode ${mode.label}", selected)
+                    modifier = Modifier.heightIn(min = 48.dp).accessibleChipSemantics("Mode ${mode.label}", selected)
                 )
             }
         }
@@ -347,9 +360,9 @@ fun VideoAutoSplitterPanel(
             OutlinedButton(
                 onClick = {
                     val nowMs = (currentPositionMsProvider?.invoke() ?: currentPositionMs).coerceIn(0L, safeDur)
-                    val nextEnd = trimEndMs.coerceAtLeast(nowMs + 250L).coerceAtMost(safeDur)
+                    val nextEnd = trimEndMs.coerceAtLeast(nowMs + minGapMs).coerceAtMost(safeDur)
                     onUpdateBounds(nowMs, nextEnd)
-                    AccessibilityHelper.announceAction(view, message = "Auto splitter start set to ${AccessibilityHelper.formatTimeVisual(nowMs)}")
+                    AccessibilityHelper.announceAction(view, message = "Auto splitter start set to ${AccessibilityHelper.formatTimePrecise(nowMs)}")
                 },
                 modifier = Modifier
                     .weight(1f)
@@ -365,9 +378,9 @@ fun VideoAutoSplitterPanel(
             OutlinedButton(
                 onClick = {
                     val nowMs = (currentPositionMsProvider?.invoke() ?: currentPositionMs).coerceIn(0L, safeDur)
-                    val nextStart = trimStartMs.coerceAtMost((nowMs - 250L).coerceAtLeast(0L))
+                    val nextStart = trimStartMs.coerceAtMost((nowMs - minGapMs).coerceAtLeast(0L))
                     onUpdateBounds(nextStart, nowMs)
-                    AccessibilityHelper.announceAction(view, message = "Auto splitter finish set to ${AccessibilityHelper.formatTimeVisual(nowMs)}")
+                    AccessibilityHelper.announceAction(view, message = "Auto splitter finish set to ${AccessibilityHelper.formatTimePrecise(nowMs)}")
                 },
                 modifier = Modifier
                     .weight(1f)
@@ -382,24 +395,109 @@ fun VideoAutoSplitterPanel(
             }
         }
 
-        Surface(color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "Start: ${AccessibilityHelper.formatTimeVisual(trimStartMs)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.testTag("readout_auto_splitter_start_time")
-                )
-                Text(
-                    text = "Finish: ${AccessibilityHelper.formatTimeVisual(trimEndMs)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.testTag("readout_auto_splitter_finish_time")
-                )
-            }
+        PrecisionTimeReadoutButton(
+            label = "Start",
+            timeMs = trimStartMs,
+            minMs = 0L,
+            maxMs = (trimEndMs - minGapMs).coerceAtLeast(0L),
+            durationPreviewLabel = { cand ->
+                "Range duration: ${AccessibilityHelper.formatTimePrecise((trimEndMs - cand).coerceAtLeast(0L))}"
+            },
+            onApplyTimeMs = { nextStart ->
+                onUpdateBounds(nextStart, trimEndMs)
+                throttledScrub(nextStart)
+            },
+            testTag = "readout_auto_splitter_start_time"
+        )
+        PrecisionTimeReadoutButton(
+            label = "Finish",
+            timeMs = trimEndMs,
+            minMs = (trimStartMs + minGapMs).coerceAtMost(safeDur),
+            maxMs = safeDur,
+            durationPreviewLabel = { cand ->
+                "Range duration: ${AccessibilityHelper.formatTimePrecise((cand - trimStartMs).coerceAtLeast(0L))}"
+            },
+            onApplyTimeMs = { nextEnd ->
+                onUpdateBounds(trimStartMs, nextEnd)
+                throttledScrub(nextEnd)
+            },
+            testTag = "readout_auto_splitter_finish_time"
+        )
+
+        AccessibleEffectSlider(
+            title = "Start Boundary",
+            value = trimStartMs.toFloat(),
+            onValueChange = { raw ->
+                val nextStart = raw.roundToLong().coerceIn(0L, (trimEndMs - minGapMs).coerceAtLeast(0L))
+                onUpdateBounds(nextStart, trimEndMs)
+                throttledScrub(nextStart)
+            },
+            valueRange = 0f..safeDur.toFloat(),
+            step = 0f,
+            displayValue = AccessibilityHelper.formatTimePrecise(trimStartMs),
+            spokenDescription = "Auto split start ${AccessibilityHelper.formatTimeSpoken(trimStartMs)}",
+            testTag = "slider_auto_splitter_start",
+            showStepButtons = false
+        )
+        AccessibleEffectSlider(
+            title = "Finish Boundary",
+            value = trimEndMs.toFloat(),
+            onValueChange = { raw ->
+                val nextEnd = raw.roundToLong().coerceIn((trimStartMs + minGapMs).coerceAtMost(safeDur), safeDur)
+                onUpdateBounds(trimStartMs, nextEnd)
+                throttledScrub(nextEnd)
+            },
+            valueRange = 0f..safeDur.toFloat(),
+            step = 0f,
+            displayValue = AccessibilityHelper.formatTimePrecise(trimEndMs),
+            spokenDescription = "Auto split finish ${AccessibilityHelper.formatTimeSpoken(trimEndMs)}",
+            testTag = "slider_auto_splitter_finish",
+            showStepButtons = false
+        )
+
+        PrecisionStepSelector(
+            stepMs = stepMs,
+            onSelectStepMs = { stepMs = it },
+            testTagPrefix = "auto_splitter"
+        )
+
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            OutlinedButton(
+                onClick = {
+                    val next = (trimStartMs - stepMs).coerceAtLeast(0L)
+                    onUpdateBounds(next, trimEndMs)
+                    throttledScrub(next)
+                },
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_auto_splitter_start_minus")
+                    .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Move start backward $stepLabel" }
+            ) { Text("S- $stepShort", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+            OutlinedButton(
+                onClick = {
+                    val next = (trimStartMs + stepMs).coerceAtMost((trimEndMs - minGapMs).coerceAtLeast(0L))
+                    onUpdateBounds(next, trimEndMs)
+                    throttledScrub(next)
+                },
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_auto_splitter_start_plus")
+                    .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Move start forward $stepLabel" }
+            ) { Text("S+ $stepShort", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+            OutlinedButton(
+                onClick = {
+                    val next = (trimEndMs - stepMs).coerceAtLeast((trimStartMs + minGapMs).coerceAtMost(safeDur))
+                    onUpdateBounds(trimStartMs, next)
+                    throttledScrub(next)
+                },
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_auto_splitter_end_minus")
+                    .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Move finish backward $stepLabel" }
+            ) { Text("F- $stepShort", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+            OutlinedButton(
+                onClick = {
+                    val next = (trimEndMs + stepMs).coerceAtMost(safeDur)
+                    onUpdateBounds(trimStartMs, next)
+                    throttledScrub(next)
+                },
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_auto_splitter_end_plus")
+                    .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Move finish forward $stepLabel" }
+            ) { Text("F+ $stepShort", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
         }
 
         when (autoSplitMode) {
@@ -450,7 +548,7 @@ fun VideoAutoSplitterPanel(
 
         val estMb = (estimatedTotalBytes / (1024f * 1024f)).coerceAtLeast(0.5f)
         Text(
-            text = "Range: ${AccessibilityHelper.formatTimeVisual((trimEndMs - trimStartMs).coerceAtLeast(0L))} • Est. Total: ${"%.1f".format(estMb)} MB",
+            text = "Range: ${AccessibilityHelper.formatTimePrecise((trimEndMs - trimStartMs).coerceAtLeast(0L))} • Est. Total: ${"%.1f".format(estMb)} MB",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

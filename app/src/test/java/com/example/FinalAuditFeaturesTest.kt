@@ -311,31 +311,45 @@ class FinalAuditFeaturesTest {
             }
             composeRule.waitForIdle()
 
-            // Verify Effects Target Range Scope card & Noise Profile controls are cleanly present & separated
+            // Verify Effects Scope card is read-only (no Start/End marker buttons inside FX!)
             composeRule.onNodeWithTag("card_effects_target_scope").performScrollTo().assertIsDisplayed()
-            composeRule.onNodeWithTag("btn_effects_set_start").assertIsDisplayed()
-            composeRule.onNodeWithTag("btn_effects_set_end").assertIsDisplayed()
+            composeRule.onNodeWithTag("btn_effects_set_start").assertDoesNotExist()
+            composeRule.onNodeWithTag("btn_effects_set_end").assertDoesNotExist()
             composeRule.onNodeWithTag("btn_effects_full_track").assertIsDisplayed()
 
-            // Noise profile learning uses its own dedicated button, separate from applying denoising/effects
-            composeRule.onNodeWithTag("btn_dn_learn_profile").performScrollTo().assertIsDisplayed().performClick()
+            // Open Adaptive Spectral De-Noise single-effect panel, test Noise Profile learning, then go back
+            composeRule.onNodeWithTag("btn_fx_tab_adaptive_denoise").performScrollTo().performClick()
             composeRule.waitForIdle()
+            composeRule.onNodeWithTag("btn_dn_learn_profile").performScrollTo().assertIsDisplayed().performClick()
+            composeRule.waitUntil(timeoutMillis = 3_000L) {
+                composeRule.onAllNodesWithTag("btn_dn_clear_profile").fetchSemanticsNodes().isNotEmpty()
+            }
             assertTrue(
                 "Learning noise profile should expose Auto Adaptive clear button",
                 composeRule.onAllNodesWithTag("btn_dn_clear_profile").fetchSemanticsNodes().isNotEmpty()
             )
-
-            // Apply Reverse strictly on the [1000ms..2000ms] selection
-            composeRule.onNodeWithTag("btn_fx_reverse").performScrollTo().performClick()
+            composeRule.onNodeWithTag("btn_fx_back_to_list").performScrollTo().performClick()
             composeRule.waitForIdle()
+
+            // Open Speed & Reverse single-effect panel and apply Reverse strictly on [1000ms..2000ms]; panel auto-closes
+            composeRule.onNodeWithTag("btn_fx_tab_speed_reverse").performScrollTo().performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("btn_fx_reverse").performScrollTo().performClick()
+            composeRule.waitUntil(timeoutMillis = 3_000L) {
+                composeRule.onAllNodesWithTag("btn_fx_tab_adaptive_denoise").fetchSemanticsNodes().isNotEmpty()
+            }
 
             // Switch target scope to Full Track without clearing learned noise profile
             composeRule.onNodeWithTag("btn_effects_full_track").performScrollTo().performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("btn_fx_tab_adaptive_denoise").performScrollTo().performClick()
             composeRule.waitForIdle()
             assertTrue(
                 "Switching target scope to Full Track must keep learned noise profile",
                 composeRule.onAllNodesWithTag("btn_dn_clear_profile").fetchSemanticsNodes().isNotEmpty()
             )
+            composeRule.onNodeWithTag("btn_fx_back_to_list").performScrollTo().performClick()
+            composeRule.waitForIdle()
 
             // Save and inspect resulting PCM
             composeRule.onNodeWithTag("btn_workspace_save").performClick()

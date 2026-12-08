@@ -246,20 +246,36 @@ fun AudioFeatureWorkspaceScreen(
     }
 
     fun applyTransform(announcement: String, resetTrimFlags: Boolean = true, transform: (ShortArray) -> ShortArray) {
-        undoStack.add(workingPcm)
-        val out = transform(workingPcm)
-        val newDur = ((out.size.toDouble() / workingSampleRate.toDouble()) * 1000.0).toLong().coerceAtLeast(0L)
-        workingPcm = out
-        pendingQueueEdit = null
-        if (resetTrimFlags) {
-            trimMarkersDirtySinceLastEdit = false
+        if (isProcessing) return
+        val sourceSnapshot = workingPcm
+        val srSnapshot = workingSampleRate
+        val prevDuration = initialDurationMs
+        isProcessing = true
+        scope.launch {
+            try {
+                val out = withContext(Dispatchers.Default) {
+                    transform(sourceSnapshot)
+                }
+                undoStack.add(sourceSnapshot)
+                val newDur = ((out.size.toDouble() / srSnapshot.toDouble()) * 1000.0).toLong().coerceAtLeast(0L)
+                workingPcm = out
+                pendingQueueEdit = null
+                if (resetTrimFlags) {
+                    trimMarkersDirtySinceLastEdit = false
+                }
+                trimStartMs = trimStartMs.coerceIn(0L, newDur)
+                trimEndMs = if (trimEndMs == prevDuration || trimEndMs > newDur) newDur else trimEndMs.coerceIn(trimStartMs, newDur)
+                hasChanges = true
+                statusText = announcement
+                if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.CLICK)
+                AccessibilityHelper.announceAction(view, context, announcement)
+            } catch (t: Throwable) {
+                if (t is kotlinx.coroutines.CancellationException) throw t
+                Toast.makeText(context, "Processing failed: ${t.localizedMessage ?: "Audio error"}", Toast.LENGTH_LONG).show()
+            } finally {
+                isProcessing = false
+            }
         }
-        trimStartMs = trimStartMs.coerceIn(0L, newDur)
-        trimEndMs = if (trimEndMs == initialDurationMs || trimEndMs > newDur) newDur else trimEndMs.coerceIn(trimStartMs, newDur)
-        hasChanges = true
-        statusText = announcement
-        if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.CLICK)
-        AccessibilityHelper.announceAction(view, context, announcement)
     }
 
     fun buildUpdatedSession(forceCropTrimMarkers: Boolean = false): AudioProjectSessionState {
@@ -877,16 +893,29 @@ fun AudioFeatureWorkspaceScreen(
                             onApplyPcmTransform = { ann, fn -> applyTransform(ann, resetTrimFlags = true, fn) },
                             onApplyFullTrackTransform = { ann, fn -> applyTransform(ann, resetTrimFlags = true, fn) },
                             onAuditionTransform = { ann, fn ->
-                                val previewSlice = if (StudioAudioProcessor.isSubRangeSelection(workingPcm.size, trimStartMs, trimEndMs, workingSampleRate)) {
-                                    StudioAudioProcessor.cropToSelection(workingPcm, trimStartMs, trimEndMs, workingSampleRate)
-                                } else {
-                                    workingPcm
+                                val srcSnap = workingPcm
+                                val srSnap = workingSampleRate
+                                val sMs = trimStartMs
+                                val eMs = trimEndMs
+                                scope.launch {
+                                    isProcessing = true
+                                    try {
+                                        val rendered = withContext(Dispatchers.Default) {
+                                            val previewSlice = if (StudioAudioProcessor.isSubRangeSelection(srcSnap.size, sMs, eMs, srSnap)) {
+                                                StudioAudioProcessor.cropToSelection(srcSnap, sMs, eMs, srSnap)
+                                            } else {
+                                                srcSnap
+                                            }
+                                            fn(previewSlice)
+                                        }
+                                        isAuditioningPreview = true
+                                        playerManager.loadPcmData(rendered, srSnap)
+                                        playerManager.play(startFromMs = 0L, endLimitMs = null, loopSegment = false)
+                                        AccessibilityHelper.announceAction(view, context, "Auditioning: $ann")
+                                    } finally {
+                                        isProcessing = false
+                                    }
                                 }
-                                val rendered = fn(previewSlice)
-                                isAuditioningPreview = true
-                                playerManager.loadPcmData(rendered, workingSampleRate)
-                                playerManager.play(startFromMs = 0L, endLimitMs = null, loopSegment = false)
-                                AccessibilityHelper.announceAction(view, context, "Auditioning: $ann")
                             },
                             onAuditionPreviewBuffer = { buffer, ann ->
                                 isAuditioningPreview = true
@@ -901,7 +930,7 @@ fun AudioFeatureWorkspaceScreen(
 
                 else -> {
                     if (workingPcm.isNotEmpty() || tool == AudioFeatureTool.RECORD_VOICE || tool == AudioFeatureTool.TONE_GENERATOR) {
-                        if (workingPcm.isNotEmpty() && (tool == AudioFeatureTool.MULTI_TRIM || tool == AudioFeatureTool.DELETE_PART_MULTI)) {
+                        if (workingPcm.isNotEmpty() && tool == AudioFeatureTool.MULTI_TRIM) {
                             AccessibleTrimSection(
                                 currentMs = currentPosMs,
                                 durationMs = initialDurationMs,
@@ -970,7 +999,16 @@ fun AudioFeatureWorkspaceScreen(
                                     micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                                 }
                             },
-                            onUpdatePendingQueueEdit = { pendingQueueEdit = it }
+                            onUpdatePendingQueueEdit = { pendingQueueEdit = it },
+                            onScrubPreview = { pos ->
+                                ensureMainBufferLoadedForTransport()
+                                playerManager.scrubPreviewAt(pos, 110L)
+                            },
+                            onUpdateTrimRange = { s, e ->
+                                trimStartMs = s
+                                trimEndMs = e
+                                trimMarkersDirtySinceLastEdit = true
+                            }
                         )
                     }
                 }

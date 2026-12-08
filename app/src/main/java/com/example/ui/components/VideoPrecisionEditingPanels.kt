@@ -1,29 +1,23 @@
 package com.example.ui.components
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,7 +28,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -45,10 +38,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.accessibility.AccessibilityHelper
-import com.example.ui.theme.LocalHighContrast
 import com.example.video.VideoCutSegment
-
-private val PRECISION_STEPS_MS = listOf(100L, 250L, 500L, 1000L, 2000L, 5000L, 10_000L)
+import kotlin.math.roundToLong
 
 @Composable
 fun VideoTrimmerPrecisionPanel(
@@ -60,13 +51,18 @@ fun VideoTrimmerPrecisionPanel(
     onUpdateTrim: (Long, Long, Boolean) -> Unit,
     onPlaySelection: (Long, Long) -> Unit,
     currentPositionMsProvider: (() -> Long)? = null,
+    onScrubPreview: ((Long) -> Unit)? = null,
     onOpenFeatureGuide: (() -> Unit)? = null
 ) {
     val view = LocalView.current
     val safeDur = durationMs.coerceAtLeast(1000L)
+    val minGapMs = minOf(50L, safeDur / 4L).coerceAtLeast(1L)
     var stepMs by remember { mutableLongStateOf(1000L) }
     var guideTopic by remember { mutableStateOf<FeatureGuideTopic?>(null) }
+    val throttledScrub = rememberThrottledScrubCallback(onScrubPreview)
     val clipDurationMs = (trimEndMs - trimStartMs).coerceAtLeast(0L)
+    val stepLabel = formatTimelineStepSpoken(stepMs)
+    val stepShort = formatTimelineStepShort(stepMs)
 
     Column(
         modifier = Modifier
@@ -97,23 +93,40 @@ fun VideoTrimmerPrecisionPanel(
             }
         }
 
-        // Readouts
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-                text = "Start time: ${AccessibilityHelper.formatTimeMMSS(trimStartMs)} (${AccessibilityHelper.formatTimeVisual(trimStartMs)})",
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.testTag("readout_trimmer_start_time")
+        // Readouts with double-tap MM:SS:mmm direct entry
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            PrecisionTimeReadoutButton(
+                label = "Start time",
+                timeMs = trimStartMs,
+                minMs = 0L,
+                maxMs = (trimEndMs - minGapMs).coerceAtLeast(0L),
+                durationPreviewLabel = { cand ->
+                    "Clip duration: ${AccessibilityHelper.formatTimePrecise((trimEndMs - cand).coerceAtLeast(0L))}"
+                },
+                onApplyTimeMs = { nextStart ->
+                    onUpdateTrim(nextStart, trimEndMs, streamCopyTrim)
+                    throttledScrub(nextStart)
+                },
+                testTag = "readout_trimmer_start_time"
+            )
+            PrecisionTimeReadoutButton(
+                label = "Finish time",
+                timeMs = trimEndMs,
+                minMs = (trimStartMs + minGapMs).coerceAtMost(safeDur),
+                maxMs = safeDur,
+                durationPreviewLabel = { cand ->
+                    "Clip duration: ${AccessibilityHelper.formatTimePrecise((cand - trimStartMs).coerceAtLeast(0L))}"
+                },
+                onApplyTimeMs = { nextEnd ->
+                    onUpdateTrim(trimStartMs, nextEnd, streamCopyTrim)
+                    throttledScrub(nextEnd)
+                },
+                testTag = "readout_trimmer_finish_time"
             )
             Text(
-                text = "Finish time: ${AccessibilityHelper.formatTimeMMSS(trimEndMs)} (${AccessibilityHelper.formatTimeVisual(trimEndMs)})",
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.testTag("readout_trimmer_finish_time")
-            )
-            Text(
-                text = "Clip duration: ${AccessibilityHelper.formatTimeMMSS(clipDurationMs)}",
+                text = "Clip duration: ${AccessibilityHelper.formatTimePrecise(clipDurationMs)}",
                 style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Bold,
                 modifier = Modifier.testTag("readout_trimmer_clip_duration")
             )
         }
@@ -122,7 +135,7 @@ fun VideoTrimmerPrecisionPanel(
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(
                 onClick = {
-                    val now = (currentPositionMsProvider?.invoke() ?: currentPositionMs).coerceIn(0L, (trimEndMs - 250L).coerceAtLeast(0L))
+                    val now = (currentPositionMsProvider?.invoke() ?: currentPositionMs).coerceIn(0L, (trimEndMs - minGapMs).coerceAtLeast(0L))
                     onUpdateTrim(now, trimEndMs, streamCopyTrim)
                     AccessibilityHelper.announceAction(view, "Start moved to ${AccessibilityHelper.formatTimeSpoken(now)}")
                 },
@@ -132,7 +145,7 @@ fun VideoTrimmerPrecisionPanel(
                     .testTag("btn_trimmer_move_start_now")
                     .semantics(mergeDescendants = true) {
                         role = Role.Button
-                        contentDescription = "Move start marker to now playing position"
+                        contentDescription = "Move Start slider to now playing position"
                     }
             ) {
                 Text("Start to Now", fontSize = 12.sp, fontWeight = FontWeight.Bold)
@@ -140,7 +153,7 @@ fun VideoTrimmerPrecisionPanel(
 
             OutlinedButton(
                 onClick = {
-                    val now = (currentPositionMsProvider?.invoke() ?: currentPositionMs).coerceIn((trimStartMs + 250L).coerceAtMost(safeDur), safeDur)
+                    val now = (currentPositionMsProvider?.invoke() ?: currentPositionMs).coerceIn((trimStartMs + minGapMs).coerceAtMost(safeDur), safeDur)
                     onUpdateTrim(trimStartMs, now, streamCopyTrim)
                     AccessibilityHelper.announceAction(view, "Finish moved to ${AccessibilityHelper.formatTimeSpoken(now)}")
                 },
@@ -150,34 +163,60 @@ fun VideoTrimmerPrecisionPanel(
                     .testTag("btn_trimmer_move_finish_now")
                     .semantics(mergeDescendants = true) {
                         role = Role.Button
-                        contentDescription = "Move finish marker to now playing position"
+                        contentDescription = "Move Finish slider to now playing position"
                     }
             ) {
                 Text("Finish to Now", fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }
         }
 
-        // Step selector & nudge buttons
+        // Start & Finish precision sliders with throttled scrub preview feedback
         AccessibleEffectSlider(
-            title = "Marker Nudge Step",
-            value = stepMs.toFloat(),
+            title = "Start Position",
+            value = trimStartMs.toFloat(),
             onValueChange = { raw ->
-                stepMs = PRECISION_STEPS_MS.minByOrNull { kotlin.math.abs(it - raw.toLong()) } ?: 1000L
+                val nextStart = raw.roundToLong().coerceIn(0L, (trimEndMs - minGapMs).coerceAtLeast(0L))
+                onUpdateTrim(nextStart, trimEndMs, streamCopyTrim)
+                throttledScrub(nextStart)
             },
-            valueRange = 100f..10000f,
-            step = 100f,
-            displayValue = if (stepMs >= 1000L) "${stepMs / 1000L}s" else "${stepMs}ms",
-            spokenDescription = "Marker nudge step ${stepMs} milliseconds",
-            testTag = "slider_trimmer_step"
+            valueRange = 0f..safeDur.toFloat(),
+            step = 0f,
+            displayValue = AccessibilityHelper.formatTimePrecise(trimStartMs),
+            spokenDescription = "Trim start at ${AccessibilityHelper.formatTimeSpoken(trimStartMs)}",
+            testTag = "slider_trimmer_start",
+            showStepButtons = false
         )
 
-        val stepLabel = if (stepMs >= 1000L) "${stepMs / 1000L} seconds" else "${stepMs} milliseconds"
+        AccessibleEffectSlider(
+            title = "Finish Position",
+            value = trimEndMs.toFloat(),
+            onValueChange = { raw ->
+                val nextEnd = raw.roundToLong().coerceIn((trimStartMs + minGapMs).coerceAtMost(safeDur), safeDur)
+                onUpdateTrim(trimStartMs, nextEnd, streamCopyTrim)
+                throttledScrub(nextEnd)
+            },
+            valueRange = 0f..safeDur.toFloat(),
+            step = 0f,
+            displayValue = AccessibilityHelper.formatTimePrecise(trimEndMs),
+            spokenDescription = "Trim finish at ${AccessibilityHelper.formatTimeSpoken(trimEndMs)}",
+            testTag = "slider_trimmer_finish",
+            showStepButtons = false
+        )
+
+        // 1ms–10s Step selector & nudge buttons
+        PrecisionStepSelector(
+            stepMs = stepMs,
+            onSelectStepMs = { stepMs = it },
+            testTagPrefix = "trimmer"
+        )
+
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             OutlinedButton(
                 onClick = {
                     val nextStart = (trimStartMs - stepMs).coerceAtLeast(0L)
                     onUpdateTrim(nextStart, trimEndMs, streamCopyTrim)
-                    AccessibilityHelper.announceAction(view, message = "Trim start ${AccessibilityHelper.formatTimeSpoken(nextStart)}")
+                    throttledScrub(nextStart)
+                    AccessibilityHelper.announceAction(view, message = "Trim start ${AccessibilityHelper.formatTimePrecise(nextStart)}")
                 },
                 modifier = Modifier
                     .weight(1f)
@@ -187,12 +226,13 @@ fun VideoTrimmerPrecisionPanel(
                         role = Role.Button
                         contentDescription = "Move trim start backward $stepLabel"
                     }
-            ) { Text("S-", fontWeight = FontWeight.Bold) }
+            ) { Text("S- $stepShort", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
             OutlinedButton(
                 onClick = {
-                    val nextStart = (trimStartMs + stepMs).coerceAtMost((trimEndMs - 250L).coerceAtLeast(0L))
+                    val nextStart = (trimStartMs + stepMs).coerceAtMost((trimEndMs - minGapMs).coerceAtLeast(0L))
                     onUpdateTrim(nextStart, trimEndMs, streamCopyTrim)
-                    AccessibilityHelper.announceAction(view, message = "Trim start ${AccessibilityHelper.formatTimeSpoken(nextStart)}")
+                    throttledScrub(nextStart)
+                    AccessibilityHelper.announceAction(view, message = "Trim start ${AccessibilityHelper.formatTimePrecise(nextStart)}")
                 },
                 modifier = Modifier
                     .weight(1f)
@@ -202,12 +242,13 @@ fun VideoTrimmerPrecisionPanel(
                         role = Role.Button
                         contentDescription = "Move trim start forward $stepLabel"
                     }
-            ) { Text("S+", fontWeight = FontWeight.Bold) }
+            ) { Text("S+ $stepShort", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
             OutlinedButton(
                 onClick = {
-                    val nextEnd = (trimEndMs - stepMs).coerceAtLeast((trimStartMs + 250L).coerceAtMost(safeDur))
+                    val nextEnd = (trimEndMs - stepMs).coerceAtLeast((trimStartMs + minGapMs).coerceAtMost(safeDur))
                     onUpdateTrim(trimStartMs, nextEnd, streamCopyTrim)
-                    AccessibilityHelper.announceAction(view, message = "Trim end ${AccessibilityHelper.formatTimeSpoken(nextEnd)}")
+                    throttledScrub(nextEnd)
+                    AccessibilityHelper.announceAction(view, message = "Trim finish ${AccessibilityHelper.formatTimePrecise(nextEnd)}")
                 },
                 modifier = Modifier
                     .weight(1f)
@@ -217,12 +258,13 @@ fun VideoTrimmerPrecisionPanel(
                         role = Role.Button
                         contentDescription = "Move trim finish backward $stepLabel"
                     }
-            ) { Text("F-", fontWeight = FontWeight.Bold) }
+            ) { Text("F- $stepShort", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
             OutlinedButton(
                 onClick = {
                     val nextEnd = (trimEndMs + stepMs).coerceAtMost(safeDur)
                     onUpdateTrim(trimStartMs, nextEnd, streamCopyTrim)
-                    AccessibilityHelper.announceAction(view, message = "Trim end ${AccessibilityHelper.formatTimeSpoken(nextEnd)}")
+                    throttledScrub(nextEnd)
+                    AccessibilityHelper.announceAction(view, message = "Trim finish ${AccessibilityHelper.formatTimePrecise(nextEnd)}")
                 },
                 modifier = Modifier
                     .weight(1f)
@@ -232,7 +274,7 @@ fun VideoTrimmerPrecisionPanel(
                         role = Role.Button
                         contentDescription = "Move trim finish forward $stepLabel"
                     }
-            ) { Text("F+", fontWeight = FontWeight.Bold) }
+            ) { Text("F+ $stepShort", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
         }
 
         Button(
@@ -278,11 +320,18 @@ fun VideoMultiTrimPanel(
     onUpdateMultiTrimClips: (List<VideoCutSegment>) -> Unit,
     onPlaySelection: (Long, Long) -> Unit,
     currentPositionMsProvider: (() -> Long)? = null,
+    onScrubPreview: ((Long) -> Unit)? = null,
     onOpenFeatureGuide: (() -> Unit)? = null
 ) {
+    val view = LocalView.current
     val safeDur = durationMs.coerceAtLeast(1000L)
+    val minGapMs = minOf(50L, safeDur / 4L).coerceAtLeast(1L)
     var draftStartMs by remember(safeDur) { mutableLongStateOf(0L) }
     var draftEndMs by remember(safeDur) { mutableLongStateOf(minOf(safeDur, 5000L)) }
+    var stepMs by remember { mutableLongStateOf(1000L) }
+    val throttledScrub = rememberThrottledScrubCallback(onScrubPreview)
+    val stepShort = formatTimelineStepShort(stepMs)
+    val stepLabel = formatTimelineStepSpoken(stepMs)
 
     Column(
         modifier = Modifier
@@ -290,15 +339,39 @@ fun VideoMultiTrimPanel(
             .testTag("panel_video_multi_trim"),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text(
-            text = "Draft Start: ${AccessibilityHelper.formatTimeMMSS(draftStartMs)}",
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.testTag("readout_multi_trim_start_time")
+        PrecisionTimeReadoutButton(
+            label = "Draft Start",
+            timeMs = draftStartMs,
+            minMs = 0L,
+            maxMs = (draftEndMs - minGapMs).coerceAtLeast(0L),
+            durationPreviewLabel = { cand ->
+                "Clip duration: ${AccessibilityHelper.formatTimePrecise((draftEndMs - cand).coerceAtLeast(0L))}"
+            },
+            onApplyTimeMs = { nextStart ->
+                draftStartMs = nextStart
+                throttledScrub(nextStart)
+            },
+            testTag = "readout_multi_trim_start_time"
+        )
+        PrecisionTimeReadoutButton(
+            label = "Draft Finish",
+            timeMs = draftEndMs,
+            minMs = (draftStartMs + minGapMs).coerceAtMost(safeDur),
+            maxMs = safeDur,
+            durationPreviewLabel = { cand ->
+                "Clip duration: ${AccessibilityHelper.formatTimePrecise((cand - draftStartMs).coerceAtLeast(0L))}"
+            },
+            onApplyTimeMs = { nextEnd ->
+                draftEndMs = nextEnd
+                throttledScrub(nextEnd)
+            },
+            testTag = "readout_multi_trim_finish_time"
         )
         Text(
-            text = "Draft Finish: ${AccessibilityHelper.formatTimeMMSS(draftEndMs)}",
+            text = "Clip duration: ${AccessibilityHelper.formatTimePrecise((draftEndMs - draftStartMs).coerceAtLeast(0L))}",
+            style = MaterialTheme.typography.bodySmall,
             fontWeight = FontWeight.Bold,
-            modifier = Modifier.testTag("readout_multi_trim_finish_time")
+            modifier = Modifier.testTag("readout_multi_trim_clip_duration")
         )
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -306,27 +379,113 @@ fun VideoMultiTrimPanel(
                 onClick = {
                     val now = (currentPositionMsProvider?.invoke() ?: currentPositionMs).coerceIn(0L, safeDur)
                     draftStartMs = now
-                    if (draftEndMs <= draftStartMs) draftEndMs = (draftStartMs + 500L).coerceAtMost(safeDur)
+                    if (draftEndMs <= draftStartMs) draftEndMs = (draftStartMs + minGapMs).coerceAtMost(safeDur)
+                    AccessibilityHelper.announceAction(view, "Draft start moved to ${AccessibilityHelper.formatTimeSpoken(draftStartMs)}")
                 },
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 48.dp)
                     .testTag("btn_multi_trim_move_start_now")
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        contentDescription = "Move Start slider to now playing position"
+                    }
             ) {
                 Text("Start to Now", fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }
             OutlinedButton(
                 onClick = {
                     val now = (currentPositionMsProvider?.invoke() ?: currentPositionMs).coerceIn(0L, safeDur)
-                    draftEndMs = now.coerceAtLeast((draftStartMs + 250L).coerceAtMost(safeDur))
+                    draftEndMs = now.coerceAtLeast((draftStartMs + minGapMs).coerceAtMost(safeDur))
+                    AccessibilityHelper.announceAction(view, "Draft finish moved to ${AccessibilityHelper.formatTimeSpoken(draftEndMs)}")
                 },
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 48.dp)
                     .testTag("btn_multi_trim_move_finish_now")
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        contentDescription = "Move Finish slider to now playing position"
+                    }
             ) {
                 Text("Finish to Now", fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }
+        }
+
+        AccessibleEffectSlider(
+            title = "Clip Start",
+            value = draftStartMs.toFloat(),
+            onValueChange = { raw ->
+                val nextStart = raw.roundToLong().coerceIn(0L, (draftEndMs - minGapMs).coerceAtLeast(0L))
+                draftStartMs = nextStart
+                throttledScrub(nextStart)
+            },
+            valueRange = 0f..safeDur.toFloat(),
+            step = 0f,
+            displayValue = AccessibilityHelper.formatTimePrecise(draftStartMs),
+            spokenDescription = "Draft clip start ${AccessibilityHelper.formatTimeSpoken(draftStartMs)}",
+            testTag = "slider_multi_trim_start",
+            showStepButtons = false
+        )
+        AccessibleEffectSlider(
+            title = "Clip Finish",
+            value = draftEndMs.toFloat(),
+            onValueChange = { raw ->
+                val nextEnd = raw.roundToLong().coerceIn((draftStartMs + minGapMs).coerceAtMost(safeDur), safeDur)
+                draftEndMs = nextEnd
+                throttledScrub(nextEnd)
+            },
+            valueRange = 0f..safeDur.toFloat(),
+            step = 0f,
+            displayValue = AccessibilityHelper.formatTimePrecise(draftEndMs),
+            spokenDescription = "Draft clip finish ${AccessibilityHelper.formatTimeSpoken(draftEndMs)}",
+            testTag = "slider_multi_trim_finish",
+            showStepButtons = false
+        )
+
+        PrecisionStepSelector(
+            stepMs = stepMs,
+            onSelectStepMs = { stepMs = it },
+            testTagPrefix = "multi_trim"
+        )
+
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            OutlinedButton(
+                onClick = {
+                    val next = (draftStartMs - stepMs).coerceAtLeast(0L)
+                    draftStartMs = next
+                    throttledScrub(next)
+                },
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_multi_trim_start_minus")
+                    .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Move start backward $stepLabel" }
+            ) { Text("S- $stepShort", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+            OutlinedButton(
+                onClick = {
+                    val next = (draftStartMs + stepMs).coerceAtMost((draftEndMs - minGapMs).coerceAtLeast(0L))
+                    draftStartMs = next
+                    throttledScrub(next)
+                },
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_multi_trim_start_plus")
+                    .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Move start forward $stepLabel" }
+            ) { Text("S+ $stepShort", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+            OutlinedButton(
+                onClick = {
+                    val next = (draftEndMs - stepMs).coerceAtLeast((draftStartMs + minGapMs).coerceAtMost(safeDur))
+                    draftEndMs = next
+                    throttledScrub(next)
+                },
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_multi_trim_end_minus")
+                    .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Move finish backward $stepLabel" }
+            ) { Text("F- $stepShort", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+            OutlinedButton(
+                onClick = {
+                    val next = (draftEndMs + stepMs).coerceAtMost(safeDur)
+                    draftEndMs = next
+                    throttledScrub(next)
+                },
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_multi_trim_end_plus")
+                    .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Move finish forward $stepLabel" }
+            ) { Text("F+ $stepShort", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
         }
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -361,7 +520,7 @@ fun VideoMultiTrimPanel(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Keep ${idx + 1}: ${AccessibilityHelper.formatTimeVisual(clip.startMs)} - ${AccessibilityHelper.formatTimeVisual(clip.endMs)}",
+                    text = "Keep ${idx + 1}: ${AccessibilityHelper.formatTimePrecise(clip.startMs)} - ${AccessibilityHelper.formatTimePrecise(clip.endMs)}",
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.weight(1f)
                 )
@@ -384,12 +543,25 @@ fun VideoDeletePartPanel(
     onUpdateCutSegments: (List<VideoCutSegment>) -> Unit,
     onPlaySelection: (Long, Long) -> Unit,
     currentPositionMsProvider: (() -> Long)? = null,
+    onScrubPreview: ((Long) -> Unit)? = null,
     onOpenFeatureGuide: (() -> Unit)? = null
 ) {
+    val view = LocalView.current
     val safeDur = durationMs.coerceAtLeast(1000L)
+    val minGapMs = minOf(50L, safeDur / 4L).coerceAtLeast(1L)
     val active = cutSegments.firstOrNull() ?: VideoCutSegment(startMs = 0L, endMs = minOf(safeDur, 3000L))
     var draftStartMs by remember(active.id, active.startMs) { mutableLongStateOf(active.startMs) }
     var draftEndMs by remember(active.id, active.endMs) { mutableLongStateOf(active.endMs) }
+    var stepMs by remember { mutableLongStateOf(1000L) }
+    val throttledScrub = rememberThrottledScrubCallback(onScrubPreview)
+    val stepShort = formatTimelineStepShort(stepMs)
+    val stepLabel = formatTimelineStepSpoken(stepMs)
+
+    fun commitRange(s: Long, e: Long) {
+        draftStartMs = s
+        draftEndMs = e
+        onUpdateCutSegments(listOf(active.copy(startMs = s, endMs = e)))
+    }
 
     Column(
         modifier = Modifier
@@ -397,46 +569,154 @@ fun VideoDeletePartPanel(
             .testTag("panel_video_delete_part"),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text(
-            text = "Delete Start: ${AccessibilityHelper.formatTimeMMSS(draftStartMs)}",
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.testTag("readout_delete_part_start_time")
+        PrecisionTimeReadoutButton(
+            label = "Delete Start",
+            timeMs = draftStartMs,
+            minMs = 0L,
+            maxMs = (draftEndMs - minGapMs).coerceAtLeast(0L),
+            durationPreviewLabel = { cand ->
+                "Removal length: ${AccessibilityHelper.formatTimePrecise((draftEndMs - cand).coerceAtLeast(0L))}"
+            },
+            onApplyTimeMs = { nextStart ->
+                commitRange(nextStart, draftEndMs)
+                throttledScrub(nextStart)
+            },
+            testTag = "readout_delete_part_start_time"
+        )
+        PrecisionTimeReadoutButton(
+            label = "Delete Finish",
+            timeMs = draftEndMs,
+            minMs = (draftStartMs + minGapMs).coerceAtMost(safeDur),
+            maxMs = safeDur,
+            durationPreviewLabel = { cand ->
+                "Removal length: ${AccessibilityHelper.formatTimePrecise((cand - draftStartMs).coerceAtLeast(0L))}"
+            },
+            onApplyTimeMs = { nextEnd ->
+                commitRange(draftStartMs, nextEnd)
+                throttledScrub(nextEnd)
+            },
+            testTag = "readout_delete_part_finish_time"
         )
         Text(
-            text = "Delete Finish: ${AccessibilityHelper.formatTimeMMSS(draftEndMs)}",
+            text = "Removal length: ${AccessibilityHelper.formatTimePrecise((draftEndMs - draftStartMs).coerceAtLeast(0L))} • Remaining: ${AccessibilityHelper.formatTimePrecise((safeDur - (draftEndMs - draftStartMs)).coerceAtLeast(0L))}",
+            style = MaterialTheme.typography.bodySmall,
             fontWeight = FontWeight.Bold,
-            modifier = Modifier.testTag("readout_delete_part_finish_time")
+            modifier = Modifier.testTag("readout_delete_part_duration")
         )
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(
                 onClick = {
                     val now = (currentPositionMsProvider?.invoke() ?: currentPositionMs).coerceIn(0L, safeDur)
-                    draftStartMs = now
-                    val end = draftEndMs.coerceAtLeast((now + 250L).coerceAtMost(safeDur))
-                    draftEndMs = end
-                    onUpdateCutSegments(listOf(active.copy(startMs = draftStartMs, endMs = draftEndMs)))
+                    val end = draftEndMs.coerceAtLeast((now + minGapMs).coerceAtMost(safeDur))
+                    commitRange(now, end)
+                    AccessibilityHelper.announceAction(view, "Delete start moved to ${AccessibilityHelper.formatTimeSpoken(now)}")
                 },
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 48.dp)
                     .testTag("btn_delete_part_move_start_now")
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        contentDescription = "Move Start slider to now playing position"
+                    }
             ) {
                 Text("Start to Now", fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }
             OutlinedButton(
                 onClick = {
                     val now = (currentPositionMsProvider?.invoke() ?: currentPositionMs).coerceIn(0L, safeDur)
-                    draftEndMs = now.coerceAtLeast((draftStartMs + 250L).coerceAtMost(safeDur))
-                    onUpdateCutSegments(listOf(active.copy(startMs = draftStartMs, endMs = draftEndMs)))
+                    val end = now.coerceAtLeast((draftStartMs + minGapMs).coerceAtMost(safeDur))
+                    commitRange(draftStartMs, end)
+                    AccessibilityHelper.announceAction(view, "Delete finish moved to ${AccessibilityHelper.formatTimeSpoken(end)}")
                 },
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 48.dp)
                     .testTag("btn_delete_part_move_finish_now")
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        contentDescription = "Move Finish slider to now playing position"
+                    }
             ) {
                 Text("Finish to Now", fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }
+        }
+
+        AccessibleEffectSlider(
+            title = "Delete Start Position",
+            value = draftStartMs.toFloat(),
+            onValueChange = { raw ->
+                val nextStart = raw.roundToLong().coerceIn(0L, (draftEndMs - minGapMs).coerceAtLeast(0L))
+                commitRange(nextStart, draftEndMs)
+                throttledScrub(nextStart)
+            },
+            valueRange = 0f..safeDur.toFloat(),
+            step = 0f,
+            displayValue = AccessibilityHelper.formatTimePrecise(draftStartMs),
+            spokenDescription = "Delete start at ${AccessibilityHelper.formatTimeSpoken(draftStartMs)}",
+            testTag = "slider_delete_part_start",
+            showStepButtons = false
+        )
+        AccessibleEffectSlider(
+            title = "Delete Finish Position",
+            value = draftEndMs.toFloat(),
+            onValueChange = { raw ->
+                val nextEnd = raw.roundToLong().coerceIn((draftStartMs + minGapMs).coerceAtMost(safeDur), safeDur)
+                commitRange(draftStartMs, nextEnd)
+                throttledScrub(nextEnd)
+            },
+            valueRange = 0f..safeDur.toFloat(),
+            step = 0f,
+            displayValue = AccessibilityHelper.formatTimePrecise(draftEndMs),
+            spokenDescription = "Delete finish at ${AccessibilityHelper.formatTimeSpoken(draftEndMs)}",
+            testTag = "slider_delete_part_finish",
+            showStepButtons = false
+        )
+
+        PrecisionStepSelector(
+            stepMs = stepMs,
+            onSelectStepMs = { stepMs = it },
+            testTagPrefix = "delete_part"
+        )
+
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            OutlinedButton(
+                onClick = {
+                    val next = (draftStartMs - stepMs).coerceAtLeast(0L)
+                    commitRange(next, draftEndMs)
+                    throttledScrub(next)
+                },
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_delete_part_start_minus")
+                    .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Move delete start backward $stepLabel" }
+            ) { Text("S- $stepShort", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+            OutlinedButton(
+                onClick = {
+                    val next = (draftStartMs + stepMs).coerceAtMost((draftEndMs - minGapMs).coerceAtLeast(0L))
+                    commitRange(next, draftEndMs)
+                    throttledScrub(next)
+                },
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_delete_part_start_plus")
+                    .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Move delete start forward $stepLabel" }
+            ) { Text("S+ $stepShort", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+            OutlinedButton(
+                onClick = {
+                    val next = (draftEndMs - stepMs).coerceAtLeast((draftStartMs + minGapMs).coerceAtMost(safeDur))
+                    commitRange(draftStartMs, next)
+                    throttledScrub(next)
+                },
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_delete_part_end_minus")
+                    .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Move delete finish backward $stepLabel" }
+            ) { Text("F- $stepShort", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+            OutlinedButton(
+                onClick = {
+                    val next = (draftEndMs + stepMs).coerceAtMost(safeDur)
+                    commitRange(draftStartMs, next)
+                    throttledScrub(next)
+                },
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_delete_part_end_plus")
+                    .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Move delete finish forward $stepLabel" }
+            ) { Text("F+ $stepShort", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
         }
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -468,11 +748,18 @@ fun VideoMultiDeletePanel(
     onUpdateCutSegments: (List<VideoCutSegment>) -> Unit,
     onPlaySelection: (Long, Long) -> Unit,
     currentPositionMsProvider: (() -> Long)? = null,
+    onScrubPreview: ((Long) -> Unit)? = null,
     onOpenFeatureGuide: (() -> Unit)? = null
 ) {
+    val view = LocalView.current
     val safeDur = durationMs.coerceAtLeast(1000L)
+    val minGapMs = minOf(50L, safeDur / 4L).coerceAtLeast(1L)
     var draftStartMs by remember(safeDur) { mutableLongStateOf(0L) }
     var draftEndMs by remember(safeDur) { mutableLongStateOf(minOf(safeDur, 3000L)) }
+    var stepMs by remember { mutableLongStateOf(1000L) }
+    val throttledScrub = rememberThrottledScrubCallback(onScrubPreview)
+    val stepShort = formatTimelineStepShort(stepMs)
+    val stepLabel = formatTimelineStepSpoken(stepMs)
 
     Column(
         modifier = Modifier
@@ -480,15 +767,39 @@ fun VideoMultiDeletePanel(
             .testTag("panel_video_multi_delete"),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text(
-            text = "Draft Start: ${AccessibilityHelper.formatTimeMMSS(draftStartMs)}",
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.testTag("readout_multi_delete_start_time")
+        PrecisionTimeReadoutButton(
+            label = "Draft Start",
+            timeMs = draftStartMs,
+            minMs = 0L,
+            maxMs = (draftEndMs - minGapMs).coerceAtLeast(0L),
+            durationPreviewLabel = { cand ->
+                "Part duration: ${AccessibilityHelper.formatTimePrecise((draftEndMs - cand).coerceAtLeast(0L))}"
+            },
+            onApplyTimeMs = { nextStart ->
+                draftStartMs = nextStart
+                throttledScrub(nextStart)
+            },
+            testTag = "readout_multi_delete_start_time"
+        )
+        PrecisionTimeReadoutButton(
+            label = "Draft Finish",
+            timeMs = draftEndMs,
+            minMs = (draftStartMs + minGapMs).coerceAtMost(safeDur),
+            maxMs = safeDur,
+            durationPreviewLabel = { cand ->
+                "Part duration: ${AccessibilityHelper.formatTimePrecise((cand - draftStartMs).coerceAtLeast(0L))}"
+            },
+            onApplyTimeMs = { nextEnd ->
+                draftEndMs = nextEnd
+                throttledScrub(nextEnd)
+            },
+            testTag = "readout_multi_delete_finish_time"
         )
         Text(
-            text = "Draft Finish: ${AccessibilityHelper.formatTimeMMSS(draftEndMs)}",
+            text = "Part duration: ${AccessibilityHelper.formatTimePrecise((draftEndMs - draftStartMs).coerceAtLeast(0L))}",
+            style = MaterialTheme.typography.bodySmall,
             fontWeight = FontWeight.Bold,
-            modifier = Modifier.testTag("readout_multi_delete_finish_time")
+            modifier = Modifier.testTag("readout_multi_delete_part_duration")
         )
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -496,27 +807,113 @@ fun VideoMultiDeletePanel(
                 onClick = {
                     val now = (currentPositionMsProvider?.invoke() ?: currentPositionMs).coerceIn(0L, safeDur)
                     draftStartMs = now
-                    if (draftEndMs <= draftStartMs) draftEndMs = (draftStartMs + 500L).coerceAtMost(safeDur)
+                    if (draftEndMs <= draftStartMs) draftEndMs = (draftStartMs + minGapMs).coerceAtMost(safeDur)
+                    AccessibilityHelper.announceAction(view, "Draft start moved to ${AccessibilityHelper.formatTimeSpoken(draftStartMs)}")
                 },
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 48.dp)
                     .testTag("btn_multi_delete_move_start_now")
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        contentDescription = "Move Start slider to now playing position"
+                    }
             ) {
                 Text("Start to Now", fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }
             OutlinedButton(
                 onClick = {
                     val now = (currentPositionMsProvider?.invoke() ?: currentPositionMs).coerceIn(0L, safeDur)
-                    draftEndMs = now.coerceAtLeast((draftStartMs + 250L).coerceAtMost(safeDur))
+                    draftEndMs = now.coerceAtLeast((draftStartMs + minGapMs).coerceAtMost(safeDur))
+                    AccessibilityHelper.announceAction(view, "Draft finish moved to ${AccessibilityHelper.formatTimeSpoken(draftEndMs)}")
                 },
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 48.dp)
                     .testTag("btn_multi_delete_move_finish_now")
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        contentDescription = "Move Finish slider to now playing position"
+                    }
             ) {
                 Text("Finish to Now", fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }
+        }
+
+        AccessibleEffectSlider(
+            title = "Delete Start Position",
+            value = draftStartMs.toFloat(),
+            onValueChange = { raw ->
+                val nextStart = raw.roundToLong().coerceIn(0L, (draftEndMs - minGapMs).coerceAtLeast(0L))
+                draftStartMs = nextStart
+                throttledScrub(nextStart)
+            },
+            valueRange = 0f..safeDur.toFloat(),
+            step = 0f,
+            displayValue = AccessibilityHelper.formatTimePrecise(draftStartMs),
+            spokenDescription = "Delete start at ${AccessibilityHelper.formatTimeSpoken(draftStartMs)}",
+            testTag = "slider_multi_delete_start",
+            showStepButtons = false
+        )
+        AccessibleEffectSlider(
+            title = "Delete Finish Position",
+            value = draftEndMs.toFloat(),
+            onValueChange = { raw ->
+                val nextEnd = raw.roundToLong().coerceIn((draftStartMs + minGapMs).coerceAtMost(safeDur), safeDur)
+                draftEndMs = nextEnd
+                throttledScrub(nextEnd)
+            },
+            valueRange = 0f..safeDur.toFloat(),
+            step = 0f,
+            displayValue = AccessibilityHelper.formatTimePrecise(draftEndMs),
+            spokenDescription = "Delete finish at ${AccessibilityHelper.formatTimeSpoken(draftEndMs)}",
+            testTag = "slider_multi_delete_finish",
+            showStepButtons = false
+        )
+
+        PrecisionStepSelector(
+            stepMs = stepMs,
+            onSelectStepMs = { stepMs = it },
+            testTagPrefix = "multi_delete"
+        )
+
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            OutlinedButton(
+                onClick = {
+                    val next = (draftStartMs - stepMs).coerceAtLeast(0L)
+                    draftStartMs = next
+                    throttledScrub(next)
+                },
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_multi_delete_start_minus")
+                    .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Move start backward $stepLabel" }
+            ) { Text("S- $stepShort", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+            OutlinedButton(
+                onClick = {
+                    val next = (draftStartMs + stepMs).coerceAtMost((draftEndMs - minGapMs).coerceAtLeast(0L))
+                    draftStartMs = next
+                    throttledScrub(next)
+                },
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_multi_delete_start_plus")
+                    .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Move start forward $stepLabel" }
+            ) { Text("S+ $stepShort", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+            OutlinedButton(
+                onClick = {
+                    val next = (draftEndMs - stepMs).coerceAtLeast((draftStartMs + minGapMs).coerceAtMost(safeDur))
+                    draftEndMs = next
+                    throttledScrub(next)
+                },
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_multi_delete_end_minus")
+                    .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Move finish backward $stepLabel" }
+            ) { Text("F- $stepShort", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+            OutlinedButton(
+                onClick = {
+                    val next = (draftEndMs + stepMs).coerceAtMost(safeDur)
+                    draftEndMs = next
+                    throttledScrub(next)
+                },
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_multi_delete_end_plus")
+                    .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Move finish forward $stepLabel" }
+            ) { Text("F+ $stepShort", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
         }
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -548,7 +945,7 @@ fun VideoMultiDeletePanel(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Remove ${idx + 1}: ${AccessibilityHelper.formatTimeVisual(seg.startMs)} - ${AccessibilityHelper.formatTimeVisual(seg.endMs)}",
+                    text = "Remove ${idx + 1}: ${AccessibilityHelper.formatTimePrecise(seg.startMs)} - ${AccessibilityHelper.formatTimePrecise(seg.endMs)}",
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.weight(1f)
                 )

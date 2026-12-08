@@ -301,11 +301,17 @@ class VocalIsolationTest {
         assertTrue(composeRule.onAllNodes(hasTestTag("card_workspace_vocal_isolation")).fetchSemanticsNodes().isEmpty())
         assertTrue(composeRule.onAllNodes(hasTestTag("slider_fx_noise")).fetchSemanticsNodes().isEmpty())
 
-        // Unified Adaptive De-Noise panel + Learn Mode + A/B Compare + FFT resolution + Offline Render
+        // Open Adaptive De-Noise dedicated single-effect screen from the category button list
+        composeRule.onNodeWithTag("btn_fx_tab_adaptive_denoise").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        // Unified Adaptive De-Noise panel + Learn Mode + A/B Compare + Offline Render
         composeRule.onNodeWithTag("panel_adaptive_denoise").performScrollTo().assertExists()
         composeRule.onNodeWithTag("chip_dn_preset_ultra").performScrollTo().performClick()
         composeRule.onNodeWithTag("btn_dn_learn_profile").performScrollTo().performClick()
-        composeRule.waitForIdle()
+        composeRule.waitUntil(timeoutMillis = 3_000L) {
+            composeRule.onAllNodes(hasTestTag("btn_dn_clear_profile")).fetchSemanticsNodes().isNotEmpty()
+        }
 
         composeRule.onNodeWithTag("txt_dn_profile_status").performScrollTo().assertExists()
         composeRule.onNodeWithTag("btn_dn_clear_profile").performScrollTo().assertExists()

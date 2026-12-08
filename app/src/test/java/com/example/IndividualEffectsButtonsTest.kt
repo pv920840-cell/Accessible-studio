@@ -190,17 +190,24 @@ class IndividualEffectsButtonsTest {
             composeRule.waitForIdle()
             composeRule.onNodeWithTag("card_single_fx_compressor").performScrollTo().assertIsDisplayed()
             composeRule.onNodeWithTag("card_fx_echo").assertDoesNotExist()
+            composeRule.onNodeWithTag("btn_fx_tab_chorus").assertDoesNotExist()
             composeRule.onNodeWithTag("switch_compressor_enabled").performScrollTo().performClick()
+            composeRule.waitForIdle()
+            composeRule.onNodeWithTag("btn_fx_back_to_list").performScrollTo().performClick()
             composeRule.waitForIdle()
 
             // Switch through Chorus and Distortion single effect buttons cleanly
             composeRule.onNodeWithTag("btn_fx_tab_chorus").performScrollTo().performClick()
             composeRule.waitForIdle()
             composeRule.onNodeWithTag("card_single_fx_chorus").performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithTag("btn_fx_back_to_list").performScrollTo().performClick()
+            composeRule.waitForIdle()
 
             composeRule.onNodeWithTag("btn_fx_tab_distortion").performScrollTo().performClick()
             composeRule.waitForIdle()
             composeRule.onNodeWithTag("card_single_fx_distortion").performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithTag("btn_fx_back_to_list").performScrollTo().performClick()
+            composeRule.waitForIdle()
 
             // Save project state back to Hub and confirm compressor setting survived alongside export DSP compatibility
             composeRule.onNodeWithTag("btn_workspace_save").performClick()

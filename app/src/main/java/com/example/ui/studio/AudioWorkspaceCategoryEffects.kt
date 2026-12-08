@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -14,7 +13,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
@@ -35,6 +33,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -58,6 +57,38 @@ import com.example.ui.theme.LocalHighContrast
 import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.roundToInt
+
+enum class CategoryUtilityEffectKey(
+    val tag: String,
+    val title: String,
+    val shortLabel: String,
+    val category: EffectsWorkspaceCategory
+) {
+    // Audio Repair
+    NOISE_GATE("noise_gate", "Studio Noise Gate", "Noise Gate", EffectsWorkspaceCategory.REPAIR),
+    DE_HUM("de_hum", "De-Hum & Mains Notch Filter", "De-Hum Notch", EffectsWorkspaceCategory.REPAIR),
+    DE_CLICK("de_click", "De-Click & Pop Repair", "De-Click", EffectsWorkspaceCategory.REPAIR),
+    MOTION_OFFSET("motion_offset", "DC Offset & Doppler Motion", "DC Offset & Motion", EffectsWorkspaceCategory.REPAIR),
+
+    // Volume / Compressor
+    AUTO_GAIN("auto_gain", "Auto Gain & Volume Normalization", "Auto Gain & Norm", EffectsWorkspaceCategory.VOLUME),
+    EXPANDER("expander", "Dynamic Expander", "Dynamic Expander", EffectsWorkspaceCategory.VOLUME),
+    VOLUME_SHAPE_FADES("volume_shape", "Volume Shape & Fades", "Volume Shape & Fades", EffectsWorkspaceCategory.VOLUME),
+
+    // EQ & Tone
+    TONE_EQ("tone_eq", "Tone & EQ Presets", "Tone & EQ Presets", EffectsWorkspaceCategory.EQ),
+    PARAMETRIC_EQ("parametric_eq", "Parametric EQ Band", "Parametric EQ Band", EffectsWorkspaceCategory.EQ),
+    FILTER_SWEEP("filter_sweep", "Filter Sweep (HP / LP / Band)", "Filter Sweep", EffectsWorkspaceCategory.EQ),
+
+    // Voice & Pitch
+    TIME_STRETCH_PITCH("time_stretch", "Time Stretch & Voice Pitch", "Time Stretch & Pitch", EffectsWorkspaceCategory.VOICE),
+    MECHANIZE("mechanize", "Mechanize (Robot Mod)", "Mechanize (Robot)", EffectsWorkspaceCategory.VOICE),
+
+    // Creative FX & Channels
+    SPEED_REVERSE("speed_reverse", "Speed & Reverse", "Speed & Reverse", EffectsWorkspaceCategory.CREATIVE),
+    CHANNELS_PAN("channels_pan", "Channels, Stereo Pan & Phase", "Channels & Stereo", EffectsWorkspaceCategory.CREATIVE),
+    CENSOR("censor", "Censor Selection Tool", "Censor Selection", EffectsWorkspaceCategory.CREATIVE)
+}
 
 @Composable
 internal fun PreviewEffectButton(
@@ -90,23 +121,35 @@ internal fun PreviewEffectButton(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun AudioRepairUtilitiesCard(
+internal fun CategoryUtilitySingleEffectPanel(
+    effectKey: CategoryUtilityEffectKey,
     sampleRate: Int,
+    durationMs: Long,
+    trimStartMs: Long,
+    trimEndMs: Long,
+    isSubRange: Boolean,
     editSettings: AudioEditSettings,
+    selectedEq: EqPreset,
     audioProcessor: WavAudioProcessor,
     activePreviewKey: String?,
     onTogglePreview: (key: String, label: String, transform: (ShortArray) -> ShortArray) -> Unit,
+    onSelectEq: (EqPreset) -> Unit,
     onUpdateEditSettings: (AudioEditSettings) -> Unit,
     onQueueScopedEffect: (summary: String, fullTrackOnly: Boolean, fn: (ShortArray, Int) -> ShortArray) -> Unit,
     onScopedTransform: (label: String, fn: (ShortArray) -> ShortArray) -> Unit,
-    onOpenNoiseGateGuide: () -> Unit
+    onFullTrackTransform: (label: String, fn: (ShortArray) -> ShortArray) -> Unit,
+    onAfterApplyEffect: () -> Unit,
+    onOpenNoiseGateGuide: () -> Unit,
+    onOpenSpeedReverseGuide: () -> Unit
 ) {
-    val isHighContrast = LocalHighContrast.current
+    val context = LocalContext.current
     val view = LocalView.current
+    val isHighContrast = LocalHighContrast.current
     val cardColors = CardDefaults.cardColors(
         containerColor = if (isHighContrast) Color(0xFF141414) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
     )
 
+    // Repair states
     val gateDb = remember(editSettings.noiseGateThreshold) {
         val raw = editSettings.noiseGateThreshold
         if (raw <= 0f) raw.coerceIn(-70f, -15f)
@@ -118,224 +161,7 @@ internal fun AudioRepairUtilitiesCard(
     var dopplerAmount by remember { mutableFloatStateOf(0.70f) }
     var dcBiasOffset by remember { mutableFloatStateOf(0f) }
 
-    Card(modifier = Modifier.fillMaxWidth().testTag("card_fx_repair_tools"), colors = cardColors) {
-        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Noise Gate, De-Hum, De-Click & Motion", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
-
-            // 1. Noise Gate
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .accessibleToggleRow(view, "Studio Noise Gate", editSettings.noiseGateEnabled, "Silences background below threshold") {
-                        onUpdateEditSettings(editSettings.copy(noiseGateEnabled = it))
-                    },
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Studio Noise Gate (${gateDb.roundToInt()} dB)", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                Switch(
-                    checked = editSettings.noiseGateEnabled,
-                    onCheckedChange = { onUpdateEditSettings(editSettings.copy(noiseGateEnabled = it)) },
-                    modifier = Modifier.testTag("switch_fx_noise_gate")
-                )
-            }
-            FeatureGuideButton("Studio Noise Gate", onOpenNoiseGateGuide, testTag = "btn_guide_fx_noise_gate")
-            EffectPresetDropdown(
-                effectId = "ws_noise_gate",
-                effectTitle = "Noise Gate",
-                currentValues = 10.0.pow((gateDb / 20.0).toDouble()).toFloat().coerceIn(0.002f, 0.4f),
-                presets = EffectPanelPresetsCatalog.noiseGatePresets,
-                defaultOption = EffectPanelPresetsCatalog.noiseGateDefault,
-                valuesEqual = { a, b -> EffectPresetResolver.approxEqual(a, b, 0.008f) },
-                onApplyPreset = { lin ->
-                    val nextDb = (20.0 * kotlin.math.log10(lin.coerceIn(0.002f, 0.4f).toDouble())).toFloat().coerceIn(-70f, -15f)
-                    onUpdateEditSettings(editSettings.copy(noiseGateEnabled = true, noiseGateThreshold = nextDb))
-                }
-            )
-            AccessibleEffectSlider(
-                title = "Noise Gate Threshold",
-                value = gateDb,
-                onValueChange = { nextDb ->
-                    onUpdateEditSettings(editSettings.copy(noiseGateThreshold = nextDb))
-                    val lin = 10.0.pow((nextDb / 20.0)).toFloat().coerceIn(0.002f, 0.4f)
-                    onQueueScopedEffect("Noise Gate (${nextDb.roundToInt()} dB)", false) { src, sr ->
-                        audioProcessor.applyNoiseGate(src, lin, sr)
-                    }
-                },
-                valueRange = -70f..-15f,
-                step = 1f,
-                displayValue = "${gateDb.roundToInt()} dB",
-                spokenDescription = "Noise Gate threshold ${gateDb.roundToInt()} decibels",
-                testTag = "slider_fx_noise_gate_thresh"
-            )
-            PreviewEffectButton(
-                isPlaying = activePreviewKey == "repair_noise_gate",
-                label = "Noise Gate",
-                testTag = "btn_fx_preview_noise_gate"
-            ) {
-                val lin = 10.0.pow((gateDb / 20.0)).toFloat().coerceIn(0.002f, 0.4f)
-                onTogglePreview("repair_noise_gate", "Noise Gate") { src -> audioProcessor.applyNoiseGate(src, lin, sampleRate) }
-            }
-            Button(
-                onClick = {
-                    val lin = 10.0.pow((gateDb / 20.0)).toFloat().coerceIn(0.002f, 0.4f)
-                    onScopedTransform("Applied Studio Noise Gate") { src -> audioProcessor.applyNoiseGate(src, lin, sampleRate) }
-                },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_apply_noise_gate")
-            ) { Text("Apply Noise Gate", fontWeight = FontWeight.Bold) }
-
-            HorizontalDivider()
-
-            // 2. De-Hum & Mains Notch
-            Text("De-Hum & Mains Notch Filter", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
-            EffectPresetDropdown(
-                effectId = "ws_dehum",
-                effectTitle = "De-Hum",
-                currentValues = EffectPanelPresetsCatalog.DeHumParams(humFreqHz, humBandwidthHz),
-                presets = EffectPanelPresetsCatalog.deHumPresets,
-                defaultOption = EffectPanelPresetsCatalog.deHumDefault,
-                valuesEqual = { a, b -> EffectPresetResolver.approxEqual(a.freqHz, b.freqHz, 2f) && EffectPresetResolver.approxEqual(a.bandwidthHz, b.bandwidthHz, 5f) },
-                onApplyPreset = { p -> humFreqHz = p.freqHz; humBandwidthHz = p.bandwidthHz }
-            )
-            AccessibleEffectSlider(
-                title = "Hum Frequency (Hz)",
-                value = humFreqHz,
-                onValueChange = { humFreqHz = it },
-                valueRange = 50f..400f,
-                step = 5f,
-                displayValue = "${humFreqHz.roundToInt()} Hz",
-                spokenDescription = "${humFreqHz.roundToInt()} Hertz hum frequency",
-                testTag = "slider_fx_dehum_freq"
-            )
-            AccessibleEffectSlider(
-                title = "Notch Width (Hz)",
-                value = humBandwidthHz,
-                onValueChange = { humBandwidthHz = it },
-                valueRange = 40f..300f,
-                step = 10f,
-                displayValue = "${humBandwidthHz.roundToInt()} Hz",
-                spokenDescription = "${humBandwidthHz.roundToInt()} Hertz notch width",
-                testTag = "slider_fx_dehum_bw"
-            )
-            val runDeHum: (ShortArray) -> ShortArray = { src ->
-                if (humFreqHz <= 65f) StudioAudioProcessor.removeMainsHum(src, is50Hz = humFreqHz < 55f, sampleRate = sampleRate)
-                else StudioAudioProcessor.applyNotchFilter(src, humFreqHz, humBandwidthHz, sampleRate)
-            }
-            PreviewEffectButton(activePreviewKey == "repair_de_hum", "De-Hum", "btn_fx_preview_de_hum") {
-                onTogglePreview("repair_de_hum", "De-Hum", runDeHum)
-            }
-            OutlinedButton(
-                onClick = { onScopedTransform("Applied De-Hum ${humFreqHz.roundToInt()} Hz", runDeHum) },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_de_hum")
-            ) { Text("Apply De-Hum (${humFreqHz.roundToInt()} Hz)") }
-
-            HorizontalDivider()
-
-            // 3. De-Click & Pop Repair
-            Text("De-Click & Pop Repair", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
-            EffectPresetDropdown(
-                effectId = "ws_declick",
-                effectTitle = "De-Click",
-                currentValues = deClickSens,
-                presets = EffectPanelPresetsCatalog.deClickPresets,
-                defaultOption = EffectPanelPresetsCatalog.deClickDefault,
-                valuesEqual = { a, b -> abs(a - b) <= 150 },
-                onApplyPreset = { deClickSens = it }
-            )
-            AccessibleEffectSlider(
-                title = "Click Detection Sensitivity",
-                value = deClickSens.toFloat(),
-                onValueChange = { deClickSens = it.roundToInt() },
-                valueRange = 1500f..8000f,
-                step = 250f,
-                displayValue = "$deClickSens",
-                spokenDescription = "De-Click threshold $deClickSens",
-                testTag = "slider_fx_declick_sens"
-            )
-            PreviewEffectButton(activePreviewKey == "repair_de_click", "De-Click", "btn_fx_preview_de_click") {
-                val s = deClickSens
-                onTogglePreview("repair_de_click", "De-Click") { src -> StudioAudioProcessor.deClickDeCrackle(src, s) }
-            }
-            OutlinedButton(
-                onClick = {
-                    val s = deClickSens
-                    onScopedTransform("Applied De-Click ($s)") { src -> StudioAudioProcessor.deClickDeCrackle(src, s) }
-                },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_de_click")
-            ) { Text("Apply De-Click") }
-
-            HorizontalDivider()
-
-            // 4. DC Offset & Doppler Motion
-            Text("DC Offset & Doppler Motion", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
-            EffectPresetDropdown(
-                effectId = "ws_pro_motion",
-                effectTitle = "Motion & DC Offset",
-                currentValues = EffectPanelPresetsCatalog.ProMotionOffsetParams(dopplerAmount, dcBiasOffset),
-                presets = EffectPanelPresetsCatalog.proMotionPresets,
-                defaultOption = EffectPanelPresetsCatalog.proMotionDefault,
-                valuesEqual = { a, b -> EffectPresetResolver.approxEqual(a.doppler, b.doppler) && EffectPresetResolver.approxEqual(a.offsetPct, b.offsetPct) },
-                onApplyPreset = { p -> dopplerAmount = p.doppler; dcBiasOffset = p.offsetPct }
-            )
-            AccessibleEffectSlider(
-                title = "Doppler Motion Intensity",
-                value = dopplerAmount,
-                onValueChange = { dopplerAmount = it },
-                valueRange = 0f..1f,
-                step = 0.05f,
-                displayValue = "${(dopplerAmount * 100).roundToInt()}%",
-                spokenDescription = "${(dopplerAmount * 100).roundToInt()} percent Doppler intensity",
-                testTag = "slider_fx_motion_doppler"
-            )
-            AccessibleEffectSlider(
-                title = "DC Bias Offset",
-                value = dcBiasOffset,
-                onValueChange = { dcBiasOffset = it },
-                valueRange = -0.15f..0.15f,
-                step = 0.01f,
-                displayValue = "${"%+.0f".format(dcBiasOffset * 100)}%",
-                spokenDescription = "${"%+.0f".format(dcBiasOffset * 100)} percent DC offset",
-                testTag = "slider_fx_motion_offset"
-            )
-            PreviewEffectButton(activePreviewKey == "repair_motion", "Motion & Offset", "btn_fx_preview_motion_offset") {
-                val d = dopplerAmount; val o = dcBiasOffset
-                onTogglePreview("repair_motion", "Motion & DC Offset") { src -> AudioEffectsProEngine.applyDopplerAndBias(src, d, o, sampleRate) }
-            }
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    onClick = { onScopedTransform("Removed DC Offset") { StudioAudioProcessor.removeDcOffset(it) } },
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_fx_dc_offset")
-                ) { Text("Remove DC Offset", fontSize = 12.sp) }
-                OutlinedButton(
-                    onClick = {
-                        val d = dopplerAmount; val o = dcBiasOffset
-                        onScopedTransform("Applied Doppler & DC Bias") { src -> AudioEffectsProEngine.applyDopplerAndBias(src, d, o, sampleRate) }
-                    },
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_fx_apply_motion")
-                ) { Text("Apply Motion", fontSize = 12.sp) }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun VolumeDynamicsCategoryCard(
-    sampleRate: Int,
-    durationMs: Long,
-    trimStartMs: Long,
-    trimEndMs: Long,
-    isSubRange: Boolean,
-    activePreviewKey: String?,
-    onTogglePreview: (key: String, label: String, transform: (ShortArray) -> ShortArray) -> Unit,
-    onQueueScopedEffect: (summary: String, fullTrackOnly: Boolean, fn: (ShortArray, Int) -> ShortArray) -> Unit,
-    onScopedTransform: (label: String, fn: (ShortArray) -> ShortArray) -> Unit,
-    onFullTrackTransform: (label: String, fn: (ShortArray) -> ShortArray) -> Unit
-) {
-    val isHighContrast = LocalHighContrast.current
-    val cardColors = CardDefaults.cardColors(
-        containerColor = if (isHighContrast) Color(0xFF141414) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-    )
+    // Volume states
     var customGainDb by remember { mutableFloatStateOf(3.0f) }
     var targetDbFs by remember { mutableFloatStateOf(-16f) }
     var loudnessBoostDb by remember { mutableFloatStateOf(4.0f) }
@@ -345,250 +171,7 @@ internal fun VolumeDynamicsCategoryCard(
     var shapeDepth by remember { mutableFloatStateOf(0.45f) }
     var fadeDurMs by remember { mutableLongStateOf(1500L) }
 
-    Card(modifier = Modifier.fillMaxWidth().testTag("card_fx_volume_tools"), colors = cardColors) {
-        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Auto Gain, Volume Match & Loudness", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
-            EffectPresetDropdown(
-                effectId = "ws_pro_volume",
-                effectTitle = "Volume & Loudness",
-                currentValues = EffectPanelPresetsCatalog.ProVolumeParams(targetDbFs, loudnessBoostDb, shapeType.ordinal.coerceAtMost(1)),
-                presets = EffectPanelPresetsCatalog.proVolumePresets,
-                defaultOption = EffectPanelPresetsCatalog.proVolumeDefault,
-                valuesEqual = { a, b -> EffectPresetResolver.approxEqual(a.matchTargetDb, b.matchTargetDb, 0.5f) && EffectPresetResolver.approxEqual(a.loudnessBoostDb, b.loudnessBoostDb, 0.3f) },
-                onApplyPreset = { p ->
-                    targetDbFs = p.matchTargetDb
-                    loudnessBoostDb = p.loudnessBoostDb
-                    shapeType = AudioEffectsProEngine.VolumeShapeType.entries.getOrElse(p.shapeOrdinal) { AudioEffectsProEngine.VolumeShapeType.BELL_BOOST }
-                }
-            )
-            AccessibleEffectSlider(
-                title = "Target Loudness / Match Level",
-                value = targetDbFs,
-                onValueChange = { targetDbFs = it },
-                valueRange = -24f..-6f,
-                step = 1f,
-                displayValue = "${targetDbFs.roundToInt()} dBFS",
-                spokenDescription = "Target level ${targetDbFs.roundToInt()} decibels full scale",
-                testTag = "slider_fx_auto_gain_target"
-            )
-            AccessibleEffectSlider(
-                title = "Loudness Contour Boost",
-                value = loudnessBoostDb,
-                onValueChange = { loudnessBoostDb = it },
-                valueRange = 0f..12f,
-                step = 0.5f,
-                displayValue = "+%.1f dB".format(loudnessBoostDb),
-                spokenDescription = "Plus %.1f decibels loudness contour".format(loudnessBoostDb),
-                testTag = "slider_fx_loudness_boost"
-            )
-            AccessibleEffectSlider(
-                title = "Custom Gain",
-                value = customGainDb,
-                onValueChange = { nextGain ->
-                    customGainDb = nextGain
-                    onQueueScopedEffect("Gain ${"%+.1f".format(nextGain)} dB", false) { src, sr ->
-                        StudioAudioProcessor.applyGainDb(src, nextGain, sampleRate = sr)
-                    }
-                },
-                valueRange = -18f..18f,
-                step = 0.5f,
-                displayValue = "%+.1f dB".format(customGainDb),
-                spokenDescription = "Custom gain ${"%+.1f".format(customGainDb)} decibels",
-                testTag = "slider_fx_custom_gain"
-            )
-            PreviewEffectButton(activePreviewKey == "volume_match", "Volume & Auto Gain", "btn_fx_preview_volume_match") {
-                val t = targetDbFs
-                onTogglePreview("volume_match", "Auto Gain") { src -> StudioAudioProcessor.applyAutoGain(src, targetRmsDb = t, sampleRate = sampleRate) }
-            }
-            Button(
-                onClick = {
-                    val t = targetDbFs
-                    onScopedTransform("Applied Auto Gain (${t.roundToInt()} dBFS)") { src ->
-                        StudioAudioProcessor.applyAutoGain(src, targetRmsDb = t, sampleRate = sampleRate)
-                    }
-                },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_auto_gain")
-                    .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Apply Auto Gain Leveler" }
-            ) { Text("Auto Gain (Even Speech & Music)", fontWeight = FontWeight.Bold) }
-
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    onClick = { onScopedTransform("Normalized Peak") { StudioAudioProcessor.normalize(it, 0.96f) } },
-                    modifier = Modifier.heightIn(min = 48.dp).testTag("btn_fx_norm_peak")
-                ) { Text("Normalize Peak") }
-                OutlinedButton(
-                    onClick = { val t = targetDbFs; onScopedTransform("Normalized RMS ${t.roundToInt()}dB") { StudioAudioProcessor.normalizeRms(it, t) } },
-                    modifier = Modifier.heightIn(min = 48.dp).testTag("btn_fx_norm_rms")
-                ) { Text("Normalize RMS") }
-                OutlinedButton(
-                    onClick = { val t = targetDbFs; onScopedTransform("Normalized ${t.roundToInt()} LUFS") { StudioAudioProcessor.normalizeLufs(it, t, sampleRate) } },
-                    modifier = Modifier.heightIn(min = 48.dp).testTag("btn_fx_norm_lufs")
-                ) { Text("Normalize LUFS") }
-                OutlinedButton(
-                    onClick = {
-                        val b = loudnessBoostDb
-                        onScopedTransform("Applied Loudness Contour (+%.1f dB)".format(b)) { src ->
-                            AudioEffectsProEngine.applyLoudnessContour(src, b, sampleRate)
-                        }
-                    },
-                    modifier = Modifier.heightIn(min = 48.dp).testTag("btn_fx_loudness_contour")
-                ) { Text("Loudness Contour") }
-                OutlinedButton(
-                    onClick = {
-                        val g = customGainDb
-                        onScopedTransform("Applied ${"%+.1f".format(g)} dB Gain") { src -> StudioAudioProcessor.applyGainDb(src, g, sampleRate = sampleRate) }
-                    },
-                    modifier = Modifier.heightIn(min = 48.dp).testTag("btn_fx_apply_gain")
-                ) { Text("Apply Gain (${"%+.1f".format(customGainDb)} dB)") }
-            }
-
-            HorizontalDivider()
-
-            // Expander
-            Text("Dynamic Expander", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
-            EffectPresetDropdown(
-                effectId = "ws_expander",
-                effectTitle = "Expander",
-                currentValues = EffectPanelPresetsCatalog.ExpanderParams(expanderThreshDb, expanderRatio),
-                presets = EffectPanelPresetsCatalog.expanderPresets,
-                defaultOption = EffectPanelPresetsCatalog.expanderDefault,
-                valuesEqual = { a, b -> EffectPresetResolver.approxEqual(a.thresholdDb, b.thresholdDb, 1f) && EffectPresetResolver.approxEqual(a.ratio, b.ratio, 0.1f) },
-                onApplyPreset = { p -> expanderThreshDb = p.thresholdDb; expanderRatio = p.ratio }
-            )
-            AccessibleEffectSlider(
-                title = "Expander Threshold",
-                value = expanderThreshDb,
-                onValueChange = { expanderThreshDb = it },
-                valueRange = -45f..-10f,
-                step = 1f,
-                displayValue = "${expanderThreshDb.roundToInt()} dB",
-                spokenDescription = "Expander threshold ${expanderThreshDb.roundToInt()} decibels",
-                testTag = "slider_fx_expander_thresh"
-            )
-            AccessibleEffectSlider(
-                title = "Expander Ratio",
-                value = expanderRatio,
-                onValueChange = { expanderRatio = it },
-                valueRange = 1.2f..4.0f,
-                step = 0.1f,
-                displayValue = "%.1f : 1".format(expanderRatio),
-                spokenDescription = "Expander ratio %.1f to 1".format(expanderRatio),
-                testTag = "slider_fx_expander_ratio"
-            )
-            PreviewEffectButton(activePreviewKey == "volume_expander", "Expander", "btn_fx_preview_expander") {
-                val t = expanderThreshDb; val r = expanderRatio
-                onTogglePreview("volume_expander", "Expander") { src -> StudioAudioProcessor.applyExpander(src, t, r) }
-            }
-            OutlinedButton(
-                onClick = {
-                    val t = expanderThreshDb; val r = expanderRatio
-                    onScopedTransform("Applied Expander") { src -> StudioAudioProcessor.applyExpander(src, t, r) }
-                },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_expander")
-            ) { Text("Apply Expander") }
-
-            HorizontalDivider()
-
-            // Volume Shape & Fades
-            Text("Volume Shape & Fades", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                AudioEffectsProEngine.VolumeShapeType.entries.forEach { st ->
-                    val sel = shapeType == st
-                    FilterChip(
-                        selected = sel,
-                        onClick = { shapeType = st },
-                        label = { Text(st.label, fontSize = 11.sp) },
-                        modifier = Modifier.heightIn(min = 48.dp).testTag("chip_fx_volume_shape_${st.name.lowercase()}")
-                            .accessibleChipSemantics("${st.label} volume shape", sel)
-                    )
-                }
-            }
-            AccessibleEffectSlider(
-                title = "Shape Depth",
-                value = shapeDepth,
-                onValueChange = { shapeDepth = it },
-                valueRange = 0.10f..0.95f,
-                step = 0.05f,
-                displayValue = "${(shapeDepth * 100).roundToInt()}%",
-                spokenDescription = "${(shapeDepth * 100).roundToInt()} percent volume shape depth",
-                testTag = "slider_fx_volume_shape_depth"
-            )
-            AccessibleEffectSlider(
-                title = "Fade In / Out Duration",
-                value = fadeDurMs.toFloat(),
-                onValueChange = { fadeDurMs = it.roundToInt().toLong() },
-                valueRange = 200f..5000f,
-                step = 100f,
-                displayValue = "$fadeDurMs ms",
-                spokenDescription = "$fadeDurMs milliseconds fade duration",
-                testTag = "slider_fx_fade_duration"
-            )
-            PreviewEffectButton(activePreviewKey == "volume_shape", shapeType.label, "btn_fx_preview_volume_shape") {
-                val st = shapeType; val d = shapeDepth
-                onTogglePreview("volume_shape", st.label) { src ->
-                    val dur = ((src.size.toDouble() / sampleRate.coerceAtLeast(8000)) * 1000.0).toLong().coerceAtLeast(1L)
-                    AudioEffectsProEngine.applyShapeVolume(src, 0L, dur, st, d, sampleRate)
-                }
-            }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    onClick = {
-                        val st = shapeType; val d = shapeDepth
-                        onFullTrackTransform("Applied Volume Shape ${st.label}") { src ->
-                            val s = if (isSubRange) trimStartMs else 0L
-                            val e = if (isSubRange) trimEndMs else durationMs
-                            AudioEffectsProEngine.applyShapeVolume(src, s, e, st, d, sampleRate)
-                        }
-                    },
-                    modifier = Modifier.heightIn(min = 48.dp).testTag("btn_fx_volume_shape")
-                ) { Text("Apply ${shapeType.label}") }
-                OutlinedButton(
-                    onClick = {
-                        val fd = fadeDurMs
-                        onFullTrackTransform("Applied Fade In") { src ->
-                            val s = if (isSubRange) trimStartMs else 0L
-                            val e = if (isSubRange) trimEndMs else fd.coerceAtMost(durationMs)
-                            StudioAudioProcessor.fadeInSelection(src, s, e, sampleRate)
-                        }
-                    },
-                    modifier = Modifier.heightIn(min = 48.dp).testTag("btn_fx_fade_in")
-                ) { Text("Fade In") }
-                OutlinedButton(
-                    onClick = {
-                        val fd = fadeDurMs
-                        onFullTrackTransform("Applied Fade Out") { src ->
-                            val e = if (isSubRange) trimEndMs else durationMs
-                            val s = if (isSubRange) trimStartMs else (durationMs - fd).coerceAtLeast(0L)
-                            StudioAudioProcessor.fadeOutSelection(src, s, e, sampleRate)
-                        }
-                    },
-                    modifier = Modifier.heightIn(min = 48.dp).testTag("btn_fx_fade_out")
-                ) { Text("Fade Out") }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun EqToneCategoryCard(
-    sampleRate: Int,
-    editSettings: AudioEditSettings,
-    selectedEq: EqPreset,
-    audioProcessor: WavAudioProcessor,
-    activePreviewKey: String?,
-    onTogglePreview: (key: String, label: String, transform: (ShortArray) -> ShortArray) -> Unit,
-    onSelectEq: (EqPreset) -> Unit,
-    onUpdateEditSettings: (AudioEditSettings) -> Unit,
-    onQueueScopedEffect: (summary: String, fullTrackOnly: Boolean, fn: (ShortArray, Int) -> ShortArray) -> Unit,
-    onScopedTransform: (label: String, fn: (ShortArray) -> ShortArray) -> Unit
-) {
-    val context = LocalContext.current
-    val view = LocalView.current
-    val isHighContrast = LocalHighContrast.current
-    val cardColors = CardDefaults.cardColors(
-        containerColor = if (isHighContrast) Color(0xFF141414) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-    )
+    // EQ states
     var paramHz by remember { mutableFloatStateOf(1000f) }
     var paramQ by remember { mutableFloatStateOf(1.4f) }
     var paramGainDb by remember { mutableFloatStateOf(0f) }
@@ -597,186 +180,11 @@ internal fun EqToneCategoryCard(
     var lpCutoffHz by remember { mutableFloatStateOf(6500f) }
     var bandCenterHz by remember { mutableFloatStateOf(1500f) }
 
-    Card(modifier = Modifier.fillMaxWidth().testTag("card_fx_eq_presets"), colors = cardColors) {
-        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Tone & EQ Presets", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
-            EffectPresetDropdown(
-                effectId = "ws_tone_eq",
-                effectTitle = "Tone & EQ",
-                currentValues = ToneEqParams(editSettings.bassBoost, editSettings.trebleBoost, selectedEq),
-                presets = EffectPanelPresetsCatalog.toneEqPresets,
-                defaultOption = EffectPanelPresetsCatalog.toneEqDefault,
-                valuesEqual = { a, b ->
-                    a.eqPreset == b.eqPreset && EffectPresetResolver.approxEqual(a.bassBoost, b.bassBoost) && EffectPresetResolver.approxEqual(a.trebleBoost, b.trebleBoost)
-                },
-                onApplyPreset = { p ->
-                    onSelectEq(p.eqPreset)
-                    onUpdateEditSettings(editSettings.copy(bassBoost = p.bassBoost, trebleBoost = p.trebleBoost, eqPreset = p.eqPreset))
-                }
-            )
-            AccessibleEffectSlider(
-                title = "Warm Bass Boost",
-                value = editSettings.bassBoost,
-                onValueChange = { onUpdateEditSettings(editSettings.copy(bassBoost = it)) },
-                valueRange = 0f..1f,
-                step = 0.05f,
-                displayValue = "${(editSettings.bassBoost * 100).roundToInt()}%",
-                spokenDescription = "${(editSettings.bassBoost * 100).roundToInt()} percent bass boost",
-                testTag = "slider_fx_tone_bass"
-            )
-            AccessibleEffectSlider(
-                title = "Crisp Treble Boost",
-                value = editSettings.trebleBoost,
-                onValueChange = { onUpdateEditSettings(editSettings.copy(trebleBoost = it)) },
-                valueRange = 0f..1f,
-                step = 0.05f,
-                displayValue = "${(editSettings.trebleBoost * 100).roundToInt()}%",
-                spokenDescription = "${(editSettings.trebleBoost * 100).roundToInt()} percent treble boost",
-                testTag = "slider_fx_tone_treble"
-            )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                EqPreset.entries.forEach { preset ->
-                    val selected = selectedEq == preset
-                    FilterChip(
-                        selected = selected,
-                        onClick = {
-                            onSelectEq(preset)
-                            onUpdateEditSettings(editSettings.copy(eqPreset = preset))
-                            onQueueScopedEffect("EQ Preset ${preset.name}", false) { src, sr -> audioProcessor.applyEqualizerPreset(src, preset, sr) }
-                            AccessibilityHelper.announceSelection(view, "EQ Preset", preset.name, context)
-                        },
-                        label = { Text(preset.name.replace('_', ' '), fontSize = 11.sp) },
-                        modifier = Modifier.heightIn(min = 48.dp).testTag("chip_fx_eq_${preset.name.lowercase()}")
-                            .accessibleChipSemantics("EQ Preset ${preset.name}", selected)
-                    )
-                }
-            }
-            val applyToneEq: (ShortArray) -> ShortArray = { src ->
-                var out = audioProcessor.applyEqualizerPreset(src, selectedEq, sampleRate)
-                if (editSettings.bassBoost > 0.02f || editSettings.trebleBoost > 0.02f) {
-                    out = StudioAudioProcessor.apply7BandEqualizer(out, editSettings.bassBoost * 6f, editSettings.bassBoost * 3f, 0f, 0f, editSettings.trebleBoost * 3f, editSettings.trebleBoost * 5f, editSettings.trebleBoost * 6f, sampleRate)
-                }
-                out
-            }
-            PreviewEffectButton(activePreviewKey == "eq_tone", "Tone & EQ", "btn_fx_preview_tone_eq") {
-                onTogglePreview("eq_tone", "Tone & EQ", applyToneEq)
-            }
-            OutlinedButton(
-                onClick = { onScopedTransform("Applied EQ Preset ${selectedEq.name}", applyToneEq) },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_apply_eq_preset")
-            ) { Text("Apply Selected EQ & Tone") }
-
-            HorizontalDivider()
-
-            // Parametric EQ
-            Text("Parametric EQ Band", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
-            EffectPresetDropdown(
-                effectId = "ws_parametric_eq",
-                effectTitle = "Parametric EQ",
-                currentValues = com.example.ui.components.ParametricEqParams(paramHz, paramQ, paramGainDb),
-                presets = EffectPanelPresetsCatalog.parametricEqPresets,
-                defaultOption = EffectPanelPresetsCatalog.parametricEqDefault,
-                valuesEqual = { a, b -> EffectPresetResolver.approxEqual(a.hz, b.hz, 25f) && EffectPresetResolver.approxEqual(a.q, b.q, 0.1f) && EffectPresetResolver.approxEqual(a.gainDb, b.gainDb, 0.3f) },
-                onApplyPreset = { p -> paramHz = p.hz; paramQ = p.q; paramGainDb = p.gainDb }
-            )
-            AccessibleEffectSlider("Center Frequency", paramHz, { paramHz = it }, 60f..12000f, 50f, "${paramHz.roundToInt()} Hz", "${paramHz.roundToInt()} Hertz center frequency", "slider_fx_param_eq_hz")
-            AccessibleEffectSlider("Bandwidth Q", paramQ, { paramQ = it }, 0.5f..5.0f, 0.1f, "%.1f Q".format(paramQ), "%.1f Q bandwidth".format(paramQ), "slider_fx_param_eq_q")
-            AccessibleEffectSlider("Band Gain", paramGainDb, { paramGainDb = it }, -12f..12f, 0.5f, "%+.1f dB".format(paramGainDb), "%+.1f decibels gain".format(paramGainDb), "slider_fx_param_eq_gain")
-            PreviewEffectButton(activePreviewKey == "eq_parametric", "Parametric EQ", "btn_fx_preview_parametric_eq") {
-                val h = paramHz; val q = paramQ; val g = paramGainDb
-                onTogglePreview("eq_parametric", "Parametric EQ") { src -> AudioEffectsProEngine.applySingleBandParametricEq(src, h, q, g, sampleRate) }
-            }
-            OutlinedButton(
-                onClick = {
-                    val h = paramHz; val q = paramQ; val g = paramGainDb
-                    onScopedTransform("Applied Parametric EQ (${h.roundToInt()} Hz)") { src -> AudioEffectsProEngine.applySingleBandParametricEq(src, h, q, g, sampleRate) }
-                },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_apply_parametric_eq")
-            ) { Text("Apply Parametric EQ") }
-
-            HorizontalDivider()
-
-            // Filter Sweep
-            Text("Filter Sweep (High-Pass / Low-Pass / Band)", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
-            EffectPresetDropdown(
-                effectId = "ws_filter_sweep",
-                effectTitle = "Filter Sweep",
-                currentValues = EffectPanelPresetsCatalog.ProFilterSweepParams(isBandStop, bandCenterHz, hpCutoffHz, lpCutoffHz, 0f),
-                presets = EffectPanelPresetsCatalog.proFilterSweepPresets,
-                defaultOption = EffectPanelPresetsCatalog.proFilterSweepDefault,
-                valuesEqual = { a, b -> a.isBandStop == b.isBandStop && EffectPresetResolver.approxEqual(a.hpCutoffHz, b.hpCutoffHz, 20f) && EffectPresetResolver.approxEqual(a.lpCutoffHz, b.lpCutoffHz, 150f) },
-                onApplyPreset = { p -> isBandStop = p.isBandStop; bandCenterHz = p.bandCenterHz; hpCutoffHz = p.hpCutoffHz; lpCutoffHz = p.lpCutoffHz }
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth().accessibleToggleRow(view, "Band-Stop Notch Mode", isBandStop) { isBandStop = it },
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Band-Stop (Notch) Mode", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                Switch(checked = isBandStop, onCheckedChange = { isBandStop = it }, modifier = Modifier.testTag("switch_fx_filter_bandstop"))
-            }
-            AccessibleEffectSlider("High-Pass Cutoff", hpCutoffHz, { hpCutoffHz = it }, 40f..1000f, 20f, "${hpCutoffHz.roundToInt()} Hz", "${hpCutoffHz.roundToInt()} Hertz high pass", "slider_fx_filter_hp")
-            AccessibleEffectSlider("Low-Pass Cutoff", lpCutoffHz, { lpCutoffHz = it }, 1500f..16000f, 250f, "${lpCutoffHz.roundToInt()} Hz", "${lpCutoffHz.roundToInt()} Hertz low pass", "slider_fx_filter_lp")
-            AccessibleEffectSlider("Band Center", bandCenterHz, { bandCenterHz = it }, 200f..6000f, 50f, "${bandCenterHz.roundToInt()} Hz", "${bandCenterHz.roundToInt()} Hertz band center", "slider_fx_filter_band_center")
-            PreviewEffectButton(activePreviewKey == "eq_filter_sweep", "Filter Sweep", "btn_fx_preview_filter_sweep") {
-                val bs = isBandStop; val bc = bandCenterHz; val hp = hpCutoffHz; val lp = lpCutoffHz
-                onTogglePreview("eq_filter_sweep", "Filter Sweep") { src -> AudioEffectsProEngine.applyFilterSweep(src, bs, bc, hp, lp, sampleRate) }
-            }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    onClick = { val hp = hpCutoffHz; onScopedTransform("Applied High-Pass ${hp.roundToInt()} Hz") { StudioAudioProcessor.applyHighPassFilter(it, hp, sampleRate) } },
-                    modifier = Modifier.heightIn(min = 48.dp).testTag("btn_fx_high_pass")
-                ) { Text("High-Pass") }
-                OutlinedButton(
-                    onClick = { val lp = lpCutoffHz; onScopedTransform("Applied Low-Pass ${lp.roundToInt()} Hz") { StudioAudioProcessor.applyLowPassFilter(it, lp, sampleRate) } },
-                    modifier = Modifier.heightIn(min = 48.dp).testTag("btn_fx_low_pass")
-                ) { Text("Low-Pass") }
-                OutlinedButton(
-                    onClick = { val bc = bandCenterHz; onScopedTransform("Applied Band-Pass ${bc.roundToInt()} Hz") { StudioAudioProcessor.applyBandPassFilter(it, bc, 1600f, sampleRate) } },
-                    modifier = Modifier.heightIn(min = 48.dp).testTag("btn_fx_band_pass")
-                ) { Text("Band-Pass") }
-                OutlinedButton(
-                    onClick = {
-                        val bs = isBandStop; val bc = bandCenterHz; val hp = hpCutoffHz; val lp = lpCutoffHz
-                        onScopedTransform("Applied Filter Sweep") { src -> AudioEffectsProEngine.applyFilterSweep(src, bs, bc, hp, lp, sampleRate) }
-                    },
-                    modifier = Modifier.heightIn(min = 48.dp).testTag("btn_fx_apply_filter_sweep")
-                ) { Text("Apply Sweep") }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun VoiceAndCreativeCategoryCards(
-    showVoice: Boolean,
-    showCreative: Boolean,
-    sampleRate: Int,
-    durationMs: Long,
-    trimStartMs: Long,
-    trimEndMs: Long,
-    isSubRange: Boolean,
-    editSettings: AudioEditSettings,
-    audioProcessor: WavAudioProcessor,
-    activePreviewKey: String?,
-    onTogglePreview: (key: String, label: String, transform: (ShortArray) -> ShortArray) -> Unit,
-    onQueueScopedEffect: (summary: String, fullTrackOnly: Boolean, fn: (ShortArray, Int) -> ShortArray) -> Unit,
-    onScopedTransform: (label: String, fn: (ShortArray) -> ShortArray) -> Unit,
-    onFullTrackTransform: (label: String, fn: (ShortArray) -> ShortArray) -> Unit,
-    onOpenSpeedReverseGuide: () -> Unit
-) {
-    val view = LocalView.current
-    val isHighContrast = LocalHighContrast.current
-    val cardColors = CardDefaults.cardColors(
-        containerColor = if (isHighContrast) Color(0xFF141414) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
-    )
-
+    // Voice & Creative states
     var timeStretchRate by remember { mutableFloatStateOf(1.0f) }
     var voicePitchSt by remember { mutableIntStateOf(0) }
     var mechanizeHz by remember { mutableFloatStateOf(120f) }
     var mechanizeDepth by remember { mutableFloatStateOf(0.85f) }
-
     var panLeftGain by remember { mutableFloatStateOf(1.0f) }
     var panRightGain by remember { mutableFloatStateOf(1.0f) }
     var stereoPan by remember { mutableFloatStateOf(0f) }
@@ -786,185 +194,755 @@ internal fun VoiceAndCreativeCategoryCards(
     var censorMode by remember { mutableStateOf("BLEEP_1KHZ") }
     var censorHz by remember { mutableFloatStateOf(1000f) }
 
-    if (showVoice) {
-        Card(modifier = Modifier.fillMaxWidth().testTag("card_fx_voice_tools"), colors = cardColors) {
-            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Time Stretch & Voice Pitch", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
-                EffectPresetDropdown(
-                    effectId = "ws_pro_pitch_time",
-                    effectTitle = "Time & Pitch",
-                    currentValues = EffectPanelPresetsCatalog.ProPitchTimeParams(voicePitchSt.toFloat(), timeStretchRate, sampleRate, 1.0f),
-                    presets = EffectPanelPresetsCatalog.proPitchTimePresets,
-                    defaultOption = EffectPanelPresetsCatalog.proPitchTimeDefault,
-                    valuesEqual = { a, b -> EffectPresetResolver.approxEqual(a.pitchSt, b.pitchSt, 0.3f) && EffectPresetResolver.approxEqual(a.timeRate, b.timeRate, 0.03f) },
-                    onApplyPreset = { p -> voicePitchSt = p.pitchSt.roundToInt(); timeStretchRate = p.timeRate }
-                )
-                AccessibleEffectSlider("Time Stretch Rate", timeStretchRate, { timeStretchRate = it }, 0.5f..2.0f, 0.05f, "%.2fx".format(timeStretchRate), "Time stretch %.2f times".format(timeStretchRate), "slider_fx_time_stretch_rate")
-                AccessibleEffectSlider("Pitch Offset (Semitones)", voicePitchSt.toFloat(), { voicePitchSt = it.roundToInt() }, -12f..12f, 1f, "%+d st".format(voicePitchSt), "%+d semitones pitch".format(voicePitchSt), "slider_fx_voice_pitch_st")
-                val runTimePitch: (ShortArray) -> ShortArray = { src ->
-                    var out = if (abs(timeStretchRate - 1.0f) > 0.02f) audioProcessor.applySpeed(src, timeStretchRate) else src
-                    if (voicePitchSt != 0) out = StudioAudioProcessor.applyPitchShift(out, voicePitchSt)
-                    out
-                }
-                PreviewEffectButton(activePreviewKey == "voice_time_pitch", "Time & Pitch", "btn_fx_preview_time_stretch") {
-                    onTogglePreview("voice_time_pitch", "Time & Pitch", runTimePitch)
-                }
-                OutlinedButton(
-                    onClick = { onFullTrackTransform("Applied Time Stretch & Pitch", runTimePitch) },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_apply_time_stretch")
-                ) { Text("Apply Time Stretch & Pitch") }
-
-                HorizontalDivider()
-
-                Text("Mechanize (Robot Ring Mod)", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
-                EffectPresetDropdown(
-                    effectId = "ws_mechanize",
-                    effectTitle = "Mechanize",
-                    currentValues = EffectPanelPresetsCatalog.MechanizeParams(mechanizeHz, mechanizeDepth),
-                    presets = EffectPanelPresetsCatalog.mechanizePresets,
-                    defaultOption = EffectPanelPresetsCatalog.mechanizeDefault,
-                    valuesEqual = { a, b -> EffectPresetResolver.approxEqual(a.carrierHz, b.carrierHz, 5f) && EffectPresetResolver.approxEqual(a.depth, b.depth) },
-                    onApplyPreset = { p -> mechanizeHz = p.carrierHz; mechanizeDepth = p.depth }
-                )
-                AccessibleEffectSlider("Carrier Frequency", mechanizeHz, { mechanizeHz = it }, 40f..400f, 10f, "${mechanizeHz.roundToInt()} Hz", "${mechanizeHz.roundToInt()} Hertz robot carrier", "slider_fx_mechanize_hz")
-                AccessibleEffectSlider("Modulation Depth", mechanizeDepth, { mechanizeDepth = it }, 0.1f..1.0f, 0.05f, "${(mechanizeDepth * 100).roundToInt()}%", "${(mechanizeDepth * 100).roundToInt()} percent modulation", "slider_fx_mechanize_depth")
-                PreviewEffectButton(activePreviewKey == "voice_mechanize", "Mechanize", "btn_fx_preview_mechanize") {
-                    val hz = mechanizeHz; val d = mechanizeDepth
-                    onTogglePreview("voice_mechanize", "Mechanize") { src -> StudioAudioProcessor.applyMechanize(src, hz, d, sampleRate) }
-                }
-                OutlinedButton(
-                    onClick = {
-                        val hz = mechanizeHz; val d = mechanizeDepth
-                        onScopedTransform("Applied Mechanize (${hz.roundToInt()} Hz)") { src -> StudioAudioProcessor.applyMechanize(src, hz, d, sampleRate) }
-                    },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_mechanize")
-                ) { Text("Apply Mechanize") }
-            }
-        }
+    fun applyScopedAndClose(label: String, fn: (ShortArray) -> ShortArray) {
+        onScopedTransform(label, fn)
+        onAfterApplyEffect()
     }
 
-    if (showCreative) {
-        Card(modifier = Modifier.fillMaxWidth().testTag("card_fx_creative_actions"), colors = cardColors) {
-            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Speed, Reverse, Channels & Censor", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("card_single_fx_${effectKey.tag}"),
+        colors = cardColors
+    ) {
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                text = effectKey.title,
+                fontWeight = FontWeight.Black,
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.semantics { heading() }
+            )
 
-                // Speed & Reverse
-                EffectPresetDropdown(
-                    effectId = "ws_speed_reverse",
-                    effectTitle = "Speed & Reverse",
-                    currentValues = com.example.ui.components.SpeedReverseParams(customSpeed, reverseToggle),
-                    presets = EffectPanelPresetsCatalog.speedReversePresets,
-                    defaultOption = EffectPanelPresetsCatalog.speedReverseDefault,
-                    valuesEqual = { a, b -> a.isReversed == b.isReversed && EffectPresetResolver.approxEqual(a.speedMultiplier, b.speedMultiplier) },
-                    onApplyPreset = { p -> customSpeed = p.speedMultiplier; reverseToggle = p.isReversed }
-                )
-                AccessibleEffectSlider(
-                    title = "Speed / Time Stretch",
-                    value = customSpeed,
-                    onValueChange = { nextSpd ->
-                        customSpeed = nextSpd
-                        onQueueScopedEffect("Speed ${"%.2fx".format(nextSpd)}", true) { src, _ -> audioProcessor.applySpeed(src, nextSpd) }
-                    },
-                    valueRange = 0.5f..2.0f,
-                    step = 0.05f,
-                    displayValue = "%.2fx".format(customSpeed),
-                    spokenDescription = "Playback speed ${"%.2f".format(customSpeed)} times",
-                    testTag = "slider_fx_speed"
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth().accessibleToggleRow(view, "Reverse Audio", reverseToggle) { reverseToggle = it },
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Reverse Direction", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                    Switch(checked = reverseToggle, onCheckedChange = { reverseToggle = it }, modifier = Modifier.testTag("switch_fx_reverse_toggle"))
+            when (effectKey) {
+                CategoryUtilityEffectKey.NOISE_GATE -> {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .accessibleToggleRow(view, "Studio Noise Gate", editSettings.noiseGateEnabled, "Silences background below threshold") {
+                                onUpdateEditSettings(editSettings.copy(noiseGateEnabled = it))
+                            },
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Enable Noise Gate (${gateDb.roundToInt()} dB)", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        Switch(
+                            checked = editSettings.noiseGateEnabled,
+                            onCheckedChange = { onUpdateEditSettings(editSettings.copy(noiseGateEnabled = it)) },
+                            modifier = Modifier.testTag("switch_fx_noise_gate")
+                        )
+                    }
+                    FeatureGuideButton("Studio Noise Gate", onOpenNoiseGateGuide, testTag = "btn_guide_fx_noise_gate")
+                    EffectPresetDropdown(
+                        effectId = "ws_noise_gate",
+                        effectTitle = "Noise Gate",
+                        currentValues = 10.0.pow((gateDb / 20.0).toDouble()).toFloat().coerceIn(0.002f, 0.4f),
+                        presets = EffectPanelPresetsCatalog.noiseGatePresets,
+                        defaultOption = EffectPanelPresetsCatalog.noiseGateDefault,
+                        valuesEqual = { a, b -> EffectPresetResolver.approxEqual(a, b, 0.008f) },
+                        onApplyPreset = { lin ->
+                            val nextDb = (20.0 * kotlin.math.log10(lin.coerceIn(0.002f, 0.4f).toDouble())).toFloat().coerceIn(-70f, -15f)
+                            onUpdateEditSettings(editSettings.copy(noiseGateEnabled = true, noiseGateThreshold = nextDb))
+                        }
+                    )
+                    AccessibleEffectSlider(
+                        title = "Noise Gate Threshold",
+                        value = gateDb,
+                        onValueChange = { nextDb ->
+                            onUpdateEditSettings(editSettings.copy(noiseGateThreshold = nextDb))
+                            val lin = 10.0.pow((nextDb / 20.0)).toFloat().coerceIn(0.002f, 0.4f)
+                            onQueueScopedEffect("Noise Gate (${nextDb.roundToInt()} dB)", false) { src, sr ->
+                                audioProcessor.applyNoiseGate(src, lin, sr)
+                            }
+                        },
+                        valueRange = -70f..-15f,
+                        step = 1f,
+                        displayValue = "${gateDb.roundToInt()} dB",
+                        spokenDescription = "Noise Gate threshold ${gateDb.roundToInt()} decibels",
+                        testTag = "slider_fx_noise_gate_thresh"
+                    )
+                    PreviewEffectButton(activePreviewKey == "repair_noise_gate", "Noise Gate", "btn_fx_preview_noise_gate") {
+                        val lin = 10.0.pow((gateDb / 20.0)).toFloat().coerceIn(0.002f, 0.4f)
+                        onTogglePreview("repair_noise_gate", "Noise Gate") { src -> audioProcessor.applyNoiseGate(src, lin, sampleRate) }
+                    }
+                    Button(
+                        onClick = {
+                            val lin = 10.0.pow((gateDb / 20.0)).toFloat().coerceIn(0.002f, 0.4f)
+                            applyScopedAndClose("Applied Studio Noise Gate") { src -> audioProcessor.applyNoiseGate(src, lin, sampleRate) }
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_apply_noise_gate")
+                    ) { Text("Apply Noise Gate", fontWeight = FontWeight.Bold) }
                 }
-                PreviewEffectButton(activePreviewKey == "creative_speed_rev", "Speed & Reverse", "btn_fx_preview_speed_reverse") {
-                    val spd = customSpeed; val rev = reverseToggle
-                    onTogglePreview("creative_speed_rev", "Speed & Reverse") { src ->
-                        val s = if (abs(spd - 1.0f) > 0.02f) audioProcessor.applySpeed(src, spd) else src
-                        if (rev) StudioAudioProcessor.reverseAudio(s) else s
+
+                CategoryUtilityEffectKey.DE_HUM -> {
+                    EffectPresetDropdown(
+                        effectId = "ws_dehum",
+                        effectTitle = "De-Hum",
+                        currentValues = EffectPanelPresetsCatalog.DeHumParams(humFreqHz, humBandwidthHz),
+                        presets = EffectPanelPresetsCatalog.deHumPresets,
+                        defaultOption = EffectPanelPresetsCatalog.deHumDefault,
+                        valuesEqual = { a, b -> EffectPresetResolver.approxEqual(a.freqHz, b.freqHz, 2f) && EffectPresetResolver.approxEqual(a.bandwidthHz, b.bandwidthHz, 5f) },
+                        onApplyPreset = { p -> humFreqHz = p.freqHz; humBandwidthHz = p.bandwidthHz }
+                    )
+                    AccessibleEffectSlider(
+                        title = "Hum Frequency (Hz)",
+                        value = humFreqHz,
+                        onValueChange = { humFreqHz = it },
+                        valueRange = 50f..400f,
+                        step = 5f,
+                        displayValue = "${humFreqHz.roundToInt()} Hz",
+                        spokenDescription = "${humFreqHz.roundToInt()} Hertz hum frequency",
+                        testTag = "slider_fx_dehum_freq"
+                    )
+                    AccessibleEffectSlider(
+                        title = "Notch Width (Hz)",
+                        value = humBandwidthHz,
+                        onValueChange = { humBandwidthHz = it },
+                        valueRange = 40f..300f,
+                        step = 10f,
+                        displayValue = "${humBandwidthHz.roundToInt()} Hz",
+                        spokenDescription = "${humBandwidthHz.roundToInt()} Hertz notch width",
+                        testTag = "slider_fx_dehum_bw"
+                    )
+                    val runDeHum: (ShortArray) -> ShortArray = { src ->
+                        if (humFreqHz <= 65f) StudioAudioProcessor.removeMainsHum(src, is50Hz = humFreqHz < 55f, sampleRate = sampleRate)
+                        else StudioAudioProcessor.applyNotchFilter(src, humFreqHz, humBandwidthHz, sampleRate)
+                    }
+                    PreviewEffectButton(activePreviewKey == "repair_de_hum", "De-Hum", "btn_fx_preview_de_hum") {
+                        onTogglePreview("repair_de_hum", "De-Hum", runDeHum)
+                    }
+                    Button(
+                        onClick = { applyScopedAndClose("Applied De-Hum ${humFreqHz.roundToInt()} Hz", runDeHum) },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_de_hum")
+                    ) { Text("Apply De-Hum (${humFreqHz.roundToInt()} Hz)", fontWeight = FontWeight.Bold) }
+                }
+
+                CategoryUtilityEffectKey.DE_CLICK -> {
+                    EffectPresetDropdown(
+                        effectId = "ws_declick",
+                        effectTitle = "De-Click",
+                        currentValues = deClickSens,
+                        presets = EffectPanelPresetsCatalog.deClickPresets,
+                        defaultOption = EffectPanelPresetsCatalog.deClickDefault,
+                        valuesEqual = { a, b -> abs(a - b) <= 150 },
+                        onApplyPreset = { deClickSens = it }
+                    )
+                    AccessibleEffectSlider(
+                        title = "Click Detection Sensitivity",
+                        value = deClickSens.toFloat(),
+                        onValueChange = { deClickSens = it.roundToInt() },
+                        valueRange = 1500f..8000f,
+                        step = 250f,
+                        displayValue = "$deClickSens",
+                        spokenDescription = "De-Click threshold $deClickSens",
+                        testTag = "slider_fx_declick_sens"
+                    )
+                    PreviewEffectButton(activePreviewKey == "repair_de_click", "De-Click", "btn_fx_preview_de_click") {
+                        val s = deClickSens
+                        onTogglePreview("repair_de_click", "De-Click") { src -> StudioAudioProcessor.deClickDeCrackle(src, s) }
+                    }
+                    Button(
+                        onClick = {
+                            val s = deClickSens
+                            applyScopedAndClose("Applied De-Click ($s)") { src -> StudioAudioProcessor.deClickDeCrackle(src, s) }
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_de_click")
+                    ) { Text("Apply De-Click", fontWeight = FontWeight.Bold) }
+                }
+
+                CategoryUtilityEffectKey.MOTION_OFFSET -> {
+                    EffectPresetDropdown(
+                        effectId = "ws_pro_motion",
+                        effectTitle = "Motion & DC Offset",
+                        currentValues = EffectPanelPresetsCatalog.ProMotionOffsetParams(dopplerAmount, dcBiasOffset),
+                        presets = EffectPanelPresetsCatalog.proMotionPresets,
+                        defaultOption = EffectPanelPresetsCatalog.proMotionDefault,
+                        valuesEqual = { a, b -> EffectPresetResolver.approxEqual(a.doppler, b.doppler) && EffectPresetResolver.approxEqual(a.offsetPct, b.offsetPct) },
+                        onApplyPreset = { p -> dopplerAmount = p.doppler; dcBiasOffset = p.offsetPct }
+                    )
+                    AccessibleEffectSlider(
+                        title = "Doppler Motion Intensity",
+                        value = dopplerAmount,
+                        onValueChange = { dopplerAmount = it },
+                        valueRange = 0f..1f,
+                        step = 0.05f,
+                        displayValue = "${(dopplerAmount * 100).roundToInt()}%",
+                        spokenDescription = "${(dopplerAmount * 100).roundToInt()} percent Doppler intensity",
+                        testTag = "slider_fx_motion_doppler"
+                    )
+                    AccessibleEffectSlider(
+                        title = "DC Bias Offset",
+                        value = dcBiasOffset,
+                        onValueChange = { dcBiasOffset = it },
+                        valueRange = -0.15f..0.15f,
+                        step = 0.01f,
+                        displayValue = "${"%+.0f".format(dcBiasOffset * 100)}%",
+                        spokenDescription = "${"%+.0f".format(dcBiasOffset * 100)} percent DC offset",
+                        testTag = "slider_fx_motion_offset"
+                    )
+                    PreviewEffectButton(activePreviewKey == "repair_motion", "Motion & Offset", "btn_fx_preview_motion_offset") {
+                        val d = dopplerAmount; val o = dcBiasOffset
+                        onTogglePreview("repair_motion", "Motion & DC Offset") { src -> AudioEffectsProEngine.applyDopplerAndBias(src, d, o, sampleRate) }
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { applyScopedAndClose("Removed DC Offset") { StudioAudioProcessor.removeDcOffset(it) } },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_fx_dc_offset")
+                        ) { Text("Remove DC Offset", fontSize = 12.sp) }
+                        Button(
+                            onClick = {
+                                val d = dopplerAmount; val o = dcBiasOffset
+                                applyScopedAndClose("Applied Doppler & DC Bias") { src -> AudioEffectsProEngine.applyDopplerAndBias(src, d, o, sampleRate) }
+                            },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_fx_apply_motion")
+                        ) { Text("Apply Motion", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    OutlinedButton(
-                        onClick = { val spd = customSpeed; onFullTrackTransform("Applied ${"%.2fx".format(spd)} Speed") { audioProcessor.applySpeed(it, spd) } },
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_fx_apply_speed")
-                    ) { Text("Apply Speed") }
-                    OutlinedButton(
-                        onClick = { onScopedTransform("Reversed audio") { StudioAudioProcessor.reverseAudio(it) } },
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_fx_reverse")
-                            .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Reverse audio selection or track" }
-                    ) { Text("Reverse") }
-                }
-                FeatureGuideButton("Speed & Reverse", onOpenSpeedReverseGuide, testTag = "btn_guide_fx_speed_reverse")
 
-                HorizontalDivider()
-
-                // Channels & Stereo Pan
-                Text("Channels, Stereo Pan & Phase", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
-                EffectPresetDropdown(
-                    effectId = "ws_pro_channels",
-                    effectTitle = "Channels & Stereo",
-                    currentValues = EffectPanelPresetsCatalog.ProChannelsParams(panLeftGain, panRightGain, stereoPan, stereoWidth, 1.0f, 0.8f),
-                    presets = EffectPanelPresetsCatalog.proChannelsPresets,
-                    defaultOption = EffectPanelPresetsCatalog.proChannelsDefault,
-                    valuesEqual = { a, b -> EffectPresetResolver.approxEqual(a.leftGain, b.leftGain) && EffectPresetResolver.approxEqual(a.rightGain, b.rightGain) && EffectPresetResolver.approxEqual(a.pan, b.pan) && EffectPresetResolver.approxEqual(a.centerWidth, b.centerWidth) },
-                    onApplyPreset = { p -> panLeftGain = p.leftGain; panRightGain = p.rightGain; stereoPan = p.pan; stereoWidth = p.centerWidth }
-                )
-                AccessibleEffectSlider("Left Channel Gain", panLeftGain, { panLeftGain = it }, 0f..2.0f, 0.05f, "${(panLeftGain * 100).roundToInt()}%", "${(panLeftGain * 100).roundToInt()} percent left gain", "slider_fx_channel_left")
-                AccessibleEffectSlider("Right Channel Gain", panRightGain, { panRightGain = it }, 0f..2.0f, 0.05f, "${(panRightGain * 100).roundToInt()}%", "${(panRightGain * 100).roundToInt()} percent right gain", "slider_fx_channel_right")
-                AccessibleEffectSlider("Stereo Pan Balance", stereoPan, { stereoPan = it }, -1f..1f, 0.1f, "${(stereoPan * 100).roundToInt()}%", "Stereo pan ${(stereoPan * 100).roundToInt()} percent", "slider_fx_stereo_pan")
-                AccessibleEffectSlider("Stereo Center Width", stereoWidth, { stereoWidth = it }, 0f..1f, 0.05f, "${(stereoWidth * 100).roundToInt()}%", "Stereo width ${(stereoWidth * 100).roundToInt()} percent", "slider_fx_stereo_width")
-                val runChannels: (ShortArray) -> ShortArray = { src ->
-                    val ch = AudioEffectsProEngine.applyChannelMixer(src, panLeftGain, panRightGain)
-                    AudioEffectsProEngine.applyPanAndStereoCenter(ch, stereoPan, stereoWidth, sampleRate)
-                }
-                PreviewEffectButton(activePreviewKey == "creative_channels", "Channels & Pan", "btn_fx_preview_channels") {
-                    onTogglePreview("creative_channels", "Channels & Pan", runChannels)
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                    OutlinedButton(
-                        onClick = { onScopedTransform("Applied Channel & Stereo Balance", runChannels) },
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_fx_channel_mix")
-                    ) { Text("Channel Mix") }
-                    OutlinedButton(
-                        onClick = { onScopedTransform("Inverted waveform phase") { AudioEffectsProEngine.invertPhase(it, sampleRate = sampleRate) } },
-                        modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_fx_invert_phase")
-                    ) { Text("Invert Phase") }
-                }
-
-                HorizontalDivider()
-
-                // Censor Tool
-                Text("Censor Selection Tool", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
-                EffectPresetDropdown(
-                    effectId = "ws_censor",
-                    effectTitle = "Censor Tool",
-                    currentValues = censorMode,
-                    presets = EffectPanelPresetsCatalog.censorPresets,
-                    defaultOption = EffectPanelPresetsCatalog.censorDefault,
-                    valuesEqual = { a, b -> a == b },
-                    onApplyPreset = { censorMode = it }
-                )
-                AccessibleEffectSlider("Bleep Tone Frequency", censorHz, { censorHz = it }, 400f..2500f, 50f, "${censorHz.roundToInt()} Hz", "${censorHz.roundToInt()} Hertz bleep tone", "slider_fx_censor_hz")
-                PreviewEffectButton(activePreviewKey == "creative_censor", "Censor Tool", "btn_fx_preview_censor") {
-                    val m = censorMode; val f = censorHz
-                    onTogglePreview("creative_censor", "Censor") { src -> AudioEffectsProEngine.applyCensorEffect(src, m, f, sampleRate) }
-                }
-                OutlinedButton(
-                    onClick = {
-                        val m = censorMode; val f = censorHz
-                        onFullTrackTransform("Censored selection ($m)") { src ->
-                            val s = if (isSubRange) trimStartMs else 0L
-                            val e = if (isSubRange) trimEndMs else (1000L).coerceAtMost(durationMs)
-                            StudioAudioProcessor.applyToSelectionRange(src, s, e, sampleRate, fadeMs = 4) { region ->
-                                AudioEffectsProEngine.applyCensorEffect(region, m, f, sampleRate)
-                            }
+                CategoryUtilityEffectKey.AUTO_GAIN -> {
+                    EffectPresetDropdown(
+                        effectId = "ws_pro_volume",
+                        effectTitle = "Volume & Loudness",
+                        currentValues = EffectPanelPresetsCatalog.ProVolumeParams(targetDbFs, loudnessBoostDb, shapeType.ordinal.coerceAtMost(1)),
+                        presets = EffectPanelPresetsCatalog.proVolumePresets,
+                        defaultOption = EffectPanelPresetsCatalog.proVolumeDefault,
+                        valuesEqual = { a, b -> EffectPresetResolver.approxEqual(a.matchTargetDb, b.matchTargetDb, 0.5f) && EffectPresetResolver.approxEqual(a.loudnessBoostDb, b.loudnessBoostDb, 0.3f) },
+                        onApplyPreset = { p ->
+                            targetDbFs = p.matchTargetDb
+                            loudnessBoostDb = p.loudnessBoostDb
+                            shapeType = AudioEffectsProEngine.VolumeShapeType.entries.getOrElse(p.shapeOrdinal) { AudioEffectsProEngine.VolumeShapeType.BELL_BOOST }
                         }
-                    },
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_censor_mute")
-                ) { Text("Apply Censor to Selection") }
+                    )
+                    AccessibleEffectSlider(
+                        title = "Target Loudness / Match Level",
+                        value = targetDbFs,
+                        onValueChange = { targetDbFs = it },
+                        valueRange = -24f..-6f,
+                        step = 1f,
+                        displayValue = "${targetDbFs.roundToInt()} dBFS",
+                        spokenDescription = "Target level ${targetDbFs.roundToInt()} decibels full scale",
+                        testTag = "slider_fx_auto_gain_target"
+                    )
+                    AccessibleEffectSlider(
+                        title = "Loudness Contour Boost",
+                        value = loudnessBoostDb,
+                        onValueChange = { loudnessBoostDb = it },
+                        valueRange = 0f..12f,
+                        step = 0.5f,
+                        displayValue = "+%.1f dB".format(loudnessBoostDb),
+                        spokenDescription = "Plus %.1f decibels loudness contour".format(loudnessBoostDb),
+                        testTag = "slider_fx_loudness_boost"
+                    )
+                    AccessibleEffectSlider(
+                        title = "Custom Gain",
+                        value = customGainDb,
+                        onValueChange = { nextGain ->
+                            customGainDb = nextGain
+                            onQueueScopedEffect("Gain ${"%+.1f".format(nextGain)} dB", false) { src, sr ->
+                                StudioAudioProcessor.applyGainDb(src, nextGain, sampleRate = sr)
+                            }
+                        },
+                        valueRange = -18f..18f,
+                        step = 0.5f,
+                        displayValue = "%+.1f dB".format(customGainDb),
+                        spokenDescription = "Custom gain ${"%+.1f".format(customGainDb)} decibels",
+                        testTag = "slider_fx_custom_gain"
+                    )
+                    PreviewEffectButton(activePreviewKey == "volume_match", "Volume & Auto Gain", "btn_fx_preview_volume_match") {
+                        val t = targetDbFs
+                        onTogglePreview("volume_match", "Auto Gain") { src -> StudioAudioProcessor.applyAutoGain(src, targetRmsDb = t, sampleRate = sampleRate) }
+                    }
+                    Button(
+                        onClick = {
+                            val t = targetDbFs
+                            applyScopedAndClose("Applied Auto Gain (${t.roundToInt()} dBFS)") { src ->
+                                StudioAudioProcessor.applyAutoGain(src, targetRmsDb = t, sampleRate = sampleRate)
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_auto_gain")
+                            .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Apply Auto Gain Leveler" }
+                    ) { Text("Apply Auto Gain (Even Speech & Music)", fontWeight = FontWeight.Bold) }
+
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { applyScopedAndClose("Normalized Peak") { StudioAudioProcessor.normalize(it, 0.96f) } },
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("btn_fx_norm_peak")
+                        ) { Text("Normalize Peak") }
+                        OutlinedButton(
+                            onClick = { val t = targetDbFs; applyScopedAndClose("Normalized RMS ${t.roundToInt()}dB") { StudioAudioProcessor.normalizeRms(it, t) } },
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("btn_fx_norm_rms")
+                        ) { Text("Normalize RMS") }
+                        OutlinedButton(
+                            onClick = { val t = targetDbFs; applyScopedAndClose("Normalized ${t.roundToInt()} LUFS") { StudioAudioProcessor.normalizeLufs(it, t, sampleRate) } },
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("btn_fx_norm_lufs")
+                        ) { Text("Normalize LUFS") }
+                        OutlinedButton(
+                            onClick = {
+                                val b = loudnessBoostDb
+                                applyScopedAndClose("Applied Loudness Contour (+%.1f dB)".format(b)) { src ->
+                                    AudioEffectsProEngine.applyLoudnessContour(src, b, sampleRate)
+                                }
+                            },
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("btn_fx_loudness_contour")
+                        ) { Text("Loudness Contour") }
+                        OutlinedButton(
+                            onClick = {
+                                val g = customGainDb
+                                applyScopedAndClose("Applied ${"%+.1f".format(g)} dB Gain") { src -> StudioAudioProcessor.applyGainDb(src, g, sampleRate = sampleRate) }
+                            },
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("btn_fx_apply_gain")
+                        ) { Text("Apply Gain (${"%+.1f".format(customGainDb)} dB)") }
+                    }
+                }
+
+                CategoryUtilityEffectKey.EXPANDER -> {
+                    EffectPresetDropdown(
+                        effectId = "ws_expander",
+                        effectTitle = "Expander",
+                        currentValues = EffectPanelPresetsCatalog.ExpanderParams(expanderThreshDb, expanderRatio),
+                        presets = EffectPanelPresetsCatalog.expanderPresets,
+                        defaultOption = EffectPanelPresetsCatalog.expanderDefault,
+                        valuesEqual = { a, b -> EffectPresetResolver.approxEqual(a.thresholdDb, b.thresholdDb, 1f) && EffectPresetResolver.approxEqual(a.ratio, b.ratio, 0.1f) },
+                        onApplyPreset = { p -> expanderThreshDb = p.thresholdDb; expanderRatio = p.ratio }
+                    )
+                    AccessibleEffectSlider(
+                        title = "Expander Threshold",
+                        value = expanderThreshDb,
+                        onValueChange = { expanderThreshDb = it },
+                        valueRange = -45f..-10f,
+                        step = 1f,
+                        displayValue = "${expanderThreshDb.roundToInt()} dB",
+                        spokenDescription = "Expander threshold ${expanderThreshDb.roundToInt()} decibels",
+                        testTag = "slider_fx_expander_thresh"
+                    )
+                    AccessibleEffectSlider(
+                        title = "Expander Ratio",
+                        value = expanderRatio,
+                        onValueChange = { expanderRatio = it },
+                        valueRange = 1.2f..4.0f,
+                        step = 0.1f,
+                        displayValue = "%.1f : 1".format(expanderRatio),
+                        spokenDescription = "Expander ratio %.1f to 1".format(expanderRatio),
+                        testTag = "slider_fx_expander_ratio"
+                    )
+                    PreviewEffectButton(activePreviewKey == "volume_expander", "Expander", "btn_fx_preview_expander") {
+                        val t = expanderThreshDb; val r = expanderRatio
+                        onTogglePreview("volume_expander", "Expander") { src -> StudioAudioProcessor.applyExpander(src, t, r) }
+                    }
+                    Button(
+                        onClick = {
+                            val t = expanderThreshDb; val r = expanderRatio
+                            applyScopedAndClose("Applied Expander") { src -> StudioAudioProcessor.applyExpander(src, t, r) }
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_expander")
+                    ) { Text("Apply Expander", fontWeight = FontWeight.Bold) }
+                }
+
+                CategoryUtilityEffectKey.VOLUME_SHAPE_FADES -> {
+                    Text("Volume Shape Presets", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        AudioEffectsProEngine.VolumeShapeType.entries.forEach { st ->
+                            val sel = shapeType == st
+                            FilterChip(
+                                selected = sel,
+                                onClick = {
+                                    shapeType = st
+                                    AccessibilityHelper.announceSelection(view, "Volume shape preset", st.label, context)
+                                },
+                                label = { Text(st.label, fontSize = 11.sp) },
+                                modifier = Modifier.heightIn(min = 48.dp).testTag("chip_fx_volume_shape_${st.name.lowercase()}")
+                                    .accessibleChipSemantics("${st.label} volume shape", sel)
+                            )
+                        }
+                    }
+                    AccessibleEffectSlider(
+                        title = "Shape Depth",
+                        value = shapeDepth,
+                        onValueChange = { shapeDepth = it },
+                        valueRange = 0.10f..0.95f,
+                        step = 0.05f,
+                        displayValue = "${(shapeDepth * 100).roundToInt()}%",
+                        spokenDescription = "${(shapeDepth * 100).roundToInt()} percent volume shape depth",
+                        testTag = "slider_fx_volume_shape_depth"
+                    )
+                    AccessibleEffectSlider(
+                        title = "Fade In / Out Duration",
+                        value = fadeDurMs.toFloat(),
+                        onValueChange = { fadeDurMs = it.roundToInt().toLong() },
+                        valueRange = 200f..5000f,
+                        step = 100f,
+                        displayValue = "$fadeDurMs ms",
+                        spokenDescription = "$fadeDurMs milliseconds fade duration",
+                        testTag = "slider_fx_fade_duration"
+                    )
+                    PreviewEffectButton(activePreviewKey == "volume_shape", shapeType.label, "btn_fx_preview_volume_shape") {
+                        val st = shapeType; val d = shapeDepth
+                        onTogglePreview("volume_shape", st.label) { src ->
+                            val dur = ((src.size.toDouble() / sampleRate.coerceAtLeast(8000)) * 1000.0).toLong().coerceAtLeast(1L)
+                            AudioEffectsProEngine.applyShapeVolume(src, 0L, dur, st, d, sampleRate)
+                        }
+                    }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                val st = shapeType; val d = shapeDepth
+                                applyScopedAndClose("Applied Volume Shape ${st.label}") { region ->
+                                    val regDur = ((region.size.toDouble() / sampleRate.coerceAtLeast(8000)) * 1000.0).toLong().coerceAtLeast(1L)
+                                    AudioEffectsProEngine.applyShapeVolume(region, 0L, regDur, st, d, sampleRate)
+                                }
+                            },
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("btn_fx_volume_shape")
+                        ) { Text("Apply ${shapeType.label}", fontWeight = FontWeight.Bold) }
+                        OutlinedButton(
+                            onClick = {
+                                val fd = fadeDurMs
+                                if (isSubRange) {
+                                    applyScopedAndClose("Applied Fade In to Selection") { region ->
+                                        val regDur = ((region.size.toDouble() / sampleRate.coerceAtLeast(8000)) * 1000.0).toLong().coerceAtLeast(1L)
+                                        StudioAudioProcessor.fadeInSelection(region, 0L, regDur, sampleRate)
+                                    }
+                                } else {
+                                    onFullTrackTransform("Applied Fade In") { src ->
+                                        StudioAudioProcessor.fadeInSelection(src, 0L, fd.coerceAtMost(durationMs), sampleRate)
+                                    }
+                                    onAfterApplyEffect()
+                                }
+                            },
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("btn_fx_fade_in")
+                        ) { Text("Fade In") }
+                        OutlinedButton(
+                            onClick = {
+                                val fd = fadeDurMs
+                                if (isSubRange) {
+                                    applyScopedAndClose("Applied Fade Out to Selection") { region ->
+                                        val regDur = ((region.size.toDouble() / sampleRate.coerceAtLeast(8000)) * 1000.0).toLong().coerceAtLeast(1L)
+                                        StudioAudioProcessor.fadeOutSelection(region, 0L, regDur, sampleRate)
+                                    }
+                                } else {
+                                    onFullTrackTransform("Applied Fade Out") { src ->
+                                        val s = (durationMs - fd).coerceAtLeast(0L)
+                                        StudioAudioProcessor.fadeOutSelection(src, s, durationMs, sampleRate)
+                                    }
+                                    onAfterApplyEffect()
+                                }
+                            },
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("btn_fx_fade_out")
+                        ) { Text("Fade Out") }
+                    }
+                }
+
+                CategoryUtilityEffectKey.TONE_EQ -> {
+                    EffectPresetDropdown(
+                        effectId = "ws_tone_eq",
+                        effectTitle = "Tone & EQ",
+                        currentValues = ToneEqParams(editSettings.bassBoost, editSettings.trebleBoost, selectedEq),
+                        presets = EffectPanelPresetsCatalog.toneEqPresets,
+                        defaultOption = EffectPanelPresetsCatalog.toneEqDefault,
+                        valuesEqual = { a, b ->
+                            a.eqPreset == b.eqPreset && EffectPresetResolver.approxEqual(a.bassBoost, b.bassBoost) && EffectPresetResolver.approxEqual(a.trebleBoost, b.trebleBoost)
+                        },
+                        onApplyPreset = { p ->
+                            onSelectEq(p.eqPreset)
+                            onUpdateEditSettings(editSettings.copy(bassBoost = p.bassBoost, trebleBoost = p.trebleBoost, eqPreset = p.eqPreset))
+                        }
+                    )
+                    AccessibleEffectSlider(
+                        title = "Warm Bass Boost",
+                        value = editSettings.bassBoost,
+                        onValueChange = { onUpdateEditSettings(editSettings.copy(bassBoost = it)) },
+                        valueRange = 0f..1f,
+                        step = 0.05f,
+                        displayValue = "${(editSettings.bassBoost * 100).roundToInt()}%",
+                        spokenDescription = "${(editSettings.bassBoost * 100).roundToInt()} percent bass boost",
+                        testTag = "slider_fx_tone_bass"
+                    )
+                    AccessibleEffectSlider(
+                        title = "Crisp Treble Boost",
+                        value = editSettings.trebleBoost,
+                        onValueChange = { onUpdateEditSettings(editSettings.copy(trebleBoost = it)) },
+                        valueRange = 0f..1f,
+                        step = 0.05f,
+                        displayValue = "${(editSettings.trebleBoost * 100).roundToInt()}%",
+                        spokenDescription = "${(editSettings.trebleBoost * 100).roundToInt()} percent treble boost",
+                        testTag = "slider_fx_tone_treble"
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        EqPreset.entries.forEach { preset ->
+                            val selected = selectedEq == preset
+                            FilterChip(
+                                selected = selected,
+                                onClick = {
+                                    onSelectEq(preset)
+                                    onUpdateEditSettings(editSettings.copy(eqPreset = preset))
+                                    onQueueScopedEffect("EQ Preset ${preset.name}", false) { src, sr -> audioProcessor.applyEqualizerPreset(src, preset, sr) }
+                                    AccessibilityHelper.announceSelection(view, "EQ Preset", preset.name, context)
+                                },
+                                label = { Text(preset.name.replace('_', ' '), fontSize = 11.sp) },
+                                modifier = Modifier.heightIn(min = 48.dp).testTag("chip_fx_eq_${preset.name.lowercase()}")
+                                    .accessibleChipSemantics("EQ Preset ${preset.name}", selected)
+                            )
+                        }
+                    }
+                    val applyToneEq: (ShortArray) -> ShortArray = { src ->
+                        var out = audioProcessor.applyEqualizerPreset(src, selectedEq, sampleRate)
+                        if (editSettings.bassBoost > 0.02f || editSettings.trebleBoost > 0.02f) {
+                            out = StudioAudioProcessor.apply7BandEqualizer(out, editSettings.bassBoost * 6f, editSettings.bassBoost * 3f, 0f, 0f, editSettings.trebleBoost * 3f, editSettings.trebleBoost * 5f, editSettings.trebleBoost * 6f, sampleRate)
+                        }
+                        out
+                    }
+                    PreviewEffectButton(activePreviewKey == "eq_tone", "Tone & EQ", "btn_fx_preview_tone_eq") {
+                        onTogglePreview("eq_tone", "Tone & EQ", applyToneEq)
+                    }
+                    Button(
+                        onClick = { applyScopedAndClose("Applied EQ Preset ${selectedEq.name}", applyToneEq) },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_apply_eq_preset")
+                    ) { Text("Apply Selected EQ & Tone", fontWeight = FontWeight.Bold) }
+                }
+
+                CategoryUtilityEffectKey.PARAMETRIC_EQ -> {
+                    EffectPresetDropdown(
+                        effectId = "ws_parametric_eq",
+                        effectTitle = "Parametric EQ",
+                        currentValues = com.example.ui.components.ParametricEqParams(paramHz, paramQ, paramGainDb),
+                        presets = EffectPanelPresetsCatalog.parametricEqPresets,
+                        defaultOption = EffectPanelPresetsCatalog.parametricEqDefault,
+                        valuesEqual = { a, b -> EffectPresetResolver.approxEqual(a.hz, b.hz, 25f) && EffectPresetResolver.approxEqual(a.q, b.q, 0.1f) && EffectPresetResolver.approxEqual(a.gainDb, b.gainDb, 0.3f) },
+                        onApplyPreset = { p -> paramHz = p.hz; paramQ = p.q; paramGainDb = p.gainDb }
+                    )
+                    AccessibleEffectSlider("Center Frequency", paramHz, { paramHz = it }, 60f..12000f, 50f, "${paramHz.roundToInt()} Hz", "${paramHz.roundToInt()} Hertz center frequency", "slider_fx_param_eq_hz")
+                    AccessibleEffectSlider("Bandwidth Q", paramQ, { paramQ = it }, 0.5f..5.0f, 0.1f, "%.1f Q".format(paramQ), "%.1f Q bandwidth".format(paramQ), "slider_fx_param_eq_q")
+                    AccessibleEffectSlider("Band Gain", paramGainDb, { paramGainDb = it }, -12f..12f, 0.5f, "%+.1f dB".format(paramGainDb), "%+.1f decibels gain".format(paramGainDb), "slider_fx_param_eq_gain")
+                    PreviewEffectButton(activePreviewKey == "eq_parametric", "Parametric EQ", "btn_fx_preview_parametric_eq") {
+                        val h = paramHz; val q = paramQ; val g = paramGainDb
+                        onTogglePreview("eq_parametric", "Parametric EQ") { src -> AudioEffectsProEngine.applySingleBandParametricEq(src, h, q, g, sampleRate) }
+                    }
+                    Button(
+                        onClick = {
+                            val h = paramHz; val q = paramQ; val g = paramGainDb
+                            applyScopedAndClose("Applied Parametric EQ (${h.roundToInt()} Hz)") { src -> AudioEffectsProEngine.applySingleBandParametricEq(src, h, q, g, sampleRate) }
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_apply_parametric_eq")
+                    ) { Text("Apply Parametric EQ", fontWeight = FontWeight.Bold) }
+                }
+
+                CategoryUtilityEffectKey.FILTER_SWEEP -> {
+                    EffectPresetDropdown(
+                        effectId = "ws_filter_sweep",
+                        effectTitle = "Filter Sweep",
+                        currentValues = EffectPanelPresetsCatalog.ProFilterSweepParams(isBandStop, bandCenterHz, hpCutoffHz, lpCutoffHz, 0f),
+                        presets = EffectPanelPresetsCatalog.proFilterSweepPresets,
+                        defaultOption = EffectPanelPresetsCatalog.proFilterSweepDefault,
+                        valuesEqual = { a, b -> a.isBandStop == b.isBandStop && EffectPresetResolver.approxEqual(a.hpCutoffHz, b.hpCutoffHz, 20f) && EffectPresetResolver.approxEqual(a.lpCutoffHz, b.lpCutoffHz, 150f) },
+                        onApplyPreset = { p -> isBandStop = p.isBandStop; bandCenterHz = p.bandCenterHz; hpCutoffHz = p.hpCutoffHz; lpCutoffHz = p.lpCutoffHz }
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().accessibleToggleRow(view, "Band-Stop Notch Mode", isBandStop) { isBandStop = it },
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Band-Stop (Notch) Mode", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        Switch(checked = isBandStop, onCheckedChange = { isBandStop = it }, modifier = Modifier.testTag("switch_fx_filter_bandstop"))
+                    }
+                    AccessibleEffectSlider("High-Pass Cutoff", hpCutoffHz, { hpCutoffHz = it }, 40f..1000f, 20f, "${hpCutoffHz.roundToInt()} Hz", "${hpCutoffHz.roundToInt()} Hertz high pass", "slider_fx_filter_hp")
+                    AccessibleEffectSlider("Low-Pass Cutoff", lpCutoffHz, { lpCutoffHz = it }, 1500f..16000f, 250f, "${lpCutoffHz.roundToInt()} Hz", "${lpCutoffHz.roundToInt()} Hertz low pass", "slider_fx_filter_lp")
+                    AccessibleEffectSlider("Band Center", bandCenterHz, { bandCenterHz = it }, 200f..6000f, 50f, "${bandCenterHz.roundToInt()} Hz", "${bandCenterHz.roundToInt()} Hertz band center", "slider_fx_filter_band_center")
+                    PreviewEffectButton(activePreviewKey == "eq_filter_sweep", "Filter Sweep", "btn_fx_preview_filter_sweep") {
+                        val bs = isBandStop; val bc = bandCenterHz; val hp = hpCutoffHz; val lp = lpCutoffHz
+                        onTogglePreview("eq_filter_sweep", "Filter Sweep") { src -> AudioEffectsProEngine.applyFilterSweep(src, bs, bc, hp, lp, sampleRate) }
+                    }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { val hp = hpCutoffHz; applyScopedAndClose("Applied High-Pass ${hp.roundToInt()} Hz") { StudioAudioProcessor.applyHighPassFilter(it, hp, sampleRate) } },
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("btn_fx_high_pass")
+                        ) { Text("High-Pass") }
+                        OutlinedButton(
+                            onClick = { val lp = lpCutoffHz; applyScopedAndClose("Applied Low-Pass ${lp.roundToInt()} Hz") { StudioAudioProcessor.applyLowPassFilter(it, lp, sampleRate) } },
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("btn_fx_low_pass")
+                        ) { Text("Low-Pass") }
+                        OutlinedButton(
+                            onClick = { val bc = bandCenterHz; applyScopedAndClose("Applied Band-Pass ${bc.roundToInt()} Hz") { StudioAudioProcessor.applyBandPassFilter(it, bc, 1600f, sampleRate) } },
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("btn_fx_band_pass")
+                        ) { Text("Band-Pass") }
+                        Button(
+                            onClick = {
+                                val bs = isBandStop; val bc = bandCenterHz; val hp = hpCutoffHz; val lp = lpCutoffHz
+                                applyScopedAndClose("Applied Filter Sweep") { src -> AudioEffectsProEngine.applyFilterSweep(src, bs, bc, hp, lp, sampleRate) }
+                            },
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("btn_fx_apply_filter_sweep")
+                        ) { Text("Apply Sweep", fontWeight = FontWeight.Bold) }
+                    }
+                }
+
+                CategoryUtilityEffectKey.TIME_STRETCH_PITCH -> {
+                    EffectPresetDropdown(
+                        effectId = "ws_pro_pitch_time",
+                        effectTitle = "Time & Pitch",
+                        currentValues = EffectPanelPresetsCatalog.ProPitchTimeParams(voicePitchSt.toFloat(), timeStretchRate, sampleRate, 1.0f),
+                        presets = EffectPanelPresetsCatalog.proPitchTimePresets,
+                        defaultOption = EffectPanelPresetsCatalog.proPitchTimeDefault,
+                        valuesEqual = { a, b -> EffectPresetResolver.approxEqual(a.pitchSt, b.pitchSt, 0.3f) && EffectPresetResolver.approxEqual(a.timeRate, b.timeRate, 0.03f) },
+                        onApplyPreset = { p -> voicePitchSt = p.pitchSt.roundToInt(); timeStretchRate = p.timeRate }
+                    )
+                    AccessibleEffectSlider("Time Stretch Rate", timeStretchRate, { timeStretchRate = it }, 0.5f..2.0f, 0.05f, "%.2fx".format(timeStretchRate), "Time stretch %.2f times".format(timeStretchRate), "slider_fx_time_stretch_rate")
+                    AccessibleEffectSlider("Pitch Offset (Semitones)", voicePitchSt.toFloat(), { voicePitchSt = it.roundToInt() }, -12f..12f, 1f, "%+d st".format(voicePitchSt), "%+d semitones pitch".format(voicePitchSt), "slider_fx_voice_pitch_st")
+                    val runTimePitch: (ShortArray) -> ShortArray = { src ->
+                        var out = if (abs(timeStretchRate - 1.0f) > 0.02f) audioProcessor.applySpeed(src, timeStretchRate) else src
+                        if (voicePitchSt != 0) out = StudioAudioProcessor.applyPitchShift(out, voicePitchSt)
+                        out
+                    }
+                    PreviewEffectButton(activePreviewKey == "voice_time_pitch", "Time & Pitch", "btn_fx_preview_time_stretch") {
+                        onTogglePreview("voice_time_pitch", "Time & Pitch", runTimePitch)
+                    }
+                    Button(
+                        onClick = { applyScopedAndClose("Applied Time Stretch & Pitch", runTimePitch) },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_apply_time_stretch")
+                    ) { Text("Apply Time Stretch & Pitch", fontWeight = FontWeight.Bold) }
+                }
+
+                CategoryUtilityEffectKey.MECHANIZE -> {
+                    EffectPresetDropdown(
+                        effectId = "ws_mechanize",
+                        effectTitle = "Mechanize",
+                        currentValues = EffectPanelPresetsCatalog.MechanizeParams(mechanizeHz, mechanizeDepth),
+                        presets = EffectPanelPresetsCatalog.mechanizePresets,
+                        defaultOption = EffectPanelPresetsCatalog.mechanizeDefault,
+                        valuesEqual = { a, b -> EffectPresetResolver.approxEqual(a.carrierHz, b.carrierHz, 5f) && EffectPresetResolver.approxEqual(a.depth, b.depth) },
+                        onApplyPreset = { p -> mechanizeHz = p.carrierHz; mechanizeDepth = p.depth }
+                    )
+                    AccessibleEffectSlider("Carrier Frequency", mechanizeHz, { mechanizeHz = it }, 40f..400f, 10f, "${mechanizeHz.roundToInt()} Hz", "${mechanizeHz.roundToInt()} Hertz robot carrier", "slider_fx_mechanize_hz")
+                    AccessibleEffectSlider("Modulation Depth", mechanizeDepth, { mechanizeDepth = it }, 0.1f..1.0f, 0.05f, "${(mechanizeDepth * 100).roundToInt()}%", "${(mechanizeDepth * 100).roundToInt()} percent modulation", "slider_fx_mechanize_depth")
+                    PreviewEffectButton(activePreviewKey == "voice_mechanize", "Mechanize", "btn_fx_preview_mechanize") {
+                        val hz = mechanizeHz; val d = mechanizeDepth
+                        onTogglePreview("voice_mechanize", "Mechanize") { src -> StudioAudioProcessor.applyMechanize(src, hz, d, sampleRate) }
+                    }
+                    Button(
+                        onClick = {
+                            val hz = mechanizeHz; val d = mechanizeDepth
+                            applyScopedAndClose("Applied Mechanize (${hz.roundToInt()} Hz)") { src -> StudioAudioProcessor.applyMechanize(src, hz, d, sampleRate) }
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_mechanize")
+                    ) { Text("Apply Mechanize", fontWeight = FontWeight.Bold) }
+                }
+
+                CategoryUtilityEffectKey.SPEED_REVERSE -> {
+                    EffectPresetDropdown(
+                        effectId = "ws_speed_reverse",
+                        effectTitle = "Speed & Reverse",
+                        currentValues = com.example.ui.components.SpeedReverseParams(customSpeed, reverseToggle),
+                        presets = EffectPanelPresetsCatalog.speedReversePresets,
+                        defaultOption = EffectPanelPresetsCatalog.speedReverseDefault,
+                        valuesEqual = { a, b -> a.isReversed == b.isReversed && EffectPresetResolver.approxEqual(a.speedMultiplier, b.speedMultiplier) },
+                        onApplyPreset = { p -> customSpeed = p.speedMultiplier; reverseToggle = p.isReversed }
+                    )
+                    AccessibleEffectSlider(
+                        title = "Speed / Time Stretch",
+                        value = customSpeed,
+                        onValueChange = { nextSpd ->
+                            customSpeed = nextSpd
+                            onQueueScopedEffect("Speed ${"%.2fx".format(nextSpd)}", false) { src, _ -> audioProcessor.applySpeed(src, nextSpd) }
+                        },
+                        valueRange = 0.5f..2.0f,
+                        step = 0.05f,
+                        displayValue = "%.2fx".format(customSpeed),
+                        spokenDescription = "Playback speed ${"%.2f".format(customSpeed)} times",
+                        testTag = "slider_fx_speed"
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().accessibleToggleRow(view, "Reverse Audio", reverseToggle) { reverseToggle = it },
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Reverse Direction", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        Switch(checked = reverseToggle, onCheckedChange = { reverseToggle = it }, modifier = Modifier.testTag("switch_fx_reverse_toggle"))
+                    }
+                    PreviewEffectButton(activePreviewKey == "creative_speed_rev", "Speed & Reverse", "btn_fx_preview_speed_reverse") {
+                        val spd = customSpeed; val rev = reverseToggle
+                        onTogglePreview("creative_speed_rev", "Speed & Reverse") { src ->
+                            val s = if (abs(spd - 1.0f) > 0.02f) audioProcessor.applySpeed(src, spd) else src
+                            if (rev) StudioAudioProcessor.reverseAudio(s) else s
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        Button(
+                            onClick = { val spd = customSpeed; applyScopedAndClose("Applied ${"%.2fx".format(spd)} Speed") { audioProcessor.applySpeed(it, spd) } },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_fx_apply_speed")
+                        ) { Text("Apply Speed", fontWeight = FontWeight.Bold) }
+                        OutlinedButton(
+                            onClick = { applyScopedAndClose("Reversed audio") { StudioAudioProcessor.reverseAudio(it) } },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_fx_reverse")
+                                .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Reverse audio selection or track" }
+                        ) { Text("Reverse") }
+                    }
+                    FeatureGuideButton("Speed & Reverse", onOpenSpeedReverseGuide, testTag = "btn_guide_fx_speed_reverse")
+                }
+
+                CategoryUtilityEffectKey.CHANNELS_PAN -> {
+                    EffectPresetDropdown(
+                        effectId = "ws_pro_channels",
+                        effectTitle = "Channels & Stereo",
+                        currentValues = EffectPanelPresetsCatalog.ProChannelsParams(panLeftGain, panRightGain, stereoPan, stereoWidth, 1.0f, 0.8f),
+                        presets = EffectPanelPresetsCatalog.proChannelsPresets,
+                        defaultOption = EffectPanelPresetsCatalog.proChannelsDefault,
+                        valuesEqual = { a, b -> EffectPresetResolver.approxEqual(a.leftGain, b.leftGain) && EffectPresetResolver.approxEqual(a.rightGain, b.rightGain) && EffectPresetResolver.approxEqual(a.pan, b.pan) && EffectPresetResolver.approxEqual(a.centerWidth, b.centerWidth) },
+                        onApplyPreset = { p -> panLeftGain = p.leftGain; panRightGain = p.rightGain; stereoPan = p.pan; stereoWidth = p.centerWidth }
+                    )
+                    AccessibleEffectSlider("Left Channel Gain", panLeftGain, { panLeftGain = it }, 0f..2.0f, 0.05f, "${(panLeftGain * 100).roundToInt()}%", "${(panLeftGain * 100).roundToInt()} percent left gain", "slider_fx_channel_left")
+                    AccessibleEffectSlider("Right Channel Gain", panRightGain, { panRightGain = it }, 0f..2.0f, 0.05f, "${(panRightGain * 100).roundToInt()}%", "${(panRightGain * 100).roundToInt()} percent right gain", "slider_fx_channel_right")
+                    AccessibleEffectSlider("Stereo Pan Balance", stereoPan, { stereoPan = it }, -1f..1f, 0.1f, "${(stereoPan * 100).roundToInt()}%", "Stereo pan ${(stereoPan * 100).roundToInt()} percent", "slider_fx_stereo_pan")
+                    AccessibleEffectSlider("Stereo Center Width", stereoWidth, { stereoWidth = it }, 0f..1f, 0.05f, "${(stereoWidth * 100).roundToInt()}%", "Stereo width ${(stereoWidth * 100).roundToInt()} percent", "slider_fx_stereo_width")
+                    val runChannels: (ShortArray) -> ShortArray = { src ->
+                        val ch = AudioEffectsProEngine.applyChannelMixer(src, panLeftGain, panRightGain)
+                        AudioEffectsProEngine.applyPanAndStereoCenter(ch, stereoPan, stereoWidth, sampleRate)
+                    }
+                    PreviewEffectButton(activePreviewKey == "creative_channels", "Channels & Pan", "btn_fx_preview_channels") {
+                        onTogglePreview("creative_channels", "Channels & Pan", runChannels)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        Button(
+                            onClick = { applyScopedAndClose("Applied Channel & Stereo Balance", runChannels) },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_fx_channel_mix")
+                        ) { Text("Apply Mix", fontWeight = FontWeight.Bold) }
+                        OutlinedButton(
+                            onClick = { applyScopedAndClose("Inverted waveform phase") { AudioEffectsProEngine.invertPhase(it, sampleRate = sampleRate) } },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_fx_invert_phase")
+                        ) { Text("Invert Phase") }
+                    }
+                }
+
+                CategoryUtilityEffectKey.CENSOR -> {
+                    EffectPresetDropdown(
+                        effectId = "ws_censor",
+                        effectTitle = "Censor Tool",
+                        currentValues = censorMode,
+                        presets = EffectPanelPresetsCatalog.censorPresets,
+                        defaultOption = EffectPanelPresetsCatalog.censorDefault,
+                        valuesEqual = { a, b -> a == b },
+                        onApplyPreset = { censorMode = it }
+                    )
+                    AccessibleEffectSlider("Bleep Tone Frequency", censorHz, { censorHz = it }, 400f..2500f, 50f, "${censorHz.roundToInt()} Hz", "${censorHz.roundToInt()} Hertz bleep tone", "slider_fx_censor_hz")
+                    PreviewEffectButton(activePreviewKey == "creative_censor", "Censor Tool", "btn_fx_preview_censor") {
+                        val m = censorMode; val f = censorHz
+                        onTogglePreview("creative_censor", "Censor") { src -> AudioEffectsProEngine.applyCensorEffect(src, m, f, sampleRate) }
+                    }
+                    Button(
+                        onClick = {
+                            val m = censorMode; val f = censorHz
+                            if (isSubRange) {
+                                applyScopedAndClose("Censored selection ($m)") { region ->
+                                    AudioEffectsProEngine.applyCensorEffect(region, m, f, sampleRate)
+                                }
+                            } else {
+                                onFullTrackTransform("Censored intro ($m)") { src ->
+                                    val e = (1000L).coerceAtMost(durationMs)
+                                    StudioAudioProcessor.applyToSelectionRange(src, 0L, e, sampleRate, fadeMs = 4) { region ->
+                                        AudioEffectsProEngine.applyCensorEffect(region, m, f, sampleRate)
+                                    }
+                                }
+                                onAfterApplyEffect()
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_censor_mute")
+                    ) { Text("Apply Censor to Selection", fontWeight = FontWeight.Bold) }
+                }
             }
         }
     }

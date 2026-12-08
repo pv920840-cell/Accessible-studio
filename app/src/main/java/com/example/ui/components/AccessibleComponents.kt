@@ -256,6 +256,30 @@ fun AccessibleAudioWaveform(
                 val primaryColor = if (isHighContrast) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary
                 val selectionFill = primaryColor.copy(alpha = 0.18f)
                 val cursorColor = MaterialTheme.colorScheme.error
+                val barPeaks = remember(samples, viewport.startMs, viewport.endMs, safeDur, durationMs) {
+                    if (samples != null && samples.isNotEmpty() && durationMs > 0L) {
+                        val bars = 72
+                        val srRatio = samples.size.toDouble() / safeDur.toDouble()
+                        val startIdx = (viewport.startMs * srRatio).toInt().coerceIn(0, samples.lastIndex)
+                        val endIdx = (viewport.endMs * srRatio).toInt().coerceIn(startIdx + 1, samples.size)
+                        val bucketSize = ((endIdx - startIdx) / bars).coerceAtLeast(1)
+                        val sampleStep = (bucketSize / 4).coerceAtLeast(1)
+                        FloatArray(bars) { b ->
+                            val s0 = (startIdx + b * bucketSize).coerceAtMost(samples.lastIndex)
+                            val s1 = (s0 + bucketSize).coerceAtMost(samples.size)
+                            var peak = 0f
+                            var i = s0
+                            while (i < s1) {
+                                val a = abs(samples[i].toInt()) / 32768f
+                                if (a > peak) peak = a
+                                i += sampleStep
+                            }
+                            peak
+                        }
+                    } else {
+                        null
+                    }
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -287,23 +311,11 @@ fun AccessibleAudioWaveform(
                             )
                         }
 
-                        if (samples != null && samples.isNotEmpty() && durationMs > 0L) {
-                            val bars = 72
-                            val srRatio = samples.size.toDouble() / safeDur.toDouble()
-                            val startIdx = (viewport.startMs * srRatio).toInt().coerceIn(0, samples.lastIndex)
-                            val endIdx = (viewport.endMs * srRatio).toInt().coerceIn(startIdx + 1, samples.size)
-                            val bucketSize = ((endIdx - startIdx) / bars).coerceAtLeast(1)
+                        if (barPeaks != null) {
+                            val bars = barPeaks.size
                             val stepX = w / bars.toFloat()
                             for (b in 0 until bars) {
-                                val s0 = (startIdx + b * bucketSize).coerceAtMost(samples.lastIndex)
-                                val s1 = (s0 + bucketSize).coerceAtMost(samples.size)
-                                var peak = 0f
-                                var i = s0
-                                while (i < s1) {
-                                    val a = abs(samples[i].toInt()) / 32768f
-                                    if (a > peak) peak = a
-                                    i += (bucketSize / 4).coerceAtLeast(1)
-                                }
+                                val peak = barPeaks[b]
                                 val barHalf = (peak * verticalZoom * midY * 0.9f).coerceIn(2f, midY)
                                 val x = b * stepX + stepX * 0.5f
                                 drawLine(

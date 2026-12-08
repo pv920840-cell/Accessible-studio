@@ -134,6 +134,8 @@ class AutoGainFeatureTest {
         }
         composeRule.waitForIdle()
 
+        composeRule.onNodeWithTag("btn_fx_tab_auto_gain").performScrollTo().assertExists().performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("btn_fx_auto_gain").performScrollTo().assertExists().performClick()
         composeRule.waitUntil(timeoutMillis = 3_000L) {
             composeRule.onAllNodes(hasTestTag("btn_workspace_undo")).fetchSemanticsNodes().isNotEmpty()

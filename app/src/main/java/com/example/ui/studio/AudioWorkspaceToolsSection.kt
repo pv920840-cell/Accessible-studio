@@ -35,6 +35,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -80,6 +81,12 @@ import com.example.audio.WavAudioProcessor
 import com.example.data.MediaRepository
 import com.example.ui.components.AccessibleEffectSlider
 import com.example.ui.components.MusicRebalancePanel
+import com.example.ui.components.PRECISION_TIMELINE_STEPS_MS
+import com.example.ui.components.PrecisionStepSelector
+import com.example.ui.components.PrecisionTimeReadoutButton
+import com.example.ui.components.formatTimelineStepShort
+import com.example.ui.components.formatTimelineStepSpoken
+import com.example.ui.components.rememberThrottledScrubCallback
 import com.example.ui.theme.LocalHighContrast
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -113,7 +120,9 @@ fun AudioWorkspaceToolsSection(
     onAuditionPreviewBuffer: (ShortArray, String) -> Unit,
     onSeekTo: (Long) -> Unit,
     onOpenRecordPermissionRequest: (onGranted: () -> Unit) -> Unit,
-    onUpdatePendingQueueEdit: ((QueuedAudioEdit?) -> Unit)? = null
+    onUpdatePendingQueueEdit: ((QueuedAudioEdit?) -> Unit)? = null,
+    onScrubPreview: ((Long) -> Unit)? = null,
+    onUpdateTrimRange: ((Long, Long) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -300,8 +309,12 @@ fun AudioWorkspaceToolsSection(
                         OutlinedButton(
                             onClick = {
                                 val srcOverlay = if (overlayPcm.isNotEmpty()) overlayPcm else pcm
-                                val preview = StudioAudioProcessor.mixAudioTracks(pcm, srcOverlay, mixOffsetMs, mainVol, overlayVol, applyLimiter, sampleRate)
-                                onAuditionPreviewBuffer(preview, "Previewing audio mix")
+                                scope.launch {
+                                    val preview = withContext(Dispatchers.Default) {
+                                        StudioAudioProcessor.mixAudioTracks(pcm, srcOverlay, mixOffsetMs, mainVol, overlayVol, applyLimiter, sampleRate)
+                                    }
+                                    onAuditionPreviewBuffer(preview, "Previewing audio mix")
+                                }
                             },
                             modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_workspace_mix_preview")
                         ) { Text("Preview Mix") }
@@ -483,23 +496,27 @@ fun AudioWorkspaceToolsSection(
                                             AccessibilityHelper.announceAction(view, context, "Pick a voice clip first to play audio preview")
                                             Toast.makeText(context, "Pick a voice clip first", Toast.LENGTH_SHORT).show()
                                         } else {
-                                            val mixed = AudioEffectsProEngine.applyVoiceOverDuck(
-                                                pcm,
-                                                voiceClipPcm,
-                                                offsetMs,
-                                                duckFactor,
-                                                voiceGain,
-                                                sampleRate
-                                            )
-                                            val previewBuffer = if (offsetMs > 1500L && mixed.isNotEmpty()) {
-                                                val preSamples = (((offsetMs - 1000L).coerceAtLeast(0L) / 1000.0) * sampleRate).toInt()
-                                                    .coerceIn(0, (mixed.size - 1).coerceAtLeast(0))
-                                                mixed.copyOfRange(preSamples, mixed.size)
-                                            } else {
-                                                mixed
+                                            scope.launch {
+                                                val previewBuffer = withContext(Dispatchers.Default) {
+                                                    val mixed = AudioEffectsProEngine.applyVoiceOverDuck(
+                                                        pcm,
+                                                        voiceClipPcm,
+                                                        offsetMs,
+                                                        duckFactor,
+                                                        voiceGain,
+                                                        sampleRate
+                                                    )
+                                                    if (offsetMs > 1500L && mixed.isNotEmpty()) {
+                                                        val preSamples = (((offsetMs - 1000L).coerceAtLeast(0L) / 1000.0) * sampleRate).toInt()
+                                                            .coerceIn(0, (mixed.size - 1).coerceAtLeast(0))
+                                                        mixed.copyOfRange(preSamples, mixed.size)
+                                                    } else {
+                                                        mixed
+                                                    }
+                                                }
+                                                isPreviewingVoiceOver = true
+                                                onAuditionPreviewBuffer(previewBuffer, "Playing voiceover audio preview")
                                             }
-                                            isPreviewingVoiceOver = true
-                                            onAuditionPreviewBuffer(previewBuffer, "Playing voiceover audio preview")
                                         }
                                     },
                                     modifier = Modifier
@@ -967,24 +984,226 @@ fun AudioWorkspaceToolsSection(
         }
 
         AudioFeatureTool.DELETE_PART_MULTI -> {
+            val safeDur = durationMs.coerceAtLeast(10L)
+            val livePos by playerManager.currentPositionMs.collectAsState()
             val delRanges = remember { mutableStateListOf<Pair<Long, Long>>() }
+            var startMs by remember(durationMs, trimStartMs) { mutableLongStateOf(trimStartMs.coerceIn(0L, (safeDur - 1L).coerceAtLeast(0L))) }
+            var finishMs by remember(durationMs, trimEndMs) {
+                val initEnd = if (trimEndMs > startMs) trimEndMs.coerceAtMost(safeDur) else (safeDur / 2L).coerceAtLeast(1L)
+                mutableLongStateOf(initEnd)
+            }
+            var stepMs by remember { mutableLongStateOf(1000L) }
+            val throttledScrub = rememberThrottledScrubCallback(onScrubPreview)
+            val syncRange: (Long, Long) -> Unit = { s, e ->
+                val cs = s.coerceIn(0L, (safeDur - 1L).coerceAtLeast(0L))
+                val ce = e.coerceIn((cs + 1L).coerceAtMost(safeDur), safeDur)
+                startMs = cs
+                finishMs = ce
+                onUpdateTrimRange?.invoke(cs, ce)
+            }
+
             Card(modifier = Modifier.fillMaxWidth().testTag("card_workspace_delete_multi")) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Delete Part / Multi Delete", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                    OutlinedButton(
-                        onClick = { if (trimEndMs > trimStartMs) delRanges.add(trimStartMs to trimEndMs) },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_del_multi_add")
-                    ) { Text("Queue Range to Delete (${delRanges.size})") }
+                    Text(
+                        text = "Delete Part / Multi Delete",
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.semantics { heading() }
+                    )
+                    Text(
+                        text = "Mark Start and Finish around each section to remove. Supports 1 ms – 10 s precision and double-tap MM:SS:mmm input.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                            onClick = {
+                                val now = livePos.coerceIn(0L, (finishMs - 1L).coerceAtLeast(0L))
+                                syncRange(now, finishMs)
+                                onScrubPreview?.invoke(now)
+                                AccessibilityHelper.announceAction(view, context, "Start set to now playing ${AccessibilityHelper.formatTimePrecise(now)}")
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("btn_audio_del_multi_start_now")
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    contentDescription = "Set Delete Start marker to now playing time"
+                                }
+                        ) { Text("Start to Now", fontWeight = FontWeight.SemiBold) }
+
+                        OutlinedButton(
+                            onClick = {
+                                val now = livePos.coerceIn((startMs + 1L).coerceAtMost(safeDur), safeDur)
+                                syncRange(startMs, now)
+                                onScrubPreview?.invoke(now)
+                                AccessibilityHelper.announceAction(view, context, "Finish set to now playing ${AccessibilityHelper.formatTimePrecise(now)}")
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("btn_audio_del_multi_finish_now")
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    contentDescription = "Set Delete Finish marker to now playing time"
+                                }
+                        ) { Text("Finish to Now", fontWeight = FontWeight.SemiBold) }
+                    }
+
+                    PrecisionStepSelector(
+                        stepMs = stepMs,
+                        onSelectStepMs = { stepMs = it },
+                        testTagPrefix = "audio_del_multi"
+                    )
+
+                    PrecisionTimeReadoutButton(
+                        label = "Delete Start",
+                        timeMs = startMs,
+                        minMs = 0L,
+                        maxMs = (finishMs - 1L).coerceAtLeast(0L),
+                        onApplyTimeMs = { nextStart ->
+                            syncRange(nextStart, finishMs)
+                            onScrubPreview?.invoke(nextStart)
+                        },
+                        testTag = "readout_audio_del_multi_start",
+                        durationPreviewLabel = { candidate ->
+                            val len = (finishMs - candidate).coerceAtLeast(0L)
+                            "Removal length: ${AccessibilityHelper.formatTimePrecise(len)}"
+                        }
+                    )
+
+                    Slider(
+                        value = startMs.toFloat(),
+                        onValueChange = { raw ->
+                            val ns = raw.toLong().coerceIn(0L, (finishMs - 1L).coerceAtLeast(0L))
+                            syncRange(ns, finishMs)
+                            throttledScrub(ns)
+                        },
+                        valueRange = 0f..safeDur.toFloat(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("slider_audio_del_multi_start")
+                            .semantics {
+                                contentDescription = "Delete Start slider, ${AccessibilityHelper.formatTimeSpoken(startMs)}"
+                            }
+                    )
+
+                    PrecisionTimeReadoutButton(
+                        label = "Delete Finish",
+                        timeMs = finishMs,
+                        minMs = (startMs + 1L).coerceAtMost(safeDur),
+                        maxMs = safeDur,
+                        onApplyTimeMs = { nextEnd ->
+                            syncRange(startMs, nextEnd)
+                            onScrubPreview?.invoke(nextEnd)
+                        },
+                        testTag = "readout_audio_del_multi_finish",
+                        durationPreviewLabel = { candidate ->
+                            val len = (candidate - startMs).coerceAtLeast(0L)
+                            "Removal length: ${AccessibilityHelper.formatTimePrecise(len)}"
+                        }
+                    )
+
+                    Slider(
+                        value = finishMs.toFloat(),
+                        onValueChange = { raw ->
+                            val ne = raw.toLong().coerceIn((startMs + 1L).coerceAtMost(safeDur), safeDur)
+                            syncRange(startMs, ne)
+                            throttledScrub(ne)
+                        },
+                        valueRange = 0f..safeDur.toFloat(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("slider_audio_del_multi_finish")
+                            .semantics {
+                                contentDescription = "Delete Finish slider, ${AccessibilityHelper.formatTimeSpoken(finishMs)}"
+                            }
+                    )
+
+                    val stepShort = formatTimelineStepShort(stepMs)
+                    val stepSpoken = formatTimelineStepSpoken(stepMs)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                            onClick = {
+                                val ns = (startMs - stepMs).coerceAtLeast(0L)
+                                syncRange(ns, finishMs)
+                                onScrubPreview?.invoke(ns)
+                            },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_audio_del_multi_start_minus")
+                                .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Move delete start back $stepSpoken" }
+                        ) { Text("S-$stepShort", fontSize = 11.sp) }
+                        OutlinedButton(
+                            onClick = {
+                                val ns = (startMs + stepMs).coerceAtMost((finishMs - 1L).coerceAtLeast(0L))
+                                syncRange(ns, finishMs)
+                                onScrubPreview?.invoke(ns)
+                            },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_audio_del_multi_start_plus")
+                                .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Move delete start forward $stepSpoken" }
+                        ) { Text("S+$stepShort", fontSize = 11.sp) }
+                        OutlinedButton(
+                            onClick = {
+                                val ne = (finishMs - stepMs).coerceAtLeast((startMs + 1L).coerceAtMost(safeDur))
+                                syncRange(startMs, ne)
+                                onScrubPreview?.invoke(ne)
+                            },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_audio_del_multi_end_minus")
+                                .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Move delete finish back $stepSpoken" }
+                        ) { Text("F-$stepShort", fontSize = 11.sp) }
+                        OutlinedButton(
+                            onClick = {
+                                val ne = (finishMs + stepMs).coerceAtMost(safeDur)
+                                syncRange(startMs, ne)
+                                onScrubPreview?.invoke(ne)
+                            },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_audio_del_multi_end_plus")
+                                .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Move delete finish forward $stepSpoken" }
+                        ) { Text("F+$stepShort", fontSize = 11.sp) }
+                    }
+
+                    Text(
+                        text = "Range length: ${AccessibilityHelper.formatTimePrecise((finishMs - startMs).coerceAtLeast(0L))}",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                            onClick = {
+                                val slice = StudioAudioProcessor.cropToSelection(pcm, startMs, finishMs, sampleRate)
+                                if (slice.isNotEmpty()) {
+                                    onAuditionPreviewBuffer(slice, "Previewing deletion section")
+                                }
+                            },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_audio_del_multi_preview")
+                        ) { Text("Preview Range") }
+
+                        OutlinedButton(
+                            onClick = {
+                                if (finishMs > startMs) {
+                                    delRanges.add(startMs to finishMs)
+                                    AccessibilityHelper.announceAction(view, context, "Queued deletion range ${delRanges.size}")
+                                }
+                            },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_del_multi_add")
+                        ) { Text("Queue Range (${delRanges.size})") }
+                    }
+
                     delRanges.forEachIndexed { i, pair ->
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text("Delete ${i + 1}: ${AccessibilityHelper.formatTimeVisual(pair.first)} – ${AccessibilityHelper.formatTimeVisual(pair.second)}")
-                            OutlinedButton(onClick = { delRanges.removeAt(i) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Undo Queue") }
+                            Text("Delete ${i + 1}: ${AccessibilityHelper.formatTimePrecise(pair.first)} – ${AccessibilityHelper.formatTimePrecise(pair.second)}", style = MaterialTheme.typography.bodySmall)
+                            OutlinedButton(onClick = { delRanges.removeAt(i) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Remove") }
                         }
                     }
+
                     Button(
                         onClick = {
-                            val targets = if (delRanges.isEmpty() && trimEndMs > trimStartMs) listOf(trimStartMs to trimEndMs) else delRanges.toList()
+                            val targets = if (delRanges.isEmpty() && finishMs > startMs) listOf(startMs to finishMs) else delRanges.toList()
                             if (targets.isNotEmpty()) {
+                                delRanges.clear()
                                 onApplyPcmTransform("Deleted ${targets.size} range(s)") {
                                     StudioAudioProcessor.deleteMultipleRanges(it, targets, sampleRate)
                                 }
@@ -997,28 +1216,154 @@ fun AudioWorkspaceToolsSection(
         }
 
         AudioFeatureTool.SPLITTER -> {
+            val safeDur = durationMs.coerceAtLeast(10L)
+            val livePos by playerManager.currentPositionMs.collectAsState()
             val points = remember { mutableStateListOf<Long>() }
+            var pointMs by remember(durationMs) { mutableLongStateOf(currentPosMs.coerceIn(0L, safeDur)) }
+            var stepMs by remember { mutableLongStateOf(1000L) }
             var splitStatus by remember { mutableStateOf("") }
+            var isSplitting by remember { mutableStateOf(false) }
+            val throttledScrub = rememberThrottledScrubCallback(onScrubPreview)
+            val stepOptions = remember(safeDur) {
+                if (safeDur >= 60_000L) PRECISION_TIMELINE_STEPS_MS + 60_000L else PRECISION_TIMELINE_STEPS_MS
+            }
+
             Card(modifier = Modifier.fillMaxWidth().testTag("card_workspace_splitter")) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Audio Splitter", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        text = "Audio Splitter",
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.semantics { heading() }
+                    )
+
                     OutlinedButton(
                         onClick = {
-                            if (currentPosMs in 100L until (durationMs - 100L) && !points.contains(currentPosMs)) {
-                                points.add(currentPosMs)
-                                points.sort()
-                            }
+                            val now = livePos.coerceIn(0L, safeDur)
+                            pointMs = now
+                            onScrubPreview?.invoke(now)
+                            AccessibilityHelper.announceAction(view, context, "Moved split point to now playing ${AccessibilityHelper.formatTimePrecise(now)}")
                         },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_splitter_add_point")
-                    ) { Text("Add Split Point at Cursor (${AccessibilityHelper.formatTimeVisual(currentPosMs)})") }
-                    Text("Split Markers (${points.size}): ${points.joinToString { AccessibilityHelper.formatTimeVisual(it) }}")
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("btn_audio_splitter_point_now")
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                contentDescription = "Move split Point slider to now playing position"
+                            }
+                    ) { Text("Move Point Slider to Now Playing", fontWeight = FontWeight.Bold) }
+
+                    PrecisionStepSelector(
+                        stepMs = stepMs,
+                        onSelectStepMs = { stepMs = it },
+                        testTagPrefix = "audio_splitter",
+                        steps = stepOptions
+                    )
+
+                    PrecisionTimeReadoutButton(
+                        label = "Split Point",
+                        timeMs = pointMs,
+                        minMs = 0L,
+                        maxMs = safeDur,
+                        onApplyTimeMs = { nextPt ->
+                            pointMs = nextPt
+                            onSeekTo(nextPt)
+                            onScrubPreview?.invoke(nextPt)
+                        },
+                        testTag = "readout_audio_splitter_point",
+                        durationPreviewLabel = { candidate ->
+                            val left = candidate.coerceAtLeast(0L)
+                            val right = (safeDur - candidate).coerceAtLeast(0L)
+                            "Left part: ${AccessibilityHelper.formatTimePrecise(left)} • Right part: ${AccessibilityHelper.formatTimePrecise(right)}"
+                        }
+                    )
+
+                    Slider(
+                        value = pointMs.toFloat(),
+                        onValueChange = { raw ->
+                            val next = raw.toLong().coerceIn(0L, safeDur)
+                            pointMs = next
+                            throttledScrub(next)
+                        },
+                        valueRange = 0f..safeDur.toFloat(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("slider_audio_splitter_point")
+                            .semantics {
+                                contentDescription = "Split point slider, ${AccessibilityHelper.formatTimeSpoken(pointMs)}"
+                            }
+                    )
+
+                    val stepShort = formatTimelineStepShort(stepMs)
+                    val stepSpoken = formatTimelineStepSpoken(stepMs)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                            onClick = {
+                                val next = (pointMs - stepMs).coerceAtLeast(0L)
+                                pointMs = next
+                                onScrubPreview?.invoke(next)
+                            },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_audio_splitter_point_minus")
+                                .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Move split point back $stepSpoken" }
+                        ) { Text("- $stepShort", fontSize = 11.sp) }
+                        OutlinedButton(
+                            onClick = {
+                                val next = (pointMs + stepMs).coerceAtMost(safeDur)
+                                pointMs = next
+                                onScrubPreview?.invoke(next)
+                            },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_audio_splitter_point_plus")
+                                .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Move split point forward $stepSpoken" }
+                        ) { Text("+ $stepShort", fontSize = 11.sp) }
+                    }
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                            onClick = {
+                                val endAt = (pointMs + 4000L).coerceAtMost(safeDur)
+                                val slice = StudioAudioProcessor.cropToSelection(pcm, pointMs, endAt.coerceAtLeast(pointMs + 100L), sampleRate)
+                                if (slice.isNotEmpty()) onAuditionPreviewBuffer(slice, "Playing from split point")
+                            },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_audio_splitter_preview_from")
+                        ) { Text("Play From Point") }
+
+                        OutlinedButton(
+                            onClick = {
+                                val target = pointMs.coerceIn(1L, (safeDur - 1L).coerceAtLeast(1L))
+                                if (!points.contains(target)) {
+                                    points.add(target)
+                                    points.sort()
+                                    AccessibilityHelper.announceAction(view, context, "Added split point at ${AccessibilityHelper.formatTimePrecise(target)}")
+                                }
+                            },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_splitter_add_point")
+                        ) { Text("Add Point (${points.size})") }
+                    }
+
+                    if (points.isNotEmpty()) {
+                        points.forEachIndexed { idx, pt ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Split ${idx + 1}: ${AccessibilityHelper.formatTimePrecise(pt)}", style = MaterialTheme.typography.bodySmall)
+                                OutlinedButton(onClick = { points.remove(pt) }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Remove") }
+                            }
+                        }
+                    }
+
                     Button(
+                        enabled = !isSplitting,
                         onClick = {
-                            val parts = StudioAudioProcessor.splitAtPoints(pcm, points.toList(), sampleRate)
-                            splitStatus = "Exporting ${parts.size} parts..."
+                            isSplitting = true
+                            splitStatus = "Splitting and exporting..."
+                            val snapshotPoints = points.toList()
                             scope.launch {
                                 try {
-                                    withContext(Dispatchers.IO) {
+                                    val count = withContext(Dispatchers.IO) {
+                                        val parts = StudioAudioProcessor.splitAtPoints(pcm, snapshotPoints, sampleRate)
                                         parts.forEachIndexed { idx, (_, _, buf) ->
                                             audioProcessor.exportSingleAudioFile(
                                                 mainPcm = buf,
@@ -1028,46 +1373,173 @@ fun AudioWorkspaceToolsSection(
                                                 onProgress = {}
                                             )
                                         }
+                                        parts.size
                                     }
                                     mediaRepository.refreshExports()
-                                    splitStatus = "Exported ${parts.size} parts cleanly"
+                                    splitStatus = "Exported $count parts cleanly"
                                     AccessibilityHelper.announceAction(view, context, splitStatus)
                                 } catch (t: Throwable) {
                                     if (t is CancellationException) throw t
                                     splitStatus = "Split export failed: ${t.localizedMessage ?: "Storage error"}"
                                     Toast.makeText(context, splitStatus, Toast.LENGTH_LONG).show()
+                                } finally {
+                                    isSplitting = false
                                 }
                             }
                         },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_splitter_export")
-                    ) { Text("Split & Export All Parts", fontWeight = FontWeight.Bold) }
+                    ) { Text(if (isSplitting) "Exporting Parts..." else "Split & Export All Parts", fontWeight = FontWeight.Bold) }
                     if (splitStatus.isNotEmpty()) Text(splitStatus, color = MaterialTheme.colorScheme.primary)
                 }
             }
         }
 
         AudioFeatureTool.AUTO_SPLITTER -> {
+            val safeDur = durationMs.coerceAtLeast(10L)
+            val livePos by playerManager.currentPositionMs.collectAsState()
             var mode by remember { mutableStateOf("INTERVAL") }
-            var intervalSec by remember { mutableIntStateOf(15) }
+            var intervalMs by remember { mutableLongStateOf(15_000L) }
             var partCount by remember { mutableIntStateOf(3) }
+            var rangeStartMs by remember(durationMs, trimStartMs) { mutableLongStateOf(trimStartMs.coerceIn(0L, (safeDur - 1L).coerceAtLeast(0L))) }
+            var rangeEndMs by remember(durationMs, trimEndMs) {
+                val initEnd = if (trimEndMs > rangeStartMs) trimEndMs.coerceAtMost(safeDur) else safeDur
+                mutableLongStateOf(initEnd)
+            }
+            var stepMs by remember { mutableLongStateOf(1000L) }
             var status by remember { mutableStateOf("") }
+            var isSplitting by remember { mutableStateOf(false) }
+            val throttledScrub = rememberThrottledScrubCallback(onScrubPreview)
+            val syncBounds: (Long, Long) -> Unit = { s, e ->
+                val cs = s.coerceIn(0L, (safeDur - 1L).coerceAtLeast(0L))
+                val ce = e.coerceIn((cs + 1L).coerceAtMost(safeDur), safeDur)
+                rangeStartMs = cs
+                rangeEndMs = ce
+                onUpdateTrimRange?.invoke(cs, ce)
+            }
+
             Card(modifier = Modifier.fillMaxWidth().testTag("card_workspace_auto_splitter")) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Auto Splitter", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        text = "Auto Splitter",
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.semantics { heading() }
+                    )
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                            onClick = {
+                                val now = livePos.coerceIn(0L, (rangeEndMs - 1L).coerceAtLeast(0L))
+                                syncBounds(now, rangeEndMs)
+                                onScrubPreview?.invoke(now)
+                            },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_audio_auto_splitter_start_now")
+                        ) { Text("Start to Now") }
+                        OutlinedButton(
+                            onClick = {
+                                val now = livePos.coerceIn((rangeStartMs + 1L).coerceAtMost(safeDur), safeDur)
+                                syncBounds(rangeStartMs, now)
+                                onScrubPreview?.invoke(now)
+                            },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_audio_auto_splitter_finish_now")
+                        ) { Text("Finish to Now") }
+                    }
+
+                    PrecisionStepSelector(
+                        stepMs = stepMs,
+                        onSelectStepMs = { stepMs = it },
+                        testTagPrefix = "audio_auto_splitter"
+                    )
+
+                    PrecisionTimeReadoutButton(
+                        label = "Split Range Start",
+                        timeMs = rangeStartMs,
+                        minMs = 0L,
+                        maxMs = (rangeEndMs - 1L).coerceAtLeast(0L),
+                        onApplyTimeMs = { ns ->
+                            syncBounds(ns, rangeEndMs)
+                            onScrubPreview?.invoke(ns)
+                        },
+                        testTag = "readout_audio_auto_splitter_start",
+                        durationPreviewLabel = { c ->
+                            "Target span: ${AccessibilityHelper.formatTimePrecise((rangeEndMs - c).coerceAtLeast(0L))}"
+                        }
+                    )
+                    Slider(
+                        value = rangeStartMs.toFloat(),
+                        onValueChange = { raw ->
+                            val ns = raw.toLong().coerceIn(0L, (rangeEndMs - 1L).coerceAtLeast(0L))
+                            syncBounds(ns, rangeEndMs)
+                            throttledScrub(ns)
+                        },
+                        valueRange = 0f..safeDur.toFloat(),
+                        modifier = Modifier.fillMaxWidth().testTag("slider_audio_auto_splitter_start")
+                    )
+
+                    PrecisionTimeReadoutButton(
+                        label = "Split Range Finish",
+                        timeMs = rangeEndMs,
+                        minMs = (rangeStartMs + 1L).coerceAtMost(safeDur),
+                        maxMs = safeDur,
+                        onApplyTimeMs = { ne ->
+                            syncBounds(rangeStartMs, ne)
+                            onScrubPreview?.invoke(ne)
+                        },
+                        testTag = "readout_audio_auto_splitter_finish",
+                        durationPreviewLabel = { c ->
+                            "Target span: ${AccessibilityHelper.formatTimePrecise((c - rangeStartMs).coerceAtLeast(0L))}"
+                        }
+                    )
+                    Slider(
+                        value = rangeEndMs.toFloat(),
+                        onValueChange = { raw ->
+                            val ne = raw.toLong().coerceIn((rangeStartMs + 1L).coerceAtMost(safeDur), safeDur)
+                            syncBounds(rangeStartMs, ne)
+                            throttledScrub(ne)
+                        },
+                        valueRange = 0f..safeDur.toFloat(),
+                        modifier = Modifier.fillMaxWidth().testTag("slider_audio_auto_splitter_finish")
+                    )
+
+                    val stepShort = formatTimelineStepShort(stepMs)
+                    val stepSpoken = formatTimelineStepSpoken(stepMs)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                            onClick = { val ns = (rangeStartMs - stepMs).coerceAtLeast(0L); syncBounds(ns, rangeEndMs); onScrubPreview?.invoke(ns) },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_audio_auto_splitter_start_minus")
+                                .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Move start back $stepSpoken" }
+                        ) { Text("S-$stepShort", fontSize = 11.sp) }
+                        OutlinedButton(
+                            onClick = { val ns = (rangeStartMs + stepMs).coerceAtMost((rangeEndMs - 1L).coerceAtLeast(0L)); syncBounds(ns, rangeEndMs); onScrubPreview?.invoke(ns) },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_audio_auto_splitter_start_plus")
+                                .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Move start forward $stepSpoken" }
+                        ) { Text("S+$stepShort", fontSize = 11.sp) }
+                        OutlinedButton(
+                            onClick = { val ne = (rangeEndMs - stepMs).coerceAtLeast((rangeStartMs + 1L).coerceAtMost(safeDur)); syncBounds(rangeStartMs, ne); onScrubPreview?.invoke(ne) },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_audio_auto_splitter_end_minus")
+                                .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Move finish back $stepSpoken" }
+                        ) { Text("F-$stepShort", fontSize = 11.sp) }
+                        OutlinedButton(
+                            onClick = { val ne = (rangeEndMs + stepMs).coerceAtMost(safeDur); syncBounds(rangeStartMs, ne); onScrubPreview?.invoke(ne) },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_audio_auto_splitter_end_plus")
+                                .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Move finish forward $stepSpoken" }
+                        ) { Text("F+$stepShort", fontSize = 11.sp) }
+                    }
+
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilterChip(selected = mode == "INTERVAL", onClick = { mode = "INTERVAL" }, label = { Text("By Seconds") }, modifier = Modifier.heightIn(min = 48.dp))
+                        FilterChip(selected = mode == "INTERVAL", onClick = { mode = "INTERVAL" }, label = { Text("By Length") }, modifier = Modifier.heightIn(min = 48.dp))
                         FilterChip(selected = mode == "COUNT", onClick = { mode = "COUNT" }, label = { Text("Equal Parts") }, modifier = Modifier.heightIn(min = 48.dp))
                         FilterChip(selected = mode == "SILENCE", onClick = { mode = "SILENCE" }, label = { Text("By Silence") }, modifier = Modifier.heightIn(min = 48.dp))
                     }
                     if (mode == "INTERVAL") {
                         AccessibleEffectSlider(
                             title = "Split Interval",
-                            value = intervalSec.toFloat(),
-                            onValueChange = { intervalSec = it.roundToInt() },
-                            valueRange = 5f..60f,
+                            value = (intervalMs / 1000f).coerceIn(1f, 120f),
+                            onValueChange = { intervalMs = (it.roundToInt() * 1000L).coerceAtLeast(500L) },
+                            valueRange = 1f..120f,
                             step = 1f,
-                            displayValue = "${intervalSec}s",
-                            spokenDescription = "Split every $intervalSec seconds",
+                            displayValue = "${(intervalMs / 1000L)}s",
+                            spokenDescription = "Split every ${(intervalMs / 1000L)} seconds",
                             testTag = "slider_audio_auto_split_interval"
                         )
                     } else if (mode == "COUNT") {
@@ -1083,16 +1555,28 @@ fun AudioWorkspaceToolsSection(
                         )
                     }
                     Button(
+                        enabled = !isSplitting,
                         onClick = {
-                            val parts = when (mode) {
-                                "COUNT" -> StudioAudioProcessor.autoSplitByIntervalOrCount(pcm, sampleRate, partCount = partCount)
-                                "SILENCE" -> StudioAudioProcessor.autoSplitBySilence(pcm, -38f, 450L, sampleRate)
-                                else -> StudioAudioProcessor.autoSplitByIntervalOrCount(pcm, sampleRate, intervalMs = intervalSec * 1000L)
-                            }
-                            status = "Auto-splitting into ${parts.size} files..."
+                            isSplitting = true
+                            status = "Auto-splitting audio parts..."
+                            val capStart = rangeStartMs
+                            val capEnd = rangeEndMs
+                            val capMode = mode
+                            val capInterval = intervalMs
+                            val capCount = partCount
                             scope.launch {
                                 try {
-                                    withContext(Dispatchers.IO) {
+                                    val exportedCount = withContext(Dispatchers.IO) {
+                                        val targetSlice = if (StudioAudioProcessor.isSubRangeSelection(pcm.size, capStart, capEnd, sampleRate)) {
+                                            StudioAudioProcessor.cropToSelection(pcm, capStart, capEnd, sampleRate)
+                                        } else {
+                                            pcm
+                                        }
+                                        val parts = when (capMode) {
+                                            "COUNT" -> StudioAudioProcessor.autoSplitByIntervalOrCount(targetSlice, sampleRate, partCount = capCount)
+                                            "SILENCE" -> StudioAudioProcessor.autoSplitBySilence(targetSlice, -38f, 450L, sampleRate)
+                                            else -> StudioAudioProcessor.autoSplitByIntervalOrCount(targetSlice, sampleRate, intervalMs = capInterval)
+                                        }
                                         parts.forEachIndexed { idx, (_, _, buf) ->
                                             audioProcessor.exportSingleAudioFile(
                                                 mainPcm = buf,
@@ -1102,19 +1586,22 @@ fun AudioWorkspaceToolsSection(
                                                 onProgress = {}
                                             )
                                         }
+                                        parts.size
                                     }
                                     mediaRepository.refreshExports()
-                                    status = "Auto-split into ${parts.size} files"
+                                    status = "Auto-split into $exportedCount files"
                                     AccessibilityHelper.announceAction(view, context, status)
                                 } catch (t: Throwable) {
                                     if (t is CancellationException) throw t
                                     status = "Auto-split export failed: ${t.localizedMessage ?: "Storage error"}"
                                     Toast.makeText(context, status, Toast.LENGTH_LONG).show()
+                                } finally {
+                                    isSplitting = false
                                 }
                             }
                         },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_auto_splitter_run")
-                    ) { Text("Run Auto-Split & Export", fontWeight = FontWeight.Bold) }
+                    ) { Text(if (isSplitting) "Splitting..." else "Run Auto-Split & Export", fontWeight = FontWeight.Bold) }
                     if (status.isNotEmpty()) Text(status, color = MaterialTheme.colorScheme.primary)
                 }
             }

@@ -133,7 +133,8 @@ fun VideoTimelineToolsPanel(
     onUpdateAutoSplitConfig: (AutoSplitMode, Long, Int, Float) -> Unit = { _, _, _, _ -> },
     onPlayRange: (Long, Long) -> Unit = { s, _ -> onSeekTo(s) },
     onOpenFeatureGuide: (() -> Unit)? = null,
-    showSectionFeatureButtons: Boolean = true
+    showSectionFeatureButtons: Boolean = true,
+    onScrubPreview: ((Long) -> Unit)? = null
 ) {
     val view = LocalView.current
     val isHighContrast = LocalHighContrast.current
@@ -225,6 +226,7 @@ fun VideoTimelineToolsPanel(
                                         },
                                         onPlaySelection = onPlayRange,
                                         currentPositionMsProvider = resolvedPosProvider,
+                                        onScrubPreview = onScrubPreview,
                                         onOpenFeatureGuide = {
                                             localGuideTopic = FeatureGuideTopic.VIDEO_TRIMMER
                                         }
@@ -267,6 +269,7 @@ fun VideoTimelineToolsPanel(
                                         onUpdateMultiTrimClips = onUpdateMultiTrimClips,
                                         onPlaySelection = onPlayRange,
                                         currentPositionMsProvider = resolvedPosProvider,
+                                        onScrubPreview = onScrubPreview,
                                         onOpenFeatureGuide = {
                                             localGuideTopic = FeatureGuideTopic.VIDEO_MULTI_TRIM
                                         }
@@ -288,6 +291,7 @@ fun VideoTimelineToolsPanel(
                                         onUpdateCutSegments = onUpdateCutSegments,
                                         onPlaySelection = onPlayRange,
                                         currentPositionMsProvider = resolvedPosProvider,
+                                        onScrubPreview = onScrubPreview,
                                         onOpenFeatureGuide = {
                                             localGuideTopic = FeatureGuideTopic.VIDEO_DELETE_PART
                                         }
@@ -309,6 +313,7 @@ fun VideoTimelineToolsPanel(
                                         onUpdateCutSegments = onUpdateCutSegments,
                                         onPlaySelection = onPlayRange,
                                         currentPositionMsProvider = resolvedPosProvider,
+                                        onScrubPreview = onScrubPreview,
                                         onOpenFeatureGuide = {
                                             localGuideTopic = FeatureGuideTopic.VIDEO_MULTI_DELETE
                                         }
@@ -332,6 +337,7 @@ fun VideoTimelineToolsPanel(
                                         onUpdateSplitPoints = onUpdateSplitPoints,
                                         onPlayFrom = { pt -> onPlayRange(pt, trimEndMs.coerceAtLeast(pt + 1000L)) },
                                         currentPositionMsProvider = resolvedPosProvider,
+                                        onScrubPreview = onScrubPreview,
                                         onOpenFeatureGuide = {
                                             localGuideTopic = FeatureGuideTopic.VIDEO_SPLITTER
                                         }
@@ -360,6 +366,7 @@ fun VideoTimelineToolsPanel(
                                         onUpdateAutoSplitConfig = onUpdateAutoSplitConfig,
                                         onPlaySelection = onPlayRange,
                                         currentPositionMsProvider = resolvedPosProvider,
+                                        onScrubPreview = onScrubPreview,
                                         onOpenFeatureGuide = {
                                             localGuideTopic = FeatureGuideTopic.VIDEO_AUTO_SPLITTER
                                         }

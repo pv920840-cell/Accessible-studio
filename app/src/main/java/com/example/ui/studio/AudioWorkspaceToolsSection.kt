@@ -81,7 +81,6 @@ import com.example.audio.WavAudioProcessor
 import com.example.data.MediaRepository
 import com.example.ui.components.AccessibleEffectSlider
 import com.example.ui.components.MusicRebalancePanel
-import com.example.ui.components.PRECISION_TIMELINE_STEPS_MS
 import com.example.ui.components.PrecisionStepSelector
 import com.example.ui.components.PrecisionTimeReadoutButton
 import com.example.ui.components.formatTimelineStepShort
@@ -122,7 +121,8 @@ fun AudioWorkspaceToolsSection(
     onOpenRecordPermissionRequest: (onGranted: () -> Unit) -> Unit,
     onUpdatePendingQueueEdit: ((QueuedAudioEdit?) -> Unit)? = null,
     onScrubPreview: ((Long) -> Unit)? = null,
-    onUpdateTrimRange: ((Long, Long) -> Unit)? = null
+    onUpdateTrimRange: ((Long, Long) -> Unit)? = null,
+    onLoadMainAudioPcm: ((ShortArray, Int, String) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -336,12 +336,17 @@ fun AudioWorkspaceToolsSection(
         }
 
         AudioFeatureTool.VOICE_OVER -> {
-            var voiceClipPcm by remember { mutableStateOf(clipboardPcm ?: ShortArray(0)) }
-            var voiceClipName by remember { mutableStateOf(if (clipboardPcm != null && clipboardPcm.isNotEmpty()) "Clipboard Voice" else "Not selected") }
+            var musicPcm by remember(clipboardPcm) { mutableStateOf(clipboardPcm ?: ShortArray(0)) }
+            var musicTitle by remember(clipboardPcm) {
+                mutableStateOf(
+                    if (clipboardPcm != null && clipboardPcm.isNotEmpty()) "Background Audio Ready" else "Not selected"
+                )
+            }
             var preset by remember { mutableStateOf(AudioEffectsProEngine.VoiceOverPreset.TUTORIAL) }
+            var autoDuckEnabled by remember { mutableStateOf(preset.autoDuckEnabled) }
             var duckFactor by remember { mutableFloatStateOf(preset.duckFactor) }
             var voiceGain by remember { mutableFloatStateOf(preset.voiceGain) }
-            var offsetMs by remember { mutableLongStateOf(currentPosMs) }
+            var musicVolume by remember { mutableFloatStateOf(preset.musicVolume) }
             val isPlayingAudio by playerManager.isPlaying.collectAsState()
             var isPreviewingVoiceOver by remember { mutableStateOf(false) }
 
@@ -351,41 +356,73 @@ fun AudioWorkspaceToolsSection(
                 }
             }
 
-            val pickVoiceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+            val selectMainAudioLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
                 uri ?: return@rememberLauncherForActivityResult
                 scope.launch {
                     try {
                         val (decoded, title) = withContext(Dispatchers.IO) {
                             val d = audioProcessor.decodeUriToPcm(uri, sampleRate)
-                            val t = audioProcessor.queryAudioDisplayName(uri) ?: "Voice Clip"
+                            val t = audioProcessor.queryAudioDisplayName(uri) ?: "Main Audio"
                             d to t
                         }
                         if (decoded.isNotEmpty()) {
-                            voiceClipPcm = decoded
-                            voiceClipName = title
-                            AccessibilityHelper.announceAction(view, context, "Loaded $title")
+                            onLoadMainAudioPcm?.invoke(decoded, sampleRate, title)
+                            AccessibilityHelper.announceAction(view, context, "Selected audio: $title")
                         } else {
-                            Toast.makeText(context, "Could not decode selected voice clip.", Toast.LENGTH_LONG).show()
+                            Toast.makeText(context, "Could not decode selected audio file.", Toast.LENGTH_LONG).show()
                         }
                     } catch (t: Throwable) {
                         if (t is CancellationException) throw t
-                        Toast.makeText(context, "Failed to load voice clip: ${t.localizedMessage ?: "Unsupported format"}", Toast.LENGTH_LONG).show()
+                        Toast.makeText(context, "Failed to load audio: ${t.localizedMessage ?: "Unsupported format"}", Toast.LENGTH_LONG).show()
                     }
                 }
             }
 
-            LaunchedEffect(voiceClipPcm, offsetMs, duckFactor, voiceGain) {
-                if (voiceClipPcm.isNotEmpty()) {
-                    val capClip = voiceClipPcm
-                    val capOffset = offsetMs
+            val selectMusicLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+                uri ?: return@rememberLauncherForActivityResult
+                scope.launch {
+                    try {
+                        val (decoded, title) = withContext(Dispatchers.IO) {
+                            val d = audioProcessor.decodeUriToPcm(uri, sampleRate)
+                            val t = audioProcessor.queryAudioDisplayName(uri) ?: "Background Music"
+                            d to t
+                        }
+                        if (decoded.isNotEmpty()) {
+                            musicPcm = decoded
+                            musicTitle = title
+                            AccessibilityHelper.announceAction(view, context, "Selected music: $title")
+                        } else {
+                            Toast.makeText(context, "Could not decode selected music file.", Toast.LENGTH_LONG).show()
+                        }
+                    } catch (t: Throwable) {
+                        if (t is CancellationException) throw t
+                        Toast.makeText(context, "Failed to load music: ${t.localizedMessage ?: "Unsupported format"}", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+
+            LaunchedEffect(musicPcm, autoDuckEnabled, duckFactor, voiceGain, musicVolume) {
+                if (musicPcm.isNotEmpty()) {
+                    val capMusic = musicPcm
+                    val capAutoDuck = autoDuckEnabled
                     val capDuck = duckFactor
-                    val capGain = voiceGain
+                    val capVoiceGain = voiceGain
+                    val capMusicVol = musicVolume
                     onUpdatePendingQueueEdit?.invoke(
                         QueuedAudioEdit(
                             toolTitle = AudioFeatureTool.VOICE_OVER.title,
-                            summary = "Voice Over $voiceClipName at ${AccessibilityHelper.formatTimeVisual(capOffset)}",
+                            summary = "Voiceover with $musicTitle",
                             transform = { src, sr ->
-                                AudioEffectsProEngine.applyVoiceOverDuck(src, capClip, capOffset, capDuck, capGain, sr)
+                                AudioEffectsProEngine.applySmartMusicBedAutoDuck(
+                                    voiceTrack = src,
+                                    musicPcm = capMusic,
+                                    duckLevel = capDuck,
+                                    voiceGain = capVoiceGain,
+                                    musicBaseVolume = capMusicVol,
+                                    autoDuckEnabled = capAutoDuck,
+                                    loopMusic = true,
+                                    sampleRate = sr
+                                )
                             }
                         )
                     )
@@ -397,12 +434,48 @@ fun AudioWorkspaceToolsSection(
                 colors = CardDefaults.cardColors(containerColor = if (isHighContrast) Color(0xFF141414) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f))
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Voice Over & Auto-Ducking", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                    Text("Narration Clip: $voiceClipName", style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        text = "Voice Over & Auto-Ducking",
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.semantics { heading() }
+                    )
+
+                    Text(
+                        text = "1. Main Audio: ${if (pcm.isNotEmpty()) sessionTitle else "Not selected"}",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.testTag("txt_vo_main_audio_status")
+                    )
                     OutlinedButton(
-                        onClick = { pickVoiceLauncher.launch(arrayOf("audio/*")) },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_vo_pick_clip")
-                    ) { Text("Pick Voice Clip") }
+                        onClick = { selectMainAudioLauncher.launch(arrayOf("audio/*")) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("btn_vo_select_audio")
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                contentDescription = "Select Audio, main voice track. Current: ${if (pcm.isNotEmpty()) sessionTitle else "Not selected"}"
+                            }
+                    ) { Text("1. Select Audio", fontWeight = FontWeight.Bold) }
+
+                    Text(
+                        text = "2. Background Music: $musicTitle",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.testTag("txt_vo_music_status")
+                    )
+                    OutlinedButton(
+                        onClick = { selectMusicLauncher.launch(arrayOf("audio/*")) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("btn_vo_select_music")
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                contentDescription = "Select Music, background music track. Current: $musicTitle"
+                            }
+                    ) { Text("2. Select Music", fontWeight = FontWeight.Bold) }
 
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         AudioEffectsProEngine.VoiceOverPreset.entries.forEach { p ->
@@ -410,24 +483,40 @@ fun AudioWorkspaceToolsSection(
                                 selected = preset == p,
                                 onClick = {
                                     preset = p
+                                    autoDuckEnabled = p.autoDuckEnabled
                                     duckFactor = p.duckFactor
                                     voiceGain = p.voiceGain
+                                    musicVolume = p.musicVolume
                                 },
                                 label = { Text(p.displayName, fontSize = 11.sp) },
                                 modifier = Modifier.heightIn(min = 48.dp)
                             )
                         }
                     }
-                    AccessibleEffectSlider(
-                        title = "Music Duck Level",
-                        value = duckFactor,
-                        onValueChange = { duckFactor = it },
-                        valueRange = 0.1f..0.9f,
-                        step = 0.05f,
-                        displayValue = "${(duckFactor * 100).toInt()}%",
-                        spokenDescription = "Music ducking level ${(duckFactor * 100).toInt()} percent",
-                        testTag = "slider_vo_duck_level"
-                    )
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .accessibleToggleRow(view, "Auto-Ducking", autoDuckEnabled) { autoDuckEnabled = it },
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Auto-Ducking", fontWeight = FontWeight.SemiBold)
+                        Switch(checked = autoDuckEnabled, onCheckedChange = { autoDuckEnabled = it })
+                    }
+
+                    if (autoDuckEnabled) {
+                        AccessibleEffectSlider(
+                            title = "Music Duck Level",
+                            value = duckFactor,
+                            onValueChange = { duckFactor = it },
+                            valueRange = 0.1f..0.9f,
+                            step = 0.05f,
+                            displayValue = "${(duckFactor * 100).toInt()}%",
+                            spokenDescription = "Music ducking level ${(duckFactor * 100).toInt()} percent",
+                            testTag = "slider_vo_duck_level"
+                        )
+                    }
                     AccessibleEffectSlider(
                         title = "Voice Gain",
                         value = voiceGain,
@@ -438,26 +527,46 @@ fun AudioWorkspaceToolsSection(
                         spokenDescription = "Voice gain ${(voiceGain * 100).toInt()} percent",
                         testTag = "slider_vo_voice_gain"
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        OutlinedButton(
-                            onClick = { offsetMs = currentPosMs },
-                            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                        ) { Text("At Cursor (${AccessibilityHelper.formatTimeVisual(offsetMs)})") }
-                        Button(
-                            onClick = {
-                                if (voiceClipPcm.isEmpty()) {
-                                    Toast.makeText(context, "Pick a voice clip first", Toast.LENGTH_SHORT).show()
-                                } else {
+                    AccessibleEffectSlider(
+                        title = "Music Volume",
+                        value = musicVolume,
+                        onValueChange = { musicVolume = it },
+                        valueRange = 0.1f..1.0f,
+                        step = 0.05f,
+                        displayValue = "${(musicVolume * 100).toInt()}%",
+                        spokenDescription = "Background music volume ${(musicVolume * 100).toInt()} percent",
+                        testTag = "slider_vo_music_volume"
+                    )
+
+                    Button(
+                        onClick = {
+                            when {
+                                pcm.isEmpty() -> {
+                                    Toast.makeText(context, "Tap Select Audio first", Toast.LENGTH_SHORT).show()
+                                }
+                                musicPcm.isEmpty() -> {
+                                    Toast.makeText(context, "Tap Select Music first", Toast.LENGTH_SHORT).show()
+                                }
+                                else -> {
                                     isPreviewingVoiceOver = false
                                     playerManager.stop()
-                                    onApplyPcmTransform("Applied Voice Over with Auto-Ducking") { src ->
-                                        AudioEffectsProEngine.applyVoiceOverDuck(src, voiceClipPcm, offsetMs, duckFactor, voiceGain, sampleRate)
+                                    onApplyPcmTransform("Applied Voice Over with $musicTitle") { src ->
+                                        AudioEffectsProEngine.applySmartMusicBedAutoDuck(
+                                            voiceTrack = src,
+                                            musicPcm = musicPcm,
+                                            duckLevel = duckFactor,
+                                            voiceGain = voiceGain,
+                                            musicBaseVolume = musicVolume,
+                                            autoDuckEnabled = autoDuckEnabled,
+                                            loopMusic = true,
+                                            sampleRate = sampleRate
+                                        )
                                     }
                                 }
-                            },
-                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_vo_apply")
-                        ) { Text("Apply Voice Over", fontWeight = FontWeight.Bold) }
-                    }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_vo_apply")
+                    ) { Text("Apply Voice Over", fontWeight = FontWeight.Bold) }
 
                     // Accessible Audio Preview Section (Play/Stop before finalizing)
                     Card(
@@ -476,11 +585,13 @@ fun AudioWorkspaceToolsSection(
                             Text(
                                 text = when {
                                     isPreviewingVoiceOver && isPlayingAudio ->
-                                        "Playing voiceover preview with background audio..."
-                                    voiceClipPcm.isNotEmpty() ->
-                                        "Preview your voiceover mixed with audio at ${AccessibilityHelper.formatTimeVisual(offsetMs)} before finalizing."
+                                        "Playing voiceover preview with background music..."
+                                    pcm.isNotEmpty() && musicPcm.isNotEmpty() ->
+                                        "Preview $sessionTitle mixed with $musicTitle before finalizing."
+                                    pcm.isEmpty() ->
+                                        "Tap Select Audio above to load your main audio file."
                                     else ->
-                                        "Pick or copy a voice clip above to preview your voiceover with background audio."
+                                        "Tap Select Music above to add background music for your audio preview."
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -492,30 +603,32 @@ fun AudioWorkspaceToolsSection(
                                 val isActivePreview = isPreviewingVoiceOver && isPlayingAudio
                                 OutlinedButton(
                                     onClick = {
-                                        if (voiceClipPcm.isEmpty()) {
-                                            AccessibilityHelper.announceAction(view, context, "Pick a voice clip first to play audio preview")
-                                            Toast.makeText(context, "Pick a voice clip first", Toast.LENGTH_SHORT).show()
-                                        } else {
-                                            scope.launch {
-                                                val previewBuffer = withContext(Dispatchers.Default) {
-                                                    val mixed = AudioEffectsProEngine.applyVoiceOverDuck(
-                                                        pcm,
-                                                        voiceClipPcm,
-                                                        offsetMs,
-                                                        duckFactor,
-                                                        voiceGain,
-                                                        sampleRate
-                                                    )
-                                                    if (offsetMs > 1500L && mixed.isNotEmpty()) {
-                                                        val preSamples = (((offsetMs - 1000L).coerceAtLeast(0L) / 1000.0) * sampleRate).toInt()
-                                                            .coerceIn(0, (mixed.size - 1).coerceAtLeast(0))
-                                                        mixed.copyOfRange(preSamples, mixed.size)
-                                                    } else {
-                                                        mixed
+                                        when {
+                                            pcm.isEmpty() -> {
+                                                AccessibilityHelper.announceAction(view, context, "Select Audio first to play preview")
+                                                Toast.makeText(context, "Select Audio first", Toast.LENGTH_SHORT).show()
+                                            }
+                                            musicPcm.isEmpty() -> {
+                                                AccessibilityHelper.announceAction(view, context, "Select Music first to play preview")
+                                                Toast.makeText(context, "Select Music first", Toast.LENGTH_SHORT).show()
+                                            }
+                                            else -> {
+                                                scope.launch {
+                                                    val previewBuffer = withContext(Dispatchers.Default) {
+                                                        AudioEffectsProEngine.applySmartMusicBedAutoDuck(
+                                                            voiceTrack = pcm,
+                                                            musicPcm = musicPcm,
+                                                            duckLevel = duckFactor,
+                                                            voiceGain = voiceGain,
+                                                            musicBaseVolume = musicVolume,
+                                                            autoDuckEnabled = autoDuckEnabled,
+                                                            loopMusic = true,
+                                                            sampleRate = sampleRate
+                                                        )
                                                     }
+                                                    isPreviewingVoiceOver = true
+                                                    onAuditionPreviewBuffer(previewBuffer, "Playing voiceover audio preview")
                                                 }
-                                                isPreviewingVoiceOver = true
-                                                onAuditionPreviewBuffer(previewBuffer, "Playing voiceover audio preview")
                                             }
                                         }
                                     },
@@ -527,9 +640,9 @@ fun AudioWorkspaceToolsSection(
                                             role = Role.Button
                                             stateDescription = if (isActivePreview) "Playing" else "Stopped"
                                             contentDescription = if (isActivePreview) {
-                                                "Replay voiceover audio preview with background audio"
+                                                "Replay voiceover audio preview with background music"
                                             } else {
-                                                "Play voiceover audio preview with background audio before finalizing"
+                                                "Play voiceover audio preview with background music before finalizing"
                                             }
                                         }
                                 ) {
@@ -1074,7 +1187,8 @@ fun AudioWorkspaceToolsSection(
                         }
                     )
 
-                    Slider(
+                    AccessibleEffectSlider(
+                        title = "Delete Start Position",
                         value = startMs.toFloat(),
                         onValueChange = { raw ->
                             val ns = raw.toLong().coerceIn(0L, (finishMs - 1L).coerceAtLeast(0L))
@@ -1082,12 +1196,18 @@ fun AudioWorkspaceToolsSection(
                             throttledScrub(ns)
                         },
                         valueRange = 0f..safeDur.toFloat(),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("slider_audio_del_multi_start")
-                            .semantics {
-                                contentDescription = "Delete Start slider, ${AccessibilityHelper.formatTimeSpoken(startMs)}"
+                        step = 0f,
+                        displayValue = AccessibilityHelper.formatTimePrecise(startMs),
+                        spokenDescription = "Delete Start slider, ${AccessibilityHelper.formatTimeSpoken(startMs)}",
+                        testTag = "slider_audio_del_multi_start",
+                        showStepButtons = false,
+                        onDoubleTapPlay = {
+                            if (pcm.isNotEmpty()) {
+                                val endAt = (startMs + 4000L).coerceAtMost(safeDur)
+                                val slice = StudioAudioProcessor.cropToSelection(pcm, startMs, endAt.coerceAtLeast(startMs + 100L), sampleRate)
+                                if (slice.isNotEmpty()) onAuditionPreviewBuffer(slice, "Playing from delete start")
                             }
+                        }
                     )
 
                     PrecisionTimeReadoutButton(
@@ -1106,7 +1226,8 @@ fun AudioWorkspaceToolsSection(
                         }
                     )
 
-                    Slider(
+                    AccessibleEffectSlider(
+                        title = "Delete Finish Position",
                         value = finishMs.toFloat(),
                         onValueChange = { raw ->
                             val ne = raw.toLong().coerceIn((startMs + 1L).coerceAtMost(safeDur), safeDur)
@@ -1114,12 +1235,18 @@ fun AudioWorkspaceToolsSection(
                             throttledScrub(ne)
                         },
                         valueRange = 0f..safeDur.toFloat(),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("slider_audio_del_multi_finish")
-                            .semantics {
-                                contentDescription = "Delete Finish slider, ${AccessibilityHelper.formatTimeSpoken(finishMs)}"
+                        step = 0f,
+                        displayValue = AccessibilityHelper.formatTimePrecise(finishMs),
+                        spokenDescription = "Delete Finish slider, ${AccessibilityHelper.formatTimeSpoken(finishMs)}",
+                        testTag = "slider_audio_del_multi_finish",
+                        showStepButtons = false,
+                        onDoubleTapPlay = {
+                            if (pcm.isNotEmpty()) {
+                                val startAt = (finishMs - 3000L).coerceAtLeast(0L)
+                                val slice = StudioAudioProcessor.cropToSelection(pcm, startAt, finishMs.coerceAtLeast(startAt + 100L), sampleRate)
+                                if (slice.isNotEmpty()) onAuditionPreviewBuffer(slice, "Playing up to delete finish")
                             }
+                        }
                     )
 
                     val stepShort = formatTimelineStepShort(stepMs)
@@ -1224,9 +1351,6 @@ fun AudioWorkspaceToolsSection(
             var splitStatus by remember { mutableStateOf("") }
             var isSplitting by remember { mutableStateOf(false) }
             val throttledScrub = rememberThrottledScrubCallback(onScrubPreview)
-            val stepOptions = remember(safeDur) {
-                if (safeDur >= 60_000L) PRECISION_TIMELINE_STEPS_MS + 60_000L else PRECISION_TIMELINE_STEPS_MS
-            }
 
             Card(modifier = Modifier.fillMaxWidth().testTag("card_workspace_splitter")) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1257,8 +1381,7 @@ fun AudioWorkspaceToolsSection(
                     PrecisionStepSelector(
                         stepMs = stepMs,
                         onSelectStepMs = { stepMs = it },
-                        testTagPrefix = "audio_splitter",
-                        steps = stepOptions
+                        testTagPrefix = "audio_splitter"
                     )
 
                     PrecisionTimeReadoutButton(
@@ -1279,7 +1402,8 @@ fun AudioWorkspaceToolsSection(
                         }
                     )
 
-                    Slider(
+                    AccessibleEffectSlider(
+                        title = "Split Point Position",
                         value = pointMs.toFloat(),
                         onValueChange = { raw ->
                             val next = raw.toLong().coerceIn(0L, safeDur)
@@ -1287,12 +1411,18 @@ fun AudioWorkspaceToolsSection(
                             throttledScrub(next)
                         },
                         valueRange = 0f..safeDur.toFloat(),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("slider_audio_splitter_point")
-                            .semantics {
-                                contentDescription = "Split point slider, ${AccessibilityHelper.formatTimeSpoken(pointMs)}"
+                        step = 0f,
+                        displayValue = AccessibilityHelper.formatTimePrecise(pointMs),
+                        spokenDescription = "Split point slider, ${AccessibilityHelper.formatTimeSpoken(pointMs)}",
+                        testTag = "slider_audio_splitter_point",
+                        showStepButtons = false,
+                        onDoubleTapPlay = {
+                            if (pcm.isNotEmpty()) {
+                                val endAt = (pointMs + 4000L).coerceAtMost(safeDur)
+                                val slice = StudioAudioProcessor.cropToSelection(pcm, pointMs, endAt.coerceAtLeast(pointMs + 100L), sampleRate)
+                                if (slice.isNotEmpty()) onAuditionPreviewBuffer(slice, "Playing from split point")
                             }
+                        }
                     )
 
                     val stepShort = formatTimelineStepShort(stepMs)
@@ -1465,7 +1595,8 @@ fun AudioWorkspaceToolsSection(
                             "Target span: ${AccessibilityHelper.formatTimePrecise((rangeEndMs - c).coerceAtLeast(0L))}"
                         }
                     )
-                    Slider(
+                    AccessibleEffectSlider(
+                        title = "Split Range Start Position",
                         value = rangeStartMs.toFloat(),
                         onValueChange = { raw ->
                             val ns = raw.toLong().coerceIn(0L, (rangeEndMs - 1L).coerceAtLeast(0L))
@@ -1473,7 +1604,18 @@ fun AudioWorkspaceToolsSection(
                             throttledScrub(ns)
                         },
                         valueRange = 0f..safeDur.toFloat(),
-                        modifier = Modifier.fillMaxWidth().testTag("slider_audio_auto_splitter_start")
+                        step = 0f,
+                        displayValue = AccessibilityHelper.formatTimePrecise(rangeStartMs),
+                        spokenDescription = "Split range start slider, ${AccessibilityHelper.formatTimeSpoken(rangeStartMs)}",
+                        testTag = "slider_audio_auto_splitter_start",
+                        showStepButtons = false,
+                        onDoubleTapPlay = {
+                            if (pcm.isNotEmpty()) {
+                                val endAt = (rangeStartMs + 4000L).coerceAtMost(safeDur)
+                                val slice = StudioAudioProcessor.cropToSelection(pcm, rangeStartMs, endAt.coerceAtLeast(rangeStartMs + 100L), sampleRate)
+                                if (slice.isNotEmpty()) onAuditionPreviewBuffer(slice, "Playing from split start")
+                            }
+                        }
                     )
 
                     PrecisionTimeReadoutButton(
@@ -1490,7 +1632,8 @@ fun AudioWorkspaceToolsSection(
                             "Target span: ${AccessibilityHelper.formatTimePrecise((c - rangeStartMs).coerceAtLeast(0L))}"
                         }
                     )
-                    Slider(
+                    AccessibleEffectSlider(
+                        title = "Split Range Finish Position",
                         value = rangeEndMs.toFloat(),
                         onValueChange = { raw ->
                             val ne = raw.toLong().coerceIn((rangeStartMs + 1L).coerceAtMost(safeDur), safeDur)
@@ -1498,7 +1641,18 @@ fun AudioWorkspaceToolsSection(
                             throttledScrub(ne)
                         },
                         valueRange = 0f..safeDur.toFloat(),
-                        modifier = Modifier.fillMaxWidth().testTag("slider_audio_auto_splitter_finish")
+                        step = 0f,
+                        displayValue = AccessibilityHelper.formatTimePrecise(rangeEndMs),
+                        spokenDescription = "Split range finish slider, ${AccessibilityHelper.formatTimeSpoken(rangeEndMs)}",
+                        testTag = "slider_audio_auto_splitter_finish",
+                        showStepButtons = false,
+                        onDoubleTapPlay = {
+                            if (pcm.isNotEmpty()) {
+                                val startAt = (rangeEndMs - 3000L).coerceAtLeast(0L)
+                                val slice = StudioAudioProcessor.cropToSelection(pcm, startAt, rangeEndMs.coerceAtLeast(startAt + 100L), sampleRate)
+                                if (slice.isNotEmpty()) onAuditionPreviewBuffer(slice, "Playing up to split finish")
+                            }
+                        }
                     )
 
                     val stepShort = formatTimelineStepShort(stepMs)

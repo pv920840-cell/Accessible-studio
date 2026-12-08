@@ -358,6 +358,79 @@ object AudioEffectsProEngine {
         return out
     }
 
+    /**
+     * Genuine physical Doppler flyby processor:
+     * Produces a smooth, duration-independent approach-pass-recede pitch curve
+     * with 4-point cubic Hermite interpolation, distance-based proximity gain,
+     * and gentle air-absorption low-pass filtering at the far ends without clipping.
+     */
+    fun applyDopplerMotion(
+        samples: ShortArray,
+        dopplerIntensity: Float = 0.70f,
+        proximityDepth: Float = 0.75f,
+        passes: Int = 1,
+        sampleRate: Int = StudioAudioProcessor.SAMPLE_RATE
+    ): ShortArray {
+        if (samples.size < 4) return samples
+        @Suppress("UNUSED_VARIABLE")
+        val sr = sampleRate.coerceAtLeast(8000)
+        val depth = dopplerIntensity.coerceIn(0f, 1f)
+        val prox = proximityDepth.coerceIn(0f, 1f)
+        val passCount = passes.coerceIn(1, 4)
+        if (depth <= 0.005f && prox <= 0.005f) return samples.clone()
+
+        val len = samples.size
+        val denom = (len - 1).coerceAtLeast(1).toDouble()
+        // Instantaneous rate r(u) = 1 + delta * cos(PI * passCount * u), max pitch delta up to +/-42%
+        val delta = (depth * 0.42).coerceIn(0.0, 0.45)
+        val phaseFreq = PI * passCount.toDouble()
+        val out = ShortArray(len)
+        var lpState = samples[0].toDouble()
+
+        fun cubicSample(pos: Double): Double {
+            val idx1 = pos.toInt().coerceIn(0, len - 1)
+            val idx0 = (idx1 - 1).coerceAtLeast(0)
+            val idx2 = (idx1 + 1).coerceAtMost(len - 1)
+            val idx3 = (idx1 + 2).coerceAtMost(len - 1)
+            val t = (pos - idx1).coerceIn(0.0, 1.0)
+            val y0 = samples[idx0].toDouble()
+            val y1 = samples[idx1].toDouble()
+            val y2 = samples[idx2].toDouble()
+            val y3 = samples[idx3].toDouble()
+            val c0 = y1
+            val c1 = 0.5 * (y2 - y0)
+            val c2 = y0 - 2.5 * y1 + 2.0 * y2 - 0.5 * y3
+            val c3 = 0.5 * (y3 - y0) + 1.5 * (y1 - y2)
+            return ((c3 * t + c2) * t + c1) * t + c0
+        }
+
+        for (i in 0 until len) {
+            val u = i.toDouble() / denom
+            // Integral of r(u): R(0)=0, R(1)=1, strictly monotonic pitch rise-to-drop sweep
+            val warps = (delta / phaseFreq) * sin(phaseFreq * u)
+            val mappedU = (u + warps).coerceIn(0.0, 1.0)
+            val rawSample = cubicSample(mappedU * denom)
+
+            // Closest-pass proximity peaks near mid-sweep for each pass
+            val passWave = kotlin.math.abs(sin(phaseFreq * u))
+            val proximityFactor = passWave
+            // Air absorption warms far audio subtly without losing clarity at closest pass
+            val lpAlpha = (0.28 + 0.72 * proximityFactor).coerceIn(0.25, 1.0)
+            lpState += lpAlpha * (rawSample - lpState)
+            val airFiltered = rawSample * (1.0 - prox * 0.35 * (1.0 - proximityFactor)) +
+                lpState * (prox * 0.35 * (1.0 - proximityFactor))
+
+            // Smooth distance loudness contour bounded to avoid clipping
+            val ampSweep = 1.0 - (prox * 0.52) + (prox * 0.62 * proximityFactor)
+            val shaped = airFiltered * ampSweep
+            val normalized = if (kotlin.math.abs(shaped) > 31500.0) {
+                kotlin.math.sign(shaped) * (31500.0 + (kotlin.math.abs(shaped) - 31500.0) * 0.25)
+            } else shaped
+            out[i] = normalized.roundToInt().coerceIn(-32767, 32767).toShort()
+        }
+        return out
+    }
+
     fun applyDopplerAndBias(
         samples: ShortArray,
         dopplerIntensity: Float = 0.70f,
@@ -365,24 +438,12 @@ object AudioEffectsProEngine {
         sampleRate: Int = StudioAudioProcessor.SAMPLE_RATE
     ): ShortArray {
         if (samples.isEmpty()) return samples
-        val sr = sampleRate.coerceAtLeast(8000)
-        val depth = dopplerIntensity.coerceIn(0f, 1f)
+        val dopplered = applyDopplerMotion(samples, dopplerIntensity, proximityDepth = 0.75f, passes = 1, sampleRate = sampleRate)
         val biasSamples = (dcBiasOffset.coerceIn(-0.2f, 0.2f) * 32767f)
-        val len = samples.size
-        val maxDelay = (sr * 0.018 * depth).toDouble()
-        val out = ShortArray(len)
-        for (i in 0 until len) {
-            val progress = i.toDouble() / len.coerceAtLeast(1)
-            val env = sin(PI * progress)
-            val delay = maxDelay * (1.0 - env)
-            val srcPos = (i.toDouble() - delay).coerceIn(0.0, (len - 1).toDouble())
-            val idx0 = srcPos.toInt()
-            val idx1 = (idx0 + 1).coerceAtMost(len - 1)
-            val frac = srcPos - idx0
-            val interp = samples[idx0] * (1.0 - frac) + samples[idx1] * frac
-            val ampSweep = if (depth > 0.01f) (1.0 - depth * 0.35 + depth * 0.35 * env) else 1.0
-            val mixed = interp * ampSweep + biasSamples
-            out[i] = mixed.roundToInt().coerceIn(-32767, 32767).toShort()
+        if (kotlin.math.abs(biasSamples) < 1f) return dopplered
+        val out = ShortArray(dopplered.size)
+        for (i in dopplered.indices) {
+            out[i] = (dopplered[i] + biasSamples).roundToInt().coerceIn(-32767, 32767).toShort()
         }
         return out
     }

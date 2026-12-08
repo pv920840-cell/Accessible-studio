@@ -179,8 +179,11 @@ class V52EffectsAndPrecisionTimelineTest {
         }
         composeRule.waitForIdle()
 
-        // 1 ms step chip is available and updates fine nudge precision to +1 ms
-        composeRule.onNodeWithTag("chip_trimmer_step_1ms").performScrollTo().performClick()
+        // Step Slider spans 1 s down to 1 ms: tap Finer (-) to reach 1 ms and verify +1 ms nudge
+        composeRule.onNodeWithTag("slider_trimmer_step").performScrollTo().assertIsDisplayed()
+        repeat(8) {
+            composeRule.onNodeWithTag("btn_trimmer_step_decrease").performScrollTo().performClick()
+        }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("btn_trimmer_start_plus").performScrollTo().performClick()
         composeRule.waitForIdle()

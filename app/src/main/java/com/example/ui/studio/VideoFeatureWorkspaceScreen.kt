@@ -325,7 +325,9 @@ fun VideoFeatureWorkspaceScreen(
                                 onUpdateMultiTrimClips = { draft = draft.copy(multiTrimClips = it) },
                                 onPlaySelection = { s, e -> videoPlayer.play(startMs = s, endLimitMs = e) },
                                 currentPositionMsProvider = { videoPlayer.currentPositionMs.value },
-                                onScrubPreview = { pos -> videoPlayer.scrubPreviewAt(pos, 110L) }
+                                onScrubPreview = { pos -> videoPlayer.scrubPreviewAt(pos, 110L) },
+                                streamCopyTrim = draft.streamCopyTrim,
+                                onToggleStreamCopyTrim = { draft = draft.copy(streamCopyTrim = it) }
                             )
                         }
                     }
@@ -338,7 +340,9 @@ fun VideoFeatureWorkspaceScreen(
                                 onUpdateCutSegments = { draft = draft.copy(cutSegments = it) },
                                 onPlaySelection = { s, e -> videoPlayer.play(startMs = s, endLimitMs = e) },
                                 currentPositionMsProvider = { videoPlayer.currentPositionMs.value },
-                                onScrubPreview = { pos -> videoPlayer.scrubPreviewAt(pos, 110L) }
+                                onScrubPreview = { pos -> videoPlayer.scrubPreviewAt(pos, 110L) },
+                                streamCopyTrim = draft.streamCopyTrim,
+                                onToggleStreamCopyTrim = { draft = draft.copy(streamCopyTrim = it) }
                             )
                         }
                     }
@@ -351,7 +355,9 @@ fun VideoFeatureWorkspaceScreen(
                                 onUpdateCutSegments = { draft = draft.copy(cutSegments = it) },
                                 onPlaySelection = { s, e -> videoPlayer.play(startMs = s, endLimitMs = e) },
                                 currentPositionMsProvider = { videoPlayer.currentPositionMs.value },
-                                onScrubPreview = { pos -> videoPlayer.scrubPreviewAt(pos, 110L) }
+                                onScrubPreview = { pos -> videoPlayer.scrubPreviewAt(pos, 110L) },
+                                streamCopyTrim = draft.streamCopyTrim,
+                                onToggleStreamCopyTrim = { draft = draft.copy(streamCopyTrim = it) }
                             )
                         }
                     }

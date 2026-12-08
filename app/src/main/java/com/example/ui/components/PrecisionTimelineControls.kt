@@ -20,12 +20,12 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -50,24 +50,27 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import com.example.accessibility.AccessibilityHelper
-import com.example.accessibility.accessibleChipSemantics
 import com.example.ui.theme.LocalHighContrast
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 val PRECISION_TIMELINE_STEPS_MS = listOf(
     1L,
+    5L,
     10L,
+    25L,
+    50L,
     100L,
     250L,
     500L,
-    1000L,
-    5000L,
-    10_000L
+    1000L
 )
 
 fun formatTimelineStepShort(stepMs: Long): String = when {
@@ -107,7 +110,6 @@ fun rememberThrottledScrubCallback(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PrecisionStepSelector(
     stepMs: Long,
@@ -117,41 +119,101 @@ fun PrecisionStepSelector(
     modifier: Modifier = Modifier
 ) {
     val view = LocalView.current
+    val safeSteps = remember(steps) {
+        val filtered = steps.filter { it in 1L..1000L }.distinct().sorted()
+        filtered.ifEmpty { PRECISION_TIMELINE_STEPS_MS }
+    }
+    val currentIndex = remember(stepMs, safeSteps) {
+        safeSteps.indices.minByOrNull { abs(safeSteps[it] - stepMs) } ?: (safeSteps.lastIndex)
+    }
+    val currentStepMs = safeSteps[currentIndex]
+    val shortLabel = formatTimelineStepShort(currentStepMs)
+    val spokenLabel = formatTimelineStepSpoken(currentStepMs)
+
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Text(
-            text = "Step size: ${formatTimelineStepShort(stepMs)} (1 ms – 10 s)",
-            style = MaterialTheme.typography.bodySmall,
-            fontWeight = FontWeight.Bold
-        )
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            steps.forEach { optionMs ->
-                val selected = stepMs == optionMs
-                val label = formatTimelineStepShort(optionMs)
-                FilterChip(
-                    selected = selected,
-                    onClick = {
-                        onSelectStepMs(optionMs)
-                        AccessibilityHelper.announceSelection(
-                            view,
-                            "Step size",
-                            formatTimelineStepSpoken(optionMs)
-                        )
-                    },
-                    label = { Text(label, fontSize = 12.sp, fontWeight = FontWeight.Bold) },
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("chip_${testTagPrefix}_step_${optionMs}ms")
-                        .accessibleChipSemantics(
-                            "Step size ${formatTimelineStepSpoken(optionMs)}",
-                            selected
-                        )
-                )
+            Text(
+                text = "Step Granularity (1 s → 1 ms)",
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = shortLabel,
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Black,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.testTag("txt_${testTagPrefix}_step_value")
+            )
+        }
+
+        Slider(
+            value = currentIndex.toFloat(),
+            onValueChange = { raw ->
+                val idx = raw.roundToInt().coerceIn(0, safeSteps.lastIndex)
+                val nextMs = safeSteps[idx]
+                if (nextMs != currentStepMs) {
+                    onSelectStepMs(nextMs)
+                }
+            },
+            valueRange = 0f..safeSteps.lastIndex.toFloat().coerceAtLeast(1f),
+            steps = (safeSteps.size - 2).coerceAtLeast(0),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("slider_${testTagPrefix}_step")
+                .semantics {
+                    contentDescription = "Step size slider from 1 millisecond to 1 second, current $spokenLabel"
+                    stateDescription = spokenLabel
+                }
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedButton(
+                onClick = {
+                    val prevIdx = (currentIndex - 1).coerceAtLeast(0)
+                    val nextMs = safeSteps[prevIdx]
+                    onSelectStepMs(nextMs)
+                    AccessibilityHelper.announceSelection(view, "Step size", formatTimelineStepSpoken(nextMs))
+                },
+                enabled = currentIndex > 0,
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .testTag("btn_${testTagPrefix}_step_decrease")
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        contentDescription = "Finer step size down toward 1 millisecond. Current $spokenLabel"
+                    }
+            ) {
+                Text("Finer (-)", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
+            OutlinedButton(
+                onClick = {
+                    val nextIdx = (currentIndex + 1).coerceAtMost(safeSteps.lastIndex)
+                    val nextMs = safeSteps[nextIdx]
+                    onSelectStepMs(nextMs)
+                    AccessibilityHelper.announceSelection(view, "Step size", formatTimelineStepSpoken(nextMs))
+                },
+                enabled = currentIndex < safeSteps.lastIndex,
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .testTag("btn_${testTagPrefix}_step_increase")
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        contentDescription = "Coarser step size up toward 1 second. Current $spokenLabel"
+                    }
+            ) {
+                Text("Coarser (+)", fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -201,21 +263,19 @@ fun PrecisionTimeReadoutButton(
                     .weight(1f)
                     .heightIn(min = 48.dp)
                     .combinedClickable(
-                        onClickLabel = "Announce $label and edit hint",
+                        onClickLabel = "Enter exact time for $label",
                         onDoubleClick = {
                             AccessibilityHelper.announceAction(view, "Opening exact time input for $label")
                             showKeypadDialog = true
                         },
                         onClick = {
-                            AccessibilityHelper.announceAction(
-                                view,
-                                "$label is $spoken ($preciseText). Double-tap or activate Edit Time to type exact minutes, seconds, milliseconds."
-                            )
+                            AccessibilityHelper.announceAction(view, "Opening exact time input for $label")
+                            showKeypadDialog = true
                         }
                     )
                     .testTag(testTag)
                     .semantics(mergeDescendants = true) {
-                        contentDescription = "$label: $preciseText ($spoken). Double-tap to type exact time."
+                        contentDescription = "$label: $preciseText ($spoken). Tap or double-tap to enter exact time."
                         customActions = listOf(
                             CustomAccessibilityAction("Edit exact time for $label") {
                                 showKeypadDialog = true
@@ -232,7 +292,7 @@ fun PrecisionTimeReadoutButton(
                     color = if (isHighContrast) Color.White else MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "Double-tap to enter MM:SS:mmm",
+                    text = "Tap or double-tap to enter MM:SS:mmm",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.primary
                 )

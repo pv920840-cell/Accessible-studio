@@ -120,24 +120,24 @@ object StudioUserGuideContent {
             "• Settings में अपना Export Format (WAV, MP3, FLAC, M4A) सेव करें और Settings -> About में पूरी User Guide व What's New देखें।"
 
     const val WHATS_NEW_ENGLISH =
-        "What's New in Version 5.2 — Dedicated Single-Effect Panels, Precision 1 ms Editing & Faster Performance:\n\n" +
-            "1. Category-Based Single-Effect Panels with Auto-Close & TalkBack Focus Return:\n" +
-            "• Every category now displays clean individual effect buttons. Tapping an effect opens only that effect's panel with Presets, Custom Sliders, Play/Stop Preview, Apply, and Cancel/Back.\n" +
-            "• Applying an effect automatically respects your active Start–End range (or full track), closes cleanly, and returns TalkBack focus right back to the category effects list.\n\n" +
-            "2. Precision Trimmer, Deleter & Splitter Controls (1 ms – 10 s + MM:SS:mmm Entry):\n" +
-            "• Video Trimmer/Deleter/Splitter and Audio Multi-Delete/Splitter tools support live Now-Playing marker buttons, throttled scrub preview, double-tap MM:SS:mmm direct time entry, and 1 ms to 10 s stepping.\n\n" +
-            "3. Speed & Stability Polish:\n" +
-            "• Previews run asynchronously off the UI thread and waveform peaks are cached for smooth, responsive editing."
+        "What's New in Version 5.3 — Genuine Doppler DSP, Dedicated DC Offset, Step Slider & Two-Option Voiceover:\n\n" +
+            "1. Dedicated Doppler & DC Offset Panels + Cleaner Effect Buttons:\n" +
+            "• Doppler and DC Offset now have separate single-effect panels. Doppler features smooth phase-warped pitch and proximity motion DSP, while DC Offset displays detected bias and centers audio cleanly.\n" +
+            "• All category effect buttons announce clean effect names with automatic range-aware apply and TalkBack focus return.\n\n" +
+            "2. 1 ms – 1 s Step Slider, Double-Tap Slider Audition & Single-Tap MM:SS:mmm Entry:\n" +
+            "• Video Trimmer/Multi-Trim/Delete/Splitter and Audio Multi-Delete/Splitter tools feature a smooth 1 s to 1 ms Step Slider, double-tap on sliders to play from that point, tap or double-tap on time readouts for exact MM:SS:mmm entry, and Stream Copy toggles.\n\n" +
+            "3. Streamlined Two-Option Voiceover:\n" +
+            "• Choose directly between 1. Select Audio and 2. Select Music with built-in Audio Preview before finalizing."
 
     const val WHATS_NEW_HINDI =
-        "Version 5.2 में नया क्या है — सिंगल-इफ़ेक्ट पैनल, 1 ms सटीक एडिटिंग और तेज़ परफ़ॉर्मेंस:\n\n" +
-            "1. श्रेणी-वार सिंगल-इफ़ेक्ट पैनल, ऑटो-क्लोज़ और TalkBack फ़ोकस वापसी:\n" +
-            "• अब हर श्रेणी में साफ़ अलग-अलग इफ़ेक्ट बटन हैं। किसी भी इफ़ेक्ट को खोलने पर केवल उसी का पैनल (Presets, Sliders, Play/Stop Preview, Apply और Cancel/Back) खुलता है।\n" +
-            "• Apply दबाते ही चुनी गई रेंज या पूरे ट्रैक पर इफ़ेक्ट लग जाता है, पैनल अपने-आप बंद हो जाता है और TalkBack फ़ोकस वापस इफ़ेक्ट सूची पर आ जाता है।\n\n" +
-            "2. वीडियो व ऑडियो ट्रिम/डिलीट/स्प्लिट में 1 ms से 10 s स्टेपिंग और MM:SS:mmm टाइपिंग:\n" +
-            "• Start/Finish/Point समय पर डबल-टैप करके सीधे MM:SS:mmm समय लिखें, 1 ms तक सूक्ष्म स्टेप चुनें और स्लाइडर स्क्रब प्रीव्यू सुनें।\n\n" +
-            "3. तेज़ और स्मूथ परफ़ॉर्मेंस:\n" +
-            "• प्रीव्यू प्रोसेसिंग बैकग्राउंड में चलती है और वेवफ़ॉर्म रेंडरिंग तेज़ की गई है।"
+        "Version 5.3 में नया क्या है — असली Doppler DSP, अलग DC Offset, स्टेप स्लाइडर और आसान वॉइसओवर:\n\n" +
+            "1. अलग Doppler और DC Offset पैनल तथा साफ़ इफ़ेक्ट बटन:\n" +
+            "• अब Doppler (पिच और मूवमेंट स्वीप DSP) और DC Offset (बायस जांच और सुधार) अलग-अलग सिंगल-इफ़ेक्ट पैनल में उपलब्ध हैं।\n" +
+            "• इफ़ेक्ट बटन साफ़ नाम बोलते हैं, रेंज के अनुसार लागू होते हैं और Apply के बाद TalkBack फ़ोकस वापस सूची पर ले आते हैं।\n\n" +
+            "2. 1 ms – 1 s स्टेप स्लाइडर, स्लाइडर पर डबल-टैप प्ले और टैप से MM:SS:mmm समय:\n" +
+            "• वीडियो व ऑडियो ट्रिम/डिलीट/स्प्लिट पैनल में अब 1 s से 1 ms तक का स्मूथ स्टेप स्लाइडर, स्लाइडर पर डबल-टैप से वहीं से ऑडियो/वीडियो प्ले, और समय पर टैप/डबल-टैप से सीधे MM:SS:mmm लिखने की सुविधा है।\n\n" +
+            "3. आसान दो-विकल्प वॉइसओवर:\n" +
+            "• वॉइसओवर में सीधे 1. Select Audio और 2. Select Music चुनें और फाइनल करने से पहले Audio Preview सुनें।"
 }
 
 @Composable

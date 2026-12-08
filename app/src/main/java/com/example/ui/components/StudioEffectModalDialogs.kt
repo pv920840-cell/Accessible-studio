@@ -737,26 +737,20 @@ fun StudioVoiceOverDialog(
     trimStartMs: Long,
     trimEndMs: Long,
     currentPositionMs: Long,
+    mainAudioTitle: String? = null,
     pickedAudioTitle: String? = null,
     pickedAudioDurationMs: Long = 0L,
     isDecodingAudio: Boolean = false,
+    onSelectMainAudio: () -> Unit = {},
     onPickAudioFile: () -> Unit = {},
     onClearPickedAudio: () -> Unit = {},
     onApplyVoiceOver: (VoiceOverApplyConfig) -> Unit,
     onDismiss: () -> Unit
 ) {
     val view = LocalView.current
-    val hasPickedAudio = !pickedAudioTitle.isNullOrBlank()
+    val hasPickedMusic = !pickedAudioTitle.isNullOrBlank()
     var selectedPreset by remember { mutableStateOf(com.example.audio.AudioEffectsProEngine.VoiceOverPreset.TUTORIAL) }
-    var sourceChoice by remember(hasPickedAudio, hasClipboard) {
-        mutableStateOf(
-            when {
-                hasPickedAudio -> VoiceOverSourceChoice.ADD_AUDIO_AS_MUSIC
-                hasClipboard -> VoiceOverSourceChoice.CLIPBOARD_CLIP
-                else -> VoiceOverSourceChoice.ADD_AUDIO_AS_MUSIC
-            }
-        )
-    }
+    val sourceChoice = VoiceOverSourceChoice.ADD_AUDIO_AS_MUSIC
     var autoDuckEnabled by remember { mutableStateOf(selectedPreset.autoDuckEnabled) }
     var duckFactor by remember { mutableFloatStateOf(selectedPreset.duckFactor) }
     var voiceGain by remember { mutableFloatStateOf(selectedPreset.voiceGain) }
@@ -785,28 +779,61 @@ fun StudioVoiceOverDialog(
                     onClick = { showVoiceOverGuide = true },
                     testTag = "btn_feature_guide_voice_over"
                 )
-                // 1. Add Audio / Music File or Use Clipboard
+                // Clean Two-Option Audio & Music Source Card
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Audio Source", fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleSmall)
+                        Text("Audio & Music Sources", fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleSmall)
 
+                        Text(
+                            text = "1. Main Audio: ${mainAudioTitle?.takeIf { it.isNotBlank() } ?: "Current Project"}",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.testTag("txt_vo_dialog_main_audio")
+                        )
+                        OutlinedButton(
+                            onClick = {
+                                AccessibilityHelper.announceAction(view, "Selecting main audio file for Voice Over")
+                                onSelectMainAudio()
+                            },
+                            enabled = !isDecodingAudio,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("btn_vo_select_audio")
+                                .semantics {
+                                    role = Role.Button
+                                    contentDescription = "Select Audio, main voice track. Current: ${mainAudioTitle?.takeIf { it.isNotBlank() } ?: "Current Project"}"
+                                },
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(Icons.Default.Mic, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("1. Select Audio", fontWeight = FontWeight.Bold)
+                        }
+
+                        Text(
+                            text = "2. Background Music: ${if (hasPickedMusic) pickedAudioTitle.orEmpty() else "Not selected"}",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.testTag("txt_vo_dialog_music")
+                        )
                         Button(
                             onClick = {
-                                AccessibilityHelper.announceAction(view, "Choosing audio or music file for Voice Over")
+                                AccessibilityHelper.announceAction(view, "Choosing background music file for Voice Over")
                                 onPickAudioFile()
                             },
                             enabled = !isDecodingAudio,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(48.dp)
-                                .testTag("btn_vo_add_audio")
+                                .testTag("btn_vo_select_music")
                                 .semantics {
                                     role = Role.Button
-                                    contentDescription = "Add Audio or Music File from your device for Voice Over"
+                                    contentDescription = "Select Music, background music track. Current: ${if (hasPickedMusic) pickedAudioTitle.orEmpty() else "Not selected"}"
                                 },
                             shape = RoundedCornerShape(12.dp)
                         ) {
@@ -814,15 +841,15 @@ fun StudioVoiceOverDialog(
                             Spacer(Modifier.width(8.dp))
                             Text(
                                 text = when {
-                                    isDecodingAudio -> "Loading Audio File..."
-                                    hasPickedAudio -> "Change Audio / Music File"
-                                    else -> "Add Audio / Music File"
+                                    isDecodingAudio -> "Loading Music File..."
+                                    hasPickedMusic -> "2. Change Music"
+                                    else -> "2. Select Music"
                                 },
                                 fontWeight = FontWeight.Bold
                             )
                         }
 
-                        if (hasPickedAudio) {
+                        if (hasPickedMusic) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -845,7 +872,7 @@ fun StudioVoiceOverDialog(
                                 }
                                 IconButton(
                                     onClick = {
-                                        AccessibilityHelper.announceAction(view, "Removed picked audio file")
+                                        AccessibilityHelper.announceAction(view, "Removed selected music file")
                                         onClearPickedAudio()
                                     },
                                     modifier = Modifier
@@ -853,79 +880,12 @@ fun StudioVoiceOverDialog(
                                         .testTag("btn_vo_clear_picked")
                                         .semantics {
                                             role = Role.Button
-                                            contentDescription = "Remove picked audio file"
+                                            contentDescription = "Remove selected music file"
                                         }
                                 ) {
                                     Icon(Icons.Default.Close, contentDescription = null)
                                 }
                             }
-
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                val musicRoleSelected = sourceChoice == VoiceOverSourceChoice.ADD_AUDIO_AS_MUSIC
-                                FilterChip(
-                                    selected = musicRoleSelected,
-                                    onClick = {
-                                        sourceChoice = VoiceOverSourceChoice.ADD_AUDIO_AS_MUSIC
-                                        AccessibilityHelper.announceSelection(view, "Voice over audio role", "As Background Music")
-                                    },
-                                    label = { Text("As Background Music") },
-                                    modifier = Modifier
-                                        .testTag("chip_vo_role_music")
-                                        .accessibleChipSemantics("As Background Music", musicRoleSelected)
-                                )
-                                val clipRoleSelected = sourceChoice == VoiceOverSourceChoice.ADD_AUDIO_AS_CLIP
-                                FilterChip(
-                                    selected = clipRoleSelected,
-                                    onClick = {
-                                        sourceChoice = VoiceOverSourceChoice.ADD_AUDIO_AS_CLIP
-                                        AccessibilityHelper.announceSelection(view, "Voice over audio role", "Insert Voice Clip")
-                                    },
-                                    label = { Text("Insert Voice Clip") },
-                                    modifier = Modifier
-                                        .testTag("chip_vo_role_clip")
-                                        .accessibleChipSemantics("Insert Voice Clip", clipRoleSelected)
-                                )
-                            }
-                        }
-
-                        // Clipboard source button preserved as requested
-                        OutlinedButton(
-                            onClick = {
-                                sourceChoice = VoiceOverSourceChoice.CLIPBOARD_CLIP
-                                AccessibilityHelper.announceSelection(view, "Voice over source", "Clipboard Audio")
-                            },
-                            enabled = hasClipboard,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("btn_vo_use_clipboard")
-                                .semantics {
-                                    role = Role.Button
-                                    stateDescription = if (sourceChoice == VoiceOverSourceChoice.CLIPBOARD_CLIP && hasClipboard) "Selected" else "Not selected"
-                                    contentDescription = if (hasClipboard) {
-                                        "Use Clipboard Audio. ${if (sourceChoice == VoiceOverSourceChoice.CLIPBOARD_CLIP) "Selected" else "Tap to select"}"
-                                    } else {
-                                        "Clipboard Empty. Copy audio first or Add File above"
-                                    }
-                                },
-                            shape = RoundedCornerShape(12.dp),
-                            border = if (sourceChoice == VoiceOverSourceChoice.CLIPBOARD_CLIP && hasClipboard) {
-                                BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
-                            } else null
-                        ) {
-                            Text(
-                                text = if (hasClipboard) {
-                                    if (sourceChoice == VoiceOverSourceChoice.CLIPBOARD_CLIP) {
-                                        "Using Clipboard Audio (Selected)"
-                                    } else {
-                                        "Use Clipboard Audio"
-                                    }
-                                } else {
-                                    "Clipboard Empty (Copy audio first or Add File above)"
-                                },
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp
-                            )
                         }
                     }
                 }
@@ -1026,68 +986,61 @@ fun StudioVoiceOverDialog(
                     testTag = "slider_vo_gain"
                 )
 
-                if (sourceChoice == VoiceOverSourceChoice.ADD_AUDIO_AS_MUSIC) {
-                    AccessibleEffectSlider(
-                        title = "Background Music Volume",
-                        value = musicVolume,
-                        onValueChange = { musicVolume = it },
-                        valueRange = 0.10f..1.00f,
-                        step = 0.05f,
-                        displayValue = "${(musicVolume * 100).toInt()}%",
-                        spokenDescription = "Background music volume ${(musicVolume * 100).toInt()} percent",
-                        testTag = "slider_vo_music_vol"
-                    )
+                AccessibleEffectSlider(
+                    title = "Background Music Volume",
+                    value = musicVolume,
+                    onValueChange = { musicVolume = it },
+                    valueRange = 0.10f..1.00f,
+                    step = 0.05f,
+                    displayValue = "${(musicVolume * 100).toInt()}%",
+                    spokenDescription = "Background music volume ${(musicVolume * 100).toInt()} percent",
+                    testTag = "slider_vo_music_vol"
+                )
 
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .accessibleToggleRow(
-                                label = "Loop Music to Match Voice Length",
-                                checked = loopMusic,
-                                onToggle = { enabled ->
-                                    loopMusic = enabled
-                                    AccessibilityHelper.announceStateChange(view, "Loop Music", enabled)
-                                }
-                            ),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Loop Music to Match Voice Length", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
-                        Switch(
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .accessibleToggleRow(
+                            label = "Loop Music to Match Voice Length",
                             checked = loopMusic,
-                            onCheckedChange = { enabled ->
+                            onToggle = { enabled ->
                                 loopMusic = enabled
-                                AccessibilityHelper.announceStateChange(view, "Loop Music to Match Voice Length", enabled)
-                            },
-                            modifier = Modifier
-                                .testTag("switch_vo_loop_music")
-                                .semantics {
-                                    stateDescription = if (loopMusic) "On" else "Off"
-                                    contentDescription = "Loop Music to Match Voice Length switch"
-                                }
-                        )
-                    }
+                                AccessibilityHelper.announceStateChange(view, "Loop Music", enabled)
+                            }
+                        ),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Loop Music to Match Voice Length", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+                    Switch(
+                        checked = loopMusic,
+                        onCheckedChange = { enabled ->
+                            loopMusic = enabled
+                            AccessibilityHelper.announceStateChange(view, "Loop Music to Match Voice Length", enabled)
+                        },
+                        modifier = Modifier
+                            .testTag("switch_vo_loop_music")
+                            .semantics {
+                                stateDescription = if (loopMusic) "On" else "Off"
+                                contentDescription = "Loop Music to Match Voice Length switch"
+                            }
+                    )
                 }
 
-                if (hasPickedAudio || (hasClipboard && sourceChoice == VoiceOverSourceChoice.CLIPBOARD_CLIP)) {
+                if (hasPickedMusic) {
                     MixSyncOffsetControl(
                         offsetMs = syncOffsetMs,
                         onOffsetChange = { syncOffsetMs = it },
-                        baseStartMs = if (sourceChoice == VoiceOverSourceChoice.ADD_AUDIO_AS_MUSIC) 0L else currentPositionMs,
-                        title = "Added Audio Sync Timing (Increase / Decrease)"
+                        baseStartMs = 0L,
+                        title = "Music Sync Timing (Increase / Decrease)"
                     )
                 }
 
                 Text(
-                    text = when {
-                        hasPickedAudio && sourceChoice == VoiceOverSourceChoice.ADD_AUDIO_AS_MUSIC ->
-                            "Mixes added music behind your Voice track with ${if (autoDuckEnabled) "Smart Auto-Ducking" else "steady volume"}."
-                        hasPickedAudio && sourceChoice == VoiceOverSourceChoice.ADD_AUDIO_AS_CLIP ->
-                            "Overdubs added clip at ${AccessibilityHelper.formatTimeVisual((currentPositionMs + syncOffsetMs).coerceAtLeast(0L))} while ducking backing track."
-                        hasClipboard && sourceChoice == VoiceOverSourceChoice.CLIPBOARD_CLIP ->
-                            "Overdubs clipboard clip at ${AccessibilityHelper.formatTimeVisual((currentPositionMs + syncOffsetMs).coerceAtLeast(0L))} while ducking backing track."
-                        else ->
-                            "No file or clipboard picked — applies ducking curve across selection (${AccessibilityHelper.formatTimeVisual(trimStartMs)} – ${AccessibilityHelper.formatTimeVisual(trimEndMs)})."
+                    text = if (hasPickedMusic) {
+                        "Mixes $pickedAudioTitle behind your audio track with ${if (autoDuckEnabled) "Smart Auto-Ducking" else "steady volume"}."
+                    } else {
+                        "Tap Select Music above to add background music, or Apply to duck the active selection (${AccessibilityHelper.formatTimeVisual(trimStartMs)} – ${AccessibilityHelper.formatTimeVisual(trimEndMs)})."
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant

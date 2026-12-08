@@ -170,7 +170,7 @@ fun VideoTrimmerPrecisionPanel(
             }
         }
 
-        // Start & Finish precision sliders with throttled scrub preview feedback
+        // Start & Finish precision sliders with double-tap audition & throttled scrub preview
         AccessibleEffectSlider(
             title = "Start Position",
             value = trimStartMs.toFloat(),
@@ -184,7 +184,8 @@ fun VideoTrimmerPrecisionPanel(
             displayValue = AccessibilityHelper.formatTimePrecise(trimStartMs),
             spokenDescription = "Trim start at ${AccessibilityHelper.formatTimeSpoken(trimStartMs)}",
             testTag = "slider_trimmer_start",
-            showStepButtons = false
+            showStepButtons = false,
+            onDoubleTapPlay = { onPlaySelection(trimStartMs, trimEndMs) }
         )
 
         AccessibleEffectSlider(
@@ -200,7 +201,8 @@ fun VideoTrimmerPrecisionPanel(
             displayValue = AccessibilityHelper.formatTimePrecise(trimEndMs),
             spokenDescription = "Trim finish at ${AccessibilityHelper.formatTimeSpoken(trimEndMs)}",
             testTag = "slider_trimmer_finish",
-            showStepButtons = false
+            showStepButtons = false,
+            onDoubleTapPlay = { onPlaySelection((trimEndMs - 2000L).coerceAtLeast(trimStartMs), trimEndMs) }
         )
 
         // 1ms–10s Step selector & nudge buttons
@@ -321,7 +323,9 @@ fun VideoMultiTrimPanel(
     onPlaySelection: (Long, Long) -> Unit,
     currentPositionMsProvider: (() -> Long)? = null,
     onScrubPreview: ((Long) -> Unit)? = null,
-    onOpenFeatureGuide: (() -> Unit)? = null
+    onOpenFeatureGuide: (() -> Unit)? = null,
+    streamCopyTrim: Boolean = false,
+    onToggleStreamCopyTrim: ((Boolean) -> Unit)? = null
 ) {
     val view = LocalView.current
     val safeDur = durationMs.coerceAtLeast(1000L)
@@ -425,7 +429,8 @@ fun VideoMultiTrimPanel(
             displayValue = AccessibilityHelper.formatTimePrecise(draftStartMs),
             spokenDescription = "Draft clip start ${AccessibilityHelper.formatTimeSpoken(draftStartMs)}",
             testTag = "slider_multi_trim_start",
-            showStepButtons = false
+            showStepButtons = false,
+            onDoubleTapPlay = { onPlaySelection(draftStartMs, draftEndMs) }
         )
         AccessibleEffectSlider(
             title = "Clip Finish",
@@ -440,7 +445,8 @@ fun VideoMultiTrimPanel(
             displayValue = AccessibilityHelper.formatTimePrecise(draftEndMs),
             spokenDescription = "Draft clip finish ${AccessibilityHelper.formatTimeSpoken(draftEndMs)}",
             testTag = "slider_multi_trim_finish",
-            showStepButtons = false
+            showStepButtons = false,
+            onDoubleTapPlay = { onPlaySelection((draftEndMs - 2000L).coerceAtLeast(draftStartMs), draftEndMs) }
         )
 
         PrecisionStepSelector(
@@ -532,6 +538,20 @@ fun VideoMultiTrimPanel(
                 }
             }
         }
+        if (onToggleStreamCopyTrim != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Fast Stream-Copy vs Exact Re-Encode", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                Switch(
+                    checked = streamCopyTrim,
+                    onCheckedChange = onToggleStreamCopyTrim,
+                    modifier = Modifier.testTag("switch_multi_trim_stream_copy")
+                )
+            }
+        }
     }
 }
 
@@ -544,7 +564,9 @@ fun VideoDeletePartPanel(
     onPlaySelection: (Long, Long) -> Unit,
     currentPositionMsProvider: (() -> Long)? = null,
     onScrubPreview: ((Long) -> Unit)? = null,
-    onOpenFeatureGuide: (() -> Unit)? = null
+    onOpenFeatureGuide: (() -> Unit)? = null,
+    streamCopyTrim: Boolean = false,
+    onToggleStreamCopyTrim: ((Boolean) -> Unit)? = null
 ) {
     val view = LocalView.current
     val safeDur = durationMs.coerceAtLeast(1000L)
@@ -656,7 +678,8 @@ fun VideoDeletePartPanel(
             displayValue = AccessibilityHelper.formatTimePrecise(draftStartMs),
             spokenDescription = "Delete start at ${AccessibilityHelper.formatTimeSpoken(draftStartMs)}",
             testTag = "slider_delete_part_start",
-            showStepButtons = false
+            showStepButtons = false,
+            onDoubleTapPlay = { onPlaySelection(draftStartMs, draftEndMs) }
         )
         AccessibleEffectSlider(
             title = "Delete Finish Position",
@@ -671,7 +694,8 @@ fun VideoDeletePartPanel(
             displayValue = AccessibilityHelper.formatTimePrecise(draftEndMs),
             spokenDescription = "Delete finish at ${AccessibilityHelper.formatTimeSpoken(draftEndMs)}",
             testTag = "slider_delete_part_finish",
-            showStepButtons = false
+            showStepButtons = false,
+            onDoubleTapPlay = { onPlaySelection((draftEndMs - 2000L).coerceAtLeast(draftStartMs), draftEndMs) }
         )
 
         PrecisionStepSelector(
@@ -737,6 +761,20 @@ fun VideoDeletePartPanel(
                 Text("Preview Part", fontWeight = FontWeight.Bold)
             }
         }
+        if (onToggleStreamCopyTrim != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Fast Stream-Copy vs Exact Re-Encode", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                Switch(
+                    checked = streamCopyTrim,
+                    onCheckedChange = onToggleStreamCopyTrim,
+                    modifier = Modifier.testTag("switch_delete_part_stream_copy")
+                )
+            }
+        }
     }
 }
 
@@ -749,7 +787,9 @@ fun VideoMultiDeletePanel(
     onPlaySelection: (Long, Long) -> Unit,
     currentPositionMsProvider: (() -> Long)? = null,
     onScrubPreview: ((Long) -> Unit)? = null,
-    onOpenFeatureGuide: (() -> Unit)? = null
+    onOpenFeatureGuide: (() -> Unit)? = null,
+    streamCopyTrim: Boolean = false,
+    onToggleStreamCopyTrim: ((Boolean) -> Unit)? = null
 ) {
     val view = LocalView.current
     val safeDur = durationMs.coerceAtLeast(1000L)
@@ -853,7 +893,8 @@ fun VideoMultiDeletePanel(
             displayValue = AccessibilityHelper.formatTimePrecise(draftStartMs),
             spokenDescription = "Delete start at ${AccessibilityHelper.formatTimeSpoken(draftStartMs)}",
             testTag = "slider_multi_delete_start",
-            showStepButtons = false
+            showStepButtons = false,
+            onDoubleTapPlay = { onPlaySelection(draftStartMs, draftEndMs) }
         )
         AccessibleEffectSlider(
             title = "Delete Finish Position",
@@ -868,7 +909,8 @@ fun VideoMultiDeletePanel(
             displayValue = AccessibilityHelper.formatTimePrecise(draftEndMs),
             spokenDescription = "Delete finish at ${AccessibilityHelper.formatTimeSpoken(draftEndMs)}",
             testTag = "slider_multi_delete_finish",
-            showStepButtons = false
+            showStepButtons = false,
+            onDoubleTapPlay = { onPlaySelection((draftEndMs - 2000L).coerceAtLeast(draftStartMs), draftEndMs) }
         )
 
         PrecisionStepSelector(
@@ -955,6 +997,20 @@ fun VideoMultiDeletePanel(
                 ) {
                     Icon(Icons.Default.Delete, contentDescription = "Remove segment ${idx + 1}")
                 }
+            }
+        }
+        if (onToggleStreamCopyTrim != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Fast Stream-Copy vs Exact Re-Encode", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                Switch(
+                    checked = streamCopyTrim,
+                    onCheckedChange = onToggleStreamCopyTrim,
+                    modifier = Modifier.testTag("switch_multi_delete_stream_copy")
+                )
             }
         }
     }

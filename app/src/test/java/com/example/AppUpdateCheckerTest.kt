@@ -975,4 +975,33 @@ class AppUpdateCheckerTest {
         assertEquals(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, appInfoIntent.action)
         assertEquals("package:${context.packageName}", appInfoIntent.dataString)
     }
+
+    @Test
+    fun upgradeFrom52To53_isDirectOverwriteCompatible_andCertExtractionHandlesNullSigningInfoFields() {
+        val compat = AppUpdateChecker.checkPackageInfoCompatibility(
+            expectedPackageName = "com.aistudio.accessiblestudio.qmztxp",
+            installedVersionCode = 45L,
+            installedCertSha256Set = setOf("3B7AB22FB338530DC32C598EFBE9EA02F2F0DA1F24C1673B2B321317BA38A1FB"),
+            downloadedPackageName = "com.aistudio.accessiblestudio.qmztxp",
+            downloadedVersionCode = 46L,
+            downloadedCertSha256Set = setOf("3B7AB22FB338530DC32C598EFBE9EA02F2F0DA1F24C1673B2B321317BA38A1FB")
+        )
+        assertTrue(compat is ApkInstallCompatibility.Compatible)
+        assertTrue(
+            AppUpdateChecker.isRemoteVersionNewer(
+                currentVersionName = "5.2",
+                currentVersionCode = 45L,
+                remoteVersionName = "5.3",
+                remoteVersionCode = 46L
+            )
+        )
+
+        val pkgInfoWithLegacySig = android.content.pm.PackageInfo().apply {
+            @Suppress("DEPRECATION")
+            signatures = arrayOf(android.content.pm.Signature(byteArrayOf(0x01, 0x02, 0x03, 0x04)))
+        }
+        val certs = AppUpdateChecker.extractCertSha256Set(pkgInfoWithLegacySig)
+        assertEquals(1, certs.size)
+        assertTrue(AppUpdateChecker.extractCertSha256Set(null).isEmpty())
+    }
 }

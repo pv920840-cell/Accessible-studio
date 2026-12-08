@@ -50,7 +50,7 @@ jobs:
           if [ ! -f ".env" ] && [ -f ".env.example" ]; then
             cp .env.example .env
           fi
-          if [ ! -s "debug.keystore" ] && [ -s "debug.keystore.base64" ]; then
+          if [ -s "debug.keystore.base64" ]; then
             python3 -c 'import base64, pathlib; pathlib.Path("debug.keystore").write_bytes(base64.b64decode(pathlib.Path("debug.keystore.base64").read_text(encoding="utf-8").strip()))' || rm -f debug.keystore
           fi
           if [ ! -s "debug.keystore" ] || ! keytool -list -keystore debug.keystore -storepass android >/dev/null 2>&1; then
@@ -102,6 +102,10 @@ jobs:
           test -s "$APK_OUT"
           sha256sum "$APK_OUT" > checksums.txt
           ls -lh "$APK_OUT"
+          APKSIGNER=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n1 || true)
+          if [ -n "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --print-certs "$APK_OUT" || true
+          fi
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4

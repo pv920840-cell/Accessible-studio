@@ -786,6 +786,19 @@ object StudioAudioProcessor {
     }
 
     /**
+     * Measures current DC offset as a signed percentage of full-scale 16-bit PCM.
+     */
+    fun measureDcOffsetPercent(samples: ShortArray): Float {
+        if (samples.isEmpty()) return 0f
+        var mean = 0.0
+        for (s in samples) {
+            mean += s.toDouble()
+        }
+        val avg = mean / samples.size.toDouble()
+        return ((avg / 32767.0) * 100.0).toFloat()
+    }
+
+    /**
      * De-Click & De-Crackle Filter:
      * Detects discontinuous digital impulses, pops, buffer dropouts, and clicks
      * and reconstructs the sample using smooth linear/cubic interpolation.

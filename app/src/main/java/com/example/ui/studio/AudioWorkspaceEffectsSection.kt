@@ -274,6 +274,7 @@ fun AudioWorkspaceEffectsSection(
         ).clamped()
     }
 
+    val measuredDcOffsetPct = remember(pcm) { StudioAudioProcessor.measureDcOffsetPercent(pcm) }
     val isSubRange = StudioAudioProcessor.isSubRangeSelection(pcm.size, trimStartMs, trimEndMs, sampleRate)
     val scopeLabel = if (isSubRange) {
         "Active Selection Range: ${AccessibilityHelper.formatTimeVisual(trimStartMs)} to ${AccessibilityHelper.formatTimeVisual(trimEndMs)}"
@@ -580,7 +581,8 @@ fun AudioWorkspaceEffectsSection(
                         onFullTrackTransform = onApplyFullTrackTransform,
                         onAfterApplyEffect = { closeSingleEffectPanel(announceBack = false) },
                         onOpenNoiseGateGuide = { showNoiseGateGuide = true },
-                        onOpenSpeedReverseGuide = { showSpeedReverseGuide = true }
+                        onOpenSpeedReverseGuide = { showSpeedReverseGuide = true },
+                        measuredDcOffsetPct = measuredDcOffsetPct
                     )
                 }
 
@@ -980,14 +982,14 @@ fun AudioWorkspaceEffectsSection(
                             OutlinedButton(
                                 onClick = {
                                     focusedAdaptiveDenoise = true
-                                    AccessibilityHelper.announceAction(view, context, "Opened Adaptive Spectral De-Noise")
+                                    AccessibilityHelper.announceAction(view, context, "Adaptive Spectral De-Noise selected")
                                 },
                                 modifier = Modifier
                                     .heightIn(min = 48.dp)
                                     .testTag("btn_fx_tab_adaptive_denoise")
                                     .semantics(mergeDescendants = true) {
                                         role = Role.Button
-                                        contentDescription = "Open Adaptive Spectral De-Noise"
+                                        contentDescription = "Adaptive Spectral De-Noise"
                                     }
                             ) {
                                 Text("Adaptive Spectral De-Noise", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
@@ -998,14 +1000,14 @@ fun AudioWorkspaceEffectsSection(
                             OutlinedButton(
                                 onClick = {
                                     focusedUtilityKey = uKey
-                                    AccessibilityHelper.announceAction(view, context, "Opened ${uKey.title}")
+                                    AccessibilityHelper.announceAction(view, context, "${uKey.title} selected")
                                 },
                                 modifier = Modifier
                                     .heightIn(min = 48.dp)
                                     .testTag("btn_fx_tab_${uKey.tag}")
                                     .semantics(mergeDescendants = true) {
                                         role = Role.Button
-                                        contentDescription = "Open ${uKey.title}"
+                                        contentDescription = uKey.title
                                     }
                             ) {
                                 Text(uKey.shortLabel, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
@@ -1016,14 +1018,14 @@ fun AudioWorkspaceEffectsSection(
                             OutlinedButton(
                                 onClick = {
                                     focusedRackKey = rKey
-                                    AccessibilityHelper.announceAction(view, context, "Opened ${rKey.title}")
+                                    AccessibilityHelper.announceAction(view, context, "${rKey.title} selected")
                                 },
                                 modifier = Modifier
                                     .heightIn(min = 48.dp)
                                     .testTag("btn_fx_tab_${rKey.tag}")
                                     .semantics(mergeDescendants = true) {
                                         role = Role.Button
-                                        contentDescription = "Open ${rKey.title}"
+                                        contentDescription = rKey.title
                                     }
                             ) {
                                 Text(rKey.shortLabel, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
@@ -1034,14 +1036,14 @@ fun AudioWorkspaceEffectsSection(
                             OutlinedButton(
                                 onClick = {
                                     focusedDspEffect = effect
-                                    AccessibilityHelper.announceAction(view, context, "Opened ${effect.titleEn}")
+                                    AccessibilityHelper.announceAction(view, context, "${effect.titleEn} selected")
                                 },
                                 modifier = Modifier
                                     .heightIn(min = 48.dp)
                                     .testTag("btn_fx_tab_dsp_${effect.id}")
                                     .semantics(mergeDescendants = true) {
                                         role = Role.Button
-                                        contentDescription = "Open ${effect.titleEn}"
+                                        contentDescription = effect.titleEn
                                     }
                             ) {
                                 Text(effect.titleEn, fontSize = 12.sp)
@@ -1052,14 +1054,14 @@ fun AudioWorkspaceEffectsSection(
                             Button(
                                 onClick = {
                                     showProChains = true
-                                    AccessibilityHelper.announceAction(view, context, "Opened Effect Chains & Presets Builder")
+                                    AccessibilityHelper.announceAction(view, context, "Effect Chains & Presets Builder selected")
                                 },
                                 modifier = Modifier
                                     .heightIn(min = 48.dp)
                                     .testTag("btn_fx_tab_pro_chains")
                                     .semantics(mergeDescendants = true) {
                                         role = Role.Button
-                                        contentDescription = "Open Effect Chains & Presets"
+                                        contentDescription = "Effect Chains & Presets"
                                     }
                             ) {
                                 Text("Effect Chains & Presets", fontSize = 12.sp, fontWeight = FontWeight.Bold)

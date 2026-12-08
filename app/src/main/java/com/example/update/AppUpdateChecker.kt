@@ -701,23 +701,23 @@ object AppUpdateChecker {
         return ApkInstallCompatibility.Compatible
     }
 
-    private fun extractCertSha256Set(pkgInfo: PackageInfo?): Set<String> {
+    internal fun extractCertSha256Set(pkgInfo: PackageInfo?): Set<String> {
         if (pkgInfo == null) return emptySet()
-        val sigs: Array<Signature> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            val signingInfo = pkgInfo.signingInfo
-            if (signingInfo != null) {
-                if (signingInfo.hasMultipleSigners()) signingInfo.apkContentsSigners else signingInfo.signingCertificateHistory
-            } else {
-                @Suppress("DEPRECATION")
-                pkgInfo.signatures ?: emptyArray()
+        val collected = mutableListOf<Signature>()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            pkgInfo.signingInfo?.let { signingInfo ->
+                signingInfo.apkContentsSigners?.let { collected.addAll(it) }
+                signingInfo.signingCertificateHistory?.let { collected.addAll(it) }
             }
-        } else {
-            @Suppress("DEPRECATION")
-            pkgInfo.signatures ?: emptyArray()
         }
+        @Suppress("DEPRECATION")
+        pkgInfo.signatures?.let { collected.addAll(it) }
+        if (collected.isEmpty()) return emptySet()
         val md = MessageDigest.getInstance("SHA-256")
-        return sigs.map { sig ->
-            md.digest(sig.toByteArray()).joinToString("") { "%02X".format(it) }
+        return collected.mapNotNull { sig ->
+            runCatching {
+                md.digest(sig.toByteArray()).joinToString("") { "%02X".format(it) }
+            }.getOrNull()
         }.toSet()
     }
 
@@ -733,11 +733,25 @@ object AppUpdateChecker {
             } else {
                 PackageManager.GET_SIGNATURES
             }
-            @Suppress("DEPRECATION")
-            val archiveInfo = pm.getPackageArchiveInfo(apkFile.absolutePath, archiveFlags)
-                ?: return ApkInstallCompatibility.UnreadableArchive("Could not parse downloaded APK archive.")
-            @Suppress("DEPRECATION")
-            val installedInfo = pm.getPackageInfo(context.packageName, archiveFlags)
+            val archiveInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getPackageArchiveInfo(
+                    apkFile.absolutePath,
+                    PackageManager.PackageInfoFlags.of(archiveFlags.toLong())
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getPackageArchiveInfo(apkFile.absolutePath, archiveFlags)
+            } ?: return ApkInstallCompatibility.UnreadableArchive("Could not parse downloaded APK archive.")
+
+            val installedInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getPackageInfo(
+                    context.packageName,
+                    PackageManager.PackageInfoFlags.of(archiveFlags.toLong())
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getPackageInfo(context.packageName, archiveFlags)
+            }
 
             checkPackageInfoCompatibility(
                 expectedPackageName = context.packageName,
@@ -802,14 +816,23 @@ object AppUpdateChecker {
                     put(MediaStore.Downloads.DISPLAY_NAME, targetName)
                     put(MediaStore.Downloads.MIME_TYPE, "application/vnd.android.package-archive")
                     put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                    put(MediaStore.Downloads.IS_PENDING, 1)
                 }
                 val resolver = context.contentResolver
                 val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
                 if (uri != null) {
-                    resolver.openOutputStream(uri)?.use { out ->
-                        apkFile.inputStream().use { inp -> inp.copyTo(out) }
+                    try {
+                        resolver.openOutputStream(uri)?.use { out ->
+                            apkFile.inputStream().use { inp -> inp.copyTo(out) }
+                        }
+                        values.clear()
+                        values.put(MediaStore.Downloads.IS_PENDING, 0)
+                        resolver.update(uri, values, null, null)
+                        return "Downloads/$targetName"
+                    } catch (t: Throwable) {
+                        resolver.delete(uri, null, null)
+                        throw t
                     }
-                    return "Downloads/$targetName"
                 }
             }
             @Suppress("DEPRECATION")

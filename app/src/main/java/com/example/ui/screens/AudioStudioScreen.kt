@@ -2532,9 +2532,14 @@ fun AudioStudioScreen(
             trimStartMs = trimStartMs,
             trimEndMs = trimEndMs,
             currentPositionMs = voiceOverPosMs,
+            mainAudioTitle = mainTrackTitle,
             pickedAudioTitle = pickedVoiceOverTitle,
             pickedAudioDurationMs = pickedVoiceOverDurMs,
             isDecodingAudio = isDecodingVoiceOverFile,
+            onSelectMainAudio = {
+                accessibleAudioPickerPurpose = "voiceover_main"
+                showAccessibleAudioPicker = true
+            },
             onPickAudioFile = {
                 accessibleAudioPickerPurpose = "voiceover"
                 showAccessibleAudioPicker = true
@@ -2621,6 +2626,7 @@ fun AudioStudioScreen(
                 when (accessibleAudioPickerPurpose) {
                     "mix" -> handlePickedMixAudioUri(uri, title)
                     "voiceover" -> handlePickedVoiceOverUri(uri, title)
+                    "voiceover_main" -> loadImportedAudioUri(uri, explicitTitle = title, forceNewTab = false)
                     else -> loadImportedAudioUri(uri, explicitTitle = title)
                 }
             },

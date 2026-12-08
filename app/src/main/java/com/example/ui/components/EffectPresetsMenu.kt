@@ -463,12 +463,21 @@ object EffectPanelPresetsCatalog {
         PanelPresetOption("high_character", "High Character (+4 st)", "+4 st • 1.10x • 44.1 kHz • 1.0x", ProPitchTimeParams(4f, 1.10f, 44100, 1.0f))
     )
 
-    data class ProMotionOffsetParams(val doppler: Float, val offsetPct: Float)
-    val proMotionDefault = PanelPresetOption("default_reset", "Default / Reset", "Doppler 70% • DC Offset 0%", ProMotionOffsetParams(0.70f, 0f))
-    val proMotionPresets = listOf(
-        PanelPresetOption("subtle_pass", "Subtle Doppler Pass", "Doppler 45% • DC Offset 0%", ProMotionOffsetParams(0.45f, 0f)),
-        PanelPresetOption("fast_flyby", "High-Speed Flyby", "Doppler 95% • DC Offset 0%", ProMotionOffsetParams(0.95f, 0f)),
-        PanelPresetOption("dc_bias_shift", "Warm Bias +5%", "Doppler 70% • DC Offset +5%", ProMotionOffsetParams(0.70f, 0.05f))
+    data class DopplerParams(val intensity: Float, val proximityDepth: Float, val passes: Int)
+    val dopplerDefault = PanelPresetOption("default_reset", "Default / Reset", "Intensity 70% • Proximity 75% • 1 Pass", DopplerParams(0.70f, 0.75f, 1))
+    val dopplerPresets = listOf(
+        PanelPresetOption("subtle_pass", "Subtle Pass-By", "Intensity 40% • Proximity 50% • 1 Pass", DopplerParams(0.40f, 0.50f, 1)),
+        PanelPresetOption("street_flyby", "Fast Street Flyby", "Intensity 75% • Proximity 85% • 1 Pass", DopplerParams(0.75f, 0.85f, 1)),
+        PanelPresetOption("jet_flyover", "High-Speed Flyover", "Intensity 100% • Proximity 95% • 1 Pass", DopplerParams(1.00f, 0.95f, 1)),
+        PanelPresetOption("double_orbit", "Double Orbit Sweep", "Intensity 65% • Proximity 80% • 2 Passes", DopplerParams(0.65f, 0.80f, 2))
+    )
+
+    data class DcOffsetParams(val removeDetected: Boolean, val customShiftPct: Float)
+    val dcOffsetDefault = PanelPresetOption("default_reset", "Default / Reset (Auto Zero)", "Center waveform electrically to 0.0%", DcOffsetParams(true, 0f))
+    val dcOffsetPresets = listOf(
+        PanelPresetOption("auto_zero", "Auto Zero Center", "Detect and remove DC electrical bias", DcOffsetParams(true, 0f)),
+        PanelPresetOption("bias_plus3", "Positive Bias Trim (+3%)", "Center DC offset + 3% positive trim", DcOffsetParams(true, 0.03f)),
+        PanelPresetOption("bias_minus3", "Negative Bias Trim (-3%)", "Center DC offset - 3% negative trim", DcOffsetParams(true, -0.03f))
     )
 
     data class ProChannelsParams(val leftGain: Float, val rightGain: Float, val pan: Float, val centerWidth: Float, val bus1Gain: Float, val bus2Gain: Float)

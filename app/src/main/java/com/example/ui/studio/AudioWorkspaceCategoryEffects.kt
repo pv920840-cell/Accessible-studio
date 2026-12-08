@@ -68,7 +68,7 @@ enum class CategoryUtilityEffectKey(
     NOISE_GATE("noise_gate", "Studio Noise Gate", "Noise Gate", EffectsWorkspaceCategory.REPAIR),
     DE_HUM("de_hum", "De-Hum & Mains Notch Filter", "De-Hum Notch", EffectsWorkspaceCategory.REPAIR),
     DE_CLICK("de_click", "De-Click & Pop Repair", "De-Click", EffectsWorkspaceCategory.REPAIR),
-    MOTION_OFFSET("motion_offset", "DC Offset & Doppler Motion", "DC Offset & Motion", EffectsWorkspaceCategory.REPAIR),
+    DC_OFFSET("dc_offset", "DC Offset", "DC Offset", EffectsWorkspaceCategory.REPAIR),
 
     // Volume / Compressor
     AUTO_GAIN("auto_gain", "Auto Gain & Volume Normalization", "Auto Gain & Norm", EffectsWorkspaceCategory.VOLUME),
@@ -86,6 +86,7 @@ enum class CategoryUtilityEffectKey(
 
     // Creative FX & Channels
     SPEED_REVERSE("speed_reverse", "Speed & Reverse", "Speed & Reverse", EffectsWorkspaceCategory.CREATIVE),
+    DOPPLER("doppler", "Doppler", "Doppler", EffectsWorkspaceCategory.CREATIVE),
     CHANNELS_PAN("channels_pan", "Channels, Stereo Pan & Phase", "Channels & Stereo", EffectsWorkspaceCategory.CREATIVE),
     CENSOR("censor", "Censor Selection Tool", "Censor Selection", EffectsWorkspaceCategory.CREATIVE)
 }
@@ -140,7 +141,8 @@ internal fun CategoryUtilitySingleEffectPanel(
     onFullTrackTransform: (label: String, fn: (ShortArray) -> ShortArray) -> Unit,
     onAfterApplyEffect: () -> Unit,
     onOpenNoiseGateGuide: () -> Unit,
-    onOpenSpeedReverseGuide: () -> Unit
+    onOpenSpeedReverseGuide: () -> Unit,
+    measuredDcOffsetPct: Float = 0f
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -158,8 +160,11 @@ internal fun CategoryUtilitySingleEffectPanel(
     var humFreqHz by remember { mutableFloatStateOf(60f) }
     var humBandwidthHz by remember { mutableFloatStateOf(80f) }
     var deClickSens by remember { mutableIntStateOf(4200) }
-    var dopplerAmount by remember { mutableFloatStateOf(0.70f) }
-    var dcBiasOffset by remember { mutableFloatStateOf(0f) }
+    var dcAutoZero by remember { mutableStateOf(true) }
+    var dcBiasShift by remember { mutableFloatStateOf(0f) }
+    var dopplerIntensity by remember { mutableFloatStateOf(0.70f) }
+    var dopplerProximity by remember { mutableFloatStateOf(0.75f) }
+    var dopplerPasses by remember { mutableIntStateOf(1) }
 
     // Volume states
     var customGainDb by remember { mutableFloatStateOf(3.0f) }
@@ -349,53 +354,133 @@ internal fun CategoryUtilitySingleEffectPanel(
                     ) { Text("Apply De-Click", fontWeight = FontWeight.Bold) }
                 }
 
-                CategoryUtilityEffectKey.MOTION_OFFSET -> {
+                CategoryUtilityEffectKey.DC_OFFSET -> {
+                    Text(
+                        text = "Detected DC Offset: ${"%+.2f".format(measuredDcOffsetPct)}% (${if (abs(measuredDcOffsetPct) < 0.1f) "Centered" else "Bias present"})",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (abs(measuredDcOffsetPct) < 0.1f) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.testTag("txt_dc_offset_detected")
+                    )
                     EffectPresetDropdown(
-                        effectId = "ws_pro_motion",
-                        effectTitle = "Motion & DC Offset",
-                        currentValues = EffectPanelPresetsCatalog.ProMotionOffsetParams(dopplerAmount, dcBiasOffset),
-                        presets = EffectPanelPresetsCatalog.proMotionPresets,
-                        defaultOption = EffectPanelPresetsCatalog.proMotionDefault,
-                        valuesEqual = { a, b -> EffectPresetResolver.approxEqual(a.doppler, b.doppler) && EffectPresetResolver.approxEqual(a.offsetPct, b.offsetPct) },
-                        onApplyPreset = { p -> dopplerAmount = p.doppler; dcBiasOffset = p.offsetPct }
+                        effectId = "ws_dc_offset",
+                        effectTitle = "DC Offset",
+                        currentValues = EffectPanelPresetsCatalog.DcOffsetParams(dcAutoZero, dcBiasShift),
+                        presets = EffectPanelPresetsCatalog.dcOffsetPresets,
+                        defaultOption = EffectPanelPresetsCatalog.dcOffsetDefault,
+                        valuesEqual = { a, b -> a.removeDetected == b.removeDetected && EffectPresetResolver.approxEqual(a.customShiftPct, b.customShiftPct, 0.008f) },
+                        onApplyPreset = { p -> dcAutoZero = p.removeDetected; dcBiasShift = p.customShiftPct }
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .accessibleToggleRow(view, "Auto-Remove Detected DC Offset", dcAutoZero, "Centers waveform back to 0.0%") {
+                                dcAutoZero = it
+                            },
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Auto-Center to 0.0%", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        Switch(
+                            checked = dcAutoZero,
+                            onCheckedChange = { dcAutoZero = it },
+                            modifier = Modifier.testTag("switch_fx_dc_auto_center")
+                        )
+                    }
+                    AccessibleEffectSlider(
+                        title = "Manual DC Bias Shift",
+                        value = dcBiasShift,
+                        onValueChange = { dcBiasShift = it },
+                        valueRange = -0.15f..0.15f,
+                        step = 0.005f,
+                        displayValue = "${"%+.1f".format(dcBiasShift * 100)}%",
+                        spokenDescription = "${"%+.1f".format(dcBiasShift * 100)} percent manual DC shift",
+                        testTag = "slider_fx_dc_offset_shift"
+                    )
+                    val runDcOffset: (ShortArray) -> ShortArray = { src ->
+                        val centered = if (dcAutoZero) StudioAudioProcessor.removeDcOffset(src) else src
+                        if (abs(dcBiasShift) < 0.002f) {
+                            centered
+                        } else {
+                            val biasSamples = (dcBiasShift.coerceIn(-0.2f, 0.2f) * 32767f).roundToInt()
+                            ShortArray(centered.size) { idx ->
+                                (centered[idx] + biasSamples).coerceIn(-32767, 32767).toShort()
+                            }
+                        }
+                    }
+                    PreviewEffectButton(activePreviewKey == "repair_dc_offset", "DC Offset", "btn_fx_preview_dc_offset") {
+                        onTogglePreview("repair_dc_offset", "DC Offset", runDcOffset)
+                    }
+                    Button(
+                        onClick = { applyScopedAndClose("Applied DC Offset Correction", runDcOffset) },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_dc_offset")
+                    ) { Text("Apply DC Offset", fontWeight = FontWeight.Bold) }
+                }
+
+                CategoryUtilityEffectKey.DOPPLER -> {
+                    EffectPresetDropdown(
+                        effectId = "ws_doppler",
+                        effectTitle = "Doppler",
+                        currentValues = EffectPanelPresetsCatalog.DopplerParams(dopplerIntensity, dopplerProximity, dopplerPasses),
+                        presets = EffectPanelPresetsCatalog.dopplerPresets,
+                        defaultOption = EffectPanelPresetsCatalog.dopplerDefault,
+                        valuesEqual = { a, b ->
+                            EffectPresetResolver.approxEqual(a.intensity, b.intensity) &&
+                                EffectPresetResolver.approxEqual(a.proximityDepth, b.proximityDepth) &&
+                                a.passes == b.passes
+                        },
+                        onApplyPreset = { p ->
+                            dopplerIntensity = p.intensity
+                            dopplerProximity = p.proximityDepth
+                            dopplerPasses = p.passes
+                        }
                     )
                     AccessibleEffectSlider(
-                        title = "Doppler Motion Intensity",
-                        value = dopplerAmount,
-                        onValueChange = { dopplerAmount = it },
+                        title = "Doppler Intensity / Speed",
+                        value = dopplerIntensity,
+                        onValueChange = { dopplerIntensity = it },
                         valueRange = 0f..1f,
                         step = 0.05f,
-                        displayValue = "${(dopplerAmount * 100).roundToInt()}%",
-                        spokenDescription = "${(dopplerAmount * 100).roundToInt()} percent Doppler intensity",
-                        testTag = "slider_fx_motion_doppler"
+                        displayValue = "${(dopplerIntensity * 100).roundToInt()}%",
+                        spokenDescription = "${(dopplerIntensity * 100).roundToInt()} percent Doppler speed intensity",
+                        testTag = "slider_fx_doppler_intensity"
                     )
                     AccessibleEffectSlider(
-                        title = "DC Bias Offset",
-                        value = dcBiasOffset,
-                        onValueChange = { dcBiasOffset = it },
-                        valueRange = -0.15f..0.15f,
-                        step = 0.01f,
-                        displayValue = "${"%+.0f".format(dcBiasOffset * 100)}%",
-                        spokenDescription = "${"%+.0f".format(dcBiasOffset * 100)} percent DC offset",
-                        testTag = "slider_fx_motion_offset"
+                        title = "Proximity Distance Sweep",
+                        value = dopplerProximity,
+                        onValueChange = { dopplerProximity = it },
+                        valueRange = 0f..1f,
+                        step = 0.05f,
+                        displayValue = "${(dopplerProximity * 100).roundToInt()}%",
+                        spokenDescription = "${(dopplerProximity * 100).roundToInt()} percent proximity distance sweep",
+                        testTag = "slider_fx_doppler_proximity"
                     )
-                    PreviewEffectButton(activePreviewKey == "repair_motion", "Motion & Offset", "btn_fx_preview_motion_offset") {
-                        val d = dopplerAmount; val o = dcBiasOffset
-                        onTogglePreview("repair_motion", "Motion & DC Offset") { src -> AudioEffectsProEngine.applyDopplerAndBias(src, d, o, sampleRate) }
+                    AccessibleEffectSlider(
+                        title = "Flyby Passes",
+                        value = dopplerPasses.toFloat(),
+                        onValueChange = { dopplerPasses = it.roundToInt().coerceIn(1, 4) },
+                        valueRange = 1f..4f,
+                        step = 1f,
+                        displayValue = "$dopplerPasses pass${if (dopplerPasses > 1) "es" else ""}",
+                        spokenDescription = "$dopplerPasses Doppler flyby passes",
+                        testTag = "slider_fx_doppler_passes"
+                    )
+                    val runDoppler: (ShortArray) -> ShortArray = { src ->
+                        AudioEffectsProEngine.applyDopplerMotion(
+                            samples = src,
+                            dopplerIntensity = dopplerIntensity,
+                            proximityDepth = dopplerProximity,
+                            passes = dopplerPasses,
+                            sampleRate = sampleRate
+                        )
                     }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = { applyScopedAndClose("Removed DC Offset") { StudioAudioProcessor.removeDcOffset(it) } },
-                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_fx_dc_offset")
-                        ) { Text("Remove DC Offset", fontSize = 12.sp) }
-                        Button(
-                            onClick = {
-                                val d = dopplerAmount; val o = dcBiasOffset
-                                applyScopedAndClose("Applied Doppler & DC Bias") { src -> AudioEffectsProEngine.applyDopplerAndBias(src, d, o, sampleRate) }
-                            },
-                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_fx_apply_motion")
-                        ) { Text("Apply Motion", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                    PreviewEffectButton(activePreviewKey == "creative_doppler", "Doppler", "btn_fx_preview_doppler") {
+                        onTogglePreview("creative_doppler", "Doppler", runDoppler)
                     }
+                    Button(
+                        onClick = { applyScopedAndClose("Applied Doppler (${(dopplerIntensity * 100).roundToInt()}%)", runDoppler) },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_apply_doppler")
+                    ) { Text("Apply Doppler", fontWeight = FontWeight.Bold) }
                 }
 
                 CategoryUtilityEffectKey.AUTO_GAIN -> {

@@ -2,7 +2,11 @@ package com.example.ui.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -66,9 +70,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -1120,6 +1126,7 @@ fun AccessibleTimeReadout(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AccessibleEffectSlider(
     title: String,
@@ -1131,10 +1138,12 @@ fun AccessibleEffectSlider(
     spokenDescription: String,
     testTag: String,
     modifier: Modifier = Modifier,
-    showStepButtons: Boolean = true
+    showStepButtons: Boolean = true,
+    onDoubleTapPlay: (() -> Unit)? = null
 ) {
     val view = LocalView.current
     val context = LocalContext.current
+    val latestDoubleTapPlay by rememberUpdatedState(onDoubleTapPlay)
     val clampedValue = value.coerceIn(valueRange.start, valueRange.endInclusive)
     val stepsCount = remember(valueRange, step) {
         if (step <= 0f) 0
@@ -1152,17 +1161,72 @@ fun AccessibleEffectSlider(
         }
     }
 
+    val sliderDoubleTapModifier = if (onDoubleTapPlay != null) {
+        Modifier.pointerInput(Unit) {
+            val slop = viewConfiguration.touchSlop
+            awaitEachGesture {
+                val firstDown = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                val firstDownTime = firstDown.uptimeMillis
+                val firstDownPos = firstDown.position
+                var movedTooFar = false
+                var firstUpPos = firstDownPos
+                var firstUpTime = firstDownTime
+                while (true) {
+                    val ev = awaitPointerEvent(PointerEventPass.Initial)
+                    val ch = ev.changes.firstOrNull { it.id == firstDown.id } ?: break
+                    if ((ch.position - firstDownPos).getDistance() > slop) {
+                        movedTooFar = true
+                    }
+                    if (!ch.pressed) {
+                        firstUpPos = ch.position
+                        firstUpTime = ch.uptimeMillis
+                        break
+                    }
+                }
+                if (!movedTooFar && (firstUpTime - firstDownTime) < 320L) {
+                    val secondEvent = withTimeoutOrNull(300L) {
+                        while (true) {
+                            val ev = awaitPointerEvent(PointerEventPass.Initial)
+                            val pressed = ev.changes.firstOrNull { it.pressed }
+                            if (pressed != null) return@withTimeoutOrNull pressed
+                        }
+                        @Suppress("UNREACHABLE_CODE")
+                        null
+                    }
+                    if (secondEvent != null && (secondEvent.position - firstUpPos).getDistance() <= slop * 2.5f) {
+                        latestDoubleTapPlay?.invoke()
+                    }
+                }
+            }
+        }
+    } else Modifier
+
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(
+                    if (onDoubleTapPlay != null) {
+                        Modifier.combinedClickable(
+                            onClickLabel = "Play from $title",
+                            onDoubleClick = {
+                                AccessibilityHelper.announceAction(view, context, "Playing from $title")
+                                latestDoubleTapPlay?.invoke()
+                            },
+                            onClick = {
+                                AccessibilityHelper.announceAction(view, context, "$spokenDescription. Double-tap to play from here.")
+                            }
+                        )
+                    } else Modifier
+                ),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = title,
+                text = if (onDoubleTapPlay != null) "$title (Double-tap: Play)" else title,
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Bold
             )
@@ -1180,10 +1244,23 @@ fun AccessibleEffectSlider(
             steps = if (stepsCount in 1..50) stepsCount else 0,
             modifier = Modifier
                 .fillMaxWidth()
+                .then(sliderDoubleTapModifier)
                 .testTag(testTag)
                 .semantics {
-                    contentDescription = spokenDescription
+                    contentDescription = if (onDoubleTapPlay != null) {
+                        "$spokenDescription. Double-tap or use action to play from this position."
+                    } else {
+                        spokenDescription
+                    }
                     stateDescription = displayValue
+                    if (onDoubleTapPlay != null) {
+                        customActions = listOf(
+                            CustomAccessibilityAction("Play from this position") {
+                                latestDoubleTapPlay?.invoke()
+                                true
+                            }
+                        )
+                    }
                 }
         )
         if (showStepButtons) {

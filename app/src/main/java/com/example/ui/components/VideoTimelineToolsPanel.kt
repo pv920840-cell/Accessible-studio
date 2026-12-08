@@ -272,7 +272,9 @@ fun VideoTimelineToolsPanel(
                                         onScrubPreview = onScrubPreview,
                                         onOpenFeatureGuide = {
                                             localGuideTopic = FeatureGuideTopic.VIDEO_MULTI_TRIM
-                                        }
+                                        },
+                                        streamCopyTrim = streamCopyTrim,
+                                        onToggleStreamCopyTrim = onToggleStreamCopyTrim
                                     )
                                 }
                             }
@@ -294,7 +296,9 @@ fun VideoTimelineToolsPanel(
                                         onScrubPreview = onScrubPreview,
                                         onOpenFeatureGuide = {
                                             localGuideTopic = FeatureGuideTopic.VIDEO_DELETE_PART
-                                        }
+                                        },
+                                        streamCopyTrim = streamCopyTrim,
+                                        onToggleStreamCopyTrim = onToggleStreamCopyTrim
                                     )
                                 }
                             }
@@ -316,7 +320,9 @@ fun VideoTimelineToolsPanel(
                                         onScrubPreview = onScrubPreview,
                                         onOpenFeatureGuide = {
                                             localGuideTopic = FeatureGuideTopic.VIDEO_MULTI_DELETE
-                                        }
+                                        },
+                                        streamCopyTrim = streamCopyTrim,
+                                        onToggleStreamCopyTrim = onToggleStreamCopyTrim
                                     )
                                 }
                             }

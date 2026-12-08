@@ -472,8 +472,8 @@ fun AudioFeatureWorkspaceScreen(
                 )
             }
 
-            // Direct Entry Inline Audio Loader (NEVER shown on RECORD_VOICE!)
-            if (tool != AudioFeatureTool.RECORD_VOICE && workingPcm.isEmpty()) {
+            // Direct Entry Inline Audio Loader (NEVER shown on RECORD_VOICE or VOICE_OVER!)
+            if (tool != AudioFeatureTool.RECORD_VOICE && tool != AudioFeatureTool.VOICE_OVER && workingPcm.isEmpty()) {
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -929,7 +929,7 @@ fun AudioFeatureWorkspaceScreen(
                 }
 
                 else -> {
-                    if (workingPcm.isNotEmpty() || tool == AudioFeatureTool.RECORD_VOICE || tool == AudioFeatureTool.TONE_GENERATOR) {
+                    if (workingPcm.isNotEmpty() || tool == AudioFeatureTool.RECORD_VOICE || tool == AudioFeatureTool.VOICE_OVER || tool == AudioFeatureTool.TONE_GENERATOR) {
                         if (workingPcm.isNotEmpty() && tool == AudioFeatureTool.MULTI_TRIM) {
                             AccessibleTrimSection(
                                 currentMs = currentPosMs,
@@ -1008,6 +1008,18 @@ fun AudioFeatureWorkspaceScreen(
                                 trimStartMs = s
                                 trimEndMs = e
                                 trimMarkersDirtySinceLastEdit = true
+                            },
+                            onLoadMainAudioPcm = { decoded, sr, title ->
+                                val newDur = ((decoded.size.toDouble() / sr.toDouble()) * 1000.0).toLong().coerceAtLeast(0L)
+                                undoStack.clear()
+                                workingTitle = title
+                                workingBaseFile = title.substringBeforeLast('.')
+                                workingPcm = decoded
+                                workingSampleRate = sr
+                                trimStartMs = 0L
+                                trimEndMs = newDur
+                                viewportSpanMs = null
+                                hasChanges = true
                             }
                         )
                     }

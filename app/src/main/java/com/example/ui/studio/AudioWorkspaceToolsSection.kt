@@ -89,6 +89,7 @@ import com.example.ui.components.rememberThrottledScrubCallback
 import com.example.ui.theme.LocalHighContrast
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
@@ -349,6 +350,8 @@ fun AudioWorkspaceToolsSection(
             var musicVolume by remember { mutableFloatStateOf(preset.musicVolume) }
             val isPlayingAudio by playerManager.isPlaying.collectAsState()
             var isPreviewingVoiceOver by remember { mutableStateOf(false) }
+            var isRenderingPreview by remember { mutableStateOf(false) }
+            var previewRenderJob by remember { mutableStateOf<Job?>(null) }
 
             LaunchedEffect(isPlayingAudio) {
                 if (!isPlayingAudio) {
@@ -358,6 +361,10 @@ fun AudioWorkspaceToolsSection(
 
             val selectMainAudioLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
                 uri ?: return@rememberLauncherForActivityResult
+                previewRenderJob?.cancel()
+                isRenderingPreview = false
+                isPreviewingVoiceOver = false
+                playerManager.stop()
                 scope.launch {
                     try {
                         val (decoded, title) = withContext(Dispatchers.IO) {
@@ -380,6 +387,10 @@ fun AudioWorkspaceToolsSection(
 
             val selectMusicLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
                 uri ?: return@rememberLauncherForActivityResult
+                previewRenderJob?.cancel()
+                isRenderingPreview = false
+                isPreviewingVoiceOver = false
+                playerManager.stop()
                 scope.launch {
                     try {
                         val (decoded, title) = withContext(Dispatchers.IO) {
@@ -487,6 +498,7 @@ fun AudioWorkspaceToolsSection(
                                     duckFactor = p.duckFactor
                                     voiceGain = p.voiceGain
                                     musicVolume = p.musicVolume
+                                    AccessibilityHelper.announceAction(view, context, "Selected preset ${p.displayName}")
                                 },
                                 label = { Text(p.displayName, fontSize = 11.sp) },
                                 modifier = Modifier.heightIn(min = 48.dp)
@@ -501,8 +513,27 @@ fun AudioWorkspaceToolsSection(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Auto-Ducking", fontWeight = FontWeight.SemiBold)
-                        Switch(checked = autoDuckEnabled, onCheckedChange = { autoDuckEnabled = it })
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text("Auto-Ducking", fontWeight = FontWeight.SemiBold)
+                            Text(
+                                text = "Lowers music smoothly while speaking and restores during pauses",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = autoDuckEnabled,
+                            onCheckedChange = { enabled ->
+                                autoDuckEnabled = enabled
+                                AccessibilityHelper.announceStateChange(view, "Auto-Ducking", enabled)
+                            },
+                            modifier = Modifier
+                                .testTag("switch_vo_auto_duck")
+                                .semantics {
+                                    stateDescription = if (autoDuckEnabled) "On" else "Off"
+                                    contentDescription = "Auto-Ducking switch"
+                                }
+                        )
                     }
 
                     if (autoDuckEnabled) {
@@ -513,7 +544,7 @@ fun AudioWorkspaceToolsSection(
                             valueRange = 0.1f..0.9f,
                             step = 0.05f,
                             displayValue = "${(duckFactor * 100).toInt()}%",
-                            spokenDescription = "Music ducking level ${(duckFactor * 100).toInt()} percent",
+                            spokenDescription = "Music duck level ${(duckFactor * 100).toInt()} percent while speaking",
                             testTag = "slider_vo_duck_level"
                         )
                     }
@@ -542,22 +573,31 @@ fun AudioWorkspaceToolsSection(
                         onClick = {
                             when {
                                 pcm.isEmpty() -> {
+                                    AccessibilityHelper.announceAction(view, context, "Tap Select Audio first")
                                     Toast.makeText(context, "Tap Select Audio first", Toast.LENGTH_SHORT).show()
                                 }
                                 musicPcm.isEmpty() -> {
+                                    AccessibilityHelper.announceAction(view, context, "Tap Select Music first")
                                     Toast.makeText(context, "Tap Select Music first", Toast.LENGTH_SHORT).show()
                                 }
                                 else -> {
+                                    previewRenderJob?.cancel()
+                                    isRenderingPreview = false
                                     isPreviewingVoiceOver = false
                                     playerManager.stop()
+                                    val capMusic = musicPcm
+                                    val capAutoDuck = autoDuckEnabled
+                                    val capDuck = duckFactor
+                                    val capVoiceGain = voiceGain
+                                    val capMusicVol = musicVolume
                                     onApplyPcmTransform("Applied Voice Over with $musicTitle") { src ->
                                         AudioEffectsProEngine.applySmartMusicBedAutoDuck(
                                             voiceTrack = src,
-                                            musicPcm = musicPcm,
-                                            duckLevel = duckFactor,
-                                            voiceGain = voiceGain,
-                                            musicBaseVolume = musicVolume,
-                                            autoDuckEnabled = autoDuckEnabled,
+                                            musicPcm = capMusic,
+                                            duckLevel = capDuck,
+                                            voiceGain = capVoiceGain,
+                                            musicBaseVolume = capMusicVol,
+                                            autoDuckEnabled = capAutoDuck,
                                             loopMusic = true,
                                             sampleRate = sampleRate
                                         )
@@ -584,8 +624,10 @@ fun AudioWorkspaceToolsSection(
                             )
                             Text(
                                 text = when {
+                                    isRenderingPreview ->
+                                        "Preparing voiceover preview with smooth auto-ducking..."
                                     isPreviewingVoiceOver && isPlayingAudio ->
-                                        "Playing voiceover preview with background music..."
+                                        "Playing voiceover preview with smooth auto-ducking..."
                                     pcm.isNotEmpty() && musicPcm.isNotEmpty() ->
                                         "Preview $sessionTitle mixed with $musicTitle before finalizing."
                                     pcm.isEmpty() ->
@@ -602,6 +644,7 @@ fun AudioWorkspaceToolsSection(
                             ) {
                                 val isActivePreview = isPreviewingVoiceOver && isPlayingAudio
                                 OutlinedButton(
+                                    enabled = !isRenderingPreview,
                                     onClick = {
                                         when {
                                             pcm.isEmpty() -> {
@@ -613,21 +656,35 @@ fun AudioWorkspaceToolsSection(
                                                 Toast.makeText(context, "Select Music first", Toast.LENGTH_SHORT).show()
                                             }
                                             else -> {
-                                                scope.launch {
-                                                    val previewBuffer = withContext(Dispatchers.Default) {
-                                                        AudioEffectsProEngine.applySmartMusicBedAutoDuck(
-                                                            voiceTrack = pcm,
-                                                            musicPcm = musicPcm,
-                                                            duckLevel = duckFactor,
-                                                            voiceGain = voiceGain,
-                                                            musicBaseVolume = musicVolume,
-                                                            autoDuckEnabled = autoDuckEnabled,
-                                                            loopMusic = true,
-                                                            sampleRate = sampleRate
-                                                        )
+                                                previewRenderJob?.cancel()
+                                                playerManager.stop()
+                                                isRenderingPreview = true
+                                                val voiceSnap = pcm
+                                                val musicSnap = musicPcm
+                                                val capDuck = duckFactor
+                                                val capVoiceGain = voiceGain
+                                                val capMusicVol = musicVolume
+                                                val capAutoDuck = autoDuckEnabled
+                                                val srSnap = sampleRate
+                                                previewRenderJob = scope.launch {
+                                                    try {
+                                                        val previewBuffer = withContext(Dispatchers.Default) {
+                                                            AudioEffectsProEngine.applySmartMusicBedAutoDuck(
+                                                                voiceTrack = voiceSnap,
+                                                                musicPcm = musicSnap,
+                                                                duckLevel = capDuck,
+                                                                voiceGain = capVoiceGain,
+                                                                musicBaseVolume = capMusicVol,
+                                                                autoDuckEnabled = capAutoDuck,
+                                                                loopMusic = true,
+                                                                sampleRate = srSnap
+                                                            )
+                                                        }
+                                                        isPreviewingVoiceOver = true
+                                                        onAuditionPreviewBuffer(previewBuffer, "Playing voiceover audio preview")
+                                                    } finally {
+                                                        isRenderingPreview = false
                                                     }
-                                                    isPreviewingVoiceOver = true
-                                                    onAuditionPreviewBuffer(previewBuffer, "Playing voiceover audio preview")
                                                 }
                                             }
                                         }
@@ -638,29 +695,39 @@ fun AudioWorkspaceToolsSection(
                                         .testTag("btn_vo_preview_play")
                                         .semantics(mergeDescendants = true) {
                                             role = Role.Button
-                                            stateDescription = if (isActivePreview) "Playing" else "Stopped"
-                                            contentDescription = if (isActivePreview) {
-                                                "Replay voiceover audio preview with background music"
-                                            } else {
-                                                "Play voiceover audio preview with background music before finalizing"
+                                            stateDescription = when {
+                                                isRenderingPreview -> "Preparing"
+                                                isActivePreview -> "Playing"
+                                                else -> "Stopped"
+                                            }
+                                            contentDescription = when {
+                                                isRenderingPreview -> "Preparing voiceover audio preview"
+                                                isActivePreview -> "Replay voiceover audio preview with background music"
+                                                else -> "Play voiceover audio preview with background music before finalizing"
                                             }
                                         }
                                 ) {
                                     Icon(Icons.Default.PlayArrow, contentDescription = null)
                                     Spacer(Modifier.width(6.dp))
                                     Text(
-                                        text = if (isActivePreview) "Playing Preview..." else "Play Audio Preview",
+                                        text = when {
+                                            isRenderingPreview -> "Preparing..."
+                                            isActivePreview -> "Playing Preview..."
+                                            else -> "Play Audio Preview"
+                                        },
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
 
                                 OutlinedButton(
                                     onClick = {
+                                        previewRenderJob?.cancel()
+                                        isRenderingPreview = false
                                         isPreviewingVoiceOver = false
                                         playerManager.stop()
                                         AccessibilityHelper.announceAction(view, context, "Stopped voiceover audio preview")
                                     },
-                                    enabled = isActivePreview || isPlayingAudio,
+                                    enabled = isRenderingPreview || isActivePreview || isPlayingAudio,
                                     modifier = Modifier
                                         .heightIn(min = 48.dp)
                                         .testTag("btn_vo_preview_stop")

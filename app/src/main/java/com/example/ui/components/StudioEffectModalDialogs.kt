@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Hearing
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Waves
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -741,6 +742,9 @@ fun StudioVoiceOverDialog(
     pickedAudioTitle: String? = null,
     pickedAudioDurationMs: Long = 0L,
     isDecodingAudio: Boolean = false,
+    isPreviewPlaying: Boolean = false,
+    onPreviewVoiceOver: ((VoiceOverApplyConfig) -> Unit)? = null,
+    onStopPreview: (() -> Unit)? = null,
     onSelectMainAudio: () -> Unit = {},
     onPickAudioFile: () -> Unit = {},
     onClearPickedAudio: () -> Unit = {},
@@ -1036,9 +1040,75 @@ fun StudioVoiceOverDialog(
                     )
                 }
 
+                if (hasPickedMusic && onPreviewVoiceOver != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                val cfg = VoiceOverApplyConfig(
+                                    sourceChoice = sourceChoice,
+                                    preset = selectedPreset,
+                                    autoDuckEnabled = autoDuckEnabled,
+                                    duckFactor = duckFactor,
+                                    voiceGain = voiceGain,
+                                    musicVolume = musicVolume,
+                                    loopMusic = loopMusic,
+                                    syncOffsetMs = syncOffsetMs
+                                )
+                                AccessibilityHelper.announceAction(view, "Playing voiceover audio preview")
+                                onPreviewVoiceOver(cfg)
+                            },
+                            enabled = !isDecodingAudio,
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("btn_vo_dialog_preview_play")
+                                .semantics {
+                                    role = Role.Button
+                                    stateDescription = if (isPreviewPlaying) "Playing" else "Stopped"
+                                    contentDescription = if (isPreviewPlaying) {
+                                        "Replay voiceover audio preview with smooth auto-ducking"
+                                    } else {
+                                        "Play voiceover audio preview with smooth auto-ducking"
+                                    }
+                                }
+                        ) {
+                            Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = if (isPreviewPlaying) "Playing Preview..." else "Play Preview",
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
+                        if (onStopPreview != null) {
+                            OutlinedButton(
+                                onClick = {
+                                    AccessibilityHelper.announceAction(view, "Stopped voiceover audio preview")
+                                    onStopPreview()
+                                },
+                                enabled = isPreviewPlaying,
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("btn_vo_dialog_preview_stop")
+                                    .semantics {
+                                        role = Role.Button
+                                        contentDescription = "Stop voiceover audio preview"
+                                    }
+                            ) {
+                                Icon(Icons.Default.Stop, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Stop", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+
                 Text(
                     text = if (hasPickedMusic) {
-                        "Mixes $pickedAudioTitle behind your audio track with ${if (autoDuckEnabled) "Smart Auto-Ducking" else "steady volume"}."
+                        "Mixes $pickedAudioTitle behind your audio track with ${if (autoDuckEnabled) "smooth Smart Auto-Ducking" else "steady volume"}."
                     } else {
                         "Tap Select Music above to add background music, or Apply to duck the active selection (${AccessibilityHelper.formatTimeVisual(trimStartMs)} – ${AccessibilityHelper.formatTimeVisual(trimEndMs)})."
                     },

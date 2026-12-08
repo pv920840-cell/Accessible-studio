@@ -157,6 +157,112 @@ object AudioEffectsProEngine {
         return out
     }
 
+    private fun softLimitToShort(x: Float): Short {
+        val ax = abs(x)
+        val knee = 28000f
+        val ceiling = 32700f
+        val out = if (ax <= knee) {
+            x
+        } else {
+            val head = ceiling - knee
+            val shaped = knee + head * kotlin.math.tanh(((ax - knee) / head).toDouble()).toFloat()
+            if (x >= 0f) shaped else -shaped
+        }
+        return out.roundToInt().coerceIn(-32767, 32767).toShort()
+    }
+
+    /**
+     * Computes a 10ms-frame speech-activity mask with adaptive threshold, 40ms pre-attack lookahead,
+     * and 220ms hangover so background music dips smoothly right as speech begins, holds steadily
+     * across short inter-syllable gaps, and smoothly swells back up during real pauses or after speech ends.
+     */
+    private fun computeAdaptiveSpeechFrames(
+        voiceTrack: ShortArray,
+        sampleRate: Int,
+        frameSamples: Int
+    ): BooleanArray {
+        if (voiceTrack.isEmpty()) return BooleanArray(0)
+        val totalFrames = (voiceTrack.size + frameSamples - 1) / frameSamples
+        val frameRms = FloatArray(totalFrames)
+        val framePeak = FloatArray(totalFrames)
+        val nonZeroRms = ArrayList<Float>(totalFrames)
+
+        for (f in 0 until totalFrames) {
+            val start = f * frameSamples
+            val end = min(start + frameSamples, voiceTrack.size)
+            val count = (end - start).coerceAtLeast(1)
+            var sumSq = 0.0
+            var peak = 0f
+            for (i in start until end) {
+                val v = abs(voiceTrack[i].toFloat())
+                sumSq += v * v
+                if (v > peak) peak = v
+            }
+            val rms = sqrt(sumSq / count).toFloat()
+            frameRms[f] = rms
+            framePeak[f] = peak
+            if (rms > 1f) nonZeroRms.add(rms)
+        }
+
+        if (nonZeroRms.isEmpty()) return BooleanArray(totalFrames)
+        nonZeroRms.sort()
+        val p15 = nonZeroRms[(nonZeroRms.size * 0.15f).toInt().coerceIn(0, nonZeroRms.lastIndex)]
+        val p90 = nonZeroRms[(nonZeroRms.size * 0.90f).toInt().coerceIn(0, nonZeroRms.lastIndex)]
+        val maxPeak = framePeak.maxOrNull() ?: 0f
+
+        // Below ~-47 dBFS RMS and -42 dBFS peak is treated as silence / room tone only
+        if (p90 < 140f && maxPeak < 280f) {
+            return BooleanArray(totalFrames)
+        }
+
+        val baseAdaptiveThresh = max(140f, min(p90 * 0.22f, 650f))
+        val rmsThresh = if (p15 > 80f && p90 > p15 * 2.2f) {
+            val noiseAware = p15 * 1.85f + (p90 - p15) * 0.14f
+            max(baseAdaptiveThresh, min(noiseAware, p90 * 0.45f)).coerceAtLeast(140f)
+        } else {
+            baseAdaptiveThresh
+        }
+        val peakThresh = max(280f, rmsThresh * 1.8f)
+
+        val rawActive = BooleanArray(totalFrames)
+        for (f in 0 until totalFrames) {
+            rawActive[f] = frameRms[f] >= rmsThresh || framePeak[f] >= peakThresh
+        }
+
+        // Lookahead (~40ms) + Hangover (~220ms) for smooth pre-ducking and pause-friendly release
+        val sr = sampleRate.coerceAtLeast(8000)
+        val lookaheadFrames = ((0.040 * sr) / frameSamples).roundToInt().coerceIn(1, 8)
+        val hangoverFrames = ((0.220 * sr) / frameSamples).roundToInt().coerceIn(4, 40)
+
+        val withLookahead = BooleanArray(totalFrames)
+        for (f in 0 until totalFrames) {
+            var active = rawActive[f]
+            if (!active) {
+                val endLook = min(totalFrames - 1, f + lookaheadFrames)
+                for (k in (f + 1)..endLook) {
+                    if (rawActive[k]) {
+                        active = true
+                        break
+                    }
+                }
+            }
+            withLookahead[f] = active
+        }
+
+        val smoothed = BooleanArray(totalFrames)
+        var hold = 0
+        for (f in 0 until totalFrames) {
+            if (withLookahead[f]) {
+                hold = hangoverFrames
+                smoothed[f] = true
+            } else if (hold > 0) {
+                hold--
+                smoothed[f] = true
+            }
+        }
+        return smoothed
+    }
+
     fun applyVoiceOverDuck(
         mainTrack: ShortArray,
         voiceClip: ShortArray,
@@ -179,20 +285,29 @@ object AudioEffectsProEngine {
         val taperSamples = ((0.005 * sr).toInt()).coerceIn(1, 220)
         val duck = musicDuckFactor.coerceIn(0.05f, 1.0f)
         val vGain = voiceGain.coerceIn(0f, 3.0f)
-        val releaseSamples = ((0.18 * sr).toInt()).coerceAtLeast(16)
-        val voiceActiveEnd = mainStartIndex + usableClipLen
+
+        val frameSamples = ((0.010 * sr).roundToInt()).coerceAtLeast(16)
+        val usableVoiceSlice = if (usableClipLen > 0) {
+            voiceClip.copyOfRange(clipSkip, clipSkip + usableClipLen)
+        } else {
+            ShortArray(0)
+        }
+        val speechFrames = computeAdaptiveSpeechFrames(usableVoiceSlice, sr, frameSamples)
+        val lookaheadSamples = ((0.035 * sr).roundToInt()).coerceAtLeast(1)
+
+        val attackAlpha = (1.0 - exp(-1.0 / (0.055 * sr))).toFloat()
+        val releaseAlpha = (1.0 - exp(-1.0 / (0.320 * sr))).toFloat()
+        var bgFactor = 1.0f
 
         for (i in 0 until totalLen) {
             val bg = if (i < mainTrack.size) mainTrack[i].toFloat() else 0f
-            val bgFactor = when {
-                i < mainStartIndex -> 1.0f
-                i < voiceActiveEnd -> duck
-                i < voiceActiveEnd + releaseSamples -> {
-                    val t = (i - voiceActiveEnd).toFloat() / releaseSamples.toFloat()
-                    duck + (1.0f - duck) * t
-                }
-                else -> 1.0f
-            }
+
+            val probeRel = (i - mainStartIndex) + lookaheadSamples
+            val frameIdx = if (probeRel >= 0) probeRel / frameSamples else -1
+            val speechAhead = frameIdx in speechFrames.indices && speechFrames[frameIdx]
+            val targetDuck = if (speechAhead) duck else 1.0f
+            val alpha = if (targetDuck < bgFactor) attackAlpha else releaseAlpha
+            bgFactor += (targetDuck - bgFactor) * alpha
 
             var fg = 0f
             val clipIdx = (i - mainStartIndex) + clipSkip
@@ -206,11 +321,7 @@ object AudioEffectsProEngine {
                 fg = voiceClip[clipIdx] * vGain * taper
             }
 
-            var sum = bg * bgFactor + fg
-            if (abs(sum) > 31500f) {
-                sum = atan(sum / 31500f) * 31500f
-            }
-            out[i] = sum.roundToInt().coerceIn(-32767, 32767).toShort()
+            out[i] = softLimitToShort(bg * bgFactor + fg)
         }
         return out
     }
@@ -230,7 +341,7 @@ object AudioEffectsProEngine {
         if (voiceTrack.isEmpty()) return ShortArray(0)
         if (musicPcm.isEmpty()) {
             return ShortArray(voiceTrack.size) { i ->
-                (voiceTrack[i] * voiceGain).roundToInt().coerceIn(-32767, 32767).toShort()
+                softLimitToShort(voiceTrack[i] * voiceGain)
             }
         }
 
@@ -242,25 +353,43 @@ object AudioEffectsProEngine {
         val vGain = voiceGain.coerceIn(0f, 3.0f)
         val mBase = musicBaseVolume.coerceIn(0f, 2.0f)
 
-        var voiceEnv = 0f
+        val frameSamples = ((0.010 * sr).roundToInt()).coerceAtLeast(16)
+        val speechFrames = if (autoDuckEnabled) {
+            computeAdaptiveSpeechFrames(voiceTrack, sr, frameSamples)
+        } else {
+            BooleanArray(0)
+        }
+
+        // Smooth sample-rate-independent attack (~55ms) and release (~320ms) gain envelope
+        val attackAlpha = (1.0 - exp(-1.0 / (0.055 * sr))).toFloat()
+        val releaseAlpha = (1.0 - exp(-1.0 / (0.320 * sr))).toFloat()
+        val loopFadeSamples = ((0.012 * sr).roundToInt()).coerceIn(1, (musicPcm.size / 4).coerceAtLeast(1))
         var duckGain = 1.0f
-        val speechThresh = 700f
         val out = ShortArray(totalLen)
 
         for (i in 0 until totalLen) {
             val vRaw = voiceTrack[i].toFloat()
-            val vAbs = abs(vRaw)
-            voiceEnv = if (vAbs > voiceEnv) voiceEnv * 0.85f + vAbs * 0.15f else voiceEnv * 0.9992f + vAbs * 0.0008f
-
-            val targetDuck = if (autoDuckEnabled && voiceEnv > speechThresh) duck else 1.0f
-            val alpha = if (targetDuck < duckGain) 0.02f else 0.002f
+            val frameIdx = i / frameSamples
+            val isSpeechActive = autoDuckEnabled && frameIdx in speechFrames.indices && speechFrames[frameIdx]
+            val targetDuck = if (isSpeechActive) duck else 1.0f
+            val alpha = if (targetDuck < duckGain) attackAlpha else releaseAlpha
             duckGain += (targetDuck - duckGain) * alpha
 
             val musicIdxRaw = i - signedOffsetSamples
             val musicSample: Float = if (musicIdxRaw < 0) {
                 0f
             } else if (loopMusic) {
-                musicPcm[musicIdxRaw % musicPcm.size].toFloat()
+                val loopIdx = musicIdxRaw % musicPcm.size
+                val loopTaper = if (musicPcm.size > loopFadeSamples * 3 && musicIdxRaw >= musicPcm.size) {
+                    when {
+                        loopIdx < loopFadeSamples -> loopIdx.toFloat() / loopFadeSamples.toFloat()
+                        loopIdx >= musicPcm.size - loopFadeSamples -> (musicPcm.size - 1 - loopIdx).toFloat() / loopFadeSamples.toFloat()
+                        else -> 1.0f
+                    }
+                } else {
+                    1.0f
+                }
+                musicPcm[loopIdx].toFloat() * loopTaper
             } else if (musicIdxRaw < musicPcm.size) {
                 musicPcm[musicIdxRaw].toFloat()
             } else {
@@ -273,11 +402,7 @@ object AudioEffectsProEngine {
                 1.0f
             }
 
-            var mixed = vRaw * vGain + musicSample * mBase * duckGain * tailFactor
-            if (abs(mixed) > 31800f) {
-                mixed = atan(mixed / 31800f) * 31800f
-            }
-            out[i] = mixed.roundToInt().coerceIn(-32767, 32767).toShort()
+            out[i] = softLimitToShort(vRaw * vGain + musicSample * mBase * duckGain * tailFactor)
         }
         return out
     }

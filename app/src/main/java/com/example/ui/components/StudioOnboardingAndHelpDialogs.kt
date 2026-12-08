@@ -120,24 +120,20 @@ object StudioUserGuideContent {
             "• Settings में अपना Export Format (WAV, MP3, FLAC, M4A) सेव करें और Settings -> About में पूरी User Guide व What's New देखें।"
 
     const val WHATS_NEW_ENGLISH =
-        "What's New in Version 5.3 — Genuine Doppler DSP, Dedicated DC Offset, Step Slider & Two-Option Voiceover:\n\n" +
-            "1. Dedicated Doppler & DC Offset Panels + Cleaner Effect Buttons:\n" +
-            "• Doppler and DC Offset now have separate single-effect panels. Doppler features smooth phase-warped pitch and proximity motion DSP, while DC Offset displays detected bias and centers audio cleanly.\n" +
-            "• All category effect buttons announce clean effect names with automatic range-aware apply and TalkBack focus return.\n\n" +
-            "2. 1 ms – 1 s Step Slider, Double-Tap Slider Audition & Single-Tap MM:SS:mmm Entry:\n" +
-            "• Video Trimmer/Multi-Trim/Delete/Splitter and Audio Multi-Delete/Splitter tools feature a smooth 1 s to 1 ms Step Slider, double-tap on sliders to play from that point, tap or double-tap on time readouts for exact MM:SS:mmm entry, and Stream Copy toggles.\n\n" +
-            "3. Streamlined Two-Option Voiceover:\n" +
-            "• Choose directly between 1. Select Audio and 2. Select Music with built-in Audio Preview before finalizing."
+        "What's New in Version 5.4 — Smooth Adaptive Voiceover Auto-Ducking:\n\n" +
+            "1. Smooth, Responsive Voiceover Ducking in Preview & Export:\n" +
+            "• Background music now lowers smoothly whenever voice or speech is active—even for quiet narration—and swells smoothly back up during pauses and after speech ends.\n" +
+            "• Pre-attack lookahead, hangover hold, soft-knee limiting, and click-free music looping ensure both Audio Preview and final exported audio sound clean with zero abrupt jumps or clipping.\n\n" +
+            "2. Full TalkBack Accessibility & Preserved v5.3 Studio Tools:\n" +
+            "• Includes clear TalkBack labels for Auto-Ducking, Music Duck Level, Select Audio, Select Music, and Audio Preview Play/Stop, while keeping Doppler, DC Offset, Step Slider, and untouched Audio Trim."
 
     const val WHATS_NEW_HINDI =
-        "Version 5.3 में नया क्या है — असली Doppler DSP, अलग DC Offset, स्टेप स्लाइडर और आसान वॉइसओवर:\n\n" +
-            "1. अलग Doppler और DC Offset पैनल तथा साफ़ इफ़ेक्ट बटन:\n" +
-            "• अब Doppler (पिच और मूवमेंट स्वीप DSP) और DC Offset (बायस जांच और सुधार) अलग-अलग सिंगल-इफ़ेक्ट पैनल में उपलब्ध हैं।\n" +
-            "• इफ़ेक्ट बटन साफ़ नाम बोलते हैं, रेंज के अनुसार लागू होते हैं और Apply के बाद TalkBack फ़ोकस वापस सूची पर ले आते हैं।\n\n" +
-            "2. 1 ms – 1 s स्टेप स्लाइडर, स्लाइडर पर डबल-टैप प्ले और टैप से MM:SS:mmm समय:\n" +
-            "• वीडियो व ऑडियो ट्रिम/डिलीट/स्प्लिट पैनल में अब 1 s से 1 ms तक का स्मूथ स्टेप स्लाइडर, स्लाइडर पर डबल-टैप से वहीं से ऑडियो/वीडियो प्ले, और समय पर टैप/डबल-टैप से सीधे MM:SS:mmm लिखने की सुविधा है।\n\n" +
-            "3. आसान दो-विकल्प वॉइसओवर:\n" +
-            "• वॉइसओवर में सीधे 1. Select Audio और 2. Select Music चुनें और फाइनल करने से पहले Audio Preview सुनें।"
+        "Version 5.4 में नया क्या है — स्मूथ और अडैप्टिव वॉइसओवर ऑटो-डकिंग:\n\n" +
+            "1. प्रीव्यू और एक्सपोर्ट दोनों में स्मूथ वॉइसओवर डकिंग:\n" +
+            "• जब भी आवाज़ या भाषण सक्रिय होता है—चाहे आवाज़ धीमी हो या तेज़—बैकग्राउंड म्यूज़िक अपने आप स्मूथ तरीके से कम हो जाता है और पॉज़ या आवाज़ खत्म होने के बाद धीरे से अपने सामान्य स्तर पर वापस लौट आता है।\n" +
+            "• लुकअहेड, हैंगओवर स्मूथिंग, सॉफ्ट-नी लिमिटर और क्लिक-फ्री म्यूज़िक लूपिंग की वजह से Audio Preview और फाइनल एक्सपोर्ट दोनों बिना किसी झटके या क्लिपिंग के साफ़ सुनाई देते हैं।\n\n" +
+            "2. पूरा TalkBack सपोर्ट और v5.3 के सभी टूल्स सुरक्षित:\n" +
+            "• Auto-Ducking, Music Duck Level, Select Audio, Select Music और Audio Preview Play/Stop के लिए साफ़ TalkBack लेबल्स, साथ ही Doppler, DC Offset, स्टेप स्लाइडर और Audio Trim बिना किसी बदलाव के सुरक्षित हैं।"
 }
 
 @Composable

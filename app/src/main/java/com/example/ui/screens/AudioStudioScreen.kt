@@ -938,14 +938,15 @@ fun AudioStudioScreen(
         isDecodingVoiceOverFile = true
         scope.launch {
             try {
-                val pcm = audioProcessor.decodeUriToPcm(uri)
+                val sr = workingSampleRate.coerceAtLeast(8000)
+                val pcm = audioProcessor.decodeUriToPcm(uri, sr)
                 if (pcm.isNotEmpty()) {
                     val name = explicitTitle?.takeIf { it.isNotBlank() }
                         ?: audioProcessor.queryAudioDisplayName(uri)
                         ?: "Music Track"
                     pickedVoiceOverTitle = name
                     pickedVoiceOverPcm = pcm
-                    pickedVoiceOverDurMs = ((pcm.size.toDouble() / workingSampleRate.coerceAtLeast(8000)) * 1000.0).toLong()
+                    pickedVoiceOverDurMs = ((pcm.size.toDouble() / sr) * 1000.0).toLong()
                     if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.SUCCESS)
                     AccessibilityHelper.announceForAccessibility(context, "Added $name to Voice Over")
                 } else {
@@ -2527,6 +2528,17 @@ fun AudioStudioScreen(
 
     if (showVoiceOverDialog) {
         val voiceOverPosMs = playerManager.currentPositionMs.value
+        val voLivePlaying by playerManager.isPlaying.collectAsState()
+        var voPreviewActive by remember { mutableStateOf(false) }
+
+        fun restoreTrackAfterVoPreview() {
+            playerManager.stop()
+            if (voPreviewActive) {
+                rawOriginalPcm?.let { orig -> playerManager.loadPcmData(orig, workingSampleRate) }
+                voPreviewActive = false
+            }
+        }
+
         StudioVoiceOverDialog(
             hasClipboard = clipboardPcm != null && clipboardPcm!!.isNotEmpty(),
             trimStartMs = trimStartMs,
@@ -2536,6 +2548,36 @@ fun AudioStudioScreen(
             pickedAudioTitle = pickedVoiceOverTitle,
             pickedAudioDurationMs = pickedVoiceOverDurMs,
             isDecodingAudio = isDecodingVoiceOverFile,
+            isPreviewPlaying = voPreviewActive && voLivePlaying,
+            onPreviewVoiceOver = { cfg ->
+                val basePcm = rawOriginalPcm
+                val pickedPcm = pickedVoiceOverPcm
+                if (basePcm != null && basePcm.isNotEmpty() && pickedPcm != null && pickedPcm.isNotEmpty()) {
+                    scope.launch {
+                        playerManager.stop()
+                        val sr = workingSampleRate.coerceAtLeast(8000)
+                        val renderedPreview = withContext(Dispatchers.Default) {
+                            AudioEffectsProEngine.applySmartMusicBedAutoDuck(
+                                voiceTrack = basePcm,
+                                musicPcm = pickedPcm,
+                                duckLevel = cfg.duckFactor,
+                                voiceGain = cfg.voiceGain,
+                                musicBaseVolume = cfg.musicVolume,
+                                autoDuckEnabled = cfg.autoDuckEnabled,
+                                loopMusic = cfg.loopMusic,
+                                sampleRate = sr,
+                                startOffsetMs = cfg.syncOffsetMs
+                            )
+                        }
+                        voPreviewActive = true
+                        playerManager.loadPcmData(renderedPreview, sr)
+                        playerManager.play(startFromMs = 0L)
+                    }
+                }
+            },
+            onStopPreview = {
+                restoreTrackAfterVoPreview()
+            },
             onSelectMainAudio = {
                 accessibleAudioPickerPurpose = "voiceover_main"
                 showAccessibleAudioPicker = true
@@ -2545,24 +2587,26 @@ fun AudioStudioScreen(
                 showAccessibleAudioPicker = true
             },
             onClearPickedAudio = {
+                restoreTrackAfterVoPreview()
                 pickedVoiceOverTitle = null
                 pickedVoiceOverPcm = null
                 pickedVoiceOverDurMs = 0L
             },
             onApplyVoiceOver = { cfg ->
+                if (voPreviewActive) {
+                    playerManager.stop()
+                    voPreviewActive = false
+                }
                 showVoiceOverDialog = false
                 val pickedPcm = pickedVoiceOverPcm
                 val clip = clipboardPcm
                 when {
                     cfg.sourceChoice == VoiceOverSourceChoice.ADD_AUDIO_AS_MUSIC && pickedPcm != null && pickedPcm.isNotEmpty() -> {
                         val modeLabel = if (cfg.autoDuckEnabled) "Auto-Ducking" else "Steady"
-                        val alignedMusic = if (workingSampleRate != StudioAudioProcessor.SAMPLE_RATE) {
-                            StudioAudioProcessor.resamplePcmLinear(pickedPcm, StudioAudioProcessor.SAMPLE_RATE, workingSampleRate)
-                        } else pickedPcm
                         applyTransform("Applied ${cfg.preset.displayName} Voice Over ($modeLabel)") { pcm ->
                             AudioEffectsProEngine.applySmartMusicBedAutoDuck(
                                 voiceTrack = pcm,
-                                musicPcm = alignedMusic,
+                                musicPcm = pickedPcm,
                                 duckLevel = cfg.duckFactor,
                                 voiceGain = cfg.voiceGain,
                                 musicBaseVolume = cfg.musicVolume,
@@ -2574,13 +2618,10 @@ fun AudioStudioScreen(
                         }
                     }
                     cfg.sourceChoice == VoiceOverSourceChoice.ADD_AUDIO_AS_CLIP && pickedPcm != null && pickedPcm.isNotEmpty() -> {
-                        val alignedClip = if (workingSampleRate != StudioAudioProcessor.SAMPLE_RATE) {
-                            StudioAudioProcessor.resamplePcmLinear(pickedPcm, StudioAudioProcessor.SAMPLE_RATE, workingSampleRate)
-                        } else pickedPcm
                         applyTransform("Applied ${cfg.preset.displayName} Voice Over") { pcm ->
                             AudioEffectsProEngine.applyVoiceOverDuck(
                                 mainTrack = pcm,
-                                voiceClip = alignedClip,
+                                voiceClip = pickedPcm,
                                 insertAtMs = voiceOverPosMs + cfg.syncOffsetMs,
                                 musicDuckFactor = if (cfg.autoDuckEnabled) cfg.duckFactor else 1.0f,
                                 voiceGain = cfg.voiceGain,
@@ -2614,7 +2655,10 @@ fun AudioStudioScreen(
                     }
                 }
             },
-            onDismiss = { showVoiceOverDialog = false }
+            onDismiss = {
+                restoreTrackAfterVoPreview()
+                showVoiceOverDialog = false
+            }
         )
     }
 

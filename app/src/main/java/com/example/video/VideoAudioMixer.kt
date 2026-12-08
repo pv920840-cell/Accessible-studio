@@ -17,6 +17,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.log10
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -280,12 +281,15 @@ class VideoAudioMixer(private val context: Context) {
             }
         }
 
-        // Smooth speech-activity hangover (~45ms) so ducking doesn't chatter between vocal cycles
-        val hangoverSamples = (sampleRate * 0.045).toInt()
-        var speechHoldCounter = 0
+        // Smooth speech-activity lookahead (~35ms) + hangover (~200ms) so ducking enters ahead of syllables
+        // and stays steady across natural pauses between words without chattering.
+        val lookaheadSamples = (sampleRate * 0.035).toInt().coerceAtLeast(1)
+        val hangoverSamples = (sampleRate * 0.200).toInt().coerceAtLeast(1)
         val smoothedSpeech = BooleanArray(targetSamples)
+        var speechHoldCounter = 0
         for (i in 0 until targetSamples) {
-            if (speechActive[i]) {
+            val lookIdx = (i + lookaheadSamples).coerceAtMost(targetSamples - 1)
+            if (speechActive[i] || speechActive[lookIdx]) {
                 speechHoldCounter = hangoverSamples
                 smoothedSpeech[i] = true
             } else if (speechHoldCounter > 0) {
@@ -294,12 +298,14 @@ class VideoAudioMixer(private val context: Context) {
             }
         }
 
-        // Mix Multi-Music with smooth envelope ducking and click-free Repeat/Loop across full video
+        // Mix Multi-Music with smooth sample-rate-independent envelope ducking (~55ms attack, ~320ms release)
         var duckEnv = 1.0f
+        val attackAlpha = (1.0 - exp(-1.0 / (0.055 * sampleRate))).toFloat()
+        val releaseAlpha = (1.0 - exp(-1.0 / (0.320 * sampleRate))).toFloat()
         val fadeSamples = (sampleRate * 0.012).toInt().coerceAtLeast(1) // 12ms boundary taper
         for (i in 0 until targetSamples) {
             val targetDuck = if (smartDuckingEnabled && smoothedSpeech[i]) 0.25f else 1.0f
-            val alpha = if (targetDuck < duckEnv) 0.008f else 0.0005f
+            val alpha = if (targetDuck < duckEnv) attackAlpha else releaseAlpha
             duckEnv += (targetDuck - duckEnv) * alpha
 
             for ((track, mPcm) in musicPcms) {

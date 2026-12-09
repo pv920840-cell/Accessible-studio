@@ -193,8 +193,8 @@ class ProDspAndBugFixesTest {
 
     @Test
     fun settingsSheet_exposesDirectRecordingAboutAndSpeedButtons_andVersionLocked54() {
-        assertEquals("5.4.0", BuildConfig.VERSION_NAME)
-        assertEquals(48, BuildConfig.VERSION_CODE)
+        assertEquals("5.4.0.1", BuildConfig.VERSION_NAME)
+        assertEquals(49, BuildConfig.VERSION_CODE)
 
         val context = ApplicationProvider.getApplicationContext<Context>()
         StudioPreferences.saveSettings(context, com.example.data.StudioSettingsState())

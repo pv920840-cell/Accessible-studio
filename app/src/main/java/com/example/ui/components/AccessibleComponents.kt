@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -79,6 +80,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.accessibility.AccessibilityHelper
@@ -462,7 +464,9 @@ fun AccessibleTrimSection(
     val markerShort = formatTimelineStepShort(activeMarkerStepMs)
     val markerSpoken = formatTimelineStepSpoken(activeMarkerStepMs)
     val safeMaxMs = durationMs.coerceAtLeast(0L)
-    val minGapMs = if (safeMaxMs > 0L) 1L else 0L
+    val hasAudioLoaded = safeMaxMs > 0L
+    val minGapMs = if (hasAudioLoaded) 1L else 0L
+    val markerBtnPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp)
 
     Card(
         modifier = modifier
@@ -546,14 +550,29 @@ fun AccessibleTrimSection(
             ) {
                 OutlinedButton(
                     onClick = {
-                        val nextS = (trimStartMs - activeMarkerStepMs).coerceIn(0L, (trimEndMs - minGapMs).coerceAtLeast(0L))
-                        onFineTuneStart(-activeMarkerStepMs)
-                        onMarkerCommittedPreview?.invoke(nextS, trimEndMs, true, activeMarkerStepMs)
-                        AccessibilityHelper.announceAction(
-                            view,
-                            "Start marker moved earlier by $markerSpoken to ${AccessibilityHelper.formatTimePrecise(nextS)}"
-                        )
+                        val maxStart = (trimEndMs - minGapMs).coerceAtLeast(0L)
+                        val nextS = (trimStartMs - activeMarkerStepMs).coerceIn(0L, maxStart)
+                        if (activeMarkerStepMs <= 0L) {
+                            AccessibilityHelper.announceAction(
+                                view,
+                                "Step size is 0 milliseconds. Choose a larger step to move start marker."
+                            )
+                        } else if (nextS != trimStartMs) {
+                            onFineTuneStart(-activeMarkerStepMs)
+                            onMarkerCommittedPreview?.invoke(nextS, trimEndMs, true, activeMarkerStepMs)
+                            AccessibilityHelper.announceAction(
+                                view,
+                                "Start marker moved earlier by $markerSpoken to ${AccessibilityHelper.formatTimePrecise(nextS)}"
+                            )
+                        } else {
+                            AccessibilityHelper.announceAction(
+                                view,
+                                "Start marker is already at beginning, ${AccessibilityHelper.formatTimePrecise(trimStartMs)}"
+                            )
+                        }
                     },
+                    enabled = hasAudioLoaded,
+                    contentPadding = markerBtnPadding,
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp)
@@ -563,18 +582,39 @@ fun AccessibleTrimSection(
                             contentDescription = "Move start marker earlier by $markerSpoken"
                         }
                 ) {
-                    Text("Start -$markerShort", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        text = "Start -$markerShort",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2
+                    )
                 }
                 OutlinedButton(
                     onClick = {
-                        val nextS = (trimStartMs + activeMarkerStepMs).coerceIn(0L, (trimEndMs - minGapMs).coerceAtLeast(0L))
-                        onFineTuneStart(activeMarkerStepMs)
-                        onMarkerCommittedPreview?.invoke(nextS, trimEndMs, true, activeMarkerStepMs)
-                        AccessibilityHelper.announceAction(
-                            view,
-                            "Start marker moved later by $markerSpoken to ${AccessibilityHelper.formatTimePrecise(nextS)}"
-                        )
+                        val maxStart = (trimEndMs - minGapMs).coerceAtLeast(0L)
+                        val nextS = (trimStartMs + activeMarkerStepMs).coerceIn(0L, maxStart)
+                        if (activeMarkerStepMs <= 0L) {
+                            AccessibilityHelper.announceAction(
+                                view,
+                                "Step size is 0 milliseconds. Choose a larger step to move start marker."
+                            )
+                        } else if (nextS != trimStartMs) {
+                            onFineTuneStart(activeMarkerStepMs)
+                            onMarkerCommittedPreview?.invoke(nextS, trimEndMs, true, activeMarkerStepMs)
+                            AccessibilityHelper.announceAction(
+                                view,
+                                "Start marker moved later by $markerSpoken to ${AccessibilityHelper.formatTimePrecise(nextS)}"
+                            )
+                        } else {
+                            AccessibilityHelper.announceAction(
+                                view,
+                                "Start marker is already at finish limit, ${AccessibilityHelper.formatTimePrecise(trimStartMs)}"
+                            )
+                        }
                     },
+                    enabled = hasAudioLoaded,
+                    contentPadding = markerBtnPadding,
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp)
@@ -584,18 +624,39 @@ fun AccessibleTrimSection(
                             contentDescription = "Move start marker later by $markerSpoken"
                         }
                 ) {
-                    Text("Start +$markerShort", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        text = "Start +$markerShort",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2
+                    )
                 }
                 OutlinedButton(
                     onClick = {
-                        val nextE = (trimEndMs - activeMarkerStepMs).coerceIn((trimStartMs + minGapMs).coerceAtMost(safeMaxMs), safeMaxMs)
-                        onFineTuneEnd(-activeMarkerStepMs)
-                        onMarkerCommittedPreview?.invoke(trimStartMs, nextE, false, activeMarkerStepMs)
-                        AccessibilityHelper.announceAction(
-                            view,
-                            "Finish marker moved earlier by $markerSpoken to ${AccessibilityHelper.formatTimePrecise(nextE)}"
-                        )
+                        val minEnd = (trimStartMs + minGapMs).coerceAtMost(safeMaxMs)
+                        val nextE = (trimEndMs - activeMarkerStepMs).coerceIn(minEnd, safeMaxMs)
+                        if (activeMarkerStepMs <= 0L) {
+                            AccessibilityHelper.announceAction(
+                                view,
+                                "Step size is 0 milliseconds. Choose a larger step to move finish marker."
+                            )
+                        } else if (nextE != trimEndMs) {
+                            onFineTuneEnd(-activeMarkerStepMs)
+                            onMarkerCommittedPreview?.invoke(trimStartMs, nextE, false, activeMarkerStepMs)
+                            AccessibilityHelper.announceAction(
+                                view,
+                                "Finish marker moved earlier by $markerSpoken to ${AccessibilityHelper.formatTimePrecise(nextE)}"
+                            )
+                        } else {
+                            AccessibilityHelper.announceAction(
+                                view,
+                                "Finish marker is already at start limit, ${AccessibilityHelper.formatTimePrecise(trimEndMs)}"
+                            )
+                        }
                     },
+                    enabled = hasAudioLoaded,
+                    contentPadding = markerBtnPadding,
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp)
@@ -605,18 +666,39 @@ fun AccessibleTrimSection(
                             contentDescription = "Move finish marker earlier by $markerSpoken"
                         }
                 ) {
-                    Text("End -$markerShort", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        text = "End -$markerShort",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2
+                    )
                 }
                 OutlinedButton(
                     onClick = {
-                        val nextE = (trimEndMs + activeMarkerStepMs).coerceIn((trimStartMs + minGapMs).coerceAtMost(safeMaxMs), safeMaxMs)
-                        onFineTuneEnd(activeMarkerStepMs)
-                        onMarkerCommittedPreview?.invoke(trimStartMs, nextE, false, activeMarkerStepMs)
-                        AccessibilityHelper.announceAction(
-                            view,
-                            "Finish marker moved later by $markerSpoken to ${AccessibilityHelper.formatTimePrecise(nextE)}"
-                        )
+                        val minEnd = (trimStartMs + minGapMs).coerceAtMost(safeMaxMs)
+                        val nextE = (trimEndMs + activeMarkerStepMs).coerceIn(minEnd, safeMaxMs)
+                        if (activeMarkerStepMs <= 0L) {
+                            AccessibilityHelper.announceAction(
+                                view,
+                                "Step size is 0 milliseconds. Choose a larger step to move finish marker."
+                            )
+                        } else if (nextE != trimEndMs) {
+                            onFineTuneEnd(activeMarkerStepMs)
+                            onMarkerCommittedPreview?.invoke(trimStartMs, nextE, false, activeMarkerStepMs)
+                            AccessibilityHelper.announceAction(
+                                view,
+                                "Finish marker moved later by $markerSpoken to ${AccessibilityHelper.formatTimePrecise(nextE)}"
+                            )
+                        } else {
+                            AccessibilityHelper.announceAction(
+                                view,
+                                "Finish marker is already at end, ${AccessibilityHelper.formatTimePrecise(trimEndMs)}"
+                            )
+                        }
                     },
+                    enabled = hasAudioLoaded,
+                    contentPadding = markerBtnPadding,
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp)
@@ -626,7 +708,13 @@ fun AccessibleTrimSection(
                             contentDescription = "Move finish marker later by $markerSpoken"
                         }
                 ) {
-                    Text("End +$markerShort", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        text = "End +$markerShort",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center,
+                        maxLines = 2
+                    )
                 }
             }
 

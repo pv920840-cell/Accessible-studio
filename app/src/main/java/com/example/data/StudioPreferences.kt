@@ -53,7 +53,8 @@ data class StudioSettingsState(
     val audioPlaybackRate: Float = 1.0f,
     val visualModeEnabled: Boolean = true,
     val showZoomControls: Boolean = true,
-    val showWaveformDisplay: Boolean = true
+    val showWaveformDisplay: Boolean = true,
+    val showTrimExtraControls: Boolean = true
 ) {
     val recordingChannelCount: Int get() = recordingChannelMode.channelCount
 
@@ -93,6 +94,7 @@ object StudioPreferences {
     private const val KEY_VISUAL_MODE = "pref_visual_mode_enabled"
     private const val KEY_SHOW_ZOOM_CONTROLS = "pref_show_zoom_controls"
     private const val KEY_SHOW_WAVEFORM = "pref_show_waveform"
+    private const val KEY_SHOW_TRIM_EXTRA_CONTROLS = "pref_show_trim_extra_controls"
 
     private const val KEY_LAST_UPDATE_CHECK_MS = "pref_last_update_check_ms"
     private const val KEY_LAST_REMOTE_VERSION = "pref_last_remote_version"
@@ -136,7 +138,8 @@ object StudioPreferences {
             audioPlaybackRate = normalizePlaybackRate(p.getFloat(KEY_AUDIO_PLAYBACK_RATE, 1.0f)),
             visualModeEnabled = p.getBoolean(KEY_VISUAL_MODE, true),
             showZoomControls = p.getBoolean(KEY_SHOW_ZOOM_CONTROLS, true),
-            showWaveformDisplay = p.getBoolean(KEY_SHOW_WAVEFORM, true)
+            showWaveformDisplay = p.getBoolean(KEY_SHOW_WAVEFORM, true),
+            showTrimExtraControls = p.getBoolean(KEY_SHOW_TRIM_EXTRA_CONTROLS, true)
         )
     }
 
@@ -161,6 +164,7 @@ object StudioPreferences {
             .putBoolean(KEY_VISUAL_MODE, state.visualModeEnabled)
             .putBoolean(KEY_SHOW_ZOOM_CONTROLS, state.showZoomControls)
             .putBoolean(KEY_SHOW_WAVEFORM, state.showWaveformDisplay)
+            .putBoolean(KEY_SHOW_TRIM_EXTRA_CONTROLS, state.showTrimExtraControls)
             .apply()
     }
 

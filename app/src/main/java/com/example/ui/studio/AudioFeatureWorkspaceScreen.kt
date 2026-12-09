@@ -126,6 +126,7 @@ fun AudioFeatureWorkspaceScreen(
     visualModeEnabled: Boolean = true,
     showZoomControls: Boolean = true,
     showWaveformDisplay: Boolean = true,
+    showTrimExtraControls: Boolean = true,
     recordingSettings: StudioSettingsState? = null,
     onQueueEditAndReturn: ((AudioProjectSessionState, QueuedAudioEdit) -> Unit)? = null,
     onApplyAllQueuedAndReturn: ((AudioProjectSessionState) -> Unit)? = null
@@ -290,7 +291,7 @@ fun AudioFeatureWorkspaceScreen(
             finalPcm.isNotEmpty() &&
             (finalStart > 0L || (finalEnd in 1L until currentDur))
         ) {
-            val safeEnd = finalEnd.coerceIn((finalStart + 50L).coerceAtMost(currentDur), currentDur)
+            val safeEnd = finalEnd.coerceIn((finalStart + 1L).coerceAtMost(currentDur), currentDur)
             val cropped = StudioAudioProcessor.cropToSelection(finalPcm, finalStart, safeEnd, workingSampleRate)
             if (cropped.isNotEmpty()) {
                 finalPcm = cropped
@@ -339,14 +340,59 @@ fun AudioFeatureWorkspaceScreen(
             AccessibilityHelper.announceAction(view, context, "Preview paused")
             return
         }
-        val useSelection = tool == AudioFeatureTool.TRIM_CUT && trimEndMs > trimStartMs + 50L
+        val zoomedSpan = viewportSpanMs?.takeIf { it < totalMs && it <= 2500L }
+        if (zoomedSpan != null && totalMs > 0L) {
+            val sliceDur = zoomedSpan.coerceIn(10L, totalMs)
+            val winStart = (currentPosMs - sliceDur / 2L).coerceIn(0L, (totalMs - sliceDur).coerceAtLeast(0L))
+            playerManager.playShortFadedPreview(
+                startMs = winStart,
+                durationMs = sliceDur,
+                returnCursorToMs = currentPosMs
+            )
+            AccessibilityHelper.announceAction(
+                view,
+                context,
+                "Previewing zoomed $sliceDur millisecond window at ${AccessibilityHelper.formatTimePrecise(winStart)}"
+            )
+            return
+        }
+        val useSelection = tool == AudioFeatureTool.TRIM_CUT && trimEndMs > trimStartMs + 1L
         val start = if (useSelection) trimStartMs else (currentPosMs - 1000L).coerceAtLeast(0L)
         val end = if (useSelection) trimEndMs else (currentPosMs + 3000L).coerceAtMost(totalMs)
-        playerManager.play(startFromMs = start, endLimitMs = end, loopSegment = false)
+        val span = (end - start).coerceAtLeast(0L)
+        if (span in 1L..400L) {
+            playerManager.playShortFadedPreview(startMs = start, durationMs = span, returnCursorToMs = currentPosMs)
+        } else {
+            playerManager.play(startFromMs = start, endLimitMs = end, loopSegment = false)
+        }
         AccessibilityHelper.announceAction(
             view,
             context,
             "Playing preview from ${AccessibilityHelper.formatTimeVisual(start)} to ${AccessibilityHelper.formatTimeVisual(end)}"
+        )
+    }
+
+    fun auditionTrimMarkerStep(nextStart: Long, nextEnd: Long, isStart: Boolean, stepMs: Long) {
+        if (workingPcm.isEmpty() || initialDurationMs <= 0L) return
+        ensureMainBufferLoadedForTransport()
+        val span = (nextEnd - nextStart).coerceAtLeast(1L)
+        val zoomedCap = viewportSpanMs?.takeIf { it < initialDurationMs && it <= 2500L }
+        val sliceDur = when {
+            zoomedCap != null -> zoomedCap.coerceIn(10L, 400L)
+            stepMs <= 0L -> 25L
+            stepMs <= 250L -> stepMs.coerceIn(20L, 250L)
+            else -> minOf(300L, span.coerceAtLeast(25L))
+        }.coerceAtMost(initialDurationMs)
+        val previewStart = if (isStart) {
+            nextStart.coerceIn(0L, (initialDurationMs - sliceDur).coerceAtLeast(0L))
+        } else {
+            (nextEnd - sliceDur).coerceIn(nextStart.coerceAtMost(initialDurationMs), (initialDurationMs - sliceDur).coerceAtLeast(0L))
+        }
+        val restoreCursor = playerManager.currentPositionMs.value.coerceIn(0L, initialDurationMs)
+        playerManager.playShortFadedPreview(
+            startMs = previewStart,
+            durationMs = sliceDur,
+            returnCursorToMs = restoreCursor
         )
     }
 
@@ -548,8 +594,8 @@ fun AudioFeatureWorkspaceScreen(
                     onVerticalZoomChange = { verticalZoom = it },
                     onZoomInAction = {
                         // NEVER auto-play on Zoom In; preserve exact currentPosMs and announce feedback
-                        val curSpan = viewportSpanMs ?: initialDurationMs.coerceAtLeast(200L)
-                        val nextSpan = (curSpan / 2L).coerceAtLeast(200L)
+                        val curSpan = viewportSpanMs ?: initialDurationMs.coerceAtLeast(10L)
+                        val nextSpan = (curSpan / 2L).coerceAtLeast(10L)
                         viewportSpanMs = nextSpan
                         viewportStartMs = (currentPosMs - nextSpan / 2L).coerceIn(0L, (initialDurationMs - nextSpan).coerceAtLeast(0L))
                         val zoomFactor = (initialDurationMs.toFloat() / nextSpan.toFloat()).coerceAtLeast(1.0f)
@@ -650,7 +696,8 @@ fun AudioFeatureWorkspaceScreen(
                         val next = (currentPosMs + delta).coerceIn(0L, initialDurationMs)
                         playerManager.seekTo(next)
                     },
-                    onPreviewCursor = { triggerPreviewAroundCursorOrSelection() }
+                    onPreviewCursor = { triggerPreviewAroundCursorOrSelection() },
+                    showTrimExtraControls = showTrimExtraControls
                 )
             }
 
@@ -658,6 +705,7 @@ fun AudioFeatureWorkspaceScreen(
             when (tool) {
                 AudioFeatureTool.TRIM_CUT -> {
                     if (workingPcm.isNotEmpty()) {
+                        val trimMinGap = if (initialDurationMs > 0L) 1L else 0L
                         AccessibleTrimSection(
                             currentMs = currentPosMs,
                             durationMs = initialDurationMs,
@@ -667,23 +715,31 @@ fun AudioFeatureWorkspaceScreen(
                             stepMs = activeStepMs,
                             onPreviewCursor = { triggerPreviewAroundCursorOrSelection() },
                             onSetTrimStart = { next ->
-                                trimStartMs = next.coerceIn(0L, (trimEndMs - 50L).coerceAtLeast(0L))
+                                trimStartMs = next.coerceIn(0L, (trimEndMs - trimMinGap).coerceAtLeast(0L))
                                 trimMarkersDirtySinceLastEdit = true
                             },
                             onSetTrimEnd = { next ->
-                                trimEndMs = next.coerceIn((trimStartMs + 50L).coerceAtMost(initialDurationMs), initialDurationMs)
+                                trimEndMs = next.coerceIn((trimStartMs + trimMinGap).coerceAtMost(initialDurationMs), initialDurationMs)
                                 trimMarkersDirtySinceLastEdit = true
                             },
                             onFineTuneStart = { delta ->
-                                trimStartMs = (trimStartMs + delta).coerceIn(0L, (trimEndMs - 50L).coerceAtLeast(0L))
+                                trimStartMs = (trimStartMs + delta).coerceIn(0L, (trimEndMs - trimMinGap).coerceAtLeast(0L))
                                 trimMarkersDirtySinceLastEdit = true
                             },
                             onFineTuneEnd = { delta ->
-                                trimEndMs = (trimEndMs + delta).coerceIn((trimStartMs + 50L).coerceAtMost(initialDurationMs), initialDurationMs)
+                                trimEndMs = (trimEndMs + delta).coerceIn((trimStartMs + trimMinGap).coerceAtMost(initialDurationMs), initialDurationMs)
                                 trimMarkersDirtySinceLastEdit = true
                             },
+                            onMarkerCommittedPreview = { s, e, isStart, step ->
+                                auditionTrimMarkerStep(s, e, isStart, step)
+                            },
                             onPreviewTrim = {
-                                playerManager.play(startFromMs = trimStartMs, endLimitMs = trimEndMs, loopSegment = false)
+                                val selSpan = (trimEndMs - trimStartMs).coerceAtLeast(0L)
+                                if (selSpan in 1L..400L) {
+                                    playerManager.playShortFadedPreview(trimStartMs, selSpan, returnCursorToMs = currentPosMs)
+                                } else {
+                                    playerManager.play(startFromMs = trimStartMs, endLimitMs = trimEndMs, loopSegment = false)
+                                }
                             }
                         )
 
@@ -931,6 +987,7 @@ fun AudioFeatureWorkspaceScreen(
                 else -> {
                     if (workingPcm.isNotEmpty() || tool == AudioFeatureTool.RECORD_VOICE || tool == AudioFeatureTool.VOICE_OVER || tool == AudioFeatureTool.TONE_GENERATOR) {
                         if (workingPcm.isNotEmpty() && tool == AudioFeatureTool.MULTI_TRIM) {
+                            val multiTrimMinGap = if (initialDurationMs > 0L) 1L else 0L
                             AccessibleTrimSection(
                                 currentMs = currentPosMs,
                                 durationMs = initialDurationMs,
@@ -940,23 +997,31 @@ fun AudioFeatureWorkspaceScreen(
                                 stepMs = activeStepMs,
                                 onPreviewCursor = { triggerPreviewAroundCursorOrSelection() },
                                 onSetTrimStart = { next ->
-                                    trimStartMs = next.coerceIn(0L, (trimEndMs - 50L).coerceAtLeast(0L))
+                                    trimStartMs = next.coerceIn(0L, (trimEndMs - multiTrimMinGap).coerceAtLeast(0L))
                                     trimMarkersDirtySinceLastEdit = true
                                 },
                                 onSetTrimEnd = { next ->
-                                    trimEndMs = next.coerceIn((trimStartMs + 50L).coerceAtMost(initialDurationMs), initialDurationMs)
+                                    trimEndMs = next.coerceIn((trimStartMs + multiTrimMinGap).coerceAtMost(initialDurationMs), initialDurationMs)
                                     trimMarkersDirtySinceLastEdit = true
                                 },
                                 onFineTuneStart = { delta ->
-                                    trimStartMs = (trimStartMs + delta).coerceIn(0L, (trimEndMs - 50L).coerceAtLeast(0L))
+                                    trimStartMs = (trimStartMs + delta).coerceIn(0L, (trimEndMs - multiTrimMinGap).coerceAtLeast(0L))
                                     trimMarkersDirtySinceLastEdit = true
                                 },
                                 onFineTuneEnd = { delta ->
-                                    trimEndMs = (trimEndMs + delta).coerceIn((trimStartMs + 50L).coerceAtMost(initialDurationMs), initialDurationMs)
+                                    trimEndMs = (trimEndMs + delta).coerceIn((trimStartMs + multiTrimMinGap).coerceAtMost(initialDurationMs), initialDurationMs)
                                     trimMarkersDirtySinceLastEdit = true
                                 },
+                                onMarkerCommittedPreview = { s, e, isStart, step ->
+                                    auditionTrimMarkerStep(s, e, isStart, step)
+                                },
                                 onPreviewTrim = {
-                                    playerManager.play(startFromMs = trimStartMs, endLimitMs = trimEndMs, loopSegment = false)
+                                    val selSpan = (trimEndMs - trimStartMs).coerceAtLeast(0L)
+                                    if (selSpan in 1L..400L) {
+                                        playerManager.playShortFadedPreview(trimStartMs, selSpan, returnCursorToMs = currentPosMs)
+                                    } else {
+                                        playerManager.play(startFromMs = trimStartMs, endLimitMs = trimEndMs, loopSegment = false)
+                                    }
                                 }
                             )
                         }
@@ -986,6 +1051,22 @@ fun AudioFeatureWorkspaceScreen(
                                 playerManager.loadPcmData(buffer, workingSampleRate)
                                 playerManager.play(startFromMs = 0L, endLimitMs = null, loopSegment = false)
                                 AccessibilityHelper.announceAction(view, context, ann)
+                            },
+                            onStreamVoiceOverPreview = { voicePcm, musicPcm, duckLevel, voiceGain, musicVol, autoDuck, loopMusic, offsetMs, sr, fromMs ->
+                                isAuditioningPreview = false
+                                playerManager.playVoiceoverDuckingPreview(
+                                    voiceTrack = voicePcm,
+                                    musicPcm = musicPcm,
+                                    duckLevel = duckLevel,
+                                    voiceGain = voiceGain,
+                                    musicBaseVolume = musicVol,
+                                    autoDuckEnabled = autoDuck,
+                                    loopMusic = loopMusic,
+                                    sampleRate = sr,
+                                    startOffsetMs = offsetMs,
+                                    startFromMs = fromMs
+                                )
+                                AccessibilityHelper.announceAction(view, context, "Playing voiceover audio preview")
                             },
                             onSeekTo = {
                                 ensureMainBufferLoadedForTransport()

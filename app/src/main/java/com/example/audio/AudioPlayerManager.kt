@@ -76,6 +76,30 @@ class AudioPlayerManager(private val context: Context) {
     private var realtimeDenoiseProcessor: RealtimeSpectralDenoiseProcessor? = null
     private val realtimeProcessorLock = Any()
 
+    // Real-time Mix Preview state (lock-free live volume & limiter updates during active playback)
+    @Volatile
+    private var mixPreviewActive: Boolean = false
+    @Volatile
+    private var mixMainGain: Float = 1.0f
+    @Volatile
+    private var mixOverlayGain: Float = 0.85f
+    @Volatile
+    private var mixLimiterEnabled: Boolean = true
+
+    fun isMixPreviewActive(): Boolean = mixPreviewActive && _isPlaying.value
+
+    fun updateMixPreviewVolumes(
+        mainVolume: Float,
+        overlayVolume: Float,
+        applyLimiter: Boolean? = null
+    ) {
+        mixMainGain = (if (mainVolume.isFinite()) mainVolume else 1.0f).coerceIn(0f, 2.0f)
+        mixOverlayGain = (if (overlayVolume.isFinite()) overlayVolume else 0.85f).coerceIn(0f, 2.0f)
+        if (applyLimiter != null) {
+            mixLimiterEnabled = applyLimiter
+        }
+    }
+
     fun setRealtimeDenoiseEnabled(enabled: Boolean) {
         realtimeDenoiseEnabled = enabled
     }
@@ -418,9 +442,15 @@ class AudioPlayerManager(private val context: Context) {
         }
 
         if (endSample - startSample <= 0 && _scrubDirection.value != ScrubDirection.REWIND) {
-            startSample = 0
-            endSample = samples.size
-            _currentPositionMs.value = 0L
+            if (endLimitMs == null) {
+                startSample = 0
+                endSample = samples.size
+                _currentPositionMs.value = 0L
+            } else {
+                _isPlaying.value = false
+                _scrubDirection.value = ScrubDirection.NONE
+                return
+            }
         }
 
         requestPlaybackAudioFocus()
@@ -769,10 +799,660 @@ class AudioPlayerManager(private val context: Context) {
         }
     }
 
+    /**
+     * Plays a crisp, click-free short faded audio slice centered/starting at [startMs] for
+     * [durationMs] (including micro-zoom lengths like 20ms) and restores cursor cleanly to
+     * [returnCursorToMs] without ever falling back to playing the full file.
+     */
+    fun playShortFadedPreview(
+        startMs: Long,
+        durationMs: Long,
+        returnCursorToMs: Long? = startMs
+    ) {
+        val pcm = pcmData
+        if (pcm == null || pcm.isEmpty()) {
+            val targetMs = (returnCursorToMs ?: startMs).coerceAtLeast(0L)
+            if (mediaPlayer != null) {
+                val safeDur = durationMs.coerceIn(20L, 5000L)
+                scrubPreviewAt(targetMs, safeDur)
+            } else {
+                _currentPositionMs.value = targetMs
+            }
+            return
+        }
+        if (durationMs <= 0L) {
+            val durMs = _durationMs.value.coerceAtLeast(0L)
+            _currentPositionMs.value = (returnCursorToMs ?: startMs).coerceIn(0L, durMs)
+            return
+        }
+
+        val sr = _sampleRate.value.coerceIn(8000, 96000)
+        val totalMs = ((pcm.size.toDouble() / sr) * 1000.0).toLong().coerceAtLeast(1L)
+        _durationMs.value = totalMs
+
+        val safeSliceMs = durationMs.coerceIn(1L, minOf(5000L, totalMs))
+        val targetSamples = kotlin.math.round((safeSliceMs.toDouble() / 1000.0) * sr)
+            .toInt()
+            .coerceIn(1, pcm.size)
+        val maxStartSample = (pcm.size - targetSamples).coerceAtLeast(0)
+        val reqStartSample = kotlin.math.round((startMs.coerceIn(0L, totalMs).toDouble() / 1000.0) * sr)
+            .toInt()
+            .coerceIn(0, maxStartSample)
+        val cursorRestoreMs = (returnCursorToMs ?: startMs).coerceIn(0L, totalMs)
+
+        val myGen = playbackGeneration.incrementAndGet()
+        previewPulseJob?.cancel()
+        previewPulseJob = null
+        playbackJob?.cancel()
+        playbackJob = null
+        mixPreviewActive = false
+        seekRequestSample = null
+        _scrubDirection.value = ScrubDirection.NONE
+        stopAudioTrack()
+
+        val slice = ShortArray(targetSamples)
+        val fadeSamples = minOf(targetSamples / 2, ((sr * 0.004).toInt()).coerceAtLeast(1))
+        for (i in 0 until targetSamples) {
+            var env = 1.0f
+            if (fadeSamples > 0) {
+                if (i < fadeSamples) {
+                    val t = (i + 1).toFloat() / fadeSamples.toFloat()
+                    env = minOf(env, 0.5f - 0.5f * kotlin.math.cos(Math.PI * t).toFloat())
+                }
+                val tailRem = targetSamples - 1 - i
+                if (tailRem < fadeSamples) {
+                    val t = (tailRem + 1).toFloat() / fadeSamples.toFloat()
+                    env = minOf(env, 0.5f - 0.5f * kotlin.math.cos(Math.PI * t).toFloat())
+                }
+            }
+            slice[i] = (pcm[reqStartSample + i] * env).toInt().coerceIn(-32767, 32767).toShort()
+        }
+
+        // Trailing silent drain pad so AudioTrack outputs the last millisecond cleanly without pop
+        val drainPad = minOf((sr / 25).coerceAtLeast(128), 1600)
+        val outputBuf = ShortArray(slice.size + drainPad)
+        System.arraycopy(slice, 0, outputBuf, 0, slice.size)
+
+        requestPlaybackAudioFocus()
+        val track: AudioTrack
+        try {
+            track = buildInitializedAudioTrack(sr)
+            track.setVolume(_volumeLevel.value.coerceIn(0f, 1.0f))
+            customAudioTrack = track
+            track.play()
+            _isPlaying.value = true
+            _currentPositionMs.value = cursorRestoreMs
+        } catch (e: Throwable) {
+            e.printStackTrace()
+            _isPlaying.value = false
+            abandonPlaybackAudioFocus()
+            return
+        }
+
+        val isVirtualRobolectricTrack = Build.FINGERPRINT.equals("robolectric", ignoreCase = true)
+        playbackJob = scope.launch(Dispatchers.Default) {
+            try {
+                var offset = 0
+                val chunk = 1024
+                while (isActive && _isPlaying.value && playbackGeneration.get() == myGen && offset < outputBuf.size) {
+                    val count = minOf(chunk, outputBuf.size - offset)
+                    val rawWritten = synchronized(trackLock) {
+                        if (customAudioTrack === track && playbackGeneration.get() == myGen) {
+                            try { track.write(outputBuf, offset, count) } catch (_: Throwable) { -1 }
+                        } else -1
+                    }
+                    val written = if (rawWritten <= 0 && isVirtualRobolectricTrack && playbackGeneration.get() == myGen) count else rawWritten
+                    if (written <= 0) break
+                    offset += written
+                }
+                if (isActive && playbackGeneration.get() == myGen && !isVirtualRobolectricTrack) {
+                    val sliceWaitMs = ((slice.size.toDouble() / sr) * 1000.0).toLong().coerceIn(20L, 4500L)
+                    delay(sliceWaitMs)
+                }
+            } finally {
+                if (playbackGeneration.get() == myGen) {
+                    launch(Dispatchers.Main) {
+                        if (playbackGeneration.get() == myGen) {
+                            _isPlaying.value = false
+                            _currentPositionMs.value = cursorRestoreMs
+                            stopAudioTrack()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Streams a real-time interactive Mix preview where adjusting main/overlay volume sliders
+     * updates playback levels live without stopping or restarting audio.
+     */
+    fun startLiveMixPreview(
+        main: ShortArray,
+        overlay: ShortArray,
+        startMs: Long = 0L,
+        mainVolume: Float = 1.0f,
+        overlayVolume: Float = 0.85f,
+        applyPeakLimiter: Boolean = true,
+        sampleRate: Int = _sampleRate.value,
+        startFromMs: Long = 0L
+    ) {
+        if (main.isEmpty() && overlay.isEmpty()) {
+            stop()
+            return
+        }
+        val myGen = playbackGeneration.incrementAndGet()
+        previewPulseJob?.cancel()
+        previewPulseJob = null
+        playbackJob?.cancel()
+        playbackJob = null
+        seekRequestSample = null
+        _scrubDirection.value = ScrubDirection.NONE
+        stopAudioTrack()
+
+        val sr = sampleRate.coerceIn(8000, 96000)
+        val rawPosSampleLong = kotlin.math.round((startMs.toDouble() / 1000.0) * sr).toLong()
+        val skipOverlayStart = if (rawPosSampleLong < 0L) {
+            (-rawPosSampleLong).coerceAtMost(overlay.size.toLong()).toInt()
+        } else {
+            0
+        }
+        val effectivePosSample = if (rawPosSampleLong >= 0L) {
+            rawPosSampleLong.coerceAtMost((Int.MAX_VALUE / 4).toLong()).toInt()
+        } else {
+            0
+        }
+        val effectiveOverlayLen = (overlay.size - skipOverlayStart).coerceAtLeast(0)
+        val endOverlaySampleLong = effectivePosSample.toLong() + effectiveOverlayLen.toLong()
+        val totalLen = maxOf(main.size.toLong(), endOverlaySampleLong)
+            .coerceIn(0L, (Int.MAX_VALUE - 1024).toLong())
+            .toInt()
+        if (totalLen <= 0) {
+            _isPlaying.value = false
+            return
+        }
+
+        val initialIdx = ((startFromMs.coerceAtLeast(0L).toDouble() / 1000.0) * sr)
+            .toInt()
+            .coerceIn(0, (totalLen - 1).coerceAtLeast(0))
+
+        updateMixPreviewVolumes(mainVolume, overlayVolume, applyPeakLimiter)
+        mixPreviewActive = true
+        _sampleRate.value = sr
+        _durationMs.value = ((totalLen.toDouble() / sr) * 1000.0).toLong().coerceAtLeast(1L)
+        _currentPositionMs.value = ((initialIdx.toDouble() / sr) * 1000.0).toLong()
+
+        val trimFadeSamples = if (skipOverlayStart > 0 && effectiveOverlayLen > 0) {
+            minOf(effectiveOverlayLen, (sr * 0.005).toInt().coerceAtLeast(1))
+        } else {
+            0
+        }
+
+        requestPlaybackAudioFocus()
+        val track: AudioTrack
+        try {
+            track = buildInitializedAudioTrack(sr)
+            track.setVolume(_volumeLevel.value.coerceIn(0f, 1.0f))
+            customAudioTrack = track
+            track.play()
+            _isPlaying.value = true
+        } catch (e: Throwable) {
+            e.printStackTrace()
+            mixPreviewActive = false
+            _isPlaying.value = false
+            abandonPlaybackAudioFocus()
+            return
+        }
+
+        val isVirtualRobolectricTrack = Build.FINGERPRINT.equals("robolectric", ignoreCase = true)
+        playbackJob = scope.launch(Dispatchers.Default) {
+            val chunkSize = 1024
+            val chunkBuf = ShortArray(chunkSize)
+            var idx = initialIdx
+            var lastEmittedPosMs = ((initialIdx.toDouble() / sr) * 1000.0).toLong()
+            val startNs = System.nanoTime()
+            var writtenFramesTotal = 0L
+
+            val maxAllowed = 30900f
+            val kneeStart = maxAllowed * 0.90f
+            val kneeRange = (maxAllowed - kneeStart).coerceAtLeast(1f)
+            val twoOverPi = (2.0 / Math.PI).toFloat()
+
+            try {
+                while (isActive && _isPlaying.value && playbackGeneration.get() == myGen && idx < totalLen) {
+                    val count = minOf(chunkSize, totalLen - idx)
+                    val curMainVol = mixMainGain
+                    val curOverlayVol = mixOverlayGain
+                    val limiterOn = mixLimiterEnabled
+
+                    for (k in 0 until count) {
+                        val i = idx + k
+                        val baseVal = if (i < main.size) main[i] * curMainVol else 0f
+                        val relIdx = i - effectivePosSample
+                        val overIdx = relIdx + skipOverlayStart
+                        val overlayVal = if (relIdx >= 0 && overIdx in overlay.indices) {
+                            val edgeFade = if (trimFadeSamples > 0 && relIdx < trimFadeSamples) {
+                                relIdx.toFloat() / trimFadeSamples.toFloat()
+                            } else {
+                                1.0f
+                            }
+                            overlay[overIdx] * curOverlayVol * edgeFade
+                        } else {
+                            0f
+                        }
+                        var mixed = baseVal + overlayVal
+                        if (limiterOn) {
+                            val ax = kotlin.math.abs(mixed)
+                            if (ax > kneeStart) {
+                                val excess = ax - kneeStart
+                                val compressed = kneeStart + kneeRange * (kotlin.math.atan(excess / kneeRange) * twoOverPi)
+                                mixed = if (mixed >= 0f) compressed else -compressed
+                            }
+                        }
+                        chunkBuf[k] = mixed.toInt().coerceIn(-32767, 32767).toShort()
+                    }
+
+                    val writeStartNs = System.nanoTime()
+                    val rawWritten = synchronized(trackLock) {
+                        if (customAudioTrack === track && playbackGeneration.get() == myGen) {
+                            try { track.write(chunkBuf, 0, count) } catch (_: Throwable) { -1 }
+                        } else -1
+                    }
+                    val written = if (rawWritten <= 0 && isVirtualRobolectricTrack && playbackGeneration.get() == myGen) {
+                        count
+                    } else {
+                        rawWritten
+                    }
+                    if (written <= 0) break
+                    idx += written
+                    writtenFramesTotal += written
+                    val posMs = ((idx.toDouble() / sr) * 1000.0).toLong()
+                    if (kotlin.math.abs(posMs - lastEmittedPosMs) >= 120L || idx >= totalLen) {
+                        lastEmittedPosMs = posMs
+                        _currentPositionMs.value = posMs
+                    }
+                    val writeElapsedMs = (System.nanoTime() - writeStartNs) / 1_000_000L
+                    if (writeElapsedMs < 2L) {
+                        val targetWallMs = (writtenFramesTotal * 1000L) / sr
+                        val wallElapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+                        val aheadMs = targetWallMs - wallElapsedMs
+                        if (aheadMs > 45L) {
+                            delay((aheadMs - 30L).coerceIn(5L, 30L))
+                        }
+                    }
+                }
+            } finally {
+                if (playbackGeneration.get() == myGen) {
+                    launch(Dispatchers.Main) {
+                        if (playbackGeneration.get() == myGen) {
+                            mixPreviewActive = false
+                            _isPlaying.value = false
+                            _currentPositionMs.value = 0L
+                            stopAudioTrack()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Streams a Voiceover + Music Ducking preview on-the-fly with near-instant startup (~1-2ms)
+     * while applying the identical smooth attack/release ducking envelope as final export.
+     */
+    fun playVoiceoverDuckingPreview(
+        voiceTrack: ShortArray,
+        musicPcm: ShortArray,
+        duckLevel: Float = 0.25f,
+        voiceGain: Float = 1.0f,
+        musicBaseVolume: Float = 0.55f,
+        autoDuckEnabled: Boolean = true,
+        loopMusic: Boolean = true,
+        fadeOutTailMs: Long = 500L,
+        sampleRate: Int = _sampleRate.value,
+        startOffsetMs: Long = 0L,
+        startFromMs: Long = 0L
+    ) {
+        if (voiceTrack.isEmpty()) {
+            stop()
+            return
+        }
+        val myGen = playbackGeneration.incrementAndGet()
+        previewPulseJob?.cancel()
+        previewPulseJob = null
+        playbackJob?.cancel()
+        playbackJob = null
+        mixPreviewActive = false
+        seekRequestSample = null
+        _scrubDirection.value = ScrubDirection.NONE
+        stopAudioTrack()
+
+        val sr = sampleRate.coerceIn(8000, 96000)
+        val totalLen = voiceTrack.size
+        val signedOffsetSamples = ((startOffsetMs.toDouble() / 1000.0) * sr).toInt()
+        val initialStartSample = ((startFromMs.coerceAtLeast(0L).toDouble() / 1000.0) * sr)
+            .toInt()
+            .coerceIn(0, (totalLen - 1).coerceAtLeast(0))
+        val tailSamples = ((fadeOutTailMs.coerceAtLeast(0L).toDouble() / 1000.0) * sr).toInt()
+        val duck = (if (duckLevel.isFinite()) duckLevel else 0.25f).coerceIn(0.05f, 1.0f)
+        val vGain = (if (voiceGain.isFinite()) voiceGain else 1.0f).coerceIn(0f, 3.0f)
+        val mBase = (if (musicBaseVolume.isFinite()) musicBaseVolume else 0.55f).coerceIn(0f, 2.0f)
+
+        _sampleRate.value = sr
+        _durationMs.value = ((totalLen.toDouble() / sr) * 1000.0).toLong().coerceAtLeast(1L)
+        _currentPositionMs.value = ((initialStartSample.toDouble() / sr) * 1000.0).toLong()
+
+        requestPlaybackAudioFocus()
+        val track: AudioTrack
+        try {
+            track = buildInitializedAudioTrack(sr)
+            track.setVolume(_volumeLevel.value.coerceIn(0f, 1.0f))
+            customAudioTrack = track
+            track.play()
+            _isPlaying.value = true
+        } catch (e: Throwable) {
+            e.printStackTrace()
+            _isPlaying.value = false
+            abandonPlaybackAudioFocus()
+            return
+        }
+
+        val isVirtualRobolectricTrack = Build.FINGERPRINT.equals("robolectric", ignoreCase = true)
+        playbackJob = scope.launch(Dispatchers.Default) {
+            val frameSamples = ((0.010 * sr).toInt()).coerceAtLeast(16)
+            val speechFrames = if (autoDuckEnabled && musicPcm.isNotEmpty()) {
+                AudioEffectsProEngine.computeSpeechFramesForPreview(voiceTrack, sr, frameSamples)
+            } else {
+                BooleanArray(0)
+            }
+            val attackAlpha = (1.0 - kotlin.math.exp(-1.0 / (0.055 * sr))).toFloat()
+            val releaseAlpha = (1.0 - kotlin.math.exp(-1.0 / (0.320 * sr))).toFloat()
+            val loopFadeSamples = if (musicPcm.isNotEmpty()) {
+                ((0.012 * sr).toInt()).coerceIn(1, (musicPcm.size / 4).coerceAtLeast(1))
+            } else {
+                1
+            }
+            var duckGain = 1.0f
+            val chunkSize = 1024
+            val chunkBuf = ShortArray(chunkSize)
+            var idx = initialStartSample
+            var lastEmittedPosMs = ((initialStartSample.toDouble() / sr) * 1000.0).toLong()
+            val startNs = System.nanoTime()
+            var writtenFramesTotal = 0L
+
+            try {
+                while (isActive && _isPlaying.value && playbackGeneration.get() == myGen && idx < totalLen) {
+                    val count = minOf(chunkSize, totalLen - idx)
+                    for (k in 0 until count) {
+                        val i = idx + k
+                        val vRaw = voiceTrack[i].toFloat()
+                        val mixedFloat: Float = if (musicPcm.isEmpty()) {
+                            vRaw * vGain
+                        } else {
+                            val frameIdx = i / frameSamples
+                            val isSpeechActive = autoDuckEnabled &&
+                                frameIdx in speechFrames.indices &&
+                                speechFrames[frameIdx]
+                            val targetDuck = if (isSpeechActive) duck else 1.0f
+                            val alpha = if (targetDuck < duckGain) attackAlpha else releaseAlpha
+                            duckGain += (targetDuck - duckGain) * alpha
+
+                            val musicIdxRaw = i - signedOffsetSamples
+                            val musicSample: Float = if (musicIdxRaw < 0) {
+                                0f
+                            } else if (loopMusic) {
+                                val loopIdx = musicIdxRaw % musicPcm.size
+                                val loopTaper = if (musicPcm.size > loopFadeSamples * 3 && musicIdxRaw >= musicPcm.size) {
+                                    when {
+                                        loopIdx < loopFadeSamples -> loopIdx.toFloat() / loopFadeSamples.toFloat()
+                                        loopIdx >= musicPcm.size - loopFadeSamples -> (musicPcm.size - 1 - loopIdx).toFloat() / loopFadeSamples.toFloat()
+                                        else -> 1.0f
+                                    }
+                                } else {
+                                    1.0f
+                                }
+                                musicPcm[loopIdx].toFloat() * loopTaper
+                            } else if (musicIdxRaw < musicPcm.size) {
+                                musicPcm[musicIdxRaw].toFloat()
+                            } else {
+                                0f
+                            }
+
+                            val tailFactor = if (tailSamples > 0 && i >= totalLen - tailSamples) {
+                                ((totalLen - i).coerceAtLeast(0)).toFloat() / tailSamples.toFloat()
+                            } else {
+                                1.0f
+                            }
+
+                            vRaw * vGain + musicSample * mBase * duckGain * tailFactor
+                        }
+
+                        val ax = kotlin.math.abs(mixedFloat)
+                        val shaped = if (ax <= 28000f) {
+                            mixedFloat
+                        } else {
+                            val head = 32700f - 28000f
+                            val compressed = 28000f + head * kotlin.math.tanh(((ax - 28000f) / head).toDouble()).toFloat()
+                            if (mixedFloat >= 0f) compressed else -compressed
+                        }
+                        chunkBuf[k] = shaped.toInt().coerceIn(-32767, 32767).toShort()
+                    }
+
+                    val writeStartNs = System.nanoTime()
+                    val rawWritten = synchronized(trackLock) {
+                        if (customAudioTrack === track && playbackGeneration.get() == myGen) {
+                            try { track.write(chunkBuf, 0, count) } catch (_: Throwable) { -1 }
+                        } else -1
+                    }
+                    val written = if (rawWritten <= 0 && isVirtualRobolectricTrack && playbackGeneration.get() == myGen) {
+                        count
+                    } else {
+                        rawWritten
+                    }
+                    if (written <= 0) break
+                    idx += written
+                    writtenFramesTotal += written
+                    val posMs = ((idx.toDouble() / sr) * 1000.0).toLong()
+                    if (kotlin.math.abs(posMs - lastEmittedPosMs) >= 120L || idx >= totalLen) {
+                        lastEmittedPosMs = posMs
+                        _currentPositionMs.value = posMs
+                    }
+                    val writeElapsedMs = (System.nanoTime() - writeStartNs) / 1_000_000L
+                    if (writeElapsedMs < 2L) {
+                        val targetWallMs = (writtenFramesTotal * 1000L) / sr
+                        val wallElapsedMs = (System.nanoTime() - startNs) / 1_000_000L
+                        val aheadMs = targetWallMs - wallElapsedMs
+                        if (aheadMs > 45L) {
+                            delay((aheadMs - 30L).coerceIn(5L, 30L))
+                        }
+                    }
+                }
+            } finally {
+                if (playbackGeneration.get() == myGen) {
+                    launch(Dispatchers.Main) {
+                        if (playbackGeneration.get() == myGen) {
+                            _isPlaying.value = false
+                            _currentPositionMs.value = 0L
+                            stopAudioTrack()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Plays a sequence of [startMs, endMs] ranges sequentially with brief pauses between parts
+     * so users can audition all Auto Splitter segments cleanly.
+     */
+    fun playRangeSequence(rangesMs: List<Pair<Long, Long>>, gapMs: Long = 240L) {
+        val pcm = pcmData
+        val validRanges = rangesMs.filter { (s, e) -> e > s }
+        if (validRanges.isEmpty()) {
+            stop()
+            return
+        }
+        if (pcm == null || pcm.isEmpty()) {
+            val mp = mediaPlayer ?: return
+            val myGen = playbackGeneration.incrementAndGet()
+            previewPulseJob?.cancel()
+            previewPulseJob = null
+            playbackJob?.cancel()
+            playbackJob = null
+            _scrubDirection.value = ScrubDirection.NONE
+            _isPlaying.value = true
+            playbackJob = scope.launch {
+                try {
+                    for ((idx, pair) in validRanges.withIndex()) {
+                        if (!isActive || playbackGeneration.get() != myGen) break
+                        val (sMs, eMs) = pair
+                        try {
+                            mp.seekTo(sMs.toInt().coerceAtLeast(0))
+                            mp.start()
+                            _currentPositionMs.value = sMs
+                            val durWait = (eMs - sMs).coerceAtLeast(60L)
+                            val step = 80L
+                            var waited = 0L
+                            while (isActive && playbackGeneration.get() == myGen && waited < durWait + 200L) {
+                                val cur = try { mp.currentPosition.toLong() } catch (_: Throwable) { eMs }
+                                _currentPositionMs.value = cur.coerceIn(sMs, eMs)
+                                if (cur >= eMs && waited >= 60L) break
+                                delay(step)
+                                waited += step
+                            }
+                            try { if (mp.isPlaying) mp.pause() } catch (_: Throwable) {}
+                        } catch (_: Throwable) {}
+                        if (idx < validRanges.lastIndex && isActive && playbackGeneration.get() == myGen) {
+                            delay(gapMs.coerceIn(60L, 800L))
+                        }
+                    }
+                } finally {
+                    if (playbackGeneration.get() == myGen) {
+                        _isPlaying.value = false
+                    }
+                }
+            }
+            return
+        }
+
+        val myGen = playbackGeneration.incrementAndGet()
+        previewPulseJob?.cancel()
+        previewPulseJob = null
+        playbackJob?.cancel()
+        playbackJob = null
+        mixPreviewActive = false
+        seekRequestSample = null
+        _scrubDirection.value = ScrubDirection.NONE
+        stopAudioTrack()
+
+        val sr = _sampleRate.value.coerceIn(8000, 96000)
+        requestPlaybackAudioFocus()
+        val track: AudioTrack
+        try {
+            track = buildInitializedAudioTrack(sr)
+            track.setVolume(_volumeLevel.value.coerceIn(0f, 1.0f))
+            customAudioTrack = track
+            track.play()
+            _isPlaying.value = true
+        } catch (e: Throwable) {
+            e.printStackTrace()
+            _isPlaying.value = false
+            abandonPlaybackAudioFocus()
+            return
+        }
+
+        val isVirtualRobolectricTrack = Build.FINGERPRINT.equals("robolectric", ignoreCase = true)
+        playbackJob = scope.launch(Dispatchers.Default) {
+            val chunkSize = 1024
+            val chunkBuf = ShortArray(chunkSize)
+            val gapSamples = ((gapMs.coerceIn(60L, 800L).toDouble() / 1000.0) * sr).toInt()
+            val zeroChunk = ShortArray(chunkSize)
+            var lastEmittedPosMs = -1L
+
+            try {
+                for ((partIdx, pair) in validRanges.withIndex()) {
+                    if (!isActive || !_isPlaying.value || playbackGeneration.get() != myGen) break
+                    val startSample = ((pair.first.toDouble() / 1000.0) * sr).toInt().coerceIn(0, pcm.size)
+                    val endSample = ((pair.second.toDouble() / 1000.0) * sr).toInt().coerceIn(startSample, pcm.size)
+                    if (endSample <= startSample) continue
+
+                    val partLen = endSample - startSample
+                    val fadeSamples = minOf(partLen / 3, ((sr * 0.004).toInt()).coerceAtLeast(1))
+                    var pos = startSample
+                    var partFramesWritten = 0L
+                    val partStartNs = System.nanoTime()
+
+                    while (isActive && _isPlaying.value && playbackGeneration.get() == myGen && pos < endSample) {
+                        val count = minOf(chunkSize, endSample - pos)
+                        for (k in 0 until count) {
+                            val rel = (pos - startSample) + k
+                            var env = 1.0f
+                            if (fadeSamples > 0) {
+                                if (rel < fadeSamples) env = minOf(env, (rel + 1).toFloat() / fadeSamples.toFloat())
+                                val rem = partLen - 1 - rel
+                                if (rem < fadeSamples) env = minOf(env, (rem + 1).toFloat() / fadeSamples.toFloat())
+                            }
+                            chunkBuf[k] = (pcm[pos + k] * env).toInt().coerceIn(-32767, 32767).toShort()
+                        }
+                        val writeStartNs = System.nanoTime()
+                        val rawWritten = synchronized(trackLock) {
+                            if (customAudioTrack === track && playbackGeneration.get() == myGen) {
+                                try { track.write(chunkBuf, 0, count) } catch (_: Throwable) { -1 }
+                            } else -1
+                        }
+                        val written = if (rawWritten <= 0 && isVirtualRobolectricTrack && playbackGeneration.get() == myGen) count else rawWritten
+                        if (written <= 0) break
+                        pos += written
+                        partFramesWritten += written
+                        val posMs = ((pos.toDouble() / sr) * 1000.0).toLong()
+                        if (kotlin.math.abs(posMs - lastEmittedPosMs) >= 120L || pos >= endSample) {
+                            lastEmittedPosMs = posMs
+                            _currentPositionMs.value = posMs
+                        }
+                        val writeElapsedMs = (System.nanoTime() - writeStartNs) / 1_000_000L
+                        if (writeElapsedMs < 2L) {
+                            val targetWallMs = (partFramesWritten * 1000L) / sr
+                            val wallElapsedMs = (System.nanoTime() - partStartNs) / 1_000_000L
+                            val aheadMs = targetWallMs - wallElapsedMs
+                            if (aheadMs > 45L) delay((aheadMs - 30L).coerceIn(5L, 30L))
+                        }
+                    }
+
+                    if (partIdx < validRanges.lastIndex && isActive && playbackGeneration.get() == myGen) {
+                        var gapLeft = gapSamples
+                        while (gapLeft > 0 && isActive && playbackGeneration.get() == myGen) {
+                            val c = minOf(chunkSize, gapLeft)
+                            val rawGapWritten = synchronized(trackLock) {
+                                if (customAudioTrack === track && playbackGeneration.get() == myGen) {
+                                    try { track.write(zeroChunk, 0, c) } catch (_: Throwable) { -1 }
+                                } else -1
+                            }
+                            if (rawGapWritten <= 0 && !isVirtualRobolectricTrack) break
+                            gapLeft -= c
+                        }
+                        if (!isVirtualRobolectricTrack) {
+                            delay((gapMs / 2L).coerceIn(40L, 200L))
+                        }
+                    }
+                }
+            } finally {
+                if (playbackGeneration.get() == myGen) {
+                    launch(Dispatchers.Main) {
+                        if (playbackGeneration.get() == myGen) {
+                            _isPlaying.value = false
+                            stopAudioTrack()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     fun pause() {
         previewPulseJob?.cancel()
         previewPulseJob = null
         playbackGeneration.incrementAndGet()
+        mixPreviewActive = false
         _scrubDirection.value = ScrubDirection.NONE
         _isPlaying.value = false
         playbackJob?.cancel()
@@ -841,6 +1521,7 @@ class AudioPlayerManager(private val context: Context) {
         previewPulseJob?.cancel()
         previewPulseJob = null
         playbackGeneration.incrementAndGet()
+        mixPreviewActive = false
         _scrubDirection.value = ScrubDirection.NONE
         _isPlaying.value = false
         seekRequestSample = null

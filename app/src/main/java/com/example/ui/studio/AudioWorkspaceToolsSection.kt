@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -123,7 +124,8 @@ fun AudioWorkspaceToolsSection(
     onUpdatePendingQueueEdit: ((QueuedAudioEdit?) -> Unit)? = null,
     onScrubPreview: ((Long) -> Unit)? = null,
     onUpdateTrimRange: ((Long, Long) -> Unit)? = null,
-    onLoadMainAudioPcm: ((ShortArray, Int, String) -> Unit)? = null
+    onLoadMainAudioPcm: ((ShortArray, Int, String) -> Unit)? = null,
+    onStreamVoiceOverPreview: ((voicePcm: ShortArray, musicPcm: ShortArray, duckLevel: Float, voiceGain: Float, musicVolume: Float, autoDuckEnabled: Boolean, loopMusic: Boolean, startOffsetMs: Long, sampleRate: Int, startFromMs: Long) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -139,6 +141,7 @@ fun AudioWorkspaceToolsSection(
             var mixOffsetMs by remember { mutableLongStateOf(0L) }
             var stepMs by remember { mutableLongStateOf(250L) }
             var applyLimiter by remember { mutableStateOf(true) }
+            val isMixPlaying by playerManager.isPlaying.collectAsState()
 
             val pickMixLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
                 uri ?: return@rememberLauncherForActivityResult
@@ -281,7 +284,12 @@ fun AudioWorkspaceToolsSection(
                     AccessibleEffectSlider(
                         title = "Main Volume",
                         value = mainVol,
-                        onValueChange = { mainVol = it },
+                        onValueChange = { nextMain ->
+                            mainVol = nextMain
+                            if (playerManager.isMixPreviewActive()) {
+                                playerManager.updateMixPreviewVolumes(nextMain, overlayVol, applyLimiter)
+                            }
+                        },
                         valueRange = 0f..1.5f,
                         step = 0.05f,
                         displayValue = "${(mainVol * 100).toInt()}%",
@@ -291,7 +299,12 @@ fun AudioWorkspaceToolsSection(
                     AccessibleEffectSlider(
                         title = "Second Track Volume",
                         value = overlayVol,
-                        onValueChange = { overlayVol = it },
+                        onValueChange = { nextOver ->
+                            overlayVol = nextOver
+                            if (playerManager.isMixPreviewActive()) {
+                                playerManager.updateMixPreviewVolumes(mainVol, nextOver, applyLimiter)
+                            }
+                        },
                         valueRange = 0f..1.5f,
                         step = 0.05f,
                         displayValue = "${(overlayVol * 100).toInt()}%",
@@ -299,31 +312,56 @@ fun AudioWorkspaceToolsSection(
                         testTag = "slider_mix_overlay_vol"
                     )
                     Row(
-                        modifier = Modifier.fillMaxWidth().accessibleToggleRow(view, "Anti-Clip Peak Limiter", applyLimiter) { applyLimiter = it },
+                        modifier = Modifier.fillMaxWidth().accessibleToggleRow(view, "Anti-Clip Peak Limiter", applyLimiter) { nextLim ->
+                            applyLimiter = nextLim
+                            if (playerManager.isMixPreviewActive()) {
+                                playerManager.updateMixPreviewVolumes(mainVol, overlayVol, nextLim)
+                            }
+                        },
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text("Peak Limiter Protection")
-                        Switch(checked = applyLimiter, onCheckedChange = { applyLimiter = it })
+                        Switch(checked = applyLimiter, onCheckedChange = { nextLim ->
+                            applyLimiter = nextLim
+                            if (playerManager.isMixPreviewActive()) {
+                                playerManager.updateMixPreviewVolumes(mainVol, overlayVol, nextLim)
+                            }
+                        })
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        val mixPreviewActiveNow = isMixPlaying && playerManager.isMixPreviewActive()
                         OutlinedButton(
                             onClick = {
-                                val srcOverlay = if (overlayPcm.isNotEmpty()) overlayPcm else pcm
-                                scope.launch {
-                                    val preview = withContext(Dispatchers.Default) {
-                                        StudioAudioProcessor.mixAudioTracks(pcm, srcOverlay, mixOffsetMs, mainVol, overlayVol, applyLimiter, sampleRate)
-                                    }
-                                    onAuditionPreviewBuffer(preview, "Previewing audio mix")
+                                if (mixPreviewActiveNow) {
+                                    playerManager.stop()
+                                    AccessibilityHelper.announceAction(view, context, "Stopped audio mix preview")
+                                } else if (pcm.isEmpty() && overlayPcm.isEmpty()) {
+                                    Toast.makeText(context, "Load audio first to preview mix", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    val srcOverlay = if (overlayPcm.isNotEmpty()) overlayPcm else pcm
+                                    val startPos = if (mixOffsetMs > 0L) (mixOffsetMs - 500L).coerceAtLeast(0L) else 0L
+                                    playerManager.startLiveMixPreview(
+                                        main = pcm,
+                                        overlay = srcOverlay,
+                                        startMs = mixOffsetMs,
+                                        mainVolume = mainVol,
+                                        overlayVolume = overlayVol,
+                                        applyPeakLimiter = applyLimiter,
+                                        sampleRate = sampleRate,
+                                        startFromMs = startPos
+                                    )
+                                    AccessibilityHelper.announceAction(view, context, "Playing live audio mix preview")
                                 }
                             },
                             modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_workspace_mix_preview")
-                        ) { Text("Preview Mix") }
+                        ) { Text(if (mixPreviewActiveNow) "Stop Preview" else "Preview Mix") }
                         Button(
                             onClick = {
                                 if (overlayPcm.isEmpty()) {
                                     Toast.makeText(context, "Pick a second audio file or copy audio first", Toast.LENGTH_SHORT).show()
                                 } else {
+                                    playerManager.stop()
                                     onApplyPcmTransform("Mixed tracks at $signedDisplay") { src ->
                                         StudioAudioProcessor.mixAudioTracks(src, overlayPcm, mixOffsetMs, mainVol, overlayVol, applyLimiter, sampleRate)
                                     }
@@ -657,8 +695,6 @@ fun AudioWorkspaceToolsSection(
                                             }
                                             else -> {
                                                 previewRenderJob?.cancel()
-                                                playerManager.stop()
-                                                isRenderingPreview = true
                                                 val voiceSnap = pcm
                                                 val musicSnap = musicPcm
                                                 val capDuck = duckFactor
@@ -666,24 +702,44 @@ fun AudioWorkspaceToolsSection(
                                                 val capMusicVol = musicVolume
                                                 val capAutoDuck = autoDuckEnabled
                                                 val srSnap = sampleRate
-                                                previewRenderJob = scope.launch {
-                                                    try {
-                                                        val previewBuffer = withContext(Dispatchers.Default) {
-                                                            AudioEffectsProEngine.applySmartMusicBedAutoDuck(
-                                                                voiceTrack = voiceSnap,
-                                                                musicPcm = musicSnap,
-                                                                duckLevel = capDuck,
-                                                                voiceGain = capVoiceGain,
-                                                                musicBaseVolume = capMusicVol,
-                                                                autoDuckEnabled = capAutoDuck,
-                                                                loopMusic = true,
-                                                                sampleRate = srSnap
-                                                            )
+                                                val fastStream = onStreamVoiceOverPreview
+                                                if (fastStream != null) {
+                                                    isRenderingPreview = false
+                                                    isPreviewingVoiceOver = true
+                                                    fastStream(
+                                                        voiceSnap,
+                                                        musicSnap,
+                                                        capDuck,
+                                                        capVoiceGain,
+                                                        capMusicVol,
+                                                        capAutoDuck,
+                                                        true,
+                                                        0L,
+                                                        srSnap,
+                                                        0L
+                                                    )
+                                                } else {
+                                                    playerManager.stop()
+                                                    isRenderingPreview = true
+                                                    previewRenderJob = scope.launch {
+                                                        try {
+                                                            val previewBuffer = withContext(Dispatchers.Default) {
+                                                                AudioEffectsProEngine.applySmartMusicBedAutoDuck(
+                                                                    voiceTrack = voiceSnap,
+                                                                    musicPcm = musicSnap,
+                                                                    duckLevel = capDuck,
+                                                                    voiceGain = capVoiceGain,
+                                                                    musicBaseVolume = capMusicVol,
+                                                                    autoDuckEnabled = capAutoDuck,
+                                                                    loopMusic = true,
+                                                                    sampleRate = srSnap
+                                                                )
+                                                            }
+                                                            isPreviewingVoiceOver = true
+                                                            onAuditionPreviewBuffer(previewBuffer, "Playing voiceover audio preview")
+                                                        } finally {
+                                                            isRenderingPreview = false
                                                         }
-                                                        isPreviewingVoiceOver = true
-                                                        onAuditionPreviewBuffer(previewBuffer, "Playing voiceover audio preview")
-                                                    } finally {
-                                                        isRenderingPreview = false
                                                     }
                                                 }
                                             }
@@ -1594,6 +1650,7 @@ fun AudioWorkspaceToolsSection(
         AudioFeatureTool.AUTO_SPLITTER -> {
             val safeDur = durationMs.coerceAtLeast(10L)
             val livePos by playerManager.currentPositionMs.collectAsState()
+            val isAudioPlaying by playerManager.isPlaying.collectAsState()
             var mode by remember { mutableStateOf("INTERVAL") }
             var intervalMs by remember { mutableLongStateOf(15_000L) }
             var partCount by remember { mutableIntStateOf(3) }
@@ -1773,6 +1830,59 @@ fun AudioWorkspaceToolsSection(
                             displayValue = "$partCount parts",
                             spokenDescription = "Divide into $partCount equal parts",
                             testTag = "slider_audio_auto_split_count"
+                        )
+                    }
+                    val previewRanges = remember(pcm, sampleRate, mode, intervalMs, partCount, rangeStartMs, rangeEndMs) {
+                        StudioAudioProcessor.computeAutoSplitRanges(
+                            samples = pcm,
+                            sampleRate = sampleRate,
+                            mode = mode,
+                            intervalMs = intervalMs,
+                            partCount = partCount,
+                            rangeStartMs = rangeStartMs,
+                            rangeEndMs = rangeEndMs
+                        )
+                    }
+                    Text(
+                        text = "Parts: ${previewRanges.size} • Range: ${AccessibilityHelper.formatTimePrecise((rangeEndMs - rangeStartMs).coerceAtLeast(0L))}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("txt_audio_auto_splitter_range_summary")
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            if (isAudioPlaying) {
+                                playerManager.stop()
+                                AccessibilityHelper.announceAction(view, context, "Stopped auto split preview")
+                            } else if (pcm.isEmpty()) {
+                                Toast.makeText(context, "Load audio first to preview split parts", Toast.LENGTH_SHORT).show()
+                            } else {
+                                if (!playerManager.hasLoadedAudio()) {
+                                    playerManager.loadPcmData(pcm, sampleRate)
+                                }
+                                val ranges = if (previewRanges.isNotEmpty()) previewRanges else listOf(rangeStartMs to rangeEndMs)
+                                playerManager.playRangeSequence(ranges)
+                                AccessibilityHelper.announceAction(view, context, "Playing ${ranges.size} auto split parts")
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("btn_audio_auto_splitter_play")
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                contentDescription = if (isAudioPlaying) "Stop auto split range preview" else "Play ${previewRanges.size} auto split parts"
+                            }
+                    ) {
+                        Icon(
+                            if (isAudioPlaying) Icons.Default.Stop else Icons.Default.PlayArrow,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            if (isAudioPlaying) "Stop Preview" else "Play Split Preview (${previewRanges.size} parts)",
+                            fontWeight = FontWeight.Bold
                         )
                     }
                     Button(

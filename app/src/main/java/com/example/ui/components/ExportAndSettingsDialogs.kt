@@ -671,6 +671,36 @@ fun AccessibilitySettingsSheet(
                             )
                         }
 
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .accessibleToggleRow(
+                                    view = view,
+                                    label = "Trim Extra Controls (Loop, +/-1s, Jump End, Add Tab)",
+                                    checked = draftSettings.showTrimExtraControls
+                                ) { checked ->
+                                    publishImmediate(draftSettings.copy(showTrimExtraControls = checked))
+                                },
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Trim Extra Controls", fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    text = "Show Loop, step +/-1s, Jump End, and New Blank Tab controls in trimming",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = draftSettings.showTrimExtraControls,
+                                onCheckedChange = { checked ->
+                                    publishImmediate(draftSettings.copy(showTrimExtraControls = checked))
+                                },
+                                modifier = Modifier.testTag("switch_trim_extra_controls")
+                            )
+                        }
+
                         Text("Default Audio Export Format:", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
                         FlowRow(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),

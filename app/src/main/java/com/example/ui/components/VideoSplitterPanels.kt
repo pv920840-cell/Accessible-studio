@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CallSplit
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -275,7 +276,10 @@ fun VideoAutoSplitterPanel(
     onPlaySelection: (Long, Long) -> Unit,
     currentPositionMsProvider: (() -> Long)? = null,
     onScrubPreview: ((Long) -> Unit)? = null,
-    onOpenFeatureGuide: (() -> Unit)? = null
+    onOpenFeatureGuide: (() -> Unit)? = null,
+    isPlayingPreview: Boolean = false,
+    onStopPreview: (() -> Unit)? = null,
+    onPlayRangeSequence: ((List<Pair<Long, Long>>) -> Unit)? = null
 ) {
     val view = LocalView.current
     val safeDur = durationMs.coerceAtLeast(1000L)
@@ -507,17 +511,56 @@ fun VideoAutoSplitterPanel(
             }
         }
 
+        val derivedRanges = remember(
+            autoSplitMode,
+            trimStartMs,
+            trimEndMs,
+            autoSplitIntervalMs,
+            autoSplitFileCount,
+            autoSplitTargetSizeMb,
+            safeDur,
+            estimatedTotalBytes
+        ) {
+            val endBound = trimEndMs.coerceAtLeast((trimStartMs + minGapMs).coerceAtMost(safeDur))
+            when (autoSplitMode) {
+                AutoSplitMode.BY_LENGTH -> com.example.video.VideoCutMath.autoSplitRangesByLength(trimStartMs, endBound, autoSplitIntervalMs)
+                AutoSplitMode.BY_FILE_COUNT -> com.example.video.VideoCutMath.autoSplitRangesByCount(trimStartMs, endBound, autoSplitFileCount)
+                AutoSplitMode.BY_FILE_SIZE -> com.example.video.VideoCutMath.autoSplitRangesByTargetSize(
+                    trimStartMs = trimStartMs,
+                    trimEndMs = endBound,
+                    targetSizeMb = autoSplitTargetSizeMb,
+                    totalDurationMs = safeDur,
+                    estimatedTotalBytes = estimatedTotalBytes
+                )
+            }.ifEmpty { listOf(trimStartMs to endBound) }
+        }
         val estMb = (estimatedTotalBytes / (1024f * 1024f)).coerceAtLeast(0.5f)
         Text(
-            text = "Range: ${AccessibilityHelper.formatTimePrecise((trimEndMs - trimStartMs).coerceAtLeast(0L))} • Est. Total: ${"%.1f".format(estMb)} MB",
+            text = "Parts: ${derivedRanges.size} • Range: ${AccessibilityHelper.formatTimePrecise((trimEndMs - trimStartMs).coerceAtLeast(0L))} • Est. Total: ${"%.1f".format(estMb)} MB",
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.testTag("txt_auto_splitter_summary")
         )
 
         Button(
             onClick = {
-                AccessibilityHelper.announceAction(view, message = "Previewing auto split bounds")
-                onPlaySelection(trimStartMs, trimEndMs)
+                if (isPlayingPreview && onStopPreview != null) {
+                    AccessibilityHelper.announceAction(view, message = "Stopped auto split preview")
+                    onStopPreview()
+                } else {
+                    AccessibilityHelper.announceAction(view, message = "Previewing ${derivedRanges.size} auto split parts")
+                    val seqCb = onPlayRangeSequence
+                    if (seqCb != null) {
+                        seqCb(derivedRanges)
+                    } else {
+                        val first = derivedRanges.firstOrNull()
+                        if (first != null) {
+                            onPlaySelection(first.first, first.second)
+                        } else {
+                            onPlaySelection(trimStartMs, trimEndMs)
+                        }
+                    }
+                }
             },
             modifier = Modifier
                 .fillMaxWidth()
@@ -525,12 +568,19 @@ fun VideoAutoSplitterPanel(
                 .testTag("btn_auto_splitter_play")
                 .semantics(mergeDescendants = true) {
                     role = Role.Button
-                    contentDescription = "Play auto split range"
+                    contentDescription = if (isPlayingPreview) "Stop auto split preview" else "Play auto split range (${derivedRanges.size} parts)"
                 }
         ) {
-            Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+            Icon(
+                if (isPlayingPreview) Icons.Default.Pause else Icons.Default.PlayArrow,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
+            )
             Spacer(Modifier.width(6.dp))
-            Text("Play Range", fontWeight = FontWeight.Bold)
+            Text(
+                if (isPlayingPreview) "Stop Preview" else "Play Range (${derivedRanges.size} parts)",
+                fontWeight = FontWeight.Bold
+            )
         }
     }
 

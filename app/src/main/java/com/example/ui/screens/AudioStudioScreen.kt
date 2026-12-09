@@ -173,6 +173,7 @@ fun AudioStudioScreen(
     visualModeEnabled: Boolean = true,
     showZoomControls: Boolean = true,
     showWaveformDisplay: Boolean = true,
+    showTrimExtraControls: Boolean = true,
     recordingSettings: StudioSettingsState? = null,
     modifier: Modifier = Modifier
 ) {
@@ -290,7 +291,7 @@ fun AudioStudioScreen(
     val applyTimeSpanWindow: (Long, Long) -> Unit = { targetSpanMs, anchorMs ->
         val safeDur = durationMs.coerceAtLeast(100L)
         pushViewHistory()
-        val clampedSpan = targetSpanMs.coerceIn(50L, safeDur)
+        val clampedSpan = targetSpanMs.coerceIn(10L, safeDur)
         if (clampedSpan >= safeDur) {
             viewWindowStartMs = 0L
             viewWindowSpanMs = null
@@ -524,6 +525,23 @@ fun AudioStudioScreen(
         }
         val activeDur = playerManager.durationMs.value.coerceAtLeast(durationMs).coerceAtLeast(1L)
         val curPos = playerManager.currentPositionMs.value.coerceIn(0L, activeDur)
+        val zoomedSpan = viewWindowSpanMs?.takeIf { it < activeDur && it <= 2500L }
+        if (zoomedSpan != null) {
+            val sliceDur = zoomedSpan.coerceIn(10L, activeDur)
+            val winStart = (curPos - sliceDur / 2L).coerceIn(0L, (activeDur - sliceDur).coerceAtLeast(0L))
+            playerManager.playShortFadedPreview(
+                startMs = winStart,
+                durationMs = sliceDur,
+                returnCursorToMs = curPos
+            )
+            AccessibilityHelper.announceAction(
+                view,
+                context,
+                "Previewing zoomed $sliceDur millisecond window at ${AccessibilityHelper.formatTimePrecise(winStart)}",
+                VibrationType.CLICK
+            )
+            return
+        }
         val hasSubSel = trimEndMs > trimStartMs && (trimStartMs > 0L || trimEndMs < activeDur)
         val (previewStart, previewEnd) = if (hasSubSel && curPos in trimStartMs..trimEndMs) {
             trimStartMs to trimEndMs
@@ -532,8 +550,13 @@ fun AudioStudioScreen(
             val e = (s + 3000L).coerceAtMost(activeDur)
             s to e
         }
-        playerManager.stop()
-        playerManager.play(startFromMs = previewStart, endLimitMs = previewEnd, loopSegment = false)
+        val span = (previewEnd - previewStart).coerceAtLeast(0L)
+        if (span in 1L..400L) {
+            playerManager.playShortFadedPreview(startMs = previewStart, durationMs = span, returnCursorToMs = curPos)
+        } else {
+            playerManager.stop()
+            playerManager.play(startFromMs = previewStart, endLimitMs = previewEnd, loopSegment = false)
+        }
         AccessibilityHelper.announceAction(
             view,
             context,
@@ -542,12 +565,32 @@ fun AudioStudioScreen(
         )
     }
 
+    fun auditionStudioTrimMarkerStep(nextStart: Long, nextEnd: Long, isStart: Boolean, stepMs: Long) {
+        if (!ensurePcmReadyForPlayback()) return
+        val activeDur = playerManager.durationMs.value.coerceAtLeast(durationMs).coerceAtLeast(1L)
+        val span = (nextEnd - nextStart).coerceAtLeast(1L)
+        val zoomedCap = viewWindowSpanMs?.takeIf { it < activeDur && it <= 2500L }
+        val sliceDur = when {
+            zoomedCap != null -> zoomedCap.coerceIn(10L, 400L)
+            stepMs <= 0L -> 25L
+            stepMs <= 250L -> stepMs.coerceIn(20L, 250L)
+            else -> minOf(300L, span.coerceAtLeast(25L))
+        }.coerceAtMost(activeDur)
+        val previewStart = if (isStart) {
+            nextStart.coerceIn(0L, (activeDur - sliceDur).coerceAtLeast(0L))
+        } else {
+            (nextEnd - sliceDur).coerceIn(nextStart.coerceAtMost(activeDur), (activeDur - sliceDur).coerceAtLeast(0L))
+        }
+        val restoreCursor = playerManager.currentPositionMs.value.coerceIn(0L, activeDur)
+        playerManager.playShortFadedPreview(startMs = previewStart, durationMs = sliceDur, returnCursorToMs = restoreCursor)
+    }
+
     fun setTrimStartSafe(candidateMs: Long) {
         if (durationMs <= 0L) {
             trimStartMs = 0L
             return
         }
-        val minGap = minOf(200L, durationMs)
+        val minGap = minOf(1L, durationMs)
         val maxBound = (trimEndMs.coerceIn(0L, durationMs) - minGap).coerceAtLeast(0L)
         trimStartMs = candidateMs.coerceIn(0L, maxBound)
         syncActiveProjectTab()
@@ -559,7 +602,7 @@ fun AudioStudioScreen(
             trimEndMs = 0L
             return
         }
-        val minGap = minOf(200L, durationMs)
+        val minGap = minOf(1L, durationMs)
         val minBound = (trimStartMs.coerceIn(0L, durationMs) + minGap).coerceAtMost(durationMs)
         trimEndMs = candidateMs.coerceIn(minBound, durationMs)
         syncActiveProjectTab()
@@ -1328,7 +1371,7 @@ fun AudioStudioScreen(
                 val safeDur = durationMs.coerceAtLeast(100L)
                 val pos = playerManager.currentPositionMs.value
                 val resolved = WaveformViewportMath.resolveWindow(safeDur, viewWindowStartMs, viewWindowSpanMs, pos, followCursor)
-                val nextSpan = (resolved.spanMs / 2L).coerceAtLeast(50L)
+                val nextSpan = (resolved.spanMs / 2L).coerceAtLeast(10L)
                 applyTimeSpanWindow(nextSpan, pos)
                 val effectiveZoom = (safeDur.toFloat() / nextSpan.toFloat()).coerceAtLeast(1.0f)
                 AccessibilityHelper.announceZoomIn(
@@ -1612,7 +1655,8 @@ fun AudioStudioScreen(
                 onSelectProject = { idx -> switchToProjectTab(idx) },
                 onCloseProject = { idx -> closeProjectTab(idx) },
                 onNewBlankProject = { showBlankProjectDialog = true },
-                onOpenMixDialog = { showMixAudioDialog = true }
+                onOpenMixDialog = { showMixAudioDialog = true },
+                showNewBlankTab = showTrimExtraControls
             )
         }
 
@@ -1667,7 +1711,7 @@ fun AudioStudioScreen(
             onZoomInAction = {
                 val pos = playerManager.currentPositionMs.value
                 val resolved = WaveformViewportMath.resolveWindow(durationMs, viewWindowStartMs, viewWindowSpanMs, pos, followCursor)
-                applyTimeSpanWindow((resolved.spanMs / 2L).coerceAtLeast(50L), pos)
+                applyTimeSpanWindow((resolved.spanMs / 2L).coerceAtLeast(10L), pos)
             },
             onZoomOutAction = {
                 val safeDur = durationMs.coerceAtLeast(100L)
@@ -1721,6 +1765,9 @@ fun AudioStudioScreen(
             onFineTuneEnd = { delta ->
                 setTrimEndSafe(trimEndMs + delta)
                 if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.TICK)
+            },
+            onMarkerCommittedPreview = { s, e, isStart, step ->
+                auditionStudioTrimMarkerStep(s, e, isStart, step)
             },
             onPreviewTrim = {
                 safePlaySelection(loopSegment = false)
@@ -1850,6 +1897,7 @@ fun AudioStudioScreen(
                 AccessibleTransportControls(
                     isPlaying = isPlaying,
                     zoomStepMs = zoomAlignedStepMs,
+                    showTrimExtraControls = showTrimExtraControls,
                     onStepSeek = { deltaMs ->
                         if (ensurePcmReadyForPlayback()) {
                             val newPos = (playerManager.currentPositionMs.value + deltaMs).coerceIn(0L, durationMs)
@@ -2434,29 +2482,24 @@ fun AudioStudioScreen(
             isPreviewPlaying = mixPreviewActive && mixLivePlaying,
             onPreviewMix = { overlayPcm, startMs, mainVol, overlayVol, applyLimiter ->
                 val basePcm = rawOriginalPcm
-                if (basePcm != null && basePcm.isNotEmpty()) {
-                    scope.launch {
-                        playerManager.stop()
-                        val mixedPreview = withContext(Dispatchers.Default) {
-                            StudioAudioProcessor.mixAudioTracks(
-                                main = basePcm,
-                                overlay = overlayPcm,
-                                startMs = startMs,
-                                mainVolume = mainVol,
-                                overlayVolume = overlayVol,
-                                applyPeakLimiter = applyLimiter,
-                                sampleRate = workingSampleRate
-                            )
-                        }
-                        mixPreviewActive = true
-                        playerManager.loadPcmData(mixedPreview, workingSampleRate)
-                        if (startMs > 0L) {
-                            playerManager.seekTo((startMs - 500L).coerceAtLeast(0L))
-                        } else {
-                            playerManager.seekTo(0L)
-                        }
-                        playerManager.play()
-                    }
+                if (basePcm != null && basePcm.isNotEmpty() && overlayPcm.isNotEmpty()) {
+                    val previewFromMs = if (startMs > 0L) (startMs - 500L).coerceAtLeast(0L) else 0L
+                    mixPreviewActive = true
+                    playerManager.startLiveMixPreview(
+                        main = basePcm,
+                        overlay = overlayPcm,
+                        startMs = startMs,
+                        mainVolume = mainVol,
+                        overlayVolume = overlayVol,
+                        applyPeakLimiter = applyLimiter,
+                        sampleRate = workingSampleRate,
+                        startFromMs = previewFromMs
+                    )
+                }
+            },
+            onLiveVolumeChange = { mainVol, overlayVol, applyLimiter ->
+                if (playerManager.isMixPreviewActive()) {
+                    playerManager.updateMixPreviewVolumes(mainVol, overlayVol, applyLimiter)
                 }
             },
             onStopPreview = {
@@ -2553,26 +2596,20 @@ fun AudioStudioScreen(
                 val basePcm = rawOriginalPcm
                 val pickedPcm = pickedVoiceOverPcm
                 if (basePcm != null && basePcm.isNotEmpty() && pickedPcm != null && pickedPcm.isNotEmpty()) {
-                    scope.launch {
-                        playerManager.stop()
-                        val sr = workingSampleRate.coerceAtLeast(8000)
-                        val renderedPreview = withContext(Dispatchers.Default) {
-                            AudioEffectsProEngine.applySmartMusicBedAutoDuck(
-                                voiceTrack = basePcm,
-                                musicPcm = pickedPcm,
-                                duckLevel = cfg.duckFactor,
-                                voiceGain = cfg.voiceGain,
-                                musicBaseVolume = cfg.musicVolume,
-                                autoDuckEnabled = cfg.autoDuckEnabled,
-                                loopMusic = cfg.loopMusic,
-                                sampleRate = sr,
-                                startOffsetMs = cfg.syncOffsetMs
-                            )
-                        }
-                        voPreviewActive = true
-                        playerManager.loadPcmData(renderedPreview, sr)
-                        playerManager.play(startFromMs = 0L)
-                    }
+                    val sr = workingSampleRate.coerceAtLeast(8000)
+                    voPreviewActive = true
+                    playerManager.playVoiceoverDuckingPreview(
+                        voiceTrack = basePcm,
+                        musicPcm = pickedPcm,
+                        duckLevel = cfg.duckFactor,
+                        voiceGain = cfg.voiceGain,
+                        musicBaseVolume = cfg.musicVolume,
+                        autoDuckEnabled = cfg.autoDuckEnabled,
+                        loopMusic = cfg.loopMusic,
+                        sampleRate = sr,
+                        startOffsetMs = cfg.syncOffsetMs,
+                        startFromMs = 0L
+                    )
                 }
             },
             onStopPreview = {

@@ -23,6 +23,7 @@ class VideoPlayerManager(private val context: Context) {
     private val scope = CoroutineScope(Dispatchers.Main)
     private var mediaPlayer: MediaPlayer? = null
     private var pollJob: Job? = null
+    private var rangeSequenceJob: Job? = null
     private var previewPulseJob: Job? = null
     private var surfaceHolder: SurfaceHolder? = null
     private var currentUri: Uri? = null
@@ -30,6 +31,7 @@ class VideoPlayerManager(private val context: Context) {
     private var hasPendingPlay: Boolean = false
     private var pendingStartMs: Long? = null
     private var pendingEndLimitMs: Long? = null
+    private var pendingRangeSequence: List<Pair<Long, Long>>? = null
     private val loadGeneration = AtomicLong(0L)
 
     private val _isPlaying = MutableStateFlow(false)
@@ -116,12 +118,18 @@ class VideoPlayerManager(private val context: Context) {
                     }
                     onPrepared()
                     if (hasPendingPlay) {
+                        val seq = pendingRangeSequence
                         val s = pendingStartMs
                         val e = pendingEndLimitMs
                         hasPendingPlay = false
+                        pendingRangeSequence = null
                         pendingStartMs = null
                         pendingEndLimitMs = null
-                        play(startMs = s, endLimitMs = e)
+                        if (!seq.isNullOrEmpty()) {
+                            playRangeSequence(seq)
+                        } else {
+                            play(startMs = s, endLimitMs = e)
+                        }
                     }
                 }
                 setOnCompletionListener {
@@ -156,10 +164,17 @@ class VideoPlayerManager(private val context: Context) {
             return
         }
         hasPendingPlay = false
+        rangeSequenceJob?.cancel()
+        rangeSequenceJob = null
+        val requestedStart = startMs?.coerceAtLeast(0L)
+        if (requestedStart != null && endLimitMs != null && endLimitMs <= requestedStart) {
+            _isPlaying.value = false
+            return
+        }
         try {
-            if (startMs != null) {
-                mp.seekTo(startMs.toInt().coerceAtLeast(0))
-                _currentPositionMs.value = startMs.coerceAtLeast(0L)
+            if (requestedStart != null) {
+                mp.seekTo(requestedStart.toInt())
+                _currentPositionMs.value = requestedStart
             }
             surfaceHolder?.let { holder ->
                 if (holder.surface?.isValid == true) {
@@ -174,35 +189,134 @@ class VideoPlayerManager(private val context: Context) {
             return
         }
 
+        val myLoadGen = loadGeneration.get()
+        val playWallStartMs = System.currentTimeMillis()
         pollJob?.cancel()
         pollJob = scope.launch {
             var lastEmittedPosMs = _currentPositionMs.value
-            while (isActive) {
+            while (isActive && loadGeneration.get() == myLoadGen) {
+                val elapsedSinceStart = System.currentTimeMillis() - playWallStartMs
                 val activePlaying = try { mp.isPlaying } catch (_: Exception) { false }
-                if (!activePlaying) break
+                if (!activePlaying) {
+                    if (elapsedSinceStart < 250L) {
+                        delay(45L)
+                        continue
+                    }
+                    break
+                }
                 val pos = try { mp.currentPosition.toLong() } catch (_: Exception) { break }
-                if (endLimitMs != null && pos >= endLimitMs) {
-                    _currentPositionMs.value = pos
+                val effectivePos = if (requestedStart != null && elapsedSinceStart < 220L && pos < requestedStart) {
+                    requestedStart
+                } else {
+                    pos
+                }
+                if (endLimitMs != null && effectivePos >= endLimitMs && elapsedSinceStart >= 90L) {
+                    _currentPositionMs.value = endLimitMs
                     try { mp.pause() } catch (_: Exception) {}
                     _isPlaying.value = false
                     break
                 }
-                if (kotlin.math.abs(pos - lastEmittedPosMs) >= 120L) {
-                    lastEmittedPosMs = pos
-                    _currentPositionMs.value = pos
+                if (kotlin.math.abs(effectivePos - lastEmittedPosMs) >= 100L) {
+                    lastEmittedPosMs = effectivePos
+                    _currentPositionMs.value = effectivePos
                 }
-                val nearEnd = endLimitMs != null && (endLimitMs - pos) in 1L..300L
-                delay(if (nearEnd) 45L else 120L)
+                val nearEnd = endLimitMs != null && (endLimitMs - effectivePos) in 1L..300L
+                delay(if (nearEnd) 40L else 100L)
             }
+            if (loadGeneration.get() == myLoadGen) {
+                _isPlaying.value = false
+            }
+        }
+    }
+
+    /**
+     * Auditions multiple video split segments [startMs, endMs] sequentially with brief pauses
+     * so users hear & verify every derived split range accurately.
+     */
+    fun playRangeSequence(rangesMs: List<Pair<Long, Long>>, gapMs: Long = 220L) {
+        val valid = rangesMs.filter { (s, e) -> e > s }
+        if (valid.isEmpty()) {
+            pause()
+            return
+        }
+        val mp = mediaPlayer ?: run {
             _isPlaying.value = false
+            return
+        }
+        rangeSequenceJob?.cancel()
+        rangeSequenceJob = null
+        pollJob?.cancel()
+        pollJob = null
+        previewPulseJob?.cancel()
+        previewPulseJob = null
+        hasPendingPlay = false
+
+        val myLoadGen = loadGeneration.get()
+        if (!isPrepared) {
+            hasPendingPlay = true
+            pendingRangeSequence = valid
+            pendingStartMs = valid.first().first
+            pendingEndLimitMs = valid.first().second
+            return
+        }
+
+        _isPlaying.value = true
+        rangeSequenceJob = scope.launch {
+            try {
+                for ((idx, pair) in valid.withIndex()) {
+                    if (!isActive || loadGeneration.get() != myLoadGen) break
+                    val (sMs, eMs) = pair
+                    val partDur = (eMs - sMs).coerceAtLeast(80L)
+                    try {
+                        mp.seekTo(sMs.toInt().coerceAtLeast(0))
+                        surfaceHolder?.let { holder ->
+                            if (holder.surface?.isValid == true) {
+                                try { mp.setDisplay(holder) } catch (_: Exception) {}
+                            }
+                        }
+                        mp.start()
+                        _isPlaying.value = true
+                        _currentPositionMs.value = sMs
+                    } catch (_: Exception) {
+                        break
+                    }
+
+                    val partWallStart = System.currentTimeMillis()
+                    while (isActive && loadGeneration.get() == myLoadGen) {
+                        val elapsed = System.currentTimeMillis() - partWallStart
+                        val isNowPlaying = try { mp.isPlaying } catch (_: Exception) { false }
+                        val pos = try { mp.currentPosition.toLong() } catch (_: Exception) { eMs }
+                        val clamped = pos.coerceIn(sMs, eMs)
+                        _currentPositionMs.value = clamped
+                        if ((pos >= eMs && elapsed >= 120L) || (!isNowPlaying && elapsed >= 280L) || elapsed >= partDur + 1200L) {
+                            break
+                        }
+                        delay(55L)
+                    }
+                    try {
+                        if (mp.isPlaying) mp.pause()
+                    } catch (_: Exception) {}
+                    if (idx < valid.lastIndex && isActive && loadGeneration.get() == myLoadGen) {
+                        delay(gapMs.coerceIn(60L, 800L))
+                    }
+                }
+            } finally {
+                if (loadGeneration.get() == myLoadGen) {
+                    _isPlaying.value = false
+                }
+            }
         }
     }
 
     fun pause() {
         hasPendingPlay = false
         _isPlaying.value = false
+        rangeSequenceJob?.cancel()
+        rangeSequenceJob = null
         pollJob?.cancel()
         pollJob = null
+        previewPulseJob?.cancel()
+        previewPulseJob = null
         if (isPrepared) {
             try {
                 if (mediaPlayer?.isPlaying == true) {
@@ -264,8 +378,11 @@ class VideoPlayerManager(private val context: Context) {
         hasPendingPlay = false
         pendingStartMs = null
         pendingEndLimitMs = null
+        pendingRangeSequence = null
         _isPlaying.value = false
         _isPreparedDuration.value = false
+        rangeSequenceJob?.cancel()
+        rangeSequenceJob = null
         pollJob?.cancel()
         pollJob = null
         previewPulseJob?.cancel()

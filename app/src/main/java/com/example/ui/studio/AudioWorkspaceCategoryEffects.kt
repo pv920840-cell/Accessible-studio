@@ -67,7 +67,7 @@ enum class CategoryUtilityEffectKey(
     // Audio Repair
     NOISE_GATE("noise_gate", "Studio Noise Gate", "Noise Gate", EffectsWorkspaceCategory.REPAIR),
     DE_HUM("de_hum", "De-Hum & Mains Notch Filter", "De-Hum Notch", EffectsWorkspaceCategory.REPAIR),
-    DE_CLICK("de_click", "De-Click & Pop Repair", "De-Click", EffectsWorkspaceCategory.REPAIR),
+    DE_CLICK("de_click", "Pop/Click Repair", "Pop/Click", EffectsWorkspaceCategory.REPAIR),
     DC_OFFSET("dc_offset", "DC Offset", "DC Offset", EffectsWorkspaceCategory.REPAIR),
 
     // Volume / Compressor
@@ -324,7 +324,7 @@ internal fun CategoryUtilitySingleEffectPanel(
                 CategoryUtilityEffectKey.DE_CLICK -> {
                     EffectPresetDropdown(
                         effectId = "ws_declick",
-                        effectTitle = "De-Click",
+                        effectTitle = "Pop/Click",
                         currentValues = deClickSens,
                         presets = EffectPanelPresetsCatalog.deClickPresets,
                         defaultOption = EffectPanelPresetsCatalog.deClickDefault,
@@ -332,26 +332,26 @@ internal fun CategoryUtilitySingleEffectPanel(
                         onApplyPreset = { deClickSens = it }
                     )
                     AccessibleEffectSlider(
-                        title = "Click Detection Sensitivity",
+                        title = "Pop/Click Sensitivity",
                         value = deClickSens.toFloat(),
                         onValueChange = { deClickSens = it.roundToInt() },
                         valueRange = 1500f..8000f,
                         step = 250f,
                         displayValue = "$deClickSens",
-                        spokenDescription = "De-Click threshold $deClickSens",
+                        spokenDescription = "Pop and click sensitivity threshold $deClickSens",
                         testTag = "slider_fx_declick_sens"
                     )
-                    PreviewEffectButton(activePreviewKey == "repair_de_click", "De-Click", "btn_fx_preview_de_click") {
+                    PreviewEffectButton(activePreviewKey == "repair_de_click", "Pop/Click", "btn_fx_preview_de_click") {
                         val s = deClickSens
-                        onTogglePreview("repair_de_click", "De-Click") { src -> StudioAudioProcessor.deClickDeCrackle(src, s) }
+                        onTogglePreview("repair_de_click", "Pop/Click") { src -> StudioAudioProcessor.deClickDeCrackle(src, s) }
                     }
                     Button(
                         onClick = {
                             val s = deClickSens
-                            applyScopedAndClose("Applied De-Click ($s)") { src -> StudioAudioProcessor.deClickDeCrackle(src, s) }
+                            applyScopedAndClose("Applied Pop/Click Repair ($s)") { src -> StudioAudioProcessor.deClickDeCrackle(src, s) }
                         },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_de_click")
-                    ) { Text("Apply De-Click", fontWeight = FontWeight.Bold) }
+                    ) { Text("Apply Pop/Click", fontWeight = FontWeight.Bold) }
                 }
 
                 CategoryUtilityEffectKey.DC_OFFSET -> {

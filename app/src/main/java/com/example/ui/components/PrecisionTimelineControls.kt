@@ -62,6 +62,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 val PRECISION_TIMELINE_STEPS_MS = listOf(
+    0L,
     1L,
     5L,
     10L,
@@ -70,19 +71,37 @@ val PRECISION_TIMELINE_STEPS_MS = listOf(
     100L,
     250L,
     500L,
-    1000L
+    1_000L,
+    5_000L,
+    10_000L,
+    15_000L,
+    30_000L,
+    60_000L,
+    300_000L,
+    600_000L,
+    900_000L,
+    1_800_000L,
+    3_600_000L
 )
 
 fun formatTimelineStepShort(stepMs: Long): String = when {
-    stepMs >= 60_000L -> "${stepMs / 60_000L} min"
-    stepMs >= 1000L -> "${stepMs / 1000L} s"
-    else -> "$stepMs ms"
+    stepMs == 0L -> "0ms"
+    stepMs >= 60_000L -> "${stepMs / 60_000L}m"
+    stepMs >= 1000L -> "${stepMs / 1000L}s"
+    else -> "${stepMs}ms"
 }
 
 fun formatTimelineStepSpoken(stepMs: Long): String = when {
-    stepMs >= 60_000L -> "${stepMs / 60_000L} minute"
-    stepMs >= 1000L -> "${stepMs / 1000L} second${if (stepMs > 1000L) "s" else ""}"
-    else -> "$stepMs millisecond${if (stepMs > 1L) "s" else ""}"
+    stepMs == 0L -> "0 milliseconds"
+    stepMs >= 60_000L -> {
+        val mins = stepMs / 60_000L
+        "$mins minute${if (mins != 1L) "s" else ""}"
+    }
+    stepMs >= 1000L -> {
+        val secs = stepMs / 1000L
+        "$secs second${if (secs != 1L) "s" else ""}"
+    }
+    else -> "$stepMs millisecond${if (stepMs != 1L) "s" else ""}"
 }
 
 /**
@@ -120,7 +139,7 @@ fun PrecisionStepSelector(
 ) {
     val view = LocalView.current
     val safeSteps = remember(steps) {
-        val filtered = steps.filter { it in 1L..1000L }.distinct().sorted()
+        val filtered = steps.filter { it in 0L..3_600_000L }.distinct().sorted()
         filtered.ifEmpty { PRECISION_TIMELINE_STEPS_MS }
     }
     val currentIndex = remember(stepMs, safeSteps) {
@@ -129,6 +148,10 @@ fun PrecisionStepSelector(
     val currentStepMs = safeSteps[currentIndex]
     val shortLabel = formatTimelineStepShort(currentStepMs)
     val spokenLabel = formatTimelineStepSpoken(currentStepMs)
+    val minShort = formatTimelineStepShort(safeSteps.first())
+    val maxShort = formatTimelineStepShort(safeSteps.last())
+    val minSpoken = formatTimelineStepSpoken(safeSteps.first())
+    val maxSpoken = formatTimelineStepSpoken(safeSteps.last())
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -140,7 +163,7 @@ fun PrecisionStepSelector(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "Step Granularity (1 s → 1 ms)",
+                text = "Step Granularity ($minShort → $maxShort)",
                 style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.Bold
             )
@@ -168,7 +191,7 @@ fun PrecisionStepSelector(
                 .fillMaxWidth()
                 .testTag("slider_${testTagPrefix}_step")
                 .semantics {
-                    contentDescription = "Step size slider from 1 millisecond to 1 second, current $spokenLabel"
+                    contentDescription = "Step size slider from $minSpoken to $maxSpoken, current $spokenLabel"
                     stateDescription = spokenLabel
                 }
         )
@@ -191,7 +214,7 @@ fun PrecisionStepSelector(
                     .testTag("btn_${testTagPrefix}_step_decrease")
                     .semantics(mergeDescendants = true) {
                         role = Role.Button
-                        contentDescription = "Finer step size down toward 1 millisecond. Current $spokenLabel"
+                        contentDescription = "Finer step size down toward $minSpoken. Current $spokenLabel"
                     }
             ) {
                 Text("Finer (-)", fontSize = 12.sp, fontWeight = FontWeight.Bold)
@@ -210,7 +233,7 @@ fun PrecisionStepSelector(
                     .testTag("btn_${testTagPrefix}_step_increase")
                     .semantics(mergeDescendants = true) {
                         role = Role.Button
-                        contentDescription = "Coarser step size up toward 1 second. Current $spokenLabel"
+                        contentDescription = "Coarser step size up toward $maxSpoken. Current $spokenLabel"
                     }
             ) {
                 Text("Coarser (+)", fontSize = 12.sp, fontWeight = FontWeight.Bold)

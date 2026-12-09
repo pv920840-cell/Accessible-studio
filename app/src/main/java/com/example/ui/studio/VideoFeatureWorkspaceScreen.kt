@@ -392,9 +392,24 @@ fun VideoFeatureWorkspaceScreen(
                                 onUpdateAutoSplitConfig = { m, i, c, sz ->
                                     draft = draft.copy(autoSplitMode = m, autoSplitIntervalMs = i, autoSplitFileCount = c, autoSplitTargetSizeMb = sz)
                                 },
-                                onPlaySelection = { s, e -> videoPlayer.play(startMs = s, endLimitMs = e) },
+                                onPlaySelection = { s, e ->
+                                    val src = draft.sourceUri
+                                    if (src != null && !videoPlayer.hasLoadedSource()) {
+                                        videoPlayer.loadUri(src, autoPlay = false)
+                                    }
+                                    videoPlayer.play(startMs = s, endLimitMs = e)
+                                },
                                 currentPositionMsProvider = { videoPlayer.currentPositionMs.value },
-                                onScrubPreview = { pos -> videoPlayer.scrubPreviewAt(pos, 110L) }
+                                onScrubPreview = { pos -> videoPlayer.scrubPreviewAt(pos, 110L) },
+                                isPlayingPreview = isPlaying,
+                                onStopPreview = { videoPlayer.pause() },
+                                onPlayRangeSequence = { ranges ->
+                                    val src = draft.sourceUri
+                                    if (src != null && !videoPlayer.hasLoadedSource()) {
+                                        videoPlayer.loadUri(src, autoPlay = false)
+                                    }
+                                    videoPlayer.playRangeSequence(ranges)
+                                }
                             )
                         }
                     }
@@ -621,7 +636,20 @@ fun VideoFeatureWorkspaceScreen(
                                     onUpdateAutoSplitConfig = { m, i, c, sz ->
                                         draft = draft.copy(autoSplitMode = m, autoSplitIntervalMs = i, autoSplitFileCount = c, autoSplitTargetSizeMb = sz)
                                     },
-                                    onPlayRange = { s, e -> videoPlayer.play(startMs = s, endLimitMs = e) },
+                                    onPlayRange = { s, e ->
+                                        val src = draft.sourceUri
+                                        if (src != null && !videoPlayer.hasLoadedSource()) {
+                                            videoPlayer.loadUri(src, autoPlay = false)
+                                        }
+                                        videoPlayer.play(startMs = s, endLimitMs = e)
+                                    },
+                                    onPlayRangeSequence = { ranges ->
+                                        val src = draft.sourceUri
+                                        if (src != null && !videoPlayer.hasLoadedSource()) {
+                                            videoPlayer.loadUri(src, autoPlay = false)
+                                        }
+                                        videoPlayer.playRangeSequence(ranges)
+                                    },
                                     showSectionFeatureButtons = !isSingleDirect,
                                     onScrubPreview = { pos -> videoPlayer.scrubPreviewAt(pos, 110L) }
                                 )

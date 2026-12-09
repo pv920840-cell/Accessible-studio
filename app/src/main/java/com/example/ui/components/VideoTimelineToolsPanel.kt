@@ -132,6 +132,7 @@ fun VideoTimelineToolsPanel(
     autoSplitTargetSizeMb: Float = 25f,
     onUpdateAutoSplitConfig: (AutoSplitMode, Long, Int, Float) -> Unit = { _, _, _, _ -> },
     onPlayRange: (Long, Long) -> Unit = { s, _ -> onSeekTo(s) },
+    onPlayRangeSequence: ((List<Pair<Long, Long>>) -> Unit)? = null,
     onOpenFeatureGuide: (() -> Unit)? = null,
     showSectionFeatureButtons: Boolean = true,
     onScrubPreview: ((Long) -> Unit)? = null
@@ -375,7 +376,10 @@ fun VideoTimelineToolsPanel(
                                         onScrubPreview = onScrubPreview,
                                         onOpenFeatureGuide = {
                                             localGuideTopic = FeatureGuideTopic.VIDEO_AUTO_SPLITTER
-                                        }
+                                        },
+                                        isPlayingPreview = isPlaying,
+                                        onStopPreview = onPlayPause,
+                                        onPlayRangeSequence = onPlayRangeSequence
                                     )
                                 }
                             }

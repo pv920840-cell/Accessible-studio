@@ -427,7 +427,7 @@ object EffectPanelPresetsCatalog {
         PanelPresetOption("normalize_peak", "Maximize Peak (-0.1 dB)", "Boost peak amplitude without clipping", QuickFxActionPreset("normalize_peak", "Normalize Peak")),
         PanelPresetOption("normalize_lufs", "Broadcast Loudness (-16 LUFS)", "Standardized podcast/media loudness", QuickFxActionPreset("normalize_lufs", "Normalize -16 LUFS")),
         PanelPresetOption("de_hum_60", "De-Hum 60Hz Cleanup", "Remove electrical hum & rumble", QuickFxActionPreset("de_hum_60", "De-Hum 60Hz")),
-        PanelPresetOption("de_click", "De-Click & De-Crackle", "Remove mouth clicks & vinyl pops", QuickFxActionPreset("de_click", "De-Click"))
+        PanelPresetOption("de_click", "Pop/Click Repair", "Remove mouth clicks & vinyl pops", QuickFxActionPreset("de_click", "Pop/Click"))
     )
 
     data class DenoiseDropdownParams(
@@ -515,11 +515,11 @@ object EffectPanelPresetsCatalog {
         PanelPresetOption("notch_200hz", "200 Hz Notch Cut", "200 Hz Tone • 140 Hz Width", DeHumParams(200f, 140f))
     )
 
-    val deClickDefault = PanelPresetOption("default_reset", "Default / Reset (4200)", "Standard click & crackle threshold", 4200)
+    val deClickDefault = PanelPresetOption("default_reset", "Default / Reset (4200)", "Standard pop & click threshold", 4200)
     val deClickPresets = listOf(
-        PanelPresetOption("light_decrackle", "Gentle De-Crackle (6000)", "Preserves sharp vocal transients", 6000),
-        PanelPresetOption("mouth_click", "Mouth Click Repair (3400)", "Targets lip smacks and speech clicks", 3400),
-        PanelPresetOption("heavy_pop", "Strong Vinyl & Pop Repair (2000)", "Deep impulse suppression", 2000)
+        PanelPresetOption("light_decrackle", "Light Pop/Click Clean (6000)", "Preserves sharp vocal transients", 6000),
+        PanelPresetOption("mouth_click", "Speech Pop/Click Repair (3400)", "Targets lip smacks and speech clicks", 3400),
+        PanelPresetOption("heavy_pop", "Strong Vinyl Pop/Click Repair (2000)", "Deep impulse suppression", 2000)
     )
 
     data class ExpanderParams(val thresholdDb: Float, val ratio: Float)

@@ -1171,6 +1171,7 @@ fun StudioRootCoordinator(
                                     visualModeEnabled = studioSettings.visualModeEnabled,
                                     showZoomControls = studioSettings.showZoomControls,
                                     showWaveformDisplay = studioSettings.showWaveformDisplay,
+                                    showTrimExtraControls = studioSettings.showTrimExtraControls,
                                     recordingSettings = studioSettings,
                                     onSaveAndReturn = { updated ->
                                         try {

@@ -154,7 +154,9 @@ object WaveformViewportMath {
             span >= 3_000L -> 250L
             span >= 1_000L -> 100L
             span >= 500L -> 50L
-            else -> 25L
+            span >= 150L -> 25L
+            span >= 40L -> 10L
+            else -> 5L
         }
     }
 
@@ -359,7 +361,7 @@ fun AccessibleAudioWaveform(
                 ) {
                     OutlinedButton(
                         onClick = {
-                            val nextSpan = (viewport.spanMs / 2L).coerceAtLeast(50L)
+                            val nextSpan = (viewport.spanMs / 2L).coerceAtLeast(10L)
                             val nextZoom = (safeDur.toFloat() / nextSpan.toFloat()).coerceAtLeast(1.0f)
                             val detail = WaveformViewportMath.formatZoomFeedback(nextZoom, nextSpan, safeDur, livePosMs)
                             onZoomInAction?.invoke()
@@ -442,6 +444,9 @@ fun AccessibleTrimSection(
     onFineTuneStart: (Long) -> Unit,
     onFineTuneEnd: (Long) -> Unit,
     onPreviewTrim: () -> Unit,
+    markerStepMs: Long? = null,
+    onMarkerStepChange: ((Long) -> Unit)? = null,
+    onMarkerCommittedPreview: ((startMs: Long, endMs: Long, isStart: Boolean, stepMs: Long) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val view = LocalView.current
@@ -449,6 +454,15 @@ fun AccessibleTrimSection(
     val resolvedCurrentMs = { currentPositionMsProvider?.invoke() ?: currentMs }
     val stepLabel = if (stepMs >= 1000L) "${stepMs / 1000L}s" else "${stepMs}ms"
     val selDur = (trimEndMs - trimStartMs).coerceAtLeast(0L)
+    var internalMarkerStepMs by remember { mutableLongStateOf(1000L) }
+    val activeMarkerStepMs = markerStepMs ?: internalMarkerStepMs
+    val updateMarkerStep: (Long) -> Unit = { next ->
+        if (onMarkerStepChange != null) onMarkerStepChange(next) else internalMarkerStepMs = next
+    }
+    val markerShort = formatTimelineStepShort(activeMarkerStepMs)
+    val markerSpoken = formatTimelineStepSpoken(activeMarkerStepMs)
+    val safeMaxMs = durationMs.coerceAtLeast(0L)
+    val minGapMs = if (safeMaxMs > 0L) 1L else 0L
 
     Card(
         modifier = modifier
@@ -470,7 +484,7 @@ fun AccessibleTrimSection(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                text = "Selection Markers • Start ${AccessibilityHelper.formatTimeVisual(trimStartMs)} — End ${AccessibilityHelper.formatTimeVisual(trimEndMs)} (${AccessibilityHelper.formatTimeVisual(selDur)})",
+                text = "Selection Markers • Start ${AccessibilityHelper.formatTimePrecise(trimStartMs)} — End ${AccessibilityHelper.formatTimePrecise(trimEndMs)} (${AccessibilityHelper.formatTimePrecise(selDur)})",
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.testTag("txt_trim_selection_summary")
@@ -481,7 +495,11 @@ fun AccessibleTrimSection(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Button(
-                    onClick = { onSetTrimStart(resolvedCurrentMs()) },
+                    onClick = {
+                        val pos = resolvedCurrentMs().coerceIn(0L, (trimEndMs - minGapMs).coerceAtLeast(0L))
+                        onSetTrimStart(pos)
+                        onMarkerCommittedPreview?.invoke(pos, trimEndMs, true, activeMarkerStepMs)
+                    },
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp)
@@ -496,7 +514,11 @@ fun AccessibleTrimSection(
                 }
 
                 Button(
-                    onClick = { onSetTrimEnd(resolvedCurrentMs()) },
+                    onClick = {
+                        val pos = resolvedCurrentMs().coerceIn((trimStartMs + minGapMs).coerceAtMost(safeMaxMs), safeMaxMs)
+                        onSetTrimEnd(pos)
+                        onMarkerCommittedPreview?.invoke(trimStartMs, pos, false, activeMarkerStepMs)
+                    },
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp)
@@ -511,14 +533,26 @@ fun AccessibleTrimSection(
                 }
             }
 
+            PrecisionStepSelector(
+                stepMs = activeMarkerStepMs,
+                onSelectStepMs = updateMarkerStep,
+                testTagPrefix = "audio_trim_marker",
+                steps = PRECISION_TIMELINE_STEPS_MS
+            )
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 OutlinedButton(
                     onClick = {
-                        onFineTuneStart(-1000L)
-                        AccessibilityHelper.announceAction(view, "Trim start moved back 1 second")
+                        val nextS = (trimStartMs - activeMarkerStepMs).coerceIn(0L, (trimEndMs - minGapMs).coerceAtLeast(0L))
+                        onFineTuneStart(-activeMarkerStepMs)
+                        onMarkerCommittedPreview?.invoke(nextS, trimEndMs, true, activeMarkerStepMs)
+                        AccessibilityHelper.announceAction(
+                            view,
+                            "Start marker moved earlier by $markerSpoken to ${AccessibilityHelper.formatTimePrecise(nextS)}"
+                        )
                     },
                     modifier = Modifier
                         .weight(1f)
@@ -526,15 +560,20 @@ fun AccessibleTrimSection(
                         .testTag("btn_start_minus_1s")
                         .semantics(mergeDescendants = true) {
                             role = Role.Button
-                            contentDescription = "Move trim start backward by 1 second"
+                            contentDescription = "Move start marker earlier by $markerSpoken"
                         }
                 ) {
-                    Text("Start -1s", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Start -$markerShort", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                 }
                 OutlinedButton(
                     onClick = {
-                        onFineTuneStart(1000L)
-                        AccessibilityHelper.announceAction(view, "Trim start moved forward 1 second")
+                        val nextS = (trimStartMs + activeMarkerStepMs).coerceIn(0L, (trimEndMs - minGapMs).coerceAtLeast(0L))
+                        onFineTuneStart(activeMarkerStepMs)
+                        onMarkerCommittedPreview?.invoke(nextS, trimEndMs, true, activeMarkerStepMs)
+                        AccessibilityHelper.announceAction(
+                            view,
+                            "Start marker moved later by $markerSpoken to ${AccessibilityHelper.formatTimePrecise(nextS)}"
+                        )
                     },
                     modifier = Modifier
                         .weight(1f)
@@ -542,15 +581,20 @@ fun AccessibleTrimSection(
                         .testTag("btn_start_plus_1s")
                         .semantics(mergeDescendants = true) {
                             role = Role.Button
-                            contentDescription = "Move trim start forward by 1 second"
+                            contentDescription = "Move start marker later by $markerSpoken"
                         }
                 ) {
-                    Text("Start +1s", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Start +$markerShort", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                 }
                 OutlinedButton(
                     onClick = {
-                        onFineTuneEnd(-1000L)
-                        AccessibilityHelper.announceAction(view, "Trim end moved back 1 second")
+                        val nextE = (trimEndMs - activeMarkerStepMs).coerceIn((trimStartMs + minGapMs).coerceAtMost(safeMaxMs), safeMaxMs)
+                        onFineTuneEnd(-activeMarkerStepMs)
+                        onMarkerCommittedPreview?.invoke(trimStartMs, nextE, false, activeMarkerStepMs)
+                        AccessibilityHelper.announceAction(
+                            view,
+                            "Finish marker moved earlier by $markerSpoken to ${AccessibilityHelper.formatTimePrecise(nextE)}"
+                        )
                     },
                     modifier = Modifier
                         .weight(1f)
@@ -558,15 +602,20 @@ fun AccessibleTrimSection(
                         .testTag("btn_end_minus_1s")
                         .semantics(mergeDescendants = true) {
                             role = Role.Button
-                            contentDescription = "Move trim end backward by 1 second"
+                            contentDescription = "Move finish marker earlier by $markerSpoken"
                         }
                 ) {
-                    Text("End -1s", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    Text("End -$markerShort", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                 }
                 OutlinedButton(
                     onClick = {
-                        onFineTuneEnd(1000L)
-                        AccessibilityHelper.announceAction(view, "Trim end moved forward 1 second")
+                        val nextE = (trimEndMs + activeMarkerStepMs).coerceIn((trimStartMs + minGapMs).coerceAtMost(safeMaxMs), safeMaxMs)
+                        onFineTuneEnd(activeMarkerStepMs)
+                        onMarkerCommittedPreview?.invoke(trimStartMs, nextE, false, activeMarkerStepMs)
+                        AccessibilityHelper.announceAction(
+                            view,
+                            "Finish marker moved later by $markerSpoken to ${AccessibilityHelper.formatTimePrecise(nextE)}"
+                        )
                     },
                     modifier = Modifier
                         .weight(1f)
@@ -574,10 +623,10 @@ fun AccessibleTrimSection(
                         .testTag("btn_end_plus_1s")
                         .semantics(mergeDescendants = true) {
                             role = Role.Button
-                            contentDescription = "Move trim end forward by 1 second"
+                            contentDescription = "Move finish marker later by $markerSpoken"
                         }
                 ) {
-                    Text("End +1s", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    Text("End +$markerShort", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
 
@@ -768,6 +817,7 @@ fun AccessibleTransportControls(
     zoomStepMs: Long = 250L,
     onStepSeek: (Long) -> Unit = {},
     onPreviewCursor: () -> Unit = {},
+    showTrimExtraControls: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val view = LocalView.current
@@ -926,22 +976,24 @@ fun AccessibleTransportControls(
                 Text("Stop", fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }
 
-            OutlinedButton(
-                onClick = onToggleLoop,
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 48.dp)
-                    .testTag("btn_toggle_loop")
-                    .semantics(mergeDescendants = true) {
-                        role = Role.Button
-                        stateDescription = if (isLooping) "On" else "Off"
-                        contentDescription = "Repeat track loop"
-                    },
-                shape = RoundedCornerShape(10.dp)
-            ) {
-                Icon(Icons.Default.Repeat, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(4.dp))
-                Text(if (isLooping) "Loop On" else "Loop", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            if (showTrimExtraControls) {
+                OutlinedButton(
+                    onClick = onToggleLoop,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("btn_toggle_loop")
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            stateDescription = if (isLooping) "On" else "Off"
+                            contentDescription = "Repeat track loop"
+                        },
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Icon(Icons.Default.Repeat, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(if (isLooping) "Loop On" else "Loop", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
             }
         }
 
@@ -950,21 +1002,23 @@ fun AccessibleTransportControls(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            OutlinedButton(
-                onClick = { onStepSeek(-zoomStepMs) },
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 48.dp)
-                    .testTag("btn_workspace_step_back")
-                    .semantics(mergeDescendants = true) {
-                        role = Role.Button
-                        contentDescription = "Step backward $stepLabel"
-                    },
-                shape = RoundedCornerShape(10.dp)
-            ) {
-                Icon(Icons.Default.SkipPrevious, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("-$stepLabel", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            if (showTrimExtraControls) {
+                OutlinedButton(
+                    onClick = { onStepSeek(-zoomStepMs) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("btn_workspace_step_back")
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            contentDescription = "Step backward $stepLabel"
+                        },
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Icon(Icons.Default.SkipPrevious, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("-$stepLabel", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
             }
 
             FilledTonalButton(
@@ -982,21 +1036,23 @@ fun AccessibleTransportControls(
                 Text("Preview", fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }
 
-            OutlinedButton(
-                onClick = { onStepSeek(zoomStepMs) },
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 48.dp)
-                    .testTag("btn_workspace_step_forward")
-                    .semantics(mergeDescendants = true) {
-                        role = Role.Button
-                        contentDescription = "Step forward $stepLabel"
-                    },
-                shape = RoundedCornerShape(10.dp)
-            ) {
-                Text("+$stepLabel", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.width(4.dp))
-                Icon(Icons.Default.SkipNext, contentDescription = null, modifier = Modifier.size(16.dp))
+            if (showTrimExtraControls) {
+                OutlinedButton(
+                    onClick = { onStepSeek(zoomStepMs) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("btn_workspace_step_forward")
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            contentDescription = "Step forward $stepLabel"
+                        },
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text("+$stepLabel", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.width(4.dp))
+                    Icon(Icons.Default.SkipNext, contentDescription = null, modifier = Modifier.size(16.dp))
+                }
             }
         }
 
@@ -1049,18 +1105,20 @@ fun AccessibleTransportControls(
                 Text("Loop Sel", fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
 
-            OutlinedButton(
-                onClick = onJumpEnd,
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .testTag("btn_workspace_jump_end")
-                    .semantics(mergeDescendants = true) {
-                        role = Role.Button
-                        contentDescription = "Jump to end of track"
-                    },
-                shape = RoundedCornerShape(10.dp)
-            ) {
-                Icon(Icons.AutoMirrored.Filled.LastPage, contentDescription = null, modifier = Modifier.size(16.dp))
+            if (showTrimExtraControls) {
+                OutlinedButton(
+                    onClick = onJumpEnd,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("btn_workspace_jump_end")
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            contentDescription = "Jump to end of track"
+                        },
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.LastPage, contentDescription = null, modifier = Modifier.size(16.dp))
+                }
             }
         }
     }

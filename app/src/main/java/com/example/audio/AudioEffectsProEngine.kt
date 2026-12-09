@@ -171,6 +171,46 @@ object AudioEffectsProEngine {
         return out.roundToInt().coerceIn(-32767, 32767).toShort()
     }
 
+    private class SpeechFrameCacheEntry(
+        val samples: ShortArray,
+        val sampleRate: Int,
+        val frameSamples: Int,
+        val fingerprint: Long,
+        val frames: BooleanArray
+    )
+
+    private val speechFrameCacheLock = Any()
+    private val speechFrameCache = ArrayList<SpeechFrameCacheEntry>(6)
+
+    private fun computeQuickFingerprint(samples: ShortArray): Long {
+        val len = samples.size
+        if (len == 0) return 0L
+        var h = len.toLong() * 31L + samples[0].toLong()
+        val probes = 24
+        val step = (len / probes).coerceAtLeast(1)
+        var i = 0
+        var count = 0
+        while (i < len && count < probes) {
+            h = h * 1315423911L xor samples[i].toLong()
+            i += step
+            count++
+        }
+        h = h * 31L + samples[len - 1].toLong()
+        return h
+    }
+
+    /**
+     * Public fast speech-frame detector cached by buffer identity + fingerprint so repeated
+     * Voiceover previews start instantaneously with zero UI lag.
+     */
+    internal fun computeSpeechFramesForPreview(
+        voiceTrack: ShortArray,
+        sampleRate: Int,
+        frameSamples: Int
+    ): BooleanArray {
+        return computeAdaptiveSpeechFrames(voiceTrack, sampleRate, frameSamples)
+    }
+
     /**
      * Computes a 10ms-frame speech-activity mask with adaptive threshold, 40ms pre-attack lookahead,
      * and 220ms hangover so background music dips smoothly right as speech begins, holds steadily
@@ -181,34 +221,62 @@ object AudioEffectsProEngine {
         sampleRate: Int,
         frameSamples: Int
     ): BooleanArray {
-        if (voiceTrack.isEmpty()) return BooleanArray(0)
+        if (voiceTrack.isEmpty() || frameSamples <= 0) return BooleanArray(0)
+        val safeSr = sampleRate.coerceIn(8000, 192000)
+        val fp = computeQuickFingerprint(voiceTrack)
+        synchronized(speechFrameCacheLock) {
+            for (idx in speechFrameCache.indices) {
+                val entry = speechFrameCache[idx]
+                if (entry.sampleRate == safeSr &&
+                    entry.frameSamples == frameSamples &&
+                    entry.samples.size == voiceTrack.size &&
+                    (entry.samples === voiceTrack || entry.fingerprint == fp)
+                ) {
+                    if (idx > 0) {
+                        speechFrameCache.removeAt(idx)
+                        speechFrameCache.add(0, entry)
+                    }
+                    return entry.frames
+                }
+            }
+        }
+
         val totalFrames = (voiceTrack.size + frameSamples - 1) / frameSamples
         val frameRms = FloatArray(totalFrames)
         val framePeak = FloatArray(totalFrames)
-        val nonZeroRms = ArrayList<Float>(totalFrames)
+        val nonZeroRms = FloatArray(totalFrames)
+        var nonZeroCount = 0
+        var maxPeak = 0f
+        val stride = if (frameSamples > 640) 2 else 1
 
         for (f in 0 until totalFrames) {
             val start = f * frameSamples
             val end = min(start + frameSamples, voiceTrack.size)
-            val count = (end - start).coerceAtLeast(1)
+            var count = 0
             var sumSq = 0.0
             var peak = 0f
-            for (i in start until end) {
+            var i = start
+            while (i < end) {
                 val v = abs(voiceTrack[i].toFloat())
                 sumSq += v * v
                 if (v > peak) peak = v
+                count++
+                i += stride
             }
-            val rms = sqrt(sumSq / count).toFloat()
+            val rms = if (count > 0) sqrt(sumSq / count).toFloat() else 0f
             frameRms[f] = rms
             framePeak[f] = peak
-            if (rms > 1f) nonZeroRms.add(rms)
+            if (peak > maxPeak) maxPeak = peak
+            if (rms > 1f) {
+                nonZeroRms[nonZeroCount++] = rms
+            }
         }
 
-        if (nonZeroRms.isEmpty()) return BooleanArray(totalFrames)
-        nonZeroRms.sort()
-        val p15 = nonZeroRms[(nonZeroRms.size * 0.15f).toInt().coerceIn(0, nonZeroRms.lastIndex)]
-        val p90 = nonZeroRms[(nonZeroRms.size * 0.90f).toInt().coerceIn(0, nonZeroRms.lastIndex)]
-        val maxPeak = framePeak.maxOrNull() ?: 0f
+        if (nonZeroCount == 0) return BooleanArray(totalFrames)
+        java.util.Arrays.sort(nonZeroRms, 0, nonZeroCount)
+        val lastIdx = nonZeroCount - 1
+        val p15 = nonZeroRms[(nonZeroCount * 0.15f).toInt().coerceIn(0, lastIdx)]
+        val p90 = nonZeroRms[(nonZeroCount * 0.90f).toInt().coerceIn(0, lastIdx)]
 
         // Below ~-47 dBFS RMS and -42 dBFS peak is treated as silence / room tone only
         if (p90 < 140f && maxPeak < 280f) {
@@ -230,9 +298,8 @@ object AudioEffectsProEngine {
         }
 
         // Lookahead (~40ms) + Hangover (~220ms) for smooth pre-ducking and pause-friendly release
-        val sr = sampleRate.coerceAtLeast(8000)
-        val lookaheadFrames = ((0.040 * sr) / frameSamples).roundToInt().coerceIn(1, 8)
-        val hangoverFrames = ((0.220 * sr) / frameSamples).roundToInt().coerceIn(4, 40)
+        val lookaheadFrames = ((0.040 * safeSr) / frameSamples).roundToInt().coerceIn(1, 8)
+        val hangoverFrames = ((0.220 * safeSr) / frameSamples).roundToInt().coerceIn(4, 40)
 
         val withLookahead = BooleanArray(totalFrames)
         for (f in 0 until totalFrames) {
@@ -259,6 +326,12 @@ object AudioEffectsProEngine {
                 hold--
                 smoothed[f] = true
             }
+        }
+        synchronized(speechFrameCacheLock) {
+            if (speechFrameCache.size >= 6) {
+                speechFrameCache.removeAt(speechFrameCache.lastIndex)
+            }
+            speechFrameCache.add(0, SpeechFrameCacheEntry(voiceTrack, safeSr, frameSamples, fp, smoothed))
         }
         return smoothed
     }
@@ -345,13 +418,13 @@ object AudioEffectsProEngine {
             }
         }
 
-        val sr = sampleRate.coerceAtLeast(8000)
+        val sr = sampleRate.coerceIn(8000, 192000)
         val totalLen = voiceTrack.size
         val signedOffsetSamples = ((startOffsetMs.toDouble() / 1000.0) * sr).roundToInt()
         val tailSamples = ((fadeOutTailMs.coerceAtLeast(0L).toDouble() / 1000.0) * sr).roundToInt()
-        val duck = duckLevel.coerceIn(0.05f, 1.0f)
-        val vGain = voiceGain.coerceIn(0f, 3.0f)
-        val mBase = musicBaseVolume.coerceIn(0f, 2.0f)
+        val duck = (if (duckLevel.isFinite()) duckLevel else 0.25f).coerceIn(0.05f, 1.0f)
+        val vGain = (if (voiceGain.isFinite()) voiceGain else 1.0f).coerceIn(0f, 3.0f)
+        val mBase = (if (musicBaseVolume.isFinite()) musicBaseVolume else 0.55f).coerceIn(0f, 2.0f)
 
         val frameSamples = ((0.010 * sr).roundToInt()).coerceAtLeast(16)
         val speechFrames = if (autoDuckEnabled) {

@@ -89,7 +89,8 @@ fun OpenProjectsTabBar(
     onSelectProject: (Int) -> Unit,
     onCloseProject: (Int) -> Unit,
     onNewBlankProject: () -> Unit,
-    onOpenMixDialog: () -> Unit
+    onOpenMixDialog: () -> Unit,
+    showNewBlankTab: Boolean = true
 ) {
     val isHighContrast = LocalHighContrast.current
     val view = LocalView.current
@@ -155,17 +156,19 @@ fun OpenProjectsTabBar(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                OutlinedButton(
-                    onClick = onNewBlankProject,
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .testTag("btn_tab_new_blank"),
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("New Blank Tab", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                if (showNewBlankTab) {
+                    OutlinedButton(
+                        onClick = onNewBlankProject,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("btn_tab_new_blank"),
+                        shape = RoundedCornerShape(10.dp)
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("New Blank Tab", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
                 }
                 OutlinedButton(
                     onClick = onOpenMixDialog,
@@ -199,7 +202,8 @@ fun StudioMixAudioDialog(
     onStopPreview: () -> Unit,
     onPickFileToMix: () -> Unit,
     onConfirmMix: (overlayPcm: ShortArray, sourceName: String, startMs: Long, mainVol: Float, overlayVol: Float, applyLimiter: Boolean) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onLiveVolumeChange: ((mainVol: Float, overlayVol: Float, applyLimiter: Boolean) -> Unit)? = null
 ) {
     val view = LocalView.current
     val isHighContrast = LocalHighContrast.current
@@ -406,7 +410,10 @@ fun StudioMixAudioDialog(
                 AccessibleEffectSlider(
                     title = "Main Track Volume",
                     value = mainVolume,
-                    onValueChange = { mainVolume = it },
+                    onValueChange = { next ->
+                        mainVolume = next
+                        onLiveVolumeChange?.invoke(next, overlayVolume, applyPeakLimiter)
+                    },
                     valueRange = 0.0f..1.5f,
                     step = 0.05f,
                     displayValue = "${(mainVolume * 100).toInt()}%",
@@ -416,7 +423,10 @@ fun StudioMixAudioDialog(
                 AccessibleEffectSlider(
                     title = "Overlay Volume",
                     value = overlayVolume,
-                    onValueChange = { overlayVolume = it },
+                    onValueChange = { next ->
+                        overlayVolume = next
+                        onLiveVolumeChange?.invoke(mainVolume, next, applyPeakLimiter)
+                    },
                     valueRange = 0.0f..1.5f,
                     step = 0.05f,
                     displayValue = "${(overlayVolume * 100).toInt()}%",
@@ -432,7 +442,10 @@ fun StudioMixAudioDialog(
                     Text("Anti-Clip Peak Limiter", fontWeight = FontWeight.SemiBold)
                     Switch(
                         checked = applyPeakLimiter,
-                        onCheckedChange = { applyPeakLimiter = it },
+                        onCheckedChange = { next ->
+                            applyPeakLimiter = next
+                            onLiveVolumeChange?.invoke(mainVolume, overlayVolume, next)
+                        },
                         modifier = Modifier.testTag("switch_mix_peak_limiter")
                     )
                 }

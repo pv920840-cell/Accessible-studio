@@ -120,20 +120,22 @@ object StudioUserGuideContent {
             "• Settings में अपना Export Format (WAV, MP3, FLAC, M4A) सेव करें और Settings -> About में पूरी User Guide व What's New देखें।"
 
     const val WHATS_NEW_ENGLISH =
-        "What's New in Version 5.4 — Smooth Adaptive Voiceover Auto-Ducking:\n\n" +
-            "1. Smooth, Responsive Voiceover Ducking in Preview & Export:\n" +
-            "• Background music now lowers smoothly whenever voice or speech is active—even for quiet narration—and swells smoothly back up during pauses and after speech ends.\n" +
-            "• Pre-attack lookahead, hangover hold, soft-knee limiting, and click-free music looping ensure both Audio Preview and final exported audio sound clean with zero abrupt jumps or clipping.\n\n" +
-            "2. Full TalkBack Accessibility & Preserved v5.3 Studio Tools:\n" +
-            "• Includes clear TalkBack labels for Auto-Ducking, Music Duck Level, Select Audio, Select Music, and Audio Preview Play/Stop, while keeping Doppler, DC Offset, Step Slider, and untouched Audio Trim."
+        "What's New in Version 5.4.0 — Performance, Live Previews & Precision Trim:\n\n" +
+            "1. Live Mixing & Instant Voiceover Preview:\n" +
+            "• Adjust Main & Second Track volume sliders live during Mix Preview without restarts or low-volume crashes.\n" +
+            "• Instant streaming Voiceover Auto-Ducking preview with smooth attack/release transitions.\n\n" +
+            "2. Auto Splitter & Precision Trim Upgrades:\n" +
+            "• Audio and Video Auto Splitter previews play the active slider/split range reliably.\n" +
+            "• Audio Trim supports 0ms–60m step presets, instant marker preview pulses, 10ms/20ms zoom preview slices, a Settings toggle for Trim Extra Controls, plus dedicated DC Offset and Pop/Click Repair buttons."
 
     const val WHATS_NEW_HINDI =
-        "Version 5.4 में नया क्या है — स्मूथ और अडैप्टिव वॉइसओवर ऑटो-डकिंग:\n\n" +
-            "1. प्रीव्यू और एक्सपोर्ट दोनों में स्मूथ वॉइसओवर डकिंग:\n" +
-            "• जब भी आवाज़ या भाषण सक्रिय होता है—चाहे आवाज़ धीमी हो या तेज़—बैकग्राउंड म्यूज़िक अपने आप स्मूथ तरीके से कम हो जाता है और पॉज़ या आवाज़ खत्म होने के बाद धीरे से अपने सामान्य स्तर पर वापस लौट आता है।\n" +
-            "• लुकअहेड, हैंगओवर स्मूथिंग, सॉफ्ट-नी लिमिटर और क्लिक-फ्री म्यूज़िक लूपिंग की वजह से Audio Preview और फाइनल एक्सपोर्ट दोनों बिना किसी झटके या क्लिपिंग के साफ़ सुनाई देते हैं।\n\n" +
-            "2. पूरा TalkBack सपोर्ट और v5.3 के सभी टूल्स सुरक्षित:\n" +
-            "• Auto-Ducking, Music Duck Level, Select Audio, Select Music और Audio Preview Play/Stop के लिए साफ़ TalkBack लेबल्स, साथ ही Doppler, DC Offset, स्टेप स्लाइडर और Audio Trim बिना किसी बदलाव के सुरक्षित हैं।"
+        "Version 5.4.0 में नया क्या है — तेज़ परफ़ॉर्मेंस, लाइव प्रीव्यू और सटीक ट्रिमिंग:\n\n" +
+            "1. लाइव मिक्सिंग और तुरंत वॉइसओवर प्रीव्यू:\n" +
+            "• Mix Preview चलते समय Main व Second Track वॉल्यूम स्लाइडर्स को बिना रुके लाइव बदलें।\n" +
+            "• स्मूथ ऑटो-डकिंग के साथ तुरंत शुरू होने वाला Voiceover Audio Preview।\n\n" +
+            "2. Auto Splitter, सटीक ट्रिमिंग व रिपेयर इफ़ेक्ट्स:\n" +
+            "• Audio और Video Auto Splitter में स्लाइडर रेंज का सही प्रीव्यू और Play/Stop नियंत्रण।\n" +
+            "• Audio Trim में 0ms–60m स्टेप कंट्रोल, 10ms/20ms ज़ूम स्लाइस प्रीव्यू, Settings में Trim Extra Controls टॉगल और अलग DC Offset व Pop/Click बटन।"
 }
 
 @Composable

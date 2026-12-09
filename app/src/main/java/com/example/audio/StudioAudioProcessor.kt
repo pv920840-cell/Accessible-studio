@@ -688,16 +688,29 @@ object StudioAudioProcessor {
         sampleRate: Int = SAMPLE_RATE
     ): ShortArray {
         if (overlay.isEmpty() && main.isEmpty()) return ShortArray(0)
-        val safeSr = sampleRate.coerceAtLeast(8000)
-        val rawPosSample = kotlin.math.round((startMs.toDouble() / 1000.0) * safeSr).toInt()
-        val skipOverlayStart = if (rawPosSample < 0) (-rawPosSample).coerceAtMost(overlay.size) else 0
-        val effectivePosSample = if (rawPosSample >= 0) rawPosSample else 0
+        val safeSr = sampleRate.coerceIn(8000, 192000)
+        val rawPosSampleLong = kotlin.math.round((startMs.toDouble() / 1000.0) * safeSr).toLong()
+        val skipOverlayStart = if (rawPosSampleLong < 0L) {
+            (-rawPosSampleLong).coerceAtMost(overlay.size.toLong()).toInt()
+        } else {
+            0
+        }
+        val maxReasonableOffset = (Int.MAX_VALUE / 4).toLong()
+        val effectivePosSample = if (rawPosSampleLong >= 0L) {
+            rawPosSampleLong.coerceAtMost(maxReasonableOffset).toInt()
+        } else {
+            0
+        }
         val effectiveOverlayLen = (overlay.size - skipOverlayStart).coerceAtLeast(0)
-        val neededLength = max(main.size, effectivePosSample + effectiveOverlayLen)
+        val endOverlaySampleLong = effectivePosSample.toLong() + effectiveOverlayLen.toLong()
+        val neededLengthLong = max(main.size.toLong(), endOverlaySampleLong)
+            .coerceIn(0L, (Int.MAX_VALUE - 1024).toLong())
+        val neededLength = neededLengthLong.toInt()
+        if (neededLength <= 0) return ShortArray(0)
         val output = ShortArray(neededLength)
 
-        val safeMainVol = mainVolume.coerceIn(0f, 2.0f)
-        val safeOverlayVol = overlayVolume.coerceIn(0f, 2.0f)
+        val safeMainVol = (if (mainVolume.isFinite()) mainVolume else 1.0f).coerceIn(0f, 2.0f)
+        val safeOverlayVol = (if (overlayVolume.isFinite()) overlayVolume else 0.85f).coerceIn(0f, 2.0f)
         val trimFadeSamples = if (skipOverlayStart > 0 && effectiveOverlayLen > 0) {
             min(effectiveOverlayLen, (safeSr * 0.005).toInt().coerceAtLeast(1))
         } else {
@@ -1650,5 +1663,84 @@ object StudioAudioProcessor {
             }
         }
         return acc
+    }
+
+    /**
+     * Computes exact chronological [startMs, endMs] ranges for Auto Splitter across the active bounds
+     * for fixed-interval, equal-count, or silence-gap splitting modes.
+     */
+    fun computeAutoSplitRanges(
+        samples: ShortArray,
+        sampleRate: Int = SAMPLE_RATE,
+        mode: String = "INTERVAL",
+        intervalMs: Long = 10_000L,
+        partCount: Int = 3,
+        silenceThresholdDb: Float = -38f,
+        minSilenceMs: Long = 500L,
+        rangeStartMs: Long = 0L,
+        rangeEndMs: Long? = null
+    ): List<Pair<Long, Long>> {
+        if (samples.isEmpty()) return emptyList()
+        val safeSr = sampleRate.coerceIn(8000, 192000)
+        val totalMs = ((samples.size.toDouble() / safeSr.toDouble()) * 1000.0).toLong().coerceAtLeast(1L)
+        val sBound = rangeStartMs.coerceIn(0L, totalMs)
+        val rawEnd = (rangeEndMs ?: totalMs).coerceIn(0L, totalMs)
+        val (activeStart, activeEnd) = if (rawEnd > sBound) sBound to rawEnd else 0L to totalMs
+        val spanMs = (activeEnd - activeStart).coerceAtLeast(1L)
+
+        return when (mode.uppercase()) {
+            "COUNT" -> {
+                val count = partCount.coerceIn(2, 24)
+                val step = (spanMs / count).coerceAtLeast(1L)
+                if (spanMs < count * 50L) {
+                    listOf(activeStart to activeEnd)
+                } else {
+                    val out = ArrayList<Pair<Long, Long>>(count)
+                    var cur = activeStart
+                    for (k in 0 until count) {
+                        val next = if (k == count - 1) activeEnd else (cur + step).coerceAtMost(activeEnd)
+                        if (next > cur) out.add(cur to next)
+                        cur = next
+                    }
+                    if (out.isEmpty()) listOf(activeStart to activeEnd) else out
+                }
+            }
+            "SILENCE" -> {
+                val sIdx = ((activeStart.toDouble() / 1000.0) * safeSr).toInt().coerceIn(0, samples.size)
+                val eIdx = ((activeEnd.toDouble() / 1000.0) * safeSr).toInt().coerceIn(sIdx, samples.size)
+                if (eIdx <= sIdx) {
+                    listOf(activeStart to activeEnd)
+                } else {
+                    val slice = if (sIdx == 0 && eIdx == samples.size) samples else samples.copyOfRange(sIdx, eIdx)
+                    val safeDb = (if (silenceThresholdDb.isFinite()) silenceThresholdDb else -38f).coerceIn(-70f, -10f)
+                    val parts = autoSplitBySilence(
+                        samples = slice,
+                        thresholdDb = safeDb,
+                        minSilenceMs = minSilenceMs.coerceIn(100L, 10_000L),
+                        sampleRate = safeSr
+                    )
+                    if (parts.isEmpty()) {
+                        listOf(activeStart to activeEnd)
+                    } else {
+                        parts.map { (ps, pe, _) ->
+                            (activeStart + ps).coerceIn(activeStart, activeEnd) to
+                                (activeStart + pe).coerceIn(activeStart, activeEnd)
+                        }.filter { (ps, pe) -> pe > ps }
+                            .ifEmpty { listOf(activeStart to activeEnd) }
+                    }
+                }
+            }
+            else -> {
+                val step = intervalMs.coerceAtLeast(500L)
+                val out = ArrayList<Pair<Long, Long>>()
+                var cur = activeStart
+                while (cur < activeEnd && out.size < 64) {
+                    val next = (cur + step).coerceAtMost(activeEnd)
+                    if (next > cur) out.add(cur to next)
+                    cur = next
+                }
+                if (out.isEmpty()) listOf(activeStart to activeEnd) else out
+            }
+        }
     }
 }

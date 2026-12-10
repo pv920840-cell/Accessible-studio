@@ -198,7 +198,8 @@ fun AccessibleAudioWaveform(
     onSeek: (Long) -> Unit,
     modifier: Modifier = Modifier,
     isPlaying: Boolean = false,
-    positionFlow: StateFlow<Long>? = null
+    positionFlow: StateFlow<Long>? = null,
+    showTrimExtraControls: Boolean = true
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -246,7 +247,7 @@ fun AccessibleAudioWaveform(
                     color = if (isHighContrast) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f)
                 )
-                if (visualModeEnabled && onToggleVisualMode != null) {
+                if (visualModeEnabled && onToggleVisualMode != null && showTrimExtraControls) {
                     IconButton(
                         onClick = onToggleVisualMode,
                         modifier = Modifier
@@ -449,6 +450,7 @@ fun AccessibleTrimSection(
     markerStepMs: Long? = null,
     onMarkerStepChange: ((Long) -> Unit)? = null,
     onMarkerCommittedPreview: ((startMs: Long, endMs: Long, isStart: Boolean, stepMs: Long) -> Unit)? = null,
+    showTrimExtraControls: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val view = LocalView.current
@@ -464,7 +466,8 @@ fun AccessibleTrimSection(
     val markerShort = formatTimelineStepShort(activeMarkerStepMs)
     val markerSpoken = formatTimelineStepSpoken(activeMarkerStepMs)
     val safeMaxMs = durationMs.coerceAtLeast(0L)
-    val hasAudioLoaded = safeMaxMs > 0L
+    val effectiveMaxMs = maxOf(safeMaxMs, trimEndMs.coerceAtLeast(0L))
+    val hasAudioLoaded = effectiveMaxMs > 0L
     val minGapMs = if (hasAudioLoaded) 1L else 0L
     val markerBtnPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp)
 
@@ -541,7 +544,8 @@ fun AccessibleTrimSection(
                 stepMs = activeMarkerStepMs,
                 onSelectStepMs = updateMarkerStep,
                 testTagPrefix = "audio_trim_marker",
-                steps = PRECISION_TIMELINE_STEPS_MS
+                steps = PRECISION_TIMELINE_STEPS_MS,
+                showStepButtons = showTrimExtraControls
             )
 
             Row(
@@ -579,7 +583,7 @@ fun AccessibleTrimSection(
                         .testTag("btn_start_minus_1s")
                         .semantics(mergeDescendants = true) {
                             role = Role.Button
-                            contentDescription = "Move start marker earlier by $markerSpoken"
+                            contentDescription = "Move Start Marker Earlier"
                         }
                 ) {
                     Text(
@@ -587,7 +591,8 @@ fun AccessibleTrimSection(
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         textAlign = TextAlign.Center,
-                        maxLines = 2
+                        maxLines = 2,
+                        modifier = Modifier.clearAndSetSemantics {}
                     )
                 }
                 OutlinedButton(
@@ -621,7 +626,7 @@ fun AccessibleTrimSection(
                         .testTag("btn_start_plus_1s")
                         .semantics(mergeDescendants = true) {
                             role = Role.Button
-                            contentDescription = "Move start marker later by $markerSpoken"
+                            contentDescription = "Move Start Marker Later"
                         }
                 ) {
                     Text(
@@ -629,13 +634,14 @@ fun AccessibleTrimSection(
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         textAlign = TextAlign.Center,
-                        maxLines = 2
+                        maxLines = 2,
+                        modifier = Modifier.clearAndSetSemantics {}
                     )
                 }
                 OutlinedButton(
                     onClick = {
-                        val minEnd = (trimStartMs + minGapMs).coerceAtMost(safeMaxMs)
-                        val nextE = (trimEndMs - activeMarkerStepMs).coerceIn(minEnd, safeMaxMs)
+                        val minEnd = (trimStartMs + minGapMs).coerceAtMost(effectiveMaxMs)
+                        val nextE = (trimEndMs - activeMarkerStepMs).coerceIn(minEnd, effectiveMaxMs)
                         if (activeMarkerStepMs <= 0L) {
                             AccessibilityHelper.announceAction(
                                 view,
@@ -663,7 +669,7 @@ fun AccessibleTrimSection(
                         .testTag("btn_end_minus_1s")
                         .semantics(mergeDescendants = true) {
                             role = Role.Button
-                            contentDescription = "Move finish marker earlier by $markerSpoken"
+                            contentDescription = "Move Finish Marker Earlier"
                         }
                 ) {
                     Text(
@@ -671,13 +677,14 @@ fun AccessibleTrimSection(
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         textAlign = TextAlign.Center,
-                        maxLines = 2
+                        maxLines = 2,
+                        modifier = Modifier.clearAndSetSemantics {}
                     )
                 }
                 OutlinedButton(
                     onClick = {
-                        val minEnd = (trimStartMs + minGapMs).coerceAtMost(safeMaxMs)
-                        val nextE = (trimEndMs + activeMarkerStepMs).coerceIn(minEnd, safeMaxMs)
+                        val minEnd = (trimStartMs + minGapMs).coerceAtMost(effectiveMaxMs)
+                        val nextE = (trimEndMs + activeMarkerStepMs).coerceIn(minEnd, effectiveMaxMs)
                         if (activeMarkerStepMs <= 0L) {
                             AccessibilityHelper.announceAction(
                                 view,
@@ -705,7 +712,7 @@ fun AccessibleTrimSection(
                         .testTag("btn_end_plus_1s")
                         .semantics(mergeDescendants = true) {
                             role = Role.Button
-                            contentDescription = "Move finish marker later by $markerSpoken"
+                            contentDescription = "Move Finish Marker Later"
                         }
                 ) {
                     Text(
@@ -713,7 +720,8 @@ fun AccessibleTrimSection(
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         textAlign = TextAlign.Center,
-                        maxLines = 2
+                        maxLines = 2,
+                        modifier = Modifier.clearAndSetSemantics {}
                     )
                 }
             }
@@ -1145,55 +1153,55 @@ fun AccessibleTransportControls(
         }
 
         // Selection Play, Loop Selection & Jump Start / End Row
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            OutlinedButton(
-                onClick = onJumpStart,
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .testTag("btn_workspace_jump_start")
-                    .semantics(mergeDescendants = true) {
-                        role = Role.Button
-                        contentDescription = "Jump to beginning of track"
-                    },
-                shape = RoundedCornerShape(10.dp)
+        if (showTrimExtraControls) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Icon(Icons.Default.FirstPage, contentDescription = null, modifier = Modifier.size(16.dp))
-            }
+                OutlinedButton(
+                    onClick = onJumpStart,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("btn_workspace_jump_start")
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            contentDescription = "Jump to beginning of track"
+                        },
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Icon(Icons.Default.FirstPage, contentDescription = null, modifier = Modifier.size(16.dp))
+                }
 
-            OutlinedButton(
-                onClick = onPlaySelection,
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 48.dp)
-                    .testTag("btn_workspace_play_selection")
-                    .semantics(mergeDescendants = true) {
-                        role = Role.Button
-                        contentDescription = "Play selected range once"
-                    },
-                shape = RoundedCornerShape(10.dp)
-            ) {
-                Text("Play Sel", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-            }
+                OutlinedButton(
+                    onClick = onPlaySelection,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("btn_workspace_play_selection")
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            contentDescription = "Play selected range once"
+                        },
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text("Play Sel", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
 
-            OutlinedButton(
-                onClick = onPlayLoop,
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 48.dp)
-                    .testTag("btn_workspace_loop_selection")
-                    .semantics(mergeDescendants = true) {
-                        role = Role.Button
-                        contentDescription = "Loop selected range"
-                    },
-                shape = RoundedCornerShape(10.dp)
-            ) {
-                Text("Loop Sel", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-            }
+                OutlinedButton(
+                    onClick = onPlayLoop,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("btn_workspace_loop_selection")
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            contentDescription = "Loop selected range"
+                        },
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text("Loop Sel", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
 
-            if (showTrimExtraControls) {
                 OutlinedButton(
                     onClick = onJumpEnd,
                     modifier = Modifier

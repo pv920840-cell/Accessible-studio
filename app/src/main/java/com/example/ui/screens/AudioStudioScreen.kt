@@ -1737,12 +1737,21 @@ fun AudioStudioScreen(
                 if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.TICK)
             },
             isPlaying = isPlaying,
-            positionFlow = playerManager.currentPositionMs
+            positionFlow = playerManager.currentPositionMs,
+            showTrimExtraControls = showTrimExtraControls
         )
 
+        val resolvedTrimDurationMs = maxOf(
+            durationMs,
+            rawOriginalPcm?.takeIf { it.isNotEmpty() }?.let {
+                ((it.size.toDouble() / workingSampleRate.coerceAtLeast(8000).toDouble()) * 1000.0)
+                    .toLong()
+                    .coerceAtLeast(1L)
+            } ?: 0L
+        )
         AccessibleTrimSection(
             currentMs = 0L,
-            durationMs = durationMs,
+            durationMs = resolvedTrimDurationMs,
             trimStartMs = trimStartMs,
             trimEndMs = trimEndMs,
             currentPositionMsProvider = { playerManager.currentPositionMs.value },
@@ -1772,7 +1781,8 @@ fun AudioStudioScreen(
             onPreviewTrim = {
                 safePlaySelection(loopSegment = false)
                 if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.CLICK)
-            }
+            },
+            showTrimExtraControls = showTrimExtraControls
         )
 
         val activeAudioEffects = buildList {

@@ -61,7 +61,8 @@ fun VideoSplitterPanel(
     onPlayFrom: (Long) -> Unit,
     currentPositionMsProvider: (() -> Long)? = null,
     onScrubPreview: ((Long) -> Unit)? = null,
-    onOpenFeatureGuide: (() -> Unit)? = null
+    onOpenFeatureGuide: (() -> Unit)? = null,
+    showTrimExtraControls: Boolean = true
 ) {
     val view = LocalView.current
     val safeDur = durationMs.coerceAtLeast(1000L)
@@ -89,7 +90,8 @@ fun VideoSplitterPanel(
         PrecisionStepSelector(
             stepMs = stepMs,
             onSelectStepMs = { stepMs = it },
-            testTagPrefix = "splitter"
+            testTagPrefix = "splitter",
+            showStepButtons = showTrimExtraControls
         )
 
         OutlinedButton(
@@ -279,7 +281,8 @@ fun VideoAutoSplitterPanel(
     onOpenFeatureGuide: (() -> Unit)? = null,
     isPlayingPreview: Boolean = false,
     onStopPreview: (() -> Unit)? = null,
-    onPlayRangeSequence: ((List<Pair<Long, Long>>) -> Unit)? = null
+    onPlayRangeSequence: ((List<Pair<Long, Long>>) -> Unit)? = null,
+    showTrimExtraControls: Boolean = true
 ) {
     val view = LocalView.current
     val safeDur = durationMs.coerceAtLeast(1000L)
@@ -423,7 +426,8 @@ fun VideoAutoSplitterPanel(
         PrecisionStepSelector(
             stepMs = stepMs,
             onSelectStepMs = { stepMs = it },
-            testTagPrefix = "auto_splitter"
+            testTagPrefix = "auto_splitter",
+            showStepButtons = showTrimExtraControls
         )
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

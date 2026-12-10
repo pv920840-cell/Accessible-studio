@@ -1280,6 +1280,7 @@ fun StudioRootCoordinator(
                                     },
                                     multiMusicPreview = videoMultiMusicPreview,
                                     initialFeature = ws.initialFeature,
+                                    showTrimExtraControls = studioSettings.showTrimExtraControls,
                                     onApplyEdits = { updated ->
                                         activeVideoSession = updated
                                         activeProject?.let { cur ->

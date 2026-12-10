@@ -52,7 +52,8 @@ fun VideoTrimmerPrecisionPanel(
     onPlaySelection: (Long, Long) -> Unit,
     currentPositionMsProvider: (() -> Long)? = null,
     onScrubPreview: ((Long) -> Unit)? = null,
-    onOpenFeatureGuide: (() -> Unit)? = null
+    onOpenFeatureGuide: (() -> Unit)? = null,
+    showTrimExtraControls: Boolean = true
 ) {
     val view = LocalView.current
     val safeDur = durationMs.coerceAtLeast(1000L)
@@ -209,7 +210,8 @@ fun VideoTrimmerPrecisionPanel(
         PrecisionStepSelector(
             stepMs = stepMs,
             onSelectStepMs = { stepMs = it },
-            testTagPrefix = "trimmer"
+            testTagPrefix = "trimmer",
+            showStepButtons = showTrimExtraControls
         )
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -325,7 +327,8 @@ fun VideoMultiTrimPanel(
     onScrubPreview: ((Long) -> Unit)? = null,
     onOpenFeatureGuide: (() -> Unit)? = null,
     streamCopyTrim: Boolean = false,
-    onToggleStreamCopyTrim: ((Boolean) -> Unit)? = null
+    onToggleStreamCopyTrim: ((Boolean) -> Unit)? = null,
+    showTrimExtraControls: Boolean = true
 ) {
     val view = LocalView.current
     val safeDur = durationMs.coerceAtLeast(1000L)
@@ -452,7 +455,8 @@ fun VideoMultiTrimPanel(
         PrecisionStepSelector(
             stepMs = stepMs,
             onSelectStepMs = { stepMs = it },
-            testTagPrefix = "multi_trim"
+            testTagPrefix = "multi_trim",
+            showStepButtons = showTrimExtraControls
         )
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -566,7 +570,8 @@ fun VideoDeletePartPanel(
     onScrubPreview: ((Long) -> Unit)? = null,
     onOpenFeatureGuide: (() -> Unit)? = null,
     streamCopyTrim: Boolean = false,
-    onToggleStreamCopyTrim: ((Boolean) -> Unit)? = null
+    onToggleStreamCopyTrim: ((Boolean) -> Unit)? = null,
+    showTrimExtraControls: Boolean = true
 ) {
     val view = LocalView.current
     val safeDur = durationMs.coerceAtLeast(1000L)
@@ -701,7 +706,8 @@ fun VideoDeletePartPanel(
         PrecisionStepSelector(
             stepMs = stepMs,
             onSelectStepMs = { stepMs = it },
-            testTagPrefix = "delete_part"
+            testTagPrefix = "delete_part",
+            showStepButtons = showTrimExtraControls
         )
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -789,7 +795,8 @@ fun VideoMultiDeletePanel(
     onScrubPreview: ((Long) -> Unit)? = null,
     onOpenFeatureGuide: (() -> Unit)? = null,
     streamCopyTrim: Boolean = false,
-    onToggleStreamCopyTrim: ((Boolean) -> Unit)? = null
+    onToggleStreamCopyTrim: ((Boolean) -> Unit)? = null,
+    showTrimExtraControls: Boolean = true
 ) {
     val view = LocalView.current
     val safeDur = durationMs.coerceAtLeast(1000L)
@@ -916,7 +923,8 @@ fun VideoMultiDeletePanel(
         PrecisionStepSelector(
             stepMs = stepMs,
             onSelectStepMs = { stepMs = it },
-            testTagPrefix = "multi_delete"
+            testTagPrefix = "multi_delete",
+            showStepButtons = showTrimExtraControls
         )
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

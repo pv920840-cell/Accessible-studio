@@ -50,16 +50,16 @@ class V5401TalkBackMarkerButtonsTest {
     val composeRule = createComposeRule()
 
     private val markerButtons = listOf(
-        "btn_start_minus_1s" to "Move start marker earlier",
-        "btn_start_plus_1s" to "Move start marker later",
-        "btn_end_minus_1s" to "Move finish marker earlier",
-        "btn_end_plus_1s" to "Move finish marker later"
+        "btn_start_minus_1s" to "Move Start Marker Earlier",
+        "btn_start_plus_1s" to "Move Start Marker Later",
+        "btn_end_minus_1s" to "Move Finish Marker Earlier",
+        "btn_end_plus_1s" to "Move Finish Marker Later"
     )
 
     @Test
     fun versionMetadata_upgradedCleanlyTo5401WithPreservedSigningIdentity() {
-        assertEquals("5.4.0.1", BuildConfig.VERSION_NAME)
-        assertEquals(49, BuildConfig.VERSION_CODE)
+        assertEquals("5.1.4.02", BuildConfig.VERSION_NAME)
+        assertEquals(51, BuildConfig.VERSION_CODE)
         assertEquals("com.aistudio.accessiblestudio.qmztxp", BuildConfig.APPLICATION_ID)
     }
 
@@ -110,17 +110,16 @@ class V5401TalkBackMarkerButtonsTest {
         }
         composeRule.waitForIdle()
 
-        // Even at initial 0ms..6000ms bounds, all 4 marker buttons must remain enabled & non-unavailable
-        for ((tag, expectedPrefix) in markerButtons) {
+        // Even at initial 0ms..6000ms bounds, all 4 marker buttons must remain enabled with exact TalkBack labels
+        for ((tag, expectedLabel) in markerButtons) {
             val node = composeRule.onNodeWithTag(tag).performScrollTo()
             node.assertIsEnabled()
             val sem = node.fetchSemanticsNode()
             assertFalse("Disabled semantics should not be present on $tag", sem.config.contains(SemanticsProperties.Disabled))
             assertEquals(Role.Button, sem.config.getOrNull(SemanticsProperties.Role))
             assertNotNull("OnClick action missing on $tag", sem.config.getOrNull(SemanticsActions.OnClick))
-            val cd = sem.config.getOrNull(SemanticsProperties.ContentDescription)?.joinToString(" ") ?: ""
-            assertTrue("Expected contentDescription starting with '$expectedPrefix' on $tag, got '$cd'", cd.startsWith(expectedPrefix))
-            assertFalse("Unexpected Unavailable in contentDescription on $tag: '$cd'", cd.contains("Unavailable", ignoreCase = true))
+            assertEquals(listOf(expectedLabel), sem.config.getOrNull(SemanticsProperties.ContentDescription))
+            assertTrue("Expected no merged Text overriding contentDescription on $tag", sem.config.getOrNull(SemanticsProperties.Text).isNullOrEmpty())
             val sd = sem.config.getOrNull(SemanticsProperties.StateDescription) ?: ""
             assertFalse("Unexpected Unavailable in stateDescription on $tag: '$sd'", sd.contains("Unavailable", ignoreCase = true))
             assertTrue("Expected positive touch bounds on $tag", sem.boundsInRoot.width > 0f && sem.boundsInRoot.height > 0f)

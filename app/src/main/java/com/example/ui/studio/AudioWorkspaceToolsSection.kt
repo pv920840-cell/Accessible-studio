@@ -125,7 +125,8 @@ fun AudioWorkspaceToolsSection(
     onScrubPreview: ((Long) -> Unit)? = null,
     onUpdateTrimRange: ((Long, Long) -> Unit)? = null,
     onLoadMainAudioPcm: ((ShortArray, Int, String) -> Unit)? = null,
-    onStreamVoiceOverPreview: ((voicePcm: ShortArray, musicPcm: ShortArray, duckLevel: Float, voiceGain: Float, musicVolume: Float, autoDuckEnabled: Boolean, loopMusic: Boolean, startOffsetMs: Long, sampleRate: Int, startFromMs: Long) -> Unit)? = null
+    onStreamVoiceOverPreview: ((voicePcm: ShortArray, musicPcm: ShortArray, duckLevel: Float, voiceGain: Float, musicVolume: Float, autoDuckEnabled: Boolean, loopMusic: Boolean, startOffsetMs: Long, sampleRate: Int, startFromMs: Long) -> Unit)? = null,
+    showTrimExtraControls: Boolean = true
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -1291,7 +1292,8 @@ fun AudioWorkspaceToolsSection(
                     PrecisionStepSelector(
                         stepMs = stepMs,
                         onSelectStepMs = { stepMs = it },
-                        testTagPrefix = "audio_del_multi"
+                        testTagPrefix = "audio_del_multi",
+                        showStepButtons = showTrimExtraControls
                     )
 
                     PrecisionTimeReadoutButton(
@@ -1504,7 +1506,8 @@ fun AudioWorkspaceToolsSection(
                     PrecisionStepSelector(
                         stepMs = stepMs,
                         onSelectStepMs = { stepMs = it },
-                        testTagPrefix = "audio_splitter"
+                        testTagPrefix = "audio_splitter",
+                        showStepButtons = showTrimExtraControls
                     )
 
                     PrecisionTimeReadoutButton(
@@ -1702,7 +1705,8 @@ fun AudioWorkspaceToolsSection(
                     PrecisionStepSelector(
                         stepMs = stepMs,
                         onSelectStepMs = { stepMs = it },
-                        testTagPrefix = "audio_auto_splitter"
+                        testTagPrefix = "audio_auto_splitter",
+                        showStepButtons = showTrimExtraControls
                     )
 
                     PrecisionTimeReadoutButton(

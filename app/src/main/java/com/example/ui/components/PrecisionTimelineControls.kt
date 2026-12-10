@@ -135,7 +135,8 @@ fun PrecisionStepSelector(
     onSelectStepMs: (Long) -> Unit,
     testTagPrefix: String,
     steps: List<Long> = PRECISION_TIMELINE_STEPS_MS,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showStepButtons: Boolean = true
 ) {
     val view = LocalView.current
     val safeSteps = remember(steps) {
@@ -196,47 +197,49 @@ fun PrecisionStepSelector(
                 }
         )
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            OutlinedButton(
-                onClick = {
-                    val prevIdx = (currentIndex - 1).coerceAtLeast(0)
-                    val nextMs = safeSteps[prevIdx]
-                    onSelectStepMs(nextMs)
-                    AccessibilityHelper.announceSelection(view, "Step size", formatTimelineStepSpoken(nextMs))
-                },
-                enabled = currentIndex > 0,
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 48.dp)
-                    .testTag("btn_${testTagPrefix}_step_decrease")
-                    .semantics(mergeDescendants = true) {
-                        role = Role.Button
-                        contentDescription = "Finer step size down toward $minSpoken. Current $spokenLabel"
-                    }
+        if (showStepButtons) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("Finer (-)", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            }
-            OutlinedButton(
-                onClick = {
-                    val nextIdx = (currentIndex + 1).coerceAtMost(safeSteps.lastIndex)
-                    val nextMs = safeSteps[nextIdx]
-                    onSelectStepMs(nextMs)
-                    AccessibilityHelper.announceSelection(view, "Step size", formatTimelineStepSpoken(nextMs))
-                },
-                enabled = currentIndex < safeSteps.lastIndex,
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 48.dp)
-                    .testTag("btn_${testTagPrefix}_step_increase")
-                    .semantics(mergeDescendants = true) {
-                        role = Role.Button
-                        contentDescription = "Coarser step size up toward $maxSpoken. Current $spokenLabel"
-                    }
-            ) {
-                Text("Coarser (+)", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                OutlinedButton(
+                    onClick = {
+                        val prevIdx = (currentIndex - 1).coerceAtLeast(0)
+                        val nextMs = safeSteps[prevIdx]
+                        onSelectStepMs(nextMs)
+                        AccessibilityHelper.announceSelection(view, "Step size", formatTimelineStepSpoken(nextMs))
+                    },
+                    enabled = currentIndex > 0,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("btn_${testTagPrefix}_step_decrease")
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            contentDescription = "Finer step size down toward $minSpoken. Current $spokenLabel"
+                        }
+                ) {
+                    Text("Finer (-)", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
+                OutlinedButton(
+                    onClick = {
+                        val nextIdx = (currentIndex + 1).coerceAtMost(safeSteps.lastIndex)
+                        val nextMs = safeSteps[nextIdx]
+                        onSelectStepMs(nextMs)
+                        AccessibilityHelper.announceSelection(view, "Step size", formatTimelineStepSpoken(nextMs))
+                    },
+                    enabled = currentIndex < safeSteps.lastIndex,
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("btn_${testTagPrefix}_step_increase")
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            contentDescription = "Coarser step size up toward $maxSpoken. Current $spokenLabel"
+                        }
+                ) {
+                    Text("Coarser (+)", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
             }
         }
     }

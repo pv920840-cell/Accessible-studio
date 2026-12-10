@@ -64,8 +64,8 @@ class V540UpgradeFeaturesTest {
 
     @Test
     fun versionMetadata_upgradedCleanlyTo540WithPreservedSigningIdentity() {
-        assertEquals("5.4.0.1", BuildConfig.VERSION_NAME)
-        assertEquals(49, BuildConfig.VERSION_CODE)
+        assertEquals("5.1.4.02", BuildConfig.VERSION_NAME)
+        assertEquals(51, BuildConfig.VERSION_CODE)
         assertEquals("com.aistudio.accessiblestudio.qmztxp", BuildConfig.APPLICATION_ID)
     }
 
@@ -160,10 +160,17 @@ class V540UpgradeFeaturesTest {
 
         // When OFF: omitted completely from Compose / TalkBack tree
         assertTrue(composeRule.onAllNodes(hasTestTag("btn_tab_new_blank")).fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodes(hasTestTag("btn_toggle_visual_mode")).fetchSemanticsNodes().isEmpty())
         assertTrue(composeRule.onAllNodes(hasTestTag("btn_toggle_loop")).fetchSemanticsNodes().isEmpty())
         assertTrue(composeRule.onAllNodes(hasTestTag("btn_workspace_step_back")).fetchSemanticsNodes().isEmpty())
         assertTrue(composeRule.onAllNodes(hasTestTag("btn_workspace_step_forward")).fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodes(hasTestTag("btn_workspace_jump_start")).fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodes(hasTestTag("btn_workspace_play_selection")).fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodes(hasTestTag("btn_workspace_loop_selection")).fetchSemanticsNodes().isEmpty())
         assertTrue(composeRule.onAllNodes(hasTestTag("btn_workspace_jump_end")).fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodes(hasTestTag("btn_audio_trim_marker_step_decrease")).fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodes(hasTestTag("btn_audio_trim_marker_step_increase")).fetchSemanticsNodes().isEmpty())
+        assertTrue(composeRule.onAllNodes(hasTestTag("btn_workspace_pre_roll")).fetchSemanticsNodes().isEmpty())
 
         // Core controls remain visible
         composeRule.onNodeWithTag("btn_play_pause").performScrollTo().assertIsDisplayed()
@@ -171,15 +178,22 @@ class V540UpgradeFeaturesTest {
         composeRule.onNodeWithTag("btn_forward_5s").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("btn_workspace_preview").performScrollTo().assertIsDisplayed()
 
-        // Turn ON and confirm they appear
+        // Turn ON and confirm all extra controls appear
         composeRule.runOnUiThread { showExtra = true }
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("btn_tab_new_blank").assertIsDisplayed()
+        composeRule.onNodeWithTag("btn_toggle_visual_mode").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("btn_toggle_loop").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("btn_workspace_step_back").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("btn_workspace_step_forward").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("btn_workspace_jump_start").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("btn_workspace_play_selection").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("btn_workspace_loop_selection").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("btn_workspace_jump_end").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("btn_audio_trim_marker_step_decrease").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("btn_audio_trim_marker_step_increase").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("btn_workspace_pre_roll").performScrollTo().assertIsDisplayed()
 
         player.release()
     }

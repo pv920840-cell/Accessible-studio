@@ -111,7 +111,8 @@ fun VideoFeatureWorkspaceScreen(
     onNavigateToExports: () -> Unit,
     multiMusicPreview: MultiMusicPreviewController? = null,
     initialFeature: VideoStudioFeatureButton? = null,
-    onApplyEdits: ((VideoProjectSessionState) -> Unit)? = null
+    onApplyEdits: ((VideoProjectSessionState) -> Unit)? = null,
+    showTrimExtraControls: Boolean = true
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -312,7 +313,8 @@ fun VideoFeatureWorkspaceScreen(
                                 },
                                 onPlaySelection = { s, e -> videoPlayer.play(startMs = s, endLimitMs = e) },
                                 currentPositionMsProvider = { videoPlayer.currentPositionMs.value },
-                                onScrubPreview = { pos -> videoPlayer.scrubPreviewAt(pos, 110L) }
+                                onScrubPreview = { pos -> videoPlayer.scrubPreviewAt(pos, 110L) },
+                                showTrimExtraControls = showTrimExtraControls
                             )
                         }
                     }
@@ -327,7 +329,8 @@ fun VideoFeatureWorkspaceScreen(
                                 currentPositionMsProvider = { videoPlayer.currentPositionMs.value },
                                 onScrubPreview = { pos -> videoPlayer.scrubPreviewAt(pos, 110L) },
                                 streamCopyTrim = draft.streamCopyTrim,
-                                onToggleStreamCopyTrim = { draft = draft.copy(streamCopyTrim = it) }
+                                onToggleStreamCopyTrim = { draft = draft.copy(streamCopyTrim = it) },
+                                showTrimExtraControls = showTrimExtraControls
                             )
                         }
                     }
@@ -342,7 +345,8 @@ fun VideoFeatureWorkspaceScreen(
                                 currentPositionMsProvider = { videoPlayer.currentPositionMs.value },
                                 onScrubPreview = { pos -> videoPlayer.scrubPreviewAt(pos, 110L) },
                                 streamCopyTrim = draft.streamCopyTrim,
-                                onToggleStreamCopyTrim = { draft = draft.copy(streamCopyTrim = it) }
+                                onToggleStreamCopyTrim = { draft = draft.copy(streamCopyTrim = it) },
+                                showTrimExtraControls = showTrimExtraControls
                             )
                         }
                     }
@@ -357,7 +361,8 @@ fun VideoFeatureWorkspaceScreen(
                                 currentPositionMsProvider = { videoPlayer.currentPositionMs.value },
                                 onScrubPreview = { pos -> videoPlayer.scrubPreviewAt(pos, 110L) },
                                 streamCopyTrim = draft.streamCopyTrim,
-                                onToggleStreamCopyTrim = { draft = draft.copy(streamCopyTrim = it) }
+                                onToggleStreamCopyTrim = { draft = draft.copy(streamCopyTrim = it) },
+                                showTrimExtraControls = showTrimExtraControls
                             )
                         }
                     }
@@ -372,7 +377,8 @@ fun VideoFeatureWorkspaceScreen(
                                 onUpdateSplitPoints = { draft = draft.copy(splitPointsMs = it) },
                                 onPlayFrom = { pt -> videoPlayer.play(startMs = pt, endLimitMs = effectiveDurationMs) },
                                 currentPositionMsProvider = { videoPlayer.currentPositionMs.value },
-                                onScrubPreview = { pos -> videoPlayer.scrubPreviewAt(pos, 110L) }
+                                onScrubPreview = { pos -> videoPlayer.scrubPreviewAt(pos, 110L) },
+                                showTrimExtraControls = showTrimExtraControls
                             )
                         }
                     }
@@ -409,7 +415,8 @@ fun VideoFeatureWorkspaceScreen(
                                         videoPlayer.loadUri(src, autoPlay = false)
                                     }
                                     videoPlayer.playRangeSequence(ranges)
-                                }
+                                },
+                                showTrimExtraControls = showTrimExtraControls
                             )
                         }
                     }

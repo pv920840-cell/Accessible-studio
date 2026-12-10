@@ -676,7 +676,7 @@ fun AccessibilitySettingsSheet(
                                 .fillMaxWidth()
                                 .accessibleToggleRow(
                                     view = view,
-                                    label = "Trim Extra Controls (Loop, +/-1s, Jump End, Add Tab)",
+                                    label = "Trim Extra Controls (Visual mode, Jump, Play/Loop Sel, Finer/Coarser, Pre-Roll)",
                                     checked = draftSettings.showTrimExtraControls
                                 ) { checked ->
                                     publishImmediate(draftSettings.copy(showTrimExtraControls = checked))
@@ -687,7 +687,7 @@ fun AccessibilitySettingsSheet(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text("Trim Extra Controls", fontWeight = FontWeight.SemiBold)
                                 Text(
-                                    text = "Show Loop, step +/-1s, Jump End, and New Blank Tab controls in trimming",
+                                    text = "Show Visual mode, Loop, Play/Loop Sel, Jump Start/End, Finer/Coarser, Pre-Roll, and New Blank Tab controls",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

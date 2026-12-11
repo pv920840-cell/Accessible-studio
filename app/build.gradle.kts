@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.accessiblestudio.qmztxp"
     minSdk = 24
     targetSdk = 36
-    versionCode = 54
-    versionName = "1.5.4.0.3"
+    versionCode = 57
+    versionName = "1.5.4.0.6"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -171,6 +171,12 @@ abstract class SyncVersionedApkTask : DefaultTask() {
   @get:Internal
   abstract val versionJsonFile: RegularFileProperty
 
+  @get:Internal
+  abstract val gradleBuildFile: RegularFileProperty
+
+  @get:Input
+  abstract val autoBumpNextBuild: Property<Boolean>
+
   @TaskAction
   fun syncApk() {
     val src = sourceApk.get().asFile
@@ -195,7 +201,7 @@ abstract class SyncVersionedApkTask : DefaultTask() {
         val sizeBytes = dst.length()
         val apkName = dst.name
         val text = jsonFile.readText()
-        var updated = text
+        val updated = text
           .replace(Regex(""""versionCode"\s*:\s*\d+"""), """"versionCode": $vCode""")
           .replace(Regex(""""versionName"\s*:\s*"[^"]*""""), """"versionName": "$vName"""")
           .replace(Regex(""""apkSizeBytes"\s*:\s*\d+"""), """"apkSizeBytes": $sizeBytes""")
@@ -209,10 +215,44 @@ abstract class SyncVersionedApkTask : DefaultTask() {
           )
         jsonFile.writeText(updated)
       }
+
+      if (autoBumpNextBuild.getOrElse(false)) {
+        val gradleFile = gradleBuildFile.get().asFile
+        if (gradleFile.exists()) {
+          val gText = gradleFile.readText()
+          val codeRegex = Regex("""(^\s*versionCode\s*=\s*)(\d+)""", RegexOption.MULTILINE)
+          val nameRegex = Regex("""(^\s*versionName\s*=\s*")([^"]+)(")""", RegexOption.MULTILINE)
+          val codeMatch = codeRegex.find(gText)
+          val nameMatch = nameRegex.find(gText)
+          if (codeMatch != null && nameMatch != null) {
+            val curCode = codeMatch.groupValues[2].toIntOrNull() ?: appVersionCode.get()
+            val curName = nameMatch.groupValues[2]
+            val nextCode = maxOf(curCode, appVersionCode.get()) + 1
+            val parts = curName.split(".").toMutableList()
+            val lastDigitIdx = parts.indexOfLast { it.toIntOrNull() != null }
+            val nextName = if (lastDigitIdx >= 0) {
+              parts[lastDigitIdx] = ((parts[lastDigitIdx].toIntOrNull() ?: 0) + 1).toString()
+              parts.joinToString(".")
+            } else {
+              "$curName.1"
+            }
+            val codeReplaced = codeMatch.groupValues[1] + nextCode.toString()
+            var nextGradle = gText.replaceRange(codeMatch.range, codeReplaced)
+            val nameMatch2 = nameRegex.find(nextGradle)
+            if (nameMatch2 != null) {
+              val nameReplaced = nameMatch2.groupValues[1] + nextName + nameMatch2.groupValues[3]
+              nextGradle = nextGradle.replaceRange(nameMatch2.range, nameReplaced)
+            }
+            gradleFile.writeText(nextGradle)
+          }
+        }
+      }
     }
   }
 }
 
+val isCiBuild = providers.environmentVariable("GITHUB_ACTIONS").orNull?.equals("true", ignoreCase = true) == true
+val skipAutoBump = providers.gradleProperty("skipAutoBump").orNull?.toBooleanStrictOrNull() == true
 val versionedApkFileName = "AccessibleStudio_V${android.defaultConfig.versionName}.apk"
 val syncVersionedDebugApk = tasks.register<SyncVersionedApkTask>("syncVersionedDebugApk") {
   sourceApk.set(layout.buildDirectory.file("outputs/apk/debug/app-debug.apk"))
@@ -220,8 +260,23 @@ val syncVersionedDebugApk = tasks.register<SyncVersionedApkTask>("syncVersionedD
   appVersionCode.set(android.defaultConfig.versionCode ?: 1)
   appVersionName.set(android.defaultConfig.versionName ?: "1.0")
   versionJsonFile.set(rootProject.layout.projectDirectory.file("version.json"))
+  gradleBuildFile.set(layout.projectDirectory.file("build.gradle.kts"))
+  autoBumpNextBuild.set(!isCiBuild && !skipAutoBump)
+}
+
+val syncVersionedReleaseApk = tasks.register<SyncVersionedApkTask>("syncVersionedReleaseApk") {
+  sourceApk.set(layout.buildDirectory.file("outputs/apk/release/app-release.apk"))
+  destApk.set(rootProject.layout.projectDirectory.file(".build-outputs/$versionedApkFileName"))
+  appVersionCode.set(android.defaultConfig.versionCode ?: 1)
+  appVersionName.set(android.defaultConfig.versionName ?: "1.0")
+  versionJsonFile.set(rootProject.layout.projectDirectory.file("version.json"))
+  gradleBuildFile.set(layout.projectDirectory.file("build.gradle.kts"))
+  autoBumpNextBuild.set(!isCiBuild && !skipAutoBump)
 }
 
 tasks.matching { it.name == "assembleDebug" }.configureEach {
   finalizedBy(syncVersionedDebugApk)
+}
+tasks.matching { it.name == "assembleRelease" }.configureEach {
+  finalizedBy(syncVersionedReleaseApk)
 }

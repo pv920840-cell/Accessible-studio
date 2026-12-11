@@ -59,6 +59,7 @@ data class FullRenderRequest(
     val smartDucking: Boolean = true,
     val audioOption: VideoAudioOption = VideoAudioOption.ORIGINAL_AUDIO,
     val replacedAudioUri: Uri? = null,
+    val loopReplacedAudio: Boolean = false,
     val audioVolume: Float = 1.0f,
     val noiseReductionEnabled: Boolean = false,
     val noiseReductionStrength: Float = 0.75f,
@@ -124,8 +125,11 @@ class VideoRenderEngine(private val context: Context) {
         val tempRenderedVideoFile = File(context.cacheDir, "render_vid_${System.currentTimeMillis()}.mp4")
         var hasCustomM4aAudio = false
 
+        val hasLayeredAudio = request.musicTracks.isNotEmpty() ||
+            request.narrations.isNotEmpty() ||
+            request.soundEffects.isNotEmpty()
         try {
-            if (needsCustomAudioMix && request.audioOption != VideoAudioOption.MUTE) {
+            if (needsCustomAudioMix && (request.audioOption != VideoAudioOption.MUTE || hasLayeredAudio)) {
                 onProgress(0.12f)
                 val baseFullPcm = if (request.audioOption == VideoAudioOption.ORIGINAL_AUDIO && meta.hasAudio) {
                     audioMixer.decodeUriToPcm(request.sourceUri)
@@ -147,7 +151,8 @@ class VideoRenderEngine(private val context: Context) {
                     soundEffects = request.soundEffects,
                     speed = request.speed,
                     keepPitch = request.pitchCorrect,
-                    reverse = request.reverseVideo
+                    reverse = request.reverseVideo,
+                    loopReplacedAudio = request.loopReplacedAudio
                 )
                 hasCustomM4aAudio = if (mixedPcm.isNotEmpty()) {
                     audioMixer.encodePcmToM4a(mixedPcm, tempMixedAudioFile)

@@ -37,15 +37,18 @@ class MultiMusicPreviewController(private val context: Context) {
 
         /**
          * Resolves the playback position inside a background music track for a given video timestamp.
-         * Returns null when the track should not be playing (before startMs or past end with loop = false).
+         * Returns null when the track should not be playing (before startMs, at/past videoDurationMs,
+         * or past track end with loop = false).
          */
         fun computeTrackPreviewPosition(
             videoPositionMs: Long,
             trackStartMs: Long,
             trackDurationMs: Long,
-            loop: Boolean
+            loop: Boolean,
+            videoDurationMs: Long = 0L
         ): Long? {
             if (videoPositionMs < trackStartMs) return null
+            if (videoDurationMs > 0L && videoPositionMs >= videoDurationMs) return null
             val relMs = (videoPositionMs - trackStartMs).coerceAtLeast(0L)
             if (trackDurationMs <= 0L) return relMs
             return if (loop) {
@@ -249,11 +252,12 @@ class MultiMusicPreviewController(private val context: Context) {
 
     private var lastSyncedPlaying: Boolean = false
     private var lastSyncedPosMs: Long = 0L
+    private var lastSyncedVideoDurationMs: Long = 0L
     private var lastSyncedTracks: Map<String, MusicLayerTrack> = emptyMap()
 
     /**
      * Synchronizes all layered music tracks with the video playhead, Repeat Loop settings,
-     * and live Smart Ducking.
+     * exact video end boundary, and live Smart Ducking.
      */
     fun syncTimelinePlayback(
         isVideoPlaying: Boolean,
@@ -262,10 +266,12 @@ class MultiMusicPreviewController(private val context: Context) {
         smartDucking: Boolean,
         narrations: List<NarrationSegment>,
         audioOption: VideoAudioOption,
-        baseAudioActiveAtPlayhead: Boolean = false
+        baseAudioActiveAtPlayhead: Boolean = false,
+        videoDurationMs: Long = 0L
     ) {
         lastSyncedPlaying = isVideoPlaying
         lastSyncedPosMs = videoPositionMs
+        lastSyncedVideoDurationMs = videoDurationMs
         lastSyncedTracks = musicTracks.associateBy { it.id }
 
         // Release players for removed tracks
@@ -302,7 +308,7 @@ class MultiMusicPreviewController(private val context: Context) {
 
             if (!slot.isPrepared) continue
 
-            if (!isVideoPlaying) {
+            if (!isVideoPlaying || (videoDurationMs > 0L && videoPositionMs >= videoDurationMs)) {
                 try {
                     if (mp.isPlaying) mp.pause()
                 } catch (_: Throwable) {
@@ -315,7 +321,8 @@ class MultiMusicPreviewController(private val context: Context) {
                 videoPositionMs = videoPositionMs,
                 trackStartMs = track.startMs,
                 trackDurationMs = knownDur,
-                loop = track.loop
+                loop = track.loop,
+                videoDurationMs = videoDurationMs
             )
             if (targetPos == null) {
                 try {
@@ -380,7 +387,8 @@ class MultiMusicPreviewController(private val context: Context) {
                                 videoPositionMs = lastSyncedPosMs,
                                 trackStartMs = latestTrack.startMs,
                                 trackDurationMs = slot.durationMs,
-                                loop = latestTrack.loop
+                                loop = latestTrack.loop,
+                                videoDurationMs = lastSyncedVideoDurationMs
                             )
                             if (targetPos != null) {
                                 readyMp.seekTo(targetPos.toInt())

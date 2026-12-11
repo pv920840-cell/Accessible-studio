@@ -183,6 +183,36 @@ fun VideoFeatureWorkspaceScreen(
         videoPlayer.setPlaybackSpeed(draft.selectedSpeed)
     }
 
+    LaunchedEffect(
+        multiMusicPreview,
+        isPlaying,
+        draft.musicTracks,
+        draft.smartDucking,
+        draft.narrations,
+        draft.audioOption,
+        effectiveDurationMs
+    ) {
+        val controller = multiMusicPreview ?: return@LaunchedEffect
+        if (!isPlaying && draft.musicTracks.isEmpty()) return@LaunchedEffect
+        fun syncWorkspaceMusic() {
+            controller.syncTimelinePlayback(
+                isVideoPlaying = isPlaying,
+                videoPositionMs = videoPlayer.currentPositionMs.value,
+                musicTracks = draft.musicTracks,
+                smartDucking = draft.smartDucking,
+                narrations = draft.narrations,
+                audioOption = draft.audioOption,
+                baseAudioActiveAtPlayhead = false,
+                videoDurationMs = effectiveDurationMs
+            )
+        }
+        syncWorkspaceMusic()
+        while (isPlaying && draft.musicTracks.isNotEmpty()) {
+            kotlinx.coroutines.delay(200L)
+            syncWorkspaceMusic()
+        }
+    }
+
     fun performRippleDelete(rawStartMs: Long, rawEndMs: Long) {
         val videoLocked = draft.timelineTracks.any { it.kind == VideoTrackKind.VIDEO && it.isLocked }
         val audioLocked = draft.timelineTracks.any { it.kind == VideoTrackKind.ORIGINAL_AUDIO && it.isLocked }
@@ -971,7 +1001,14 @@ fun VideoFeatureWorkspaceScreen(
                                         draft = draft.copy(musicTracks = draft.musicTracks.map { if (it.id == id) it.copy(loop = loop) else it })
                                     },
                                     defaultLoopNewTracks = draft.defaultLoopMusicTracks,
-                                    onToggleDefaultLoopNewTracks = { draft = draft.copy(defaultLoopMusicTracks = it) },
+                                    onToggleDefaultLoopNewTracks = { loopOn ->
+                                        draft = draft.copy(
+                                            defaultLoopMusicTracks = loopOn,
+                                            musicTracks = draft.musicTracks.map { it.copy(loop = loopOn) }
+                                        )
+                                    },
+                                    loopReplacedAudio = draft.loopReplacedAudio,
+                                    onToggleLoopReplacedAudio = { draft = draft.copy(loopReplacedAudio = it, hasUnsavedChanges = true) },
                                     previewingMusicTrackId = previewingTrackId,
                                     onTogglePreviewMusicTrack = { track ->
                                         multiMusicPreview?.toggleSoloPreview(track)
@@ -1537,6 +1574,7 @@ fun VideoFeatureWorkspaceScreen(
                             smartDucking = updated.smartDucking,
                             audioOption = updated.audioOption,
                             replacedAudioUri = updated.replacedAudioUri,
+                            loopReplacedAudio = updated.loopReplacedAudio,
                             audioVolume = updated.audioVolume,
                             noiseReductionEnabled = updated.noiseReduceEnabled,
                             noiseReductionStrength = updated.noiseReduceStrength,

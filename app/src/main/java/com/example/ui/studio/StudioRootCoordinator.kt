@@ -243,7 +243,8 @@ fun StudioRootCoordinator(
                     smartDucking = vs.smartDucking,
                     narrations = vs.narrations,
                     audioOption = vs.audioOption,
-                    baseAudioActiveAtPlayhead = MultiMusicPreviewController.isBinActive(hubBaseSpeechBins, posMs)
+                    baseAudioActiveAtPlayhead = MultiMusicPreviewController.isBinActive(hubBaseSpeechBins, posMs),
+                    videoDurationMs = vs.durationMs.coerceAtLeast(videoDurationMs)
                 )
             }
             syncNow()
@@ -1523,6 +1524,7 @@ fun StudioRootCoordinator(
                                 smartDucking = updatedVs.smartDucking,
                                 audioOption = updatedVs.audioOption,
                                 replacedAudioUri = updatedVs.replacedAudioUri,
+                                loopReplacedAudio = updatedVs.loopReplacedAudio,
                                 audioVolume = updatedVs.audioVolume,
                                 noiseReductionEnabled = updatedVs.noiseReduceEnabled,
                                 noiseReductionStrength = updatedVs.noiseReduceStrength,
@@ -1627,6 +1629,7 @@ fun StudioRootCoordinator(
                                     smartDucking = vs.smartDucking,
                                     audioOption = vs.audioOption,
                                     replacedAudioUri = vs.replacedAudioUri,
+                                    loopReplacedAudio = vs.loopReplacedAudio,
                                     audioVolume = vs.audioVolume,
                                     noiseReductionEnabled = vs.noiseReduceEnabled,
                                     noiseReductionStrength = vs.noiseReduceStrength,

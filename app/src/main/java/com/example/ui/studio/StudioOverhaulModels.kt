@@ -305,6 +305,7 @@ data class VideoProjectSessionState(
     val soundEffects: List<SoundEffectOverlay> = emptyList(),
     val audioOption: VideoAudioOption = VideoAudioOption.ORIGINAL_AUDIO,
     val replacedAudioUri: Uri? = null,
+    val loopReplacedAudio: Boolean = true,
     val audioVolume: Float = 1.0f,
     val noiseReduceEnabled: Boolean = false,
     val noiseReduceStrength: Float = 0.75f,
@@ -406,13 +407,16 @@ fun buildQueuedVideoEditFromDraft(
         VideoStudioFeatureButton.ROTATE_FLIP_REVERSE ->
             "Rotate ${draft.rotation.label}${if (draft.reverseVideo) ", Reverse" else ""}"
         VideoStudioFeatureButton.AUDIO_MANAGER ->
-            "Audio ${draft.audioOption.label}, vol ${(draft.audioVolume * 100).toInt()}%"
+            "Audio ${draft.audioOption.label}" +
+                (if (draft.audioOption == VideoAudioOption.REPLACE_WITH_STUDIO_AUDIO) ", repeat loop ${if (draft.loopReplacedAudio) "ON" else "OFF"}" else "") +
+                ", vol ${(draft.audioVolume * 100).toInt()}%"
         VideoStudioFeatureButton.NOISE_REDUCER ->
             if (draft.noiseReduceEnabled) "Noise reduction ${(draft.noiseReduceStrength * 100).toInt()}%" else "Noise reduction off"
         VideoStudioFeatureButton.NARRATION ->
-            "${draft.narrations.size} narration clip(s)"
+            "${draft.narrations.size} narration clip(s)" +
+                if (draft.musicTracks.isNotEmpty()) ", ${draft.musicTracks.size} music (repeat loop ${if (draft.defaultLoopMusicTracks) "ON" else "OFF"})" else ""
         VideoStudioFeatureButton.MULTI_MUSIC ->
-            "${draft.musicTracks.size} music track(s), ducking ${if (draft.smartDucking) "ON" else "OFF"}"
+            "${draft.musicTracks.size} music track(s), repeat loop ${if (draft.defaultLoopMusicTracks) "ON" else "OFF"}, ducking ${if (draft.smartDucking) "ON" else "OFF"}"
         VideoStudioFeatureButton.SOUND_EFFECTS ->
             "${draft.soundEffects.size} sound effect(s)"
         VideoStudioFeatureButton.VIDEO_COMPRESSOR ->
@@ -503,7 +507,12 @@ fun buildQueuedVideoEditFromDraft(
                     flipV = captured.flipV,
                     reverseVideo = captured.reverseVideo
                 )
-                VideoStudioFeatureButton.NARRATION -> target.copy(narrations = captured.narrations)
+                VideoStudioFeatureButton.NARRATION -> target.copy(
+                    narrations = captured.narrations,
+                    musicTracks = captured.musicTracks,
+                    smartDucking = captured.smartDucking,
+                    defaultLoopMusicTracks = captured.defaultLoopMusicTracks
+                )
                 VideoStudioFeatureButton.MULTI_MUSIC -> target.copy(
                     musicTracks = captured.musicTracks,
                     smartDucking = captured.smartDucking,
@@ -513,6 +522,7 @@ fun buildQueuedVideoEditFromDraft(
                 VideoStudioFeatureButton.AUDIO_MANAGER -> target.copy(
                     audioOption = captured.audioOption,
                     replacedAudioUri = captured.replacedAudioUri,
+                    loopReplacedAudio = captured.loopReplacedAudio,
                     audioVolume = captured.audioVolume
                 )
                 VideoStudioFeatureButton.NOISE_REDUCER -> target.copy(

@@ -213,7 +213,8 @@ class VideoAudioMixer(private val context: Context) {
         speed: Float,
         keepPitch: Boolean,
         reverse: Boolean,
-        noiseDenoiseParams: com.example.audio.SpectralDenoiseParams? = null
+        noiseDenoiseParams: com.example.audio.SpectralDenoiseParams? = null,
+        loopReplacedAudio: Boolean = false
     ): ShortArray = withContext(Dispatchers.IO) {
         val targetSamples = ((targetDurationMs.coerceAtLeast(500L) / 1000.0) * sampleRate).toInt()
         var primary = when {
@@ -251,11 +252,13 @@ class VideoAudioMixer(private val context: Context) {
         val rawMix = FloatArray(targetSamples)
         val speechActive = BooleanArray(targetSamples)
 
-        for (i in 0 until targetSamples) {
-            if (i < primary.size && audioOption != VideoAudioOption.MUTE) {
-                val s = primary[i] * baseVolume
-                rawMix[i] += s
-                if (abs(s) > 1600f) speechActive[i] = true
+        if (audioOption == VideoAudioOption.ORIGINAL_AUDIO) {
+            for (i in 0 until targetSamples) {
+                if (i < primary.size) {
+                    val s = primary[i] * baseVolume
+                    rawMix[i] += s
+                    if (abs(s) > 1600f) speechActive[i] = true
+                }
             }
         }
 
@@ -298,15 +301,41 @@ class VideoAudioMixer(private val context: Context) {
             }
         }
 
-        // Mix Multi-Music with smooth sample-rate-independent envelope ducking (~55ms attack, ~320ms release)
+        // Mix Multi-Music and looped replacement audio with smooth sample-rate-independent ducking
+        // (~55ms attack, ~320ms release), 12ms loop boundary taper, and 15ms clean video-end cutoff taper.
         var duckEnv = 1.0f
         val attackAlpha = (1.0 - exp(-1.0 / (0.055 * sampleRate))).toFloat()
         val releaseAlpha = (1.0 - exp(-1.0 / (0.320 * sampleRate))).toFloat()
-        val fadeSamples = (sampleRate * 0.012).toInt().coerceAtLeast(1) // 12ms boundary taper
+        val fadeSamples = (sampleRate * 0.012).toInt().coerceAtLeast(1) // 12ms loop boundary taper
+        val endFadeSamples = (sampleRate * 0.015).toInt().coerceIn(1, (targetSamples / 8).coerceAtLeast(1)) // 15ms video-end cutoff taper
         for (i in 0 until targetSamples) {
             val targetDuck = if (smartDuckingEnabled && smoothedSpeech[i]) 0.25f else 1.0f
             val alpha = if (targetDuck < duckEnv) attackAlpha else releaseAlpha
             duckEnv += (targetDuck - duckEnv) * alpha
+
+            val videoEndTaper = if (targetSamples > endFadeSamples * 2 && i >= targetSamples - endFadeSamples) {
+                ((targetSamples - 1 - i).coerceAtLeast(0)).toFloat() / endFadeSamples.toFloat()
+            } else {
+                1.0f
+            }
+
+            if (audioOption == VideoAudioOption.REPLACE_WITH_STUDIO_AUDIO && primary.isNotEmpty()) {
+                val pIdx = if (loopReplacedAudio) i % primary.size else i
+                if (pIdx < primary.size) {
+                    val loopTaper = if (loopReplacedAudio && primary.size > fadeSamples * 3 && i >= primary.size) {
+                        when {
+                            pIdx < fadeSamples -> pIdx.toFloat() / fadeSamples
+                            pIdx >= primary.size - fadeSamples -> (primary.size - 1 - pIdx).toFloat() / fadeSamples
+                            else -> 1.0f
+                        }
+                    } else {
+                        1.0f
+                    }
+                    val endCutoff = if (loopReplacedAudio || primary.size >= targetSamples) videoEndTaper else 1.0f
+                    val replaceDuck = if (smartDuckingEnabled && narrations.isNotEmpty()) duckEnv else 1.0f
+                    rawMix[i] += primary[pIdx] * baseVolume * replaceDuck * loopTaper * endCutoff
+                }
+            }
 
             for ((track, mPcm) in musicPcms) {
                 if (mPcm.isEmpty()) continue
@@ -324,7 +353,8 @@ class VideoAudioMixer(private val context: Context) {
                         } else {
                             1.0f
                         }
-                        rawMix[i] += mPcm[sampleIdx] * track.volume * duckEnv * loopTaper
+                        val endCutoff = if (track.loop || relIdx + 1 >= targetSamples - trackStartIdx) videoEndTaper else 1.0f
+                        rawMix[i] += mPcm[sampleIdx] * track.volume * duckEnv * loopTaper * endCutoff
                     }
                 }
             }

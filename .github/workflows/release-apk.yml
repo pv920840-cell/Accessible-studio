@@ -116,7 +116,7 @@ jobs:
           path: debug.keystore
           key: accessible-studio-ci-debug-keystore-v1
 
-      - name: Resolve versionName and auto-increment versionCode
+      - name: Resolve and auto-increment versionName and versionCode
         id: version
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -136,24 +136,42 @@ jobs:
 
           base_version_name = ver_name_match.group(1)
           base_version_code = int(ver_code_match.group(1))
-          override_name = os.environ.get("INPUT_VERSION_NAME", "").strip()
-          effective_version_name = override_name or base_version_name
+
+          def parse_ver_tuple(ver_str):
+              nums = [int(p) for p in re.findall(r'\d+', str(ver_str or "").lstrip("vV"))]
+              return tuple(nums) if nums else (0,)
+
+          def bump_trailing_version(ver_str):
+              clean = str(ver_str or "").strip().lstrip("vV")
+              parts = clean.split(".")
+              for idx in range(len(parts) - 1, -1, -1):
+                  if parts[idx].isdigit():
+                      parts[idx] = str(int(parts[idx]) + 1)
+                      return ".".join(parts)
+              return f"{clean}.1" if clean else "1.0.1"
 
           repo_json_code = 0
+          repo_json_name = ""
           vjson_path = pathlib.Path("version.json")
           if vjson_path.exists():
               try:
-                  repo_json_code = int(json.loads(vjson_path.read_text(encoding="utf-8")).get("versionCode", 0))
+                  vj = json.loads(vjson_path.read_text(encoding="utf-8"))
+                  repo_json_code = int(vj.get("versionCode", 0))
+                  repo_json_name = str(vj.get("versionName", "")).strip()
               except Exception:
                   repo_json_code = 0
 
           prev_release_code = 0
+          candidate_names = [base_version_name]
+          if repo_json_name:
+              candidate_names.append(repo_json_name)
+
           gh_repo = os.environ.get("GH_REPO", "").strip()
           gh_token = os.environ.get("GH_TOKEN", "").strip()
           if gh_repo and gh_token:
               try:
                   res = subprocess.run(
-                      ["gh", "api", f"repos/{gh_repo}/releases?per_page=15"],
+                      ["gh", "api", f"repos/{gh_repo}/releases?per_page=25"],
                       capture_output=True,
                       text=True,
                       check=False
@@ -161,6 +179,9 @@ jobs:
                   if res.returncode == 0 and res.stdout.strip():
                       releases = json.loads(res.stdout)
                       for rel in releases:
+                          tag_name = str(rel.get("tag_name", "")).strip().lstrip("vV")
+                          if tag_name and re.search(r'\d', tag_name):
+                              candidate_names.append(tag_name)
                           for asset in rel.get("assets", []):
                               if asset.get("name") == "version.json":
                                   url = asset.get("browser_download_url")
@@ -178,27 +199,32 @@ jobs:
                                       with urllib.request.urlopen(req, timeout=15) as resp:
                                           rel_json = json.loads(resp.read().decode("utf-8"))
                                           prev_release_code = max(prev_release_code, int(rel_json.get("versionCode", 0)))
+                                          rel_name = str(rel_json.get("versionName", "")).strip()
+                                          if rel_name:
+                                              candidate_names.append(rel_name)
                                   except Exception:
                                       pass
               except Exception:
                   pass
 
           next_version_code = max(base_version_code, repo_json_code, prev_release_code) + 1
+          highest_name = max(candidate_names, key=parse_ver_tuple)
+          override_name = os.environ.get("INPUT_VERSION_NAME", "").strip()
+          effective_version_name = override_name or bump_trailing_version(highest_name)
 
-          # Apply incremented versionCode in the temporary runner workspace only
+          # Apply incremented versionCode & versionName in the runner workspace
           updated_gradle = re.sub(
               r'(versionCode\s*=\s*)\d+',
               rf'\g<1>{next_version_code}',
               gradle_text,
               count=1
           )
-          if effective_version_name != base_version_name:
-              updated_gradle = re.sub(
-                  r'(versionName\s*=\s*)"[^"]+"',
-                  rf'\g<1>"{effective_version_name}"',
-                  updated_gradle,
-                  count=1
-              )
+          updated_gradle = re.sub(
+              r'(versionName\s*=\s*)"[^"]+"',
+              rf'\g<1>"{effective_version_name}"',
+              updated_gradle,
+              count=1
+          )
           gradle_path.write_text(updated_gradle, encoding="utf-8")
 
           if vjson_path.exists():
@@ -208,7 +234,7 @@ jobs:
               vjson_path.write_text(vj_text, encoding="utf-8")
 
           apk_name = f"AccessibleStudio_V{effective_version_name}.apk"
-          print(f"Resolved versionName={effective_version_name}, baseCode={base_version_code}, prevReleaseCode={prev_release_code}, nextVersionCode={next_version_code}")
+          print(f"Resolved highestName={highest_name}, nextVersionName={effective_version_name}, baseCode={base_version_code}, prevReleaseCode={prev_release_code}, nextVersionCode={next_version_code}")
 
           out_path = pathlib.Path(os.environ["GITHUB_OUTPUT"])
           with out_path.open("a", encoding="utf-8") as fh:

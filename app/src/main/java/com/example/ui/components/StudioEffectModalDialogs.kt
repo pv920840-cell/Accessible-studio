@@ -1005,28 +1005,39 @@ fun StudioVoiceOverDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .accessibleToggleRow(
-                            label = "Loop Music to Match Voice Length",
+                            view = view,
+                            label = "Repeat Loop, match voice length",
                             checked = loopMusic,
-                            onToggle = { enabled ->
-                                loopMusic = enabled
-                                AccessibilityHelper.announceStateChange(view, "Loop Music", enabled)
-                            }
-                        ),
+                            summary = "Repeats shorter background music across full audio duration and stops cleanly at the end"
+                        ) { enabled ->
+                            loopMusic = enabled
+                        },
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Loop Music to Match Voice Length", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Repeat Loop (Match Voice Length)", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = "Loops shorter music across full audio duration and stops cleanly at the end",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     Switch(
                         checked = loopMusic,
                         onCheckedChange = { enabled ->
                             loopMusic = enabled
-                            AccessibilityHelper.announceStateChange(view, "Loop Music to Match Voice Length", enabled)
+                            AccessibilityHelper.announceStateChange(
+                                view,
+                                "Repeat Loop, matches full audio length and stops cleanly at end",
+                                enabled
+                            )
                         },
                         modifier = Modifier
                             .testTag("switch_vo_loop_music")
                             .semantics {
                                 stateDescription = if (loopMusic) "On" else "Off"
-                                contentDescription = "Loop Music to Match Voice Length switch"
+                                contentDescription = "Repeat Loop switch. Repeats shorter music across full audio length and stops cleanly when audio ends."
                             }
                     )
                 }

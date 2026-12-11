@@ -306,10 +306,12 @@ object StudioProjectStorage {
                 put("customBitrateMbps", session.customBitrateMbps.toDouble())
                 put("outputFormat", session.outputFormat.name)
                 put("audioOption", session.audioOption.name)
+                put("loopReplacedAudio", session.loopReplacedAudio)
                 put("audioVolume", session.audioVolume.toDouble())
                 put("noiseReduceEnabled", session.noiseReduceEnabled)
                 put("noiseReduceStrength", session.noiseReduceStrength.toDouble())
                 put("smartDucking", session.smartDucking)
+                put("defaultLoopMusicTracks", session.defaultLoopMusicTracks)
                 put("transitionType", session.transitionSpec.type.name)
                 put("transitionDurationMs", session.transitionSpec.durationMs)
                 put("audioCrossfadeMs", session.transitionSpec.audioCrossfadeMs)
@@ -482,10 +484,12 @@ object StudioProjectStorage {
                 customBitrateMbps = obj.optDouble("customBitrateMbps", baseSession.customBitrateMbps.toDouble()).toFloat(),
                 outputFormat = runCatching { VideoFormatOption.valueOf(obj.optString("outputFormat")) }.getOrDefault(baseSession.outputFormat),
                 audioOption = runCatching { VideoAudioOption.valueOf(obj.optString("audioOption")) }.getOrDefault(baseSession.audioOption),
+                loopReplacedAudio = obj.optBoolean("loopReplacedAudio", baseSession.loopReplacedAudio),
                 audioVolume = obj.optDouble("audioVolume", baseSession.audioVolume.toDouble()).toFloat(),
                 noiseReduceEnabled = obj.optBoolean("noiseReduceEnabled", baseSession.noiseReduceEnabled),
                 noiseReduceStrength = obj.optDouble("noiseReduceStrength", baseSession.noiseReduceStrength.toDouble()).toFloat(),
                 smartDucking = obj.optBoolean("smartDucking", baseSession.smartDucking),
+                defaultLoopMusicTracks = obj.optBoolean("defaultLoopMusicTracks", baseSession.defaultLoopMusicTracks),
                 cutSegments = parseSegments(obj.optJSONArray("cutSegments")),
                 multiTrimClips = parseSegments(obj.optJSONArray("multiTrimClips")),
                 splitPointsMs = splits,

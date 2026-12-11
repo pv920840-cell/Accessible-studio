@@ -115,6 +115,8 @@ fun VideoAudioMusicPanel(
     onToggleMusicLoop: (String, Boolean) -> Unit = { _, _ -> },
     defaultLoopNewTracks: Boolean = true,
     onToggleDefaultLoopNewTracks: (Boolean) -> Unit = {},
+    loopReplacedAudio: Boolean = true,
+    onToggleLoopReplacedAudio: (Boolean) -> Unit = {},
     previewingMusicTrackId: String? = null,
     onTogglePreviewMusicTrack: (MusicLayerTrack) -> Unit = {},
     videoDurationMs: Long = 0L,
@@ -256,6 +258,228 @@ fun VideoAudioMusicPanel(
                     }
                 }
             }
+
+            if (focusedFeature == VideoStudioFeatureButton.NARRATION) {
+                val videoLengthSpoken = if (videoDurationMs > 0L) {
+                    " (${AccessibilityHelper.formatTimeSpoken(videoDurationMs)})"
+                } else {
+                    ""
+                }
+                val videoLengthVisual = if (videoDurationMs > 0L) {
+                    " (${AccessibilityHelper.formatTimeVisual(videoDurationMs)})"
+                } else {
+                    ""
+                }
+
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "Background Music & Repeat Loop",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Black
+                )
+
+                OutlinedButton(
+                    onClick = {
+                        AccessibilityHelper.announceAction(view, context, "Selecting background music for voiceover")
+                        musicPicker.launch("audio/*")
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("btn_narration_add_music")
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            contentDescription = "Add background music behind voiceover narration, ${musicTracks.size} added"
+                        }
+                ) {
+                    Icon(Icons.Default.LibraryMusic, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("+ Add Background Music (${musicTracks.size})", fontWeight = FontWeight.Bold)
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .accessibleToggleRow(
+                            view = view,
+                            label = "Repeat Loop for background music",
+                            checked = defaultLoopNewTracks,
+                            summary = "Repeats music across exact video length$videoLengthSpoken and stops cleanly when video ends"
+                        ) { onToggleDefaultLoopNewTracks(it) },
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Icon(Icons.Default.Repeat, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                            Text("Repeat Loop (Match Video Length)", fontWeight = FontWeight.Bold)
+                        }
+                        Text(
+                            text = "Loops shorter music across the full video$videoLengthVisual and stops cleanly when video ends",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = defaultLoopNewTracks,
+                        onCheckedChange = { next ->
+                            onToggleDefaultLoopNewTracks(next)
+                            AccessibilityHelper.announceStateChange(
+                                view,
+                                "Repeat Loop for voiceover music, loops to video length$videoLengthSpoken and stops cleanly at video end",
+                                next
+                            )
+                        },
+                        modifier = Modifier
+                            .testTag("switch_narration_repeat_loop")
+                            .semantics {
+                                contentDescription = "Repeat Loop for voiceover background music. Loops across exact video duration$videoLengthSpoken and stops cleanly when the video ends."
+                                stateDescription = if (defaultLoopNewTracks) "On" else "Off"
+                            }
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .accessibleToggleRow(
+                            view = view,
+                            label = "Auto Ducking",
+                            checked = smartDucking,
+                            summary = "Lowers looped music automatically whenever voiceover narration speaks"
+                        ) { onToggleSmartDucking(it) },
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Auto Ducking (Smart Ducking)", fontWeight = FontWeight.Bold)
+                        Text(
+                            "Lowers looped music automatically while voiceover or dialogue plays",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = smartDucking,
+                        onCheckedChange = { next ->
+                            onToggleSmartDucking(next)
+                            AccessibilityHelper.announceStateChange(view, "Auto Ducking", next)
+                        },
+                        modifier = Modifier
+                            .testTag("switch_narration_smart_ducking")
+                            .semantics {
+                                contentDescription = "Auto Ducking, smoothly lowers looped music during speech"
+                                stateDescription = if (smartDucking) "On" else "Off"
+                            }
+                    )
+                }
+
+                musicTracks.forEach { track ->
+                    val isPreviewing = previewingMusicTrackId == track.id
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("card_narration_music_${track.id}"),
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (isHighContrast) Color(0xFF141414) else MaterialTheme.colorScheme.surface
+                        ),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = track.title,
+                                    fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                IconButton(
+                                    onClick = {
+                                        AccessibilityHelper.announceAction(view, context, "Removed ${track.title}")
+                                        onRemoveMusicTrack(track.id)
+                                    },
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .testTag("btn_narration_remove_music_${track.id}")
+                                        .semantics {
+                                            role = Role.Button
+                                            contentDescription = "Remove ${track.title}"
+                                        }
+                                ) {
+                                    Icon(Icons.Default.Delete, contentDescription = null)
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                OutlinedButton(
+                                    onClick = {
+                                        AccessibilityHelper.announceAction(
+                                            view,
+                                            context,
+                                            if (isPreviewing) "Stopped preview of ${track.title}" else "Playing preview of ${track.title}"
+                                        )
+                                        onTogglePreviewMusicTrack(track)
+                                    },
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("btn_narration_preview_music_${track.id}")
+                                        .semantics(mergeDescendants = true) {
+                                            role = Role.Button
+                                            stateDescription = if (isPreviewing) "Playing" else "Stopped"
+                                            contentDescription = if (isPreviewing) "Stop preview of ${track.title}" else "Play preview of ${track.title}"
+                                        }
+                                ) {
+                                    Icon(
+                                        imageVector = if (isPreviewing) Icons.Default.Stop else Icons.Default.PlayArrow,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(if (isPreviewing) "Stop Preview" else "Play Music", fontWeight = FontWeight.Bold)
+                                }
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.accessibleToggleRow(
+                                        view = view,
+                                        label = "Repeat Loop for ${track.title}",
+                                        checked = track.loop,
+                                        summary = "Loops to video end"
+                                    ) { onToggleMusicLoop(track.id, it) }
+                                ) {
+                                    Text("Repeat Loop", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                                    Switch(
+                                        checked = track.loop,
+                                        onCheckedChange = { next ->
+                                            onToggleMusicLoop(track.id, next)
+                                            AccessibilityHelper.announceStateChange(view, "Repeat Loop for ${track.title}", next)
+                                        },
+                                        modifier = Modifier
+                                            .testTag("switch_narration_music_loop_${track.id}")
+                                            .semantics {
+                                                contentDescription = "Repeat Loop for ${track.title}, stops cleanly at video end"
+                                                stateDescription = if (track.loop) "On" else "Off"
+                                            }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
         }
 
@@ -318,14 +542,25 @@ fun VideoAudioMusicPanel(
                 )
             }
 
+            val multiVideoLengthSpoken = if (videoDurationMs > 0L) {
+                " (${AccessibilityHelper.formatTimeSpoken(videoDurationMs)})"
+            } else {
+                ""
+            }
+            val multiVideoLengthVisual = if (videoDurationMs > 0L) {
+                " (${AccessibilityHelper.formatTimeVisual(videoDurationMs)})"
+            } else {
+                ""
+            }
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .accessibleToggleRow(
                         view = view,
-                        label = "Repeat and loop music",
+                        label = "Repeat Loop",
                         checked = defaultLoopNewTracks,
-                        summary = "Continuously repeats shorter music across the full video length"
+                        summary = "Loops shorter music across exact video length$multiVideoLengthSpoken and stops cleanly when video ends"
                     ) { onToggleDefaultLoopNewTracks(it) },
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
@@ -333,10 +568,10 @@ fun VideoAudioMusicPanel(
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Icon(Icons.Default.Repeat, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
-                        Text("Repeat / Loop Music", fontWeight = FontWeight.Bold)
+                        Text("Repeat Loop (Match Video Length)", fontWeight = FontWeight.Bold)
                     }
                     Text(
-                        "Continuously repeats shorter music so it plays across the full video length",
+                        "Continuously repeats shorter music across the full video$multiVideoLengthVisual and stops cleanly when the video ends",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -345,12 +580,16 @@ fun VideoAudioMusicPanel(
                     checked = defaultLoopNewTracks,
                     onCheckedChange = { next ->
                         onToggleDefaultLoopNewTracks(next)
-                        AccessibilityHelper.announceStateChange(view, "Repeat and loop music", next)
+                        AccessibilityHelper.announceStateChange(
+                            view,
+                            "Repeat Loop for background music, loops to video duration$multiVideoLengthSpoken and stops cleanly when video ends",
+                            next
+                        )
                     },
                     modifier = Modifier
                         .testTag("switch_multi_music_repeat_all")
                         .semantics {
-                            contentDescription = "Repeat and loop background music"
+                            contentDescription = "Repeat Loop for background music. Loops across exact video duration$multiVideoLengthSpoken and stops cleanly when the video ends."
                             stateDescription = if (defaultLoopNewTracks) "On" else "Off"
                         }
                 )
@@ -365,9 +604,9 @@ fun VideoAudioMusicPanel(
                 }
                 val loopHint = if (track.loop) {
                     if (videoDurationMs > 0L && track.durationMs > 0L && videoDurationMs > track.durationMs) {
-                        "Repeat Loop ON (repeats to fill ${AccessibilityHelper.formatTimeVisual(videoDurationMs)})"
+                        "Repeat Loop ON (repeats to fill ${AccessibilityHelper.formatTimeVisual(videoDurationMs)}) • stops cleanly at end"
                     } else {
-                        "Repeat Loop ON"
+                        "Repeat Loop ON (stops cleanly at video end)"
                     }
                 } else {
                     "Play Once (no repeat)"
@@ -460,8 +699,9 @@ fun VideoAudioMusicPanel(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 modifier = Modifier.accessibleToggleRow(
                                     view = view,
-                                    label = "Repeat loop for ${track.title}",
-                                    checked = track.loop
+                                    label = "Repeat Loop for ${track.title}",
+                                    checked = track.loop,
+                                    summary = "Repeats to fill video length and stops cleanly at video end"
                                 ) { onToggleMusicLoop(track.id, it) }
                             ) {
                                 Text("Repeat Loop", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
@@ -469,12 +709,16 @@ fun VideoAudioMusicPanel(
                                     checked = track.loop,
                                     onCheckedChange = { next ->
                                         onToggleMusicLoop(track.id, next)
-                                        AccessibilityHelper.announceStateChange(view, "Repeat loop for ${track.title}", next)
+                                        AccessibilityHelper.announceStateChange(
+                                            view,
+                                            "Repeat Loop for ${track.title}, stops cleanly at video end",
+                                            next
+                                        )
                                     },
                                     modifier = Modifier
                                         .testTag("switch_music_loop_${track.id}")
                                         .semantics {
-                                            contentDescription = "Repeat loop for ${track.title}"
+                                            contentDescription = "Repeat Loop for ${track.title}. Loops across full video and stops cleanly when video ends."
                                             stateDescription = if (track.loop) "On" else "Off"
                                         }
                                 )
@@ -666,6 +910,58 @@ fun VideoAudioMusicPanel(
                     Icon(Icons.Default.AudioFile, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(if (replacedAudioUri != null) "Replacement Audio Selected (Tap to Change)" else "Pick Replacement Audio File", fontWeight = FontWeight.Bold)
+                }
+
+                val replaceVideoLenSpoken = if (videoDurationMs > 0L) {
+                    " (${AccessibilityHelper.formatTimeSpoken(videoDurationMs)})"
+                } else {
+                    ""
+                }
+                val replaceVideoLenVisual = if (videoDurationMs > 0L) {
+                    " (${AccessibilityHelper.formatTimeVisual(videoDurationMs)})"
+                } else {
+                    ""
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .accessibleToggleRow(
+                            view = view,
+                            label = "Repeat Loop for replacement music",
+                            checked = loopReplacedAudio,
+                            summary = "Repeats replacement audio across exact video length$replaceVideoLenSpoken and stops cleanly at video end"
+                        ) { onToggleLoopReplacedAudio(it) },
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Icon(Icons.Default.Repeat, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                            Text("Repeat Loop (Match Video Length)", fontWeight = FontWeight.Bold)
+                        }
+                        Text(
+                            "Repeats shorter replacement music across the full video$replaceVideoLenVisual and stops cleanly when the video ends",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = loopReplacedAudio,
+                        onCheckedChange = { next ->
+                            onToggleLoopReplacedAudio(next)
+                            AccessibilityHelper.announceStateChange(
+                                view,
+                                "Repeat Loop for replacement music, loops across video duration$replaceVideoLenSpoken and stops cleanly at video end",
+                                next
+                            )
+                        },
+                        modifier = Modifier
+                            .testTag("switch_replace_audio_repeat_loop")
+                            .semantics {
+                                contentDescription = "Repeat Loop for replacement music. Loops across exact video duration$replaceVideoLenSpoken and stops cleanly when the video ends."
+                                stateDescription = if (loopReplacedAudio) "On" else "Off"
+                            }
+                    )
                 }
             }
 

@@ -240,31 +240,36 @@ fun VideoOverlaysVfxPanel(
                     )
                 }
 
-                val maxSec = (durationMs / 1000f).coerceAtLeast(2f)
+                val maxBlurMs = durationMs.coerceAtLeast(2000L)
+                val maxSec = maxBlurMs / 1000f
+                val safeEndMs = blurConfig.endMs.coerceIn(500L, maxBlurMs)
+                val safeStartMs = blurConfig.startMs.coerceIn(0L, (safeEndMs - 200L).coerceAtLeast(0L))
                 AccessibleEffectSlider(
                     title = "Blur Start Time",
-                    value = (blurConfig.startMs / 1000f).coerceIn(0f, maxSec),
+                    value = (safeStartMs / 1000f).coerceIn(0f, maxSec),
                     onValueChange = { s ->
-                        val sMs = (s * 1000L).toLong().coerceIn(0L, blurConfig.endMs)
-                        onUpdateBlurConfig(blurConfig.copy(startMs = sMs))
+                        val maxStart = (safeEndMs - 200L).coerceIn(0L, maxBlurMs)
+                        val sMs = (s * 1000L).toLong().coerceIn(0L, maxStart)
+                        onUpdateBlurConfig(blurConfig.copy(startMs = sMs, endMs = safeEndMs))
                     },
                     valueRange = 0f..maxSec,
                     step = 0.5f,
-                    displayValue = "${String.format("%.1f", blurConfig.startMs / 1000f)}s",
-                    spokenDescription = "Blur start at ${blurConfig.startMs / 1000} seconds",
+                    displayValue = "${String.format("%.1f", safeStartMs / 1000f)}s",
+                    spokenDescription = "Blur start at ${safeStartMs / 1000} seconds",
                     testTag = "slider_blur_start"
                 )
                 AccessibleEffectSlider(
                     title = "Blur End Time",
-                    value = (blurConfig.endMs / 1000f).coerceIn(0.5f, maxSec),
+                    value = (safeEndMs / 1000f).coerceIn(0.5f, maxSec),
                     onValueChange = { e ->
-                        val eMs = (e * 1000L).toLong().coerceIn(blurConfig.startMs + 200L, durationMs.coerceAtLeast(1000L))
-                        onUpdateBlurConfig(blurConfig.copy(endMs = eMs))
+                        val minEnd = (safeStartMs + 200L).coerceAtMost(maxBlurMs)
+                        val eMs = (e * 1000L).toLong().coerceIn(minEnd, maxBlurMs)
+                        onUpdateBlurConfig(blurConfig.copy(startMs = safeStartMs, endMs = eMs))
                     },
                     valueRange = 0.5f..maxSec,
                     step = 0.5f,
-                    displayValue = "${String.format("%.1f", blurConfig.endMs / 1000f)}s",
-                    spokenDescription = "Blur end at ${blurConfig.endMs / 1000} seconds",
+                    displayValue = "${String.format("%.1f", safeEndMs / 1000f)}s",
+                    spokenDescription = "Blur end at ${safeEndMs / 1000} seconds",
                     testTag = "slider_blur_end"
                 )
                 AccessibleEffectSlider(
@@ -352,15 +357,20 @@ fun VideoOverlaysVfxPanel(
                     spokenDescription = "${(imageOverlay.scalePercent * 100).toInt()} percent overlay width",
                     testTag = "slider_image_overlay_scale"
                 )
-                val maxSec = (durationMs / 1000f).coerceAtLeast(2f)
+                val maxOverlayMs = durationMs.coerceAtLeast(2000L)
+                val maxSec = maxOverlayMs / 1000f
+                val safeOverlayEndMs = imageOverlay.endMs.coerceIn(500L, maxOverlayMs)
                 AccessibleEffectSlider(
                     title = "Display Until",
-                    value = (imageOverlay.endMs / 1000f).coerceIn(0.5f, maxSec),
-                    onValueChange = { e -> onUpdateImageOverlay(imageOverlay.copy(endMs = (e * 1000L).toLong())) },
+                    value = (safeOverlayEndMs / 1000f).coerceIn(0.5f, maxSec),
+                    onValueChange = { e ->
+                        val eMs = (e * 1000L).toLong().coerceIn(500L, maxOverlayMs)
+                        onUpdateImageOverlay(imageOverlay.copy(endMs = eMs))
+                    },
                     valueRange = 0.5f..maxSec,
                     step = 0.5f,
-                    displayValue = "${String.format("%.1f", imageOverlay.endMs / 1000f)}s",
-                    spokenDescription = "Show image overlay until ${imageOverlay.endMs / 1000} seconds",
+                    displayValue = "${String.format("%.1f", safeOverlayEndMs / 1000f)}s",
+                    spokenDescription = "Show image overlay until ${safeOverlayEndMs / 1000} seconds",
                     testTag = "slider_image_overlay_duration"
                 )
             }

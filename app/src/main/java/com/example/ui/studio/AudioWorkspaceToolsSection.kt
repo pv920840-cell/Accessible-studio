@@ -384,6 +384,7 @@ fun AudioWorkspaceToolsSection(
             }
             var preset by remember { mutableStateOf(AudioEffectsProEngine.VoiceOverPreset.TUTORIAL) }
             var autoDuckEnabled by remember { mutableStateOf(preset.autoDuckEnabled) }
+            var loopMusic by remember { mutableStateOf(true) }
             var duckFactor by remember { mutableFloatStateOf(preset.duckFactor) }
             var voiceGain by remember { mutableFloatStateOf(preset.voiceGain) }
             var musicVolume by remember { mutableFloatStateOf(preset.musicVolume) }
@@ -451,17 +452,18 @@ fun AudioWorkspaceToolsSection(
                 }
             }
 
-            LaunchedEffect(musicPcm, autoDuckEnabled, duckFactor, voiceGain, musicVolume) {
+            LaunchedEffect(musicPcm, autoDuckEnabled, loopMusic, duckFactor, voiceGain, musicVolume) {
                 if (musicPcm.isNotEmpty()) {
                     val capMusic = musicPcm
                     val capAutoDuck = autoDuckEnabled
+                    val capLoopMusic = loopMusic
                     val capDuck = duckFactor
                     val capVoiceGain = voiceGain
                     val capMusicVol = musicVolume
                     onUpdatePendingQueueEdit?.invoke(
                         QueuedAudioEdit(
                             toolTitle = AudioFeatureTool.VOICE_OVER.title,
-                            summary = "Voiceover with $musicTitle",
+                            summary = "Voiceover with $musicTitle (Repeat Loop ${if (capLoopMusic) "On" else "Off"})",
                             transform = { src, sr ->
                                 AudioEffectsProEngine.applySmartMusicBedAutoDuck(
                                     voiceTrack = src,
@@ -470,7 +472,7 @@ fun AudioWorkspaceToolsSection(
                                     voiceGain = capVoiceGain,
                                     musicBaseVolume = capMusicVol,
                                     autoDuckEnabled = capAutoDuck,
-                                    loopMusic = true,
+                                    loopMusic = capLoopMusic,
                                     sampleRate = sr
                                 )
                             }
@@ -575,6 +577,47 @@ fun AudioWorkspaceToolsSection(
                         )
                     }
 
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .accessibleToggleRow(
+                                view = view,
+                                label = "Repeat Loop, match voice length",
+                                checked = loopMusic,
+                                summary = "Repeats shorter background music across full audio duration and stops cleanly at the end"
+                            ) { enabled ->
+                                loopMusic = enabled
+                            },
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text("Repeat Loop (Match Audio Length)", fontWeight = FontWeight.SemiBold)
+                            Text(
+                                text = "Loops shorter music across full audio duration and stops cleanly at the end",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(
+                            checked = loopMusic,
+                            onCheckedChange = { enabled ->
+                                loopMusic = enabled
+                                AccessibilityHelper.announceStateChange(
+                                    view,
+                                    "Repeat Loop, matches full audio length and stops cleanly at end",
+                                    enabled
+                                )
+                            },
+                            modifier = Modifier
+                                .testTag("switch_vo_loop_music")
+                                .semantics {
+                                    stateDescription = if (loopMusic) "On" else "Off"
+                                    contentDescription = "Repeat Loop switch. Repeats shorter music across full audio length and stops cleanly when audio ends."
+                                }
+                        )
+                    }
+
                     if (autoDuckEnabled) {
                         AccessibleEffectSlider(
                             title = "Music Duck Level",
@@ -626,6 +669,7 @@ fun AudioWorkspaceToolsSection(
                                     playerManager.stop()
                                     val capMusic = musicPcm
                                     val capAutoDuck = autoDuckEnabled
+                                    val capLoopMusic = loopMusic
                                     val capDuck = duckFactor
                                     val capVoiceGain = voiceGain
                                     val capMusicVol = musicVolume
@@ -637,7 +681,7 @@ fun AudioWorkspaceToolsSection(
                                             voiceGain = capVoiceGain,
                                             musicBaseVolume = capMusicVol,
                                             autoDuckEnabled = capAutoDuck,
-                                            loopMusic = true,
+                                            loopMusic = capLoopMusic,
                                             sampleRate = sampleRate
                                         )
                                     }
@@ -702,6 +746,7 @@ fun AudioWorkspaceToolsSection(
                                                 val capVoiceGain = voiceGain
                                                 val capMusicVol = musicVolume
                                                 val capAutoDuck = autoDuckEnabled
+                                                val capLoopMusic = loopMusic
                                                 val srSnap = sampleRate
                                                 val fastStream = onStreamVoiceOverPreview
                                                 if (fastStream != null) {
@@ -714,7 +759,7 @@ fun AudioWorkspaceToolsSection(
                                                         capVoiceGain,
                                                         capMusicVol,
                                                         capAutoDuck,
-                                                        true,
+                                                        capLoopMusic,
                                                         0L,
                                                         srSnap,
                                                         0L
@@ -732,7 +777,7 @@ fun AudioWorkspaceToolsSection(
                                                                     voiceGain = capVoiceGain,
                                                                     musicBaseVolume = capMusicVol,
                                                                     autoDuckEnabled = capAutoDuck,
-                                                                    loopMusic = true,
+                                                                    loopMusic = capLoopMusic,
                                                                     sampleRate = srSnap
                                                                 )
                                                             }
@@ -1224,9 +1269,12 @@ fun AudioWorkspaceToolsSection(
             val safeDur = durationMs.coerceAtLeast(10L)
             val livePos by playerManager.currentPositionMs.collectAsState()
             val delRanges = remember { mutableStateListOf<Pair<Long, Long>>() }
-            var startMs by remember(durationMs, trimStartMs) { mutableLongStateOf(trimStartMs.coerceIn(0L, (safeDur - 1L).coerceAtLeast(0L))) }
+            val initStart = trimStartMs.coerceIn(0L, (safeDur - 1L).coerceAtLeast(0L))
+            var startMs by remember(durationMs, trimStartMs) { mutableLongStateOf(initStart) }
             var finishMs by remember(durationMs, trimEndMs) {
-                val initEnd = if (trimEndMs > startMs) trimEndMs.coerceAtMost(safeDur) else (safeDur / 2L).coerceAtLeast(1L)
+                val minFinish = (initStart + 1L).coerceAtMost(safeDur)
+                val fallbackEnd = maxOf(minFinish, safeDur / 2L).coerceAtMost(safeDur)
+                val initEnd = if (trimEndMs > initStart) trimEndMs.coerceIn(minFinish, safeDur) else fallbackEnd
                 mutableLongStateOf(initEnd)
             }
             var stepMs by remember { mutableLongStateOf(1000L) }
@@ -1314,7 +1362,7 @@ fun AudioWorkspaceToolsSection(
 
                     AccessibleEffectSlider(
                         title = "Delete Start Position",
-                        value = startMs.toFloat(),
+                        value = startMs.toFloat().coerceIn(0f, safeDur.toFloat()),
                         onValueChange = { raw ->
                             val ns = raw.toLong().coerceIn(0L, (finishMs - 1L).coerceAtLeast(0L))
                             syncRange(ns, finishMs)
@@ -1353,7 +1401,7 @@ fun AudioWorkspaceToolsSection(
 
                     AccessibleEffectSlider(
                         title = "Delete Finish Position",
-                        value = finishMs.toFloat(),
+                        value = finishMs.toFloat().coerceIn(0f, safeDur.toFloat()),
                         onValueChange = { raw ->
                             val ne = raw.toLong().coerceIn((startMs + 1L).coerceAtMost(safeDur), safeDur)
                             syncRange(startMs, ne)
@@ -1530,7 +1578,7 @@ fun AudioWorkspaceToolsSection(
 
                     AccessibleEffectSlider(
                         title = "Split Point Position",
-                        value = pointMs.toFloat(),
+                        value = pointMs.toFloat().coerceIn(0f, safeDur.toFloat()),
                         onValueChange = { raw ->
                             val next = raw.toLong().coerceIn(0L, safeDur)
                             pointMs = next
@@ -1657,9 +1705,11 @@ fun AudioWorkspaceToolsSection(
             var mode by remember { mutableStateOf("INTERVAL") }
             var intervalMs by remember { mutableLongStateOf(15_000L) }
             var partCount by remember { mutableIntStateOf(3) }
-            var rangeStartMs by remember(durationMs, trimStartMs) { mutableLongStateOf(trimStartMs.coerceIn(0L, (safeDur - 1L).coerceAtLeast(0L))) }
+            val initSplitStart = trimStartMs.coerceIn(0L, (safeDur - 1L).coerceAtLeast(0L))
+            var rangeStartMs by remember(durationMs, trimStartMs) { mutableLongStateOf(initSplitStart) }
             var rangeEndMs by remember(durationMs, trimEndMs) {
-                val initEnd = if (trimEndMs > rangeStartMs) trimEndMs.coerceAtMost(safeDur) else safeDur
+                val minEnd = (initSplitStart + 1L).coerceAtMost(safeDur)
+                val initEnd = if (trimEndMs > initSplitStart) trimEndMs.coerceIn(minEnd, safeDur) else safeDur
                 mutableLongStateOf(initEnd)
             }
             var stepMs by remember { mutableLongStateOf(1000L) }
@@ -1725,7 +1775,7 @@ fun AudioWorkspaceToolsSection(
                     )
                     AccessibleEffectSlider(
                         title = "Split Range Start Position",
-                        value = rangeStartMs.toFloat(),
+                        value = rangeStartMs.toFloat().coerceIn(0f, safeDur.toFloat()),
                         onValueChange = { raw ->
                             val ns = raw.toLong().coerceIn(0L, (rangeEndMs - 1L).coerceAtLeast(0L))
                             syncBounds(ns, rangeEndMs)
@@ -1762,7 +1812,7 @@ fun AudioWorkspaceToolsSection(
                     )
                     AccessibleEffectSlider(
                         title = "Split Range Finish Position",
-                        value = rangeEndMs.toFloat(),
+                        value = rangeEndMs.toFloat().coerceIn(0f, safeDur.toFloat()),
                         onValueChange = { raw ->
                             val ne = raw.toLong().coerceIn((rangeStartMs + 1L).coerceAtMost(safeDur), safeDur)
                             syncBounds(rangeStartMs, ne)
@@ -1825,14 +1875,15 @@ fun AudioWorkspaceToolsSection(
                             testTag = "slider_audio_auto_split_interval"
                         )
                     } else if (mode == "COUNT") {
+                        val safeParts = partCount.coerceIn(2, 12)
                         AccessibleEffectSlider(
                             title = "Equal Parts",
-                            value = partCount.toFloat(),
-                            onValueChange = { partCount = it.roundToInt() },
+                            value = safeParts.toFloat(),
+                            onValueChange = { partCount = it.roundToInt().coerceIn(2, 12) },
                             valueRange = 2f..12f,
                             step = 1f,
-                            displayValue = "$partCount parts",
-                            spokenDescription = "Divide into $partCount equal parts",
+                            displayValue = "$safeParts parts",
+                            spokenDescription = "Divide into $safeParts equal parts",
                             testTag = "slider_audio_auto_split_count"
                         )
                     }

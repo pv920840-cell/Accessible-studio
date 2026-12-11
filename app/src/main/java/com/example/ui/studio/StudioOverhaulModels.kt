@@ -392,6 +392,8 @@ fun buildQueuedVideoEditFromDraft(
             if (draft.textOverlay.isNotBlank()) "Text: \"${draft.textOverlay.take(24)}\"" else "Text overlay settings"
         VideoStudioFeatureButton.BLUR_MOSAIC ->
             if (draft.blurConfig.enabled) "Blur mosaic ${formatMs(draft.blurConfig.startMs)}–${formatMs(draft.blurConfig.endMs)}" else "Blur off"
+        VideoStudioFeatureButton.IMAGE_OVERLAY ->
+            if (draft.imageOverlay.uri != null) "Image overlay until ${formatMs(draft.imageOverlay.endMs)}" else "Image overlay cleared"
         VideoStudioFeatureButton.SUBTITLES ->
             "${draft.subtitleCues.size} subtitle cue(s)"
         VideoStudioFeatureButton.COLOR_FILTERS ->
@@ -427,6 +429,16 @@ fun buildQueuedVideoEditFromDraft(
             "Silence removal (${draft.cutSegments.size} cuts)"
         VideoStudioFeatureButton.METADATA_TAGS ->
             "Metadata tags (${draft.metadata.title.ifBlank { "default" }})"
+        VideoStudioFeatureButton.SNAPSHOT_GLIMPSE ->
+            "${draft.snapshots.size} snapshot(s)"
+        VideoStudioFeatureButton.MERGER ->
+            "Merge ${draft.mergeClipUris.size} clip(s)"
+        VideoStudioFeatureButton.SLIDESHOW_BLANK ->
+            "Slideshow / blank canvas settings"
+        VideoStudioFeatureButton.VIDEO_TO_AUDIO ->
+            "Extract audio settings"
+        VideoStudioFeatureButton.GIF_FRAME_EXTRACTOR ->
+            "GIF / frame extraction (${formatMs(draft.trimStartMs)}–${formatMs(draft.trimEndMs)})"
         else -> "Configured $label settings"
     }
 
@@ -535,7 +547,81 @@ fun buildQueuedVideoEditFromDraft(
                 )
                 VideoStudioFeatureButton.FORMAT_CONVERTER -> target.copy(outputFormat = captured.outputFormat)
                 VideoStudioFeatureButton.METADATA_TAGS -> target.copy(metadata = captured.metadata)
-                else -> captured.copy(queuedEdits = target.queuedEdits)
+                VideoStudioFeatureButton.SNAPSHOT_GLIMPSE -> target.copy(snapshots = captured.snapshots)
+                VideoStudioFeatureButton.MERGER -> target.copy(mergeClipUris = captured.mergeClipUris)
+                VideoStudioFeatureButton.GIF_FRAME_EXTRACTOR -> target.copy(
+                    trimStartMs = captured.trimStartMs,
+                    trimEndMs = captured.trimEndMs
+                )
+                VideoStudioFeatureButton.SLIDESHOW_BLANK,
+                VideoStudioFeatureButton.VIDEO_TO_AUDIO -> target
+                null -> when (tool) {
+                    VideoFeatureTool.TRIM_TIMELINE -> target.copy(
+                        trimStartMs = captured.trimStartMs,
+                        trimEndMs = captured.trimEndMs,
+                        streamCopyTrim = captured.streamCopyTrim,
+                        cutSegments = captured.cutSegments,
+                        multiTrimClips = captured.multiTrimClips,
+                        splitPointsMs = captured.splitPointsMs,
+                        autoSplitMode = captured.autoSplitMode,
+                        autoSplitIntervalMs = captured.autoSplitIntervalMs,
+                        autoSplitFileCount = captured.autoSplitFileCount,
+                        autoSplitTargetSizeMb = captured.autoSplitTargetSizeMb,
+                        mergeClipUris = captured.mergeClipUris,
+                        snapshots = captured.snapshots,
+                        timelineTracks = captured.timelineTracks,
+                        rippleEditEnabled = captured.rippleEditEnabled,
+                        bookmarks = captured.bookmarks,
+                        chapterMarkers = captured.chapterMarkers
+                    )
+                    VideoFeatureTool.AUDIO_MUSIC -> target.copy(
+                        audioOption = captured.audioOption,
+                        replacedAudioUri = captured.replacedAudioUri,
+                        loopReplacedAudio = captured.loopReplacedAudio,
+                        audioVolume = captured.audioVolume,
+                        noiseReduceEnabled = captured.noiseReduceEnabled,
+                        noiseReduceStrength = captured.noiseReduceStrength,
+                        narrations = captured.narrations,
+                        musicTracks = captured.musicTracks,
+                        soundEffects = captured.soundEffects,
+                        smartDucking = captured.smartDucking,
+                        defaultLoopMusicTracks = captured.defaultLoopMusicTracks
+                    )
+                    VideoFeatureTool.OVERLAYS_VFX -> target.copy(
+                        textOverlay = captured.textOverlay,
+                        textPosition = captured.textPosition,
+                        textAnimStyle = captured.textAnimStyle,
+                        blurConfig = captured.blurConfig,
+                        imageOverlay = captured.imageOverlay,
+                        subtitleCues = captured.subtitleCues,
+                        selectedFilter = captured.selectedFilter,
+                        selectedVfx = captured.selectedVfx,
+                        keyframes = captured.keyframes,
+                        transitionSpec = captured.transitionSpec
+                    )
+                    VideoFeatureTool.TRANSFORM_SPEED -> target.copy(
+                        selectedSpeed = captured.selectedSpeed,
+                        pitchCorrect = captured.pitchCorrect,
+                        resolutionPreset = captured.resolutionPreset,
+                        customWidth = captured.customWidth,
+                        customHeight = captured.customHeight,
+                        lockAspectRatio = captured.lockAspectRatio,
+                        aspectRatio = captured.aspectRatio,
+                        aspectFitMode = captured.aspectFitMode,
+                        rotation = captured.rotation,
+                        flipH = captured.flipH,
+                        flipV = captured.flipV,
+                        reverseVideo = captured.reverseVideo
+                    )
+                    VideoFeatureTool.CONVERT_TOOLS -> target.copy(
+                        compressorQuality = captured.compressorQuality,
+                        customBitrateMbps = captured.customBitrateMbps,
+                        outputFormat = captured.outputFormat,
+                        metadata = captured.metadata,
+                        cutSegments = captured.cutSegments
+                    )
+                    VideoFeatureTool.FULL_VIDEO_STUDIO -> captured.copy(queuedEdits = target.queuedEdits)
+                }
             }
         }
     )

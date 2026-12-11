@@ -221,6 +221,7 @@ object StudioAudioProcessor {
         peakLimiter: Boolean = true
     ): ShortArray {
         if (input.isEmpty()) return input
+        val safeRatio = ratio.coerceAtLeast(1.0f)
         val threshLinear = 10.0.pow(thresholdDb / 20.0).toFloat() * 32767f
         val makeupGain = 10.0.pow(makeupGainDb / 20.0).toFloat()
         val output = ShortArray(input.size)
@@ -242,7 +243,7 @@ object StudioAudioProcessor {
             var gain = 1.0f
             if (envelope > threshLinear) {
                 val excess = envelope - threshLinear
-                val compressedExcess = excess / ratio
+                val compressedExcess = excess / safeRatio
                 val targetLevel = threshLinear + compressedExcess
                 gain = targetLevel / envelope
             }
@@ -273,6 +274,7 @@ object StudioAudioProcessor {
         b6k: Float,
         b15k: Float
     ): ShortArray {
+        if (input.isEmpty()) return input
         val g60 = 10f.pow(b60 / 20f)
         val g150 = 10f.pow(b150 / 20f)
         val g400 = 10f.pow(b400 / 20f)

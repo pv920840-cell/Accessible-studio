@@ -345,7 +345,9 @@ fun VideoMultiTrimPanel(
     val safeDur = durationMs.coerceAtLeast(1000L)
     val minGapMs = minOf(50L, safeDur / 4L).coerceAtLeast(1L)
     var draftStartMs by remember(safeDur) { mutableLongStateOf(0L) }
-    var draftEndMs by remember(safeDur) { mutableLongStateOf(minOf(safeDur, 5000L)) }
+    var draftEndMs by remember(safeDur) { mutableLongStateOf(minOf(safeDur, 5000L).coerceAtLeast(minGapMs)) }
+    draftEndMs = draftEndMs.coerceIn(minGapMs, safeDur)
+    draftStartMs = draftStartMs.coerceIn(0L, (draftEndMs - minGapMs).coerceAtLeast(0L))
     var stepMs by remember { mutableLongStateOf(1000L) }
     val throttledScrub = rememberThrottledScrubCallback(onScrubPreview)
     val stepShort = formatTimelineStepShort(stepMs)
@@ -597,8 +599,15 @@ fun VideoDeletePartPanel(
     val safeDur = durationMs.coerceAtLeast(1000L)
     val minGapMs = minOf(50L, safeDur / 4L).coerceAtLeast(1L)
     val active = cutSegments.firstOrNull() ?: VideoCutSegment(startMs = 0L, endMs = minOf(safeDur, 3000L))
-    var draftStartMs by remember(active.id, active.startMs) { mutableLongStateOf(active.startMs) }
-    var draftEndMs by remember(active.id, active.endMs) { mutableLongStateOf(active.endMs) }
+    var draftStartMs by remember(active.id, active.startMs, safeDur) {
+        val clampedEnd = active.endMs.coerceIn(minGapMs, safeDur)
+        mutableLongStateOf(active.startMs.coerceIn(0L, (clampedEnd - minGapMs).coerceAtLeast(0L)))
+    }
+    var draftEndMs by remember(active.id, active.endMs, safeDur) {
+        mutableLongStateOf(active.endMs.coerceIn(minGapMs, safeDur))
+    }
+    draftEndMs = draftEndMs.coerceIn(minGapMs, safeDur)
+    draftStartMs = draftStartMs.coerceIn(0L, (draftEndMs - minGapMs).coerceAtLeast(0L))
     var stepMs by remember { mutableLongStateOf(1000L) }
     val throttledScrub = rememberThrottledScrubCallback(onScrubPreview)
     val stepShort = formatTimelineStepShort(stepMs)
@@ -831,7 +840,9 @@ fun VideoMultiDeletePanel(
     val safeDur = durationMs.coerceAtLeast(1000L)
     val minGapMs = minOf(50L, safeDur / 4L).coerceAtLeast(1L)
     var draftStartMs by remember(safeDur) { mutableLongStateOf(0L) }
-    var draftEndMs by remember(safeDur) { mutableLongStateOf(minOf(safeDur, 3000L)) }
+    var draftEndMs by remember(safeDur) { mutableLongStateOf(minOf(safeDur, 3000L).coerceAtLeast(minGapMs)) }
+    draftEndMs = draftEndMs.coerceIn(minGapMs, safeDur)
+    draftStartMs = draftStartMs.coerceIn(0L, (draftEndMs - minGapMs).coerceAtLeast(0L))
     var stepMs by remember { mutableLongStateOf(1000L) }
     val throttledScrub = rememberThrottledScrubCallback(onScrubPreview)
     val stepShort = formatTimelineStepShort(stepMs)

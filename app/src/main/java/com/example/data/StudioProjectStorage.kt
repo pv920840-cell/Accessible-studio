@@ -456,11 +456,14 @@ object StudioProjectStorage {
             } else baseSession.keyframes
 
             val dur = obj.optLong("durationMs", baseSession.durationMs).coerceAtLeast(baseSession.durationMs)
+            val maxDur = dur.coerceAtLeast(1000L)
+            val restoredEnd = obj.optLong("trimEndMs", baseSession.trimEndMs).coerceIn(1L, maxDur)
+            val restoredStart = obj.optLong("trimStartMs", baseSession.trimStartMs).coerceIn(0L, (restoredEnd - 1L).coerceAtLeast(0L))
             baseSession.copy(
                 title = obj.optString("title", baseSession.title).ifBlank { baseSession.title },
                 baseFileName = obj.optString("baseFileName").ifBlank { baseSession.baseFileName },
-                trimStartMs = obj.optLong("trimStartMs", baseSession.trimStartMs).coerceIn(0L, dur.coerceAtLeast(1000L)),
-                trimEndMs = obj.optLong("trimEndMs", baseSession.trimEndMs).coerceIn(1L, dur.coerceAtLeast(1000L)),
+                trimStartMs = restoredStart,
+                trimEndMs = restoredEnd,
                 streamCopyTrim = obj.optBoolean("streamCopyTrim", baseSession.streamCopyTrim),
                 rippleEditEnabled = obj.optBoolean("rippleEditEnabled", baseSession.rippleEditEnabled),
                 textOverlay = obj.optString("textOverlay", baseSession.textOverlay),
@@ -468,7 +471,7 @@ object StudioProjectStorage {
                 textAnimStyle = runCatching { TextAnimationStyle.valueOf(obj.optString("textAnimStyle")) }.getOrDefault(baseSession.textAnimStyle),
                 selectedFilter = runCatching { VideoFilter.valueOf(obj.optString("selectedFilter")) }.getOrDefault(baseSession.selectedFilter),
                 selectedVfx = runCatching { VideoVfx.valueOf(obj.optString("selectedVfx")) }.getOrDefault(baseSession.selectedVfx),
-                selectedSpeed = obj.optDouble("selectedSpeed", baseSession.selectedSpeed.toDouble()).toFloat(),
+                selectedSpeed = obj.optDouble("selectedSpeed", baseSession.selectedSpeed.toDouble()).toFloat().coerceIn(0.25f, 4.0f),
                 pitchCorrect = obj.optBoolean("pitchCorrect", baseSession.pitchCorrect),
                 resolutionPreset = runCatching { VideoResolutionPreset.valueOf(obj.optString("resolutionPreset")) }.getOrDefault(baseSession.resolutionPreset),
                 customWidth = obj.optInt("customWidth", baseSession.customWidth),
@@ -481,7 +484,7 @@ object StudioProjectStorage {
                 flipV = obj.optBoolean("flipV", baseSession.flipV),
                 reverseVideo = obj.optBoolean("reverseVideo", baseSession.reverseVideo),
                 compressorQuality = runCatching { CompressorQuality.valueOf(obj.optString("compressorQuality")) }.getOrDefault(baseSession.compressorQuality),
-                customBitrateMbps = obj.optDouble("customBitrateMbps", baseSession.customBitrateMbps.toDouble()).toFloat(),
+                customBitrateMbps = obj.optDouble("customBitrateMbps", baseSession.customBitrateMbps.toDouble()).toFloat().coerceIn(0.5f, 12.0f),
                 outputFormat = runCatching { VideoFormatOption.valueOf(obj.optString("outputFormat")) }.getOrDefault(baseSession.outputFormat),
                 audioOption = runCatching { VideoAudioOption.valueOf(obj.optString("audioOption")) }.getOrDefault(baseSession.audioOption),
                 loopReplacedAudio = obj.optBoolean("loopReplacedAudio", baseSession.loopReplacedAudio),

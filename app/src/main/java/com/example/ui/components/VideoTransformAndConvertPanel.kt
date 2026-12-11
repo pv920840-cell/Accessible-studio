@@ -124,14 +124,15 @@ fun VideoTransformPanel(
                     }
                 }
 
+                val safeSpeed = selectedSpeed.coerceIn(0.25f, 4.0f)
                 AccessibleEffectSlider(
                     title = "Playback Speed",
-                    value = selectedSpeed,
-                    onValueChange = onChangeSpeed,
+                    value = safeSpeed,
+                    onValueChange = { onChangeSpeed(it.coerceIn(0.25f, 4.0f)) },
                     valueRange = 0.25f..4.0f,
                     step = 0.05f,
-                    displayValue = "${"%.2f".format(selectedSpeed)}x",
-                    spokenDescription = "Video speed ${"%.2f".format(selectedSpeed)} times",
+                    displayValue = "${"%.2f".format(safeSpeed)}x",
+                    spokenDescription = "Video speed ${"%.2f".format(safeSpeed)} times",
                     testTag = "slider_video_speed"
                 )
 
@@ -408,14 +409,15 @@ fun VideoConvertToolsPanel(
                     }
                 }
                 if (compressorQuality == CompressorQuality.CUSTOM) {
+                    val safeBitrate = customBitrateMbps.coerceIn(0.5f, 12.0f)
                     AccessibleEffectSlider(
                         title = "Custom Bitrate",
-                        value = customBitrateMbps,
-                        onValueChange = onUpdateCustomBitrateMbps,
+                        value = safeBitrate,
+                        onValueChange = { onUpdateCustomBitrateMbps(it.coerceIn(0.5f, 12.0f)) },
                         valueRange = 0.5f..12.0f,
                         step = 0.5f,
-                        displayValue = "${"%.1f".format(customBitrateMbps)} Mbps",
-                        spokenDescription = "${"%.1f".format(customBitrateMbps)} megabits per second",
+                        displayValue = "${"%.1f".format(safeBitrate)} Mbps",
+                        spokenDescription = "${"%.1f".format(safeBitrate)} megabits per second",
                         testTag = "slider_video_custom_bitrate"
                     )
                 }
@@ -483,8 +485,10 @@ fun VideoConvertToolsPanel(
                     }
                     Button(
                         onClick = {
-                            val end = trimEndMs.coerceAtLeast(trimStartMs + 1000L).coerceAtMost(durationMs.coerceAtLeast(1000L))
-                            onExportGif(trimStartMs, end)
+                            val safeDur = durationMs.coerceAtLeast(1000L)
+                            val safeEnd = trimEndMs.coerceIn(500L, safeDur)
+                            val safeStart = trimStartMs.coerceIn(0L, (safeEnd - 500L).coerceAtLeast(0L))
+                            onExportGif(safeStart, safeEnd)
                         },
                         modifier = Modifier.weight(1f).height(48.dp).testTag("btn_video_export_gif")
                     ) {

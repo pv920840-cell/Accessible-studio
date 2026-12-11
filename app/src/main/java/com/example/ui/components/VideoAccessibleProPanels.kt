@@ -109,7 +109,9 @@ fun VideoMultiTrackTimelinePanel(
     val clampedPos = currentPositionMs.coerceIn(0L, safeDur)
     var stepMs by remember { mutableLongStateOf(1000L) }
     var rippleStartMs by remember(safeDur) { mutableLongStateOf(0L) }
-    var rippleEndMs by remember(safeDur) { mutableLongStateOf(minOf(safeDur, 2000L)) }
+    var rippleEndMs by remember(safeDur) { mutableLongStateOf(minOf(safeDur, 2000L).coerceAtLeast(250L)) }
+    rippleEndMs = rippleEndMs.coerceIn(250L.coerceAtMost(safeDur), safeDur)
+    rippleStartMs = rippleStartMs.coerceIn(0L, (rippleEndMs - 250L).coerceAtLeast(0L))
     val stepShort = formatTimelineStepShort(stepMs)
     val stepSpoken = formatTimelineStepSpoken(stepMs)
 

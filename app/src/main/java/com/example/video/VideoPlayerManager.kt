@@ -164,6 +164,8 @@ class VideoPlayerManager(private val context: Context) {
             return
         }
         hasPendingPlay = false
+        previewPulseJob?.cancel()
+        previewPulseJob = null
         rangeSequenceJob?.cancel()
         rangeSequenceJob = null
         val requestedStart = startMs?.coerceAtLeast(0L)
@@ -286,7 +288,9 @@ class VideoPlayerManager(private val context: Context) {
                         val elapsed = System.currentTimeMillis() - partWallStart
                         val isNowPlaying = try { mp.isPlaying } catch (_: Exception) { false }
                         val pos = try { mp.currentPosition.toLong() } catch (_: Exception) { eMs }
-                        val clamped = pos.coerceIn(sMs, eMs)
+                        val safeS = sMs.coerceAtLeast(0L)
+                    val safeE = maxOf(safeS, eMs)
+                    val clamped = pos.coerceIn(safeS, safeE)
                         _currentPositionMs.value = clamped
                         if ((pos >= eMs && elapsed >= 120L) || (!isNowPlaying && elapsed >= 280L) || elapsed >= partDur + 1200L) {
                             break
@@ -356,12 +360,15 @@ class VideoPlayerManager(private val context: Context) {
             return
         }
         previewPulseJob?.cancel()
+        val myLoadGen = loadGeneration.get()
         val endLimit = (safe + previewDurationMs).coerceAtMost(maxDur.coerceAtLeast(safe))
         play(startMs = safe, endLimitMs = endLimit)
         previewPulseJob = scope.launch {
             delay(previewDurationMs)
-            pause()
-            seekTo(safe)
+            if (isActive && loadGeneration.get() == myLoadGen && _isPlaying.value) {
+                pause()
+                seekTo(safe)
+            }
         }
     }
 

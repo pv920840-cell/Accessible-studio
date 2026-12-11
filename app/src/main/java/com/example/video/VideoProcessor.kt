@@ -113,6 +113,7 @@ class VideoProcessor(private val context: Context) {
         sourceUri: Uri,
         settings: VideoEditSettings,
         outputFileName: String,
+        saveToPublicExports: Boolean = true,
         onProgress: (Float) -> Unit
     ): File = withContext(Dispatchers.IO) {
         onProgress(0.05f)
@@ -191,6 +192,7 @@ class VideoProcessor(private val context: Context) {
             extractor.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
 
             var firstVideoPtsUs = -1L
+            var lastVideoOutPtsUs = -1L
             while (true) {
                 buffer.clear()
                 val sampleSize = extractor.readSampleData(buffer, 0)
@@ -204,11 +206,13 @@ class VideoProcessor(private val context: Context) {
                         firstVideoPtsUs = sampleTimeUs
                     }
                     val rawOffset = (sampleTimeUs - firstVideoPtsUs).coerceAtLeast(0L)
-                    val scaledOffset = (rawOffset.toDouble() / speedFactor.toDouble()).toLong()
+                    var scaledOffset = (rawOffset.toDouble() / speedFactor.toDouble()).toLong().coerceAtLeast(0L)
+                    if (scaledOffset <= lastVideoOutPtsUs) scaledOffset = lastVideoOutPtsUs + 1L
+                    lastVideoOutPtsUs = scaledOffset
 
                     bufferInfo.offset = 0
                     bufferInfo.size = sampleSize
-                    bufferInfo.presentationTimeUs = scaledOffset.coerceAtLeast(0L)
+                    bufferInfo.presentationTimeUs = scaledOffset
                     bufferInfo.flags = mapExtractorFlagsToBufferFlags(extractor.sampleFlags)
 
                     mMuxer.writeSampleData(muxerVideoTrack, buffer, bufferInfo)
@@ -233,6 +237,7 @@ class VideoProcessor(private val context: Context) {
                 extractor.seekTo(startUs, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
 
                 var firstAudioPtsUs = -1L
+                var lastAudioOutPtsUs = -1L
                 while (true) {
                     buffer.clear()
                     val sampleSize = extractor.readSampleData(buffer, 0)
@@ -246,11 +251,13 @@ class VideoProcessor(private val context: Context) {
                             firstAudioPtsUs = sampleTimeUs
                         }
                         val rawOffset = (sampleTimeUs - firstAudioPtsUs).coerceAtLeast(0L)
-                        val scaledOffset = (rawOffset.toDouble() / speedFactor.toDouble()).toLong()
+                        var scaledOffset = (rawOffset.toDouble() / speedFactor.toDouble()).toLong().coerceAtLeast(0L)
+                        if (scaledOffset <= lastAudioOutPtsUs) scaledOffset = lastAudioOutPtsUs + 1L
+                        lastAudioOutPtsUs = scaledOffset
 
                         bufferInfo.offset = 0
                         bufferInfo.size = sampleSize
-                        bufferInfo.presentationTimeUs = scaledOffset.coerceAtLeast(0L)
+                        bufferInfo.presentationTimeUs = scaledOffset
                         bufferInfo.flags = mapExtractorFlagsToBufferFlags(extractor.sampleFlags)
 
                         mMuxer.writeSampleData(muxerAudioTrack, buffer, bufferInfo)
@@ -267,12 +274,16 @@ class VideoProcessor(private val context: Context) {
                 }
             } catch (_: Throwable) {}
 
-            val savedFile = com.example.storage.StorageExportManager.saveVideoFile(
-                context = context,
-                sourceFile = stageFile,
-                targetFileName = cleanName,
-                mimeType = com.example.storage.StorageExportManager.getVideoMimeType(cleanName)
-            )
+            val savedFile = if (saveToPublicExports) {
+                com.example.storage.StorageExportManager.saveVideoFile(
+                    context = context,
+                    sourceFile = stageFile,
+                    targetFileName = cleanName,
+                    mimeType = com.example.storage.StorageExportManager.getVideoMimeType(cleanName)
+                )
+            } else {
+                stageFile
+            }
             onProgress(1.0f)
             savedFile
         } finally {
@@ -281,7 +292,9 @@ class VideoProcessor(private val context: Context) {
             } catch (_: Throwable) {}
             try { muxer?.release() } catch (_: Throwable) {}
             try { videoExtractor?.release() } catch (_: Throwable) {}
-            try { if (stageFile.exists()) stageFile.delete() } catch (_: Throwable) {}
+            if (saveToPublicExports) {
+                try { if (stageFile.exists()) stageFile.delete() } catch (_: Throwable) {}
+            }
         }
     }
 

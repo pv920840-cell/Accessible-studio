@@ -108,13 +108,14 @@ class VideoAudioMixer(private val context: Context) {
      * so voices retain natural pitch; otherwise resamples linearly.
      */
     fun changeSpeed(pcm: ShortArray, speed: Float, keepPitch: Boolean): ShortArray {
-        if (pcm.isEmpty() || abs(speed - 1.0f) < 0.03f) return pcm
-        if (!keepPitch) return wavProcessor.applySpeed(pcm, speed)
+        val safeSpeed = speed.coerceIn(0.25f, 4.0f)
+        if (pcm.isEmpty() || abs(safeSpeed - 1.0f) < 0.03f) return pcm
+        if (!keepPitch) return wavProcessor.applySpeed(pcm, safeSpeed)
 
         val winSize = 1764 // 40ms at 44.1kHz
         val hopOut = winSize / 2
-        val hopIn = (hopOut * speed).toInt().coerceAtLeast(16)
-        val outSize = (pcm.size / speed).toInt().coerceAtLeast(1)
+        val hopIn = (hopOut * safeSpeed).toInt().coerceAtLeast(16)
+        val outSize = (pcm.size / safeSpeed).toInt().coerceAtLeast(1)
         val accum = FloatArray(outSize + winSize)
         val norm = FloatArray(outSize + winSize)
 
@@ -399,8 +400,9 @@ class VideoAudioMixer(private val context: Context) {
             var sampleOffset = 0
             var inputDone = false
             var outputDone = false
+            var idleGuard = 0
 
-            while (!outputDone) {
+            while (!outputDone && idleGuard < 1500) {
                 if (!inputDone) {
                     val inIdx = codec.dequeueInputBuffer(5000)
                     if (inIdx >= 0) {
@@ -426,6 +428,7 @@ class VideoAudioMixer(private val context: Context) {
                 val outIdx = codec.dequeueOutputBuffer(info, 5000)
                 when {
                     outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                        idleGuard = 0
                         if (!muxerStarted) {
                             trackIndex = muxer.addTrack(codec.outputFormat)
                             muxer.start()
@@ -433,6 +436,7 @@ class VideoAudioMixer(private val context: Context) {
                         }
                     }
                     outIdx >= 0 -> {
+                        idleGuard = 0
                         val outBuf = codec.getOutputBuffer(outIdx)
                         if (outBuf != null && (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0 && info.size > 0 && muxerStarted) {
                             outBuf.position(info.offset)
@@ -443,6 +447,9 @@ class VideoAudioMixer(private val context: Context) {
                         if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
                             outputDone = true
                         }
+                    }
+                    else -> {
+                        if (inputDone) idleGuard++
                     }
                 }
             }

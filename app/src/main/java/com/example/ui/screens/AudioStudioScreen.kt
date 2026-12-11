@@ -323,8 +323,8 @@ fun AudioStudioScreen(
             trimStartMs = 0L
             trimEndMs = 0L
         } else {
-            if (trimStartMs > durationMs) trimStartMs = 0L
-            if (trimEndMs > durationMs) trimEndMs = durationMs
+            trimStartMs = trimStartMs.coerceIn(0L, (durationMs - 1L).coerceAtLeast(0L))
+            trimEndMs = if (trimEndMs in (trimStartMs + 1L)..durationMs) trimEndMs else durationMs
         }
     }
 
@@ -1335,7 +1335,8 @@ fun AudioStudioScreen(
             AudioStudioCommand.ViewSelection -> {
                 if (trimEndMs > trimStartMs && durationMs > 0L) {
                     pushViewHistory()
-                    val selSpan = (trimEndMs - trimStartMs).coerceIn(50L, durationMs)
+                    val minSpan = minOf(50L, durationMs)
+                    val selSpan = (trimEndMs - trimStartMs).coerceIn(minSpan, durationMs)
                     viewWindowStartMs = trimStartMs.coerceIn(0L, (durationMs - selSpan).coerceAtLeast(0L))
                     viewWindowSpanMs = if (selSpan >= durationMs) null else selSpan
                     AccessibilityHelper.announceForAccessibility(context, "Zoomed to selection")

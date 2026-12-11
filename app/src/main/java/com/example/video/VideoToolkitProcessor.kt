@@ -56,6 +56,7 @@ class VideoToolkitProcessor(private val context: Context) {
         keepRangesMs: List<VideoCutSegment>,
         outputFileName: String,
         formatOption: VideoFormatOption = VideoFormatOption.MP4,
+        saveToPublicExports: Boolean = true,
         onProgress: (Float) -> Unit
     ): File = withContext(Dispatchers.IO) {
         val cleanBase = outputFileName.substringBeforeLast('.').ifBlank { "VideoStudio_Copy" }
@@ -76,6 +77,7 @@ class VideoToolkitProcessor(private val context: Context) {
                 sourceUri = sourceUri,
                 settings = settings,
                 outputFileName = targetName,
+                saveToPublicExports = saveToPublicExports,
                 onProgress = onProgress
             )
         }
@@ -120,6 +122,8 @@ class VideoToolkitProcessor(private val context: Context) {
             val buffer = java.nio.ByteBuffer.allocate(2 * 1024 * 1024)
             val info = android.media.MediaCodec.BufferInfo()
             var cumulativeOffsetUs = 0L
+            var lastVideoOutPtsUs = -1L
+            var lastAudioOutPtsUs = -1L
 
             validRanges.forEachIndexed { idx, seg ->
                 val segStartUs = seg.startMs * 1000L
@@ -140,9 +144,12 @@ class VideoToolkitProcessor(private val context: Context) {
                         if (firstVidUs < 0) firstVidUs = pts
                         val rel = (pts - firstVidUs).coerceAtLeast(0L)
                         lastRelVidUs = rel
+                        var outPts = (cumulativeOffsetUs + rel).coerceAtLeast(0L)
+                        if (outPts <= lastVideoOutPtsUs) outPts = lastVideoOutPtsUs + 1L
+                        lastVideoOutPtsUs = outPts
                         info.offset = 0
                         info.size = size
-                        info.presentationTimeUs = cumulativeOffsetUs + rel
+                        info.presentationTimeUs = outPts
                         info.flags = mapExtractorFlagsToBufferFlags(ext.sampleFlags)
                         mMuxer.writeSampleData(muxerVideoTrack, buffer, info)
                     }
@@ -164,9 +171,12 @@ class VideoToolkitProcessor(private val context: Context) {
                         if (pts >= segStartUs) {
                             if (firstAudUs < 0) firstAudUs = pts
                             val rel = (pts - firstAudUs).coerceAtLeast(0L)
+                            var outPts = (cumulativeOffsetUs + rel).coerceAtLeast(0L)
+                            if (outPts <= lastAudioOutPtsUs) outPts = lastAudioOutPtsUs + 1L
+                            lastAudioOutPtsUs = outPts
                             info.offset = 0
                             info.size = size
-                            info.presentationTimeUs = cumulativeOffsetUs + rel
+                            info.presentationTimeUs = outPts
                             info.flags = mapExtractorFlagsToBufferFlags(ext.sampleFlags)
                             mMuxer.writeSampleData(muxerAudioTrack, buffer, info)
                         }
@@ -186,19 +196,25 @@ class VideoToolkitProcessor(private val context: Context) {
                 }
             } catch (_: Throwable) {}
 
-            val saved = StorageExportManager.saveVideoFile(
-                context = context,
-                sourceFile = stageFile,
-                targetFileName = targetName,
-                mimeType = formatOption.mimeType
-            )
+            val saved = if (saveToPublicExports) {
+                StorageExportManager.saveVideoFile(
+                    context = context,
+                    sourceFile = stageFile,
+                    targetFileName = targetName,
+                    mimeType = formatOption.mimeType
+                )
+            } else {
+                stageFile
+            }
             onProgress(1.0f)
             saved
         } finally {
             try { if (muxerStarted) muxer?.stop() } catch (_: Throwable) {}
             try { muxer?.release() } catch (_: Throwable) {}
             try { extractor?.release() } catch (_: Throwable) {}
-            try { if (stageFile.exists()) stageFile.delete() } catch (_: Throwable) {}
+            if (saveToPublicExports) {
+                try { if (stageFile.exists()) stageFile.delete() } catch (_: Throwable) {}
+            }
         }
     }
 
@@ -222,14 +238,102 @@ class VideoToolkitProcessor(private val context: Context) {
         }
 
         val stageFile = File(context.cacheDir, "merge_${System.currentTimeMillis()}_$targetName")
+        try {
+            val specs = validUris.map { inspectTrackSpecs(it) }
+            val firstSpec = specs.first()
+            val canStreamCopyMerge = firstSpec.hasVideo && specs.all { s ->
+                s.hasVideo &&
+                    s.videoMime == firstSpec.videoMime &&
+                    s.width == firstSpec.width &&
+                    s.height == firstSpec.height &&
+                    s.hasAudio == firstSpec.hasAudio &&
+                    (!firstSpec.hasAudio || (
+                        s.audioMime == firstSpec.audioMime &&
+                            s.sampleRate == firstSpec.sampleRate &&
+                            s.channelCount == firstSpec.channelCount
+                        ))
+            }
+
+            val streamCopiedOk = if (canStreamCopyMerge) {
+                tryStreamCopyMerge(validUris, stageFile, onProgress)
+            } else {
+                false
+            }
+            if (!streamCopiedOk || !stageFile.exists() || stageFile.length() <= 0L) {
+                if (stageFile.exists()) stageFile.delete()
+                transcodeMergeClips(validUris, stageFile, onProgress)
+            }
+            if (!stageFile.exists() || stageFile.length() <= 0L) {
+                throw IllegalStateException("Failed to merge selected video clips.")
+            }
+            val saved = StorageExportManager.saveVideoFile(
+                context = context,
+                sourceFile = stageFile,
+                targetFileName = targetName,
+                mimeType = "video/mp4"
+            )
+            onProgress(1.0f)
+            saved
+        } finally {
+            try { if (stageFile.exists()) stageFile.delete() } catch (_: Throwable) {}
+        }
+    }
+
+    private data class ClipTrackSpec(
+        val hasVideo: Boolean,
+        val videoMime: String,
+        val width: Int,
+        val height: Int,
+        val hasAudio: Boolean,
+        val audioMime: String,
+        val sampleRate: Int,
+        val channelCount: Int
+    )
+
+    private fun inspectTrackSpecs(uri: Uri): ClipTrackSpec {
+        val ext = android.media.MediaExtractor()
+        return try {
+            ext.setDataSource(context, uri, null)
+            var vFmt: android.media.MediaFormat? = null
+            var aFmt: android.media.MediaFormat? = null
+            for (i in 0 until ext.trackCount) {
+                val f = ext.getTrackFormat(i)
+                val mime = f.getString(android.media.MediaFormat.KEY_MIME).orEmpty()
+                if (mime.startsWith("video/") && vFmt == null) vFmt = f
+                else if (mime.startsWith("audio/") && aFmt == null) aFmt = f
+            }
+            ClipTrackSpec(
+                hasVideo = vFmt != null,
+                videoMime = vFmt?.getString(android.media.MediaFormat.KEY_MIME).orEmpty(),
+                width = vFmt?.runCatching { getInteger(android.media.MediaFormat.KEY_WIDTH) }?.getOrDefault(0) ?: 0,
+                height = vFmt?.runCatching { getInteger(android.media.MediaFormat.KEY_HEIGHT) }?.getOrDefault(0) ?: 0,
+                hasAudio = aFmt != null,
+                audioMime = aFmt?.getString(android.media.MediaFormat.KEY_MIME).orEmpty(),
+                sampleRate = aFmt?.runCatching { getInteger(android.media.MediaFormat.KEY_SAMPLE_RATE) }?.getOrDefault(0) ?: 0,
+                channelCount = aFmt?.runCatching { getInteger(android.media.MediaFormat.KEY_CHANNEL_COUNT) }?.getOrDefault(0) ?: 0
+            )
+        } catch (_: Throwable) {
+            ClipTrackSpec(false, "", 0, 0, false, "", 0, 0)
+        } finally {
+            try { ext.release() } catch (_: Throwable) {}
+        }
+    }
+
+    private fun tryStreamCopyMerge(
+        validUris: List<Uri>,
+        stageFile: File,
+        onProgress: (Float) -> Unit
+    ): Boolean {
         var muxer: android.media.MediaMuxer? = null
         var muxerStarted = false
-        try {
+        return try {
             val mMuxer = android.media.MediaMuxer(stageFile.absolutePath, android.media.MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
             muxer = mMuxer
             var muxerVideoTrack = -1
             var muxerAudioTrack = -1
             var cumulativeOffsetUs = 0L
+            var lastVideoOutPtsUs = -1L
+            var lastAudioOutPtsUs = -1L
             val buffer = java.nio.ByteBuffer.allocate(2 * 1024 * 1024)
             val info = android.media.MediaCodec.BufferInfo()
 
@@ -270,9 +374,12 @@ class VideoToolkitProcessor(private val context: Context) {
                             if (firstV < 0) firstV = pts
                             val rel = (pts - firstV).coerceAtLeast(0L)
                             clipMaxUs = maxOf(clipMaxUs, rel + 33_333L)
+                            var outPts = cumulativeOffsetUs + rel
+                            if (outPts <= lastVideoOutPtsUs) outPts = lastVideoOutPtsUs + 1L
+                            lastVideoOutPtsUs = outPts
                             info.offset = 0
                             info.size = sz
-                            info.presentationTimeUs = cumulativeOffsetUs + rel
+                            info.presentationTimeUs = outPts
                             info.flags = mapExtractorFlagsToBufferFlags(ext.sampleFlags)
                             mMuxer.writeSampleData(muxerVideoTrack, buffer, info)
                             ext.advance()
@@ -289,9 +396,13 @@ class VideoToolkitProcessor(private val context: Context) {
                             val pts = ext.sampleTime.coerceAtLeast(0L)
                             if (firstA < 0) firstA = pts
                             val rel = (pts - firstA).coerceAtLeast(0L)
+                            clipMaxUs = maxOf(clipMaxUs, rel + 23_220L)
+                            var outPts = cumulativeOffsetUs + rel
+                            if (outPts <= lastAudioOutPtsUs) outPts = lastAudioOutPtsUs + 1L
+                            lastAudioOutPtsUs = outPts
                             info.offset = 0
                             info.size = sz
-                            info.presentationTimeUs = cumulativeOffsetUs + rel
+                            info.presentationTimeUs = outPts
                             info.flags = mapExtractorFlagsToBufferFlags(ext.sampleFlags)
                             mMuxer.writeSampleData(muxerAudioTrack, buffer, info)
                             ext.advance()
@@ -306,20 +417,179 @@ class VideoToolkitProcessor(private val context: Context) {
             }
 
             if (muxerStarted) {
-                try { mMuxer.stop(); muxerStarted = false } catch (_: Throwable) {}
+                mMuxer.stop()
+                muxerStarted = false
             }
-            val saved = StorageExportManager.saveVideoFile(
-                context = context,
-                sourceFile = stageFile,
-                targetFileName = targetName,
-                mimeType = "video/mp4"
-            )
-            onProgress(1.0f)
-            saved
+            stageFile.exists() && stageFile.length() > 0L
+        } catch (_: Throwable) {
+            false
         } finally {
             try { if (muxerStarted) muxer?.stop() } catch (_: Throwable) {}
             try { muxer?.release() } catch (_: Throwable) {}
-            try { if (stageFile.exists()) stageFile.delete() } catch (_: Throwable) {}
+        }
+    }
+
+    private suspend fun transcodeMergeClips(
+        clipUris: List<Uri>,
+        outFile: File,
+        onProgress: (Float) -> Unit
+    ) {
+        val firstMeta = inspectDetailedMetadata(clipUris.first())
+        val width = (firstMeta.width.coerceIn(320, 1280)) and 1.inv()
+        val height = (firstMeta.height.coerceIn(240, 1280)) and 1.inv()
+        val fps = 24
+        val mixer = VideoAudioMixer(context)
+        val audioSr = mixer.sampleRate
+
+        val videoOnlyFile = File(context.cacheDir, "merge_vonly_${System.currentTimeMillis()}.mp4")
+        val audioTempFile = File(context.cacheDir, "merge_aud_${System.currentTimeMillis()}.m4a")
+        var codec: android.media.MediaCodec? = null
+        var surface: android.view.Surface? = null
+        var muxer: android.media.MediaMuxer? = null
+        var muxerStarted = false
+        val audioChunks = ArrayList<ShortArray>(clipUris.size)
+        var anyAudioFound = false
+
+        try {
+            val format = android.media.MediaFormat.createVideoFormat(android.media.MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
+                setInteger(android.media.MediaFormat.KEY_COLOR_FORMAT, android.media.MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+                setInteger(android.media.MediaFormat.KEY_BIT_RATE, 2_800_000)
+                setInteger(android.media.MediaFormat.KEY_FRAME_RATE, fps)
+                setInteger(android.media.MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+            }
+            val enc = android.media.MediaCodec.createEncoderByType(android.media.MediaFormat.MIMETYPE_VIDEO_AVC).also { codec = it }
+            enc.configure(format, null, null, android.media.MediaCodec.CONFIGURE_FLAG_ENCODE)
+            val inputSurface = enc.createInputSurface().also { surface = it }
+            enc.start()
+
+            val mMuxer = android.media.MediaMuxer(videoOnlyFile.absolutePath, android.media.MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4).also { muxer = it }
+            var trackIndex = -1
+            val info = android.media.MediaCodec.BufferInfo()
+            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
+            var encodedFrames = 0
+
+            fun drain(endOfStream: Boolean) {
+                if (endOfStream) enc.signalEndOfInputStream()
+                var idleGuard = 0
+                while (idleGuard < 400) {
+                    val outIdx = enc.dequeueOutputBuffer(info, if (endOfStream) 10_000L else 0L)
+                    when {
+                        outIdx == android.media.MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                            idleGuard = 0
+                            if (!muxerStarted) {
+                                trackIndex = mMuxer.addTrack(enc.outputFormat)
+                                mMuxer.start()
+                                muxerStarted = true
+                            }
+                        }
+                        outIdx >= 0 -> {
+                            idleGuard = 0
+                            val outBuf = enc.getOutputBuffer(outIdx)
+                            if (outBuf != null && (info.flags and android.media.MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0 && info.size > 0 && muxerStarted) {
+                                outBuf.position(info.offset)
+                                outBuf.limit(info.offset + info.size)
+                                mMuxer.writeSampleData(trackIndex, outBuf, info)
+                            }
+                            enc.releaseOutputBuffer(outIdx, false)
+                            if ((info.flags and android.media.MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) break
+                        }
+                        else -> if (!endOfStream) break else idleGuard++
+                    }
+                }
+            }
+
+            clipUris.forEachIndexed { clipIdx, uri ->
+                val clipMeta = inspectDetailedMetadata(uri)
+                val clipDurMs = clipMeta.durationMs.coerceIn(300L, 120_000L)
+                val clipFrames = ((clipDurMs / 1000.0) * fps).toInt().coerceIn(4, fps * 120)
+                val targetAudioSamples = ((clipFrames.toDouble() / fps.toDouble()) * audioSr).toInt().coerceAtLeast(1)
+
+                val decodedAudio = try {
+                    if (clipMeta.hasAudio) mixer.decodeUriToPcm(uri) else ShortArray(0)
+                } catch (_: Throwable) { ShortArray(0) }
+                if (decodedAudio.isNotEmpty()) anyAudioFound = true
+                val alignedAudio = ShortArray(targetAudioSamples)
+                if (decodedAudio.isNotEmpty()) {
+                    System.arraycopy(decodedAudio, 0, alignedAudio, 0, minOf(decodedAudio.size, alignedAudio.size))
+                }
+                audioChunks.add(alignedAudio)
+
+                val retriever = MediaMetadataRetriever()
+                var lastBucket = -1L
+                var cachedBmp: android.graphics.Bitmap? = null
+                try {
+                    retriever.setDataSource(context, uri)
+                    for (f in 0 until clipFrames) {
+                        val tMs = ((f.toDouble() / fps.toDouble()) * 1000.0).toLong().coerceIn(0L, clipDurMs)
+                        val bucket = (tMs / 40L) * 40L
+                        if (cachedBmp == null || bucket != lastBucket) {
+                            val fetched = retriever.getFrameAtTime(tMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                                ?: retriever.frameAtTime
+                            if (fetched != null) {
+                                if (cachedBmp != null && cachedBmp !== fetched && !cachedBmp.isRecycled) {
+                                    cachedBmp.recycle()
+                                }
+                                cachedBmp = fetched
+                                lastBucket = bucket
+                            }
+                        }
+                        val canvas = inputSurface.lockCanvas(null)
+                        try {
+                            canvas.drawColor(android.graphics.Color.BLACK)
+                            val bmp = cachedBmp
+                            if (bmp != null && !bmp.isRecycled) {
+                                val scale = minOf(width.toFloat() / bmp.width.coerceAtLeast(1), height.toFloat() / bmp.height.coerceAtLeast(1))
+                                val dw = bmp.width * scale
+                                val dh = bmp.height * scale
+                                val left = (width - dw) / 2f
+                                val top = (height - dh) / 2f
+                                canvas.drawBitmap(bmp, null, android.graphics.RectF(left, top, left + dw, top + dh), paint)
+                            }
+                        } finally {
+                            inputSurface.unlockCanvasAndPost(canvas)
+                        }
+                        drain(false)
+                        encodedFrames++
+                    }
+                } finally {
+                    try { cachedBmp?.let { if (!it.isRecycled) it.recycle() } } catch (_: Throwable) {}
+                    try { retriever.release() } catch (_: Throwable) {}
+                }
+                onProgress(0.1f + 0.72f * ((clipIdx + 1).toFloat() / clipUris.size.toFloat()))
+            }
+
+            drain(true)
+            if (muxerStarted) {
+                try { mMuxer.stop(); muxerStarted = false } catch (_: Throwable) {}
+            }
+
+            if (anyAudioFound && audioChunks.isNotEmpty()) {
+                val totalSamples = audioChunks.sumOf { it.size }
+                val mergedPcm = ShortArray(totalSamples)
+                var pos = 0
+                for (chunk in audioChunks) {
+                    System.arraycopy(chunk, 0, mergedPcm, pos, chunk.size)
+                    pos += chunk.size
+                }
+                val encOk = mixer.encodePcmToM4a(mergedPcm, audioTempFile)
+                if (encOk && audioTempFile.exists() && audioTempFile.length() > 0L) {
+                    muxVideoAndAudioTracks(videoOnlyFile, audioTempFile, outFile)
+                }
+            }
+            if (!outFile.exists() || outFile.length() <= 0L) {
+                if (videoOnlyFile.exists() && videoOnlyFile.length() > 0L) {
+                    videoOnlyFile.copyTo(outFile, overwrite = true)
+                }
+            }
+            onProgress(0.92f)
+        } finally {
+            try { if (muxerStarted) muxer?.stop() } catch (_: Throwable) {}
+            try { muxer?.release() } catch (_: Throwable) {}
+            try { codec?.stop() } catch (_: Throwable) {}
+            try { codec?.release() } catch (_: Throwable) {}
+            try { surface?.release() } catch (_: Throwable) {}
+            try { if (videoOnlyFile.exists()) videoOnlyFile.delete() } catch (_: Throwable) {}
+            try { if (audioTempFile.exists()) audioTempFile.delete() } catch (_: Throwable) {}
         }
     }
 
@@ -404,10 +674,12 @@ class VideoToolkitProcessor(private val context: Context) {
 
             fun drain(endOfStream: Boolean) {
                 if (endOfStream) enc.signalEndOfInputStream()
-                while (true) {
+                var idleGuard = 0
+                while (idleGuard < 400) {
                     val outIdx = enc.dequeueOutputBuffer(info, if (endOfStream) 10_000L else 0L)
                     when {
                         outIdx == android.media.MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                            idleGuard = 0
                             if (!muxerStarted) {
                                 trackIndex = mMuxer.addTrack(enc.outputFormat)
                                 mMuxer.start()
@@ -415,6 +687,7 @@ class VideoToolkitProcessor(private val context: Context) {
                             }
                         }
                         outIdx >= 0 -> {
+                            idleGuard = 0
                             val outBuf = enc.getOutputBuffer(outIdx)
                             if (outBuf != null && (info.flags and android.media.MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0 && info.size > 0 && muxerStarted) {
                                 outBuf.position(info.offset)
@@ -424,7 +697,7 @@ class VideoToolkitProcessor(private val context: Context) {
                             enc.releaseOutputBuffer(outIdx, false)
                             if ((info.flags and android.media.MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) break
                         }
-                        else -> if (!endOfStream) break
+                        else -> if (!endOfStream) break else idleGuard++
                     }
                 }
             }
@@ -548,24 +821,32 @@ class VideoToolkitProcessor(private val context: Context) {
             val buf = java.nio.ByteBuffer.allocate(1024 * 1024)
             val info = android.media.MediaCodec.BufferInfo()
             vExt.selectTrack(vTrack)
+            var lastVidPtsUs = -1L
             while (true) {
                 buf.clear()
                 val sz = vExt.readSampleData(buf, 0)
                 if (sz < 0) break
+                var ptsUs = vExt.sampleTime.coerceAtLeast(0L)
+                if (ptsUs <= lastVidPtsUs) ptsUs = lastVidPtsUs + 1L
+                lastVidPtsUs = ptsUs
                 info.offset = 0; info.size = sz
-                info.presentationTimeUs = vExt.sampleTime.coerceAtLeast(0L)
+                info.presentationTimeUs = ptsUs
                 info.flags = mapExtractorFlagsToBufferFlags(vExt.sampleFlags)
                 m.writeSampleData(outV, buf, info)
                 vExt.advance()
             }
             if (outA >= 0 && aTrack >= 0) {
                 aExt.selectTrack(aTrack)
+                var lastAudPtsUs = -1L
                 while (true) {
                     buf.clear()
                     val sz = aExt.readSampleData(buf, 0)
                     if (sz < 0) break
+                    var ptsUs = aExt.sampleTime.coerceAtLeast(0L)
+                    if (ptsUs <= lastAudPtsUs) ptsUs = lastAudPtsUs + 1L
+                    lastAudPtsUs = ptsUs
                     info.offset = 0; info.size = sz
-                    info.presentationTimeUs = aExt.sampleTime.coerceAtLeast(0L)
+                    info.presentationTimeUs = ptsUs
                     info.flags = mapExtractorFlagsToBufferFlags(aExt.sampleFlags)
                     m.writeSampleData(outA, buf, info)
                     aExt.advance()
@@ -598,11 +879,13 @@ class VideoToolkitProcessor(private val context: Context) {
             retriever.setDataSource(context, sourceUri)
             val clampedFps = fps.coerceIn(2, 15)
             val delayMs = 1000 / clampedFps
-            val duration = (endMs - startMs).coerceIn(500L, 12_000L)
+            val safeStart = startMs.coerceAtLeast(0L)
+            val safeEnd = endMs.coerceAtLeast(safeStart + 500L)
+            val duration = (safeEnd - safeStart).coerceIn(500L, 12_000L)
             val stepMs = delayMs.toLong().coerceAtLeast(80L)
             val totalFrames = (duration / stepMs).toInt().coerceIn(2, 60)
             for (i in 0 until totalFrames) {
-                val tUs = (startMs + i * stepMs) * 1000L
+                val tUs = (safeStart + i * stepMs) * 1000L
                 val bmp = retriever.getFrameAtTime(tUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
                 if (bmp != null) {
                     val scaled = android.graphics.Bitmap.createScaledBitmap(bmp, 320, 180, true)
@@ -610,6 +893,17 @@ class VideoToolkitProcessor(private val context: Context) {
                     if (scaled !== bmp) bmp.recycle()
                 }
                 onProgress(((i + 1).toFloat() / totalFrames.toFloat()) * 0.8f)
+            }
+            if (collectedFrames.isEmpty()) {
+                val fallbackBmp = retriever.getFrameAtTime(safeStart * 1000L) ?: retriever.frameAtTime
+                if (fallbackBmp != null) {
+                    val scaled = android.graphics.Bitmap.createScaledBitmap(fallbackBmp, 320, 180, true)
+                    collectedFrames.add(scaled)
+                    if (scaled !== fallbackBmp) fallbackBmp.recycle()
+                }
+            }
+            if (collectedFrames.isEmpty()) {
+                throw IllegalStateException("Could not decode video frames for GIF export.")
             }
             val encoder = AnimatedGifEncoder(delayMs = delayMs, loopCount = 0)
             tmpGif.outputStream().use { fos ->

@@ -250,10 +250,17 @@ class VideoRenderEngine(private val context: Context) {
             keepRangesMs = keepRanges,
             outputFileName = "stage_${System.currentTimeMillis()}.mp4",
             formatOption = VideoFormatOption.MP4,
+            saveToPublicExports = false,
             onProgress = onProgress
         )
-        if (mixedAudioM4a == null && request.audioOption != VideoAudioOption.MUTE) {
-            return rawCopied
+        val hasMixedAudio = mixedAudioM4a != null && mixedAudioM4a.exists()
+        if (!hasMixedAudio && request.audioOption != VideoAudioOption.MUTE) {
+            return try {
+                rawCopied.copyTo(outFile, overwrite = true)
+                outFile
+            } finally {
+                try { if (rawCopied !== outFile && rawCopied.exists()) rawCopied.delete() } catch (_: Throwable) {}
+            }
         }
         // Remux video track from rawCopied with either mute (no audio) or custom AAC audio
         var videoExt: MediaExtractor? = null
@@ -272,7 +279,10 @@ class VideoRenderEngine(private val context: Context) {
                     break
                 }
             }
-            if (vidTrack < 0 || vidFmt == null) return rawCopied
+            if (vidTrack < 0 || vidFmt == null) {
+                rawCopied.copyTo(outFile, overwrite = true)
+                return outFile
+            }
 
             val mMuxer = MediaMuxer(outFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
             muxer = mMuxer
@@ -280,7 +290,7 @@ class VideoRenderEngine(private val context: Context) {
 
             var audTrack = -1
             var outAud = -1
-            if (mixedAudioM4a != null && request.audioOption != VideoAudioOption.MUTE) {
+            if (hasMixedAudio && mixedAudioM4a != null) {
                 audioExt = MediaExtractor().apply { setDataSource(mixedAudioM4a.absolutePath) }
                 for (i in 0 until audioExt.trackCount) {
                     val f = audioExt.getTrackFormat(i)
@@ -298,13 +308,17 @@ class VideoRenderEngine(private val context: Context) {
             val info = MediaCodec.BufferInfo()
 
             videoExt.selectTrack(vidTrack)
+            var lastVidPtsUs = -1L
             while (true) {
                 buf.clear()
                 val sz = videoExt.readSampleData(buf, 0)
                 if (sz < 0) break
+                var ptsUs = videoExt.sampleTime.coerceAtLeast(0L)
+                if (ptsUs <= lastVidPtsUs) ptsUs = lastVidPtsUs + 1L
+                lastVidPtsUs = ptsUs
                 info.offset = 0
                 info.size = sz
-                info.presentationTimeUs = videoExt.sampleTime.coerceAtLeast(0L)
+                info.presentationTimeUs = ptsUs
                 info.flags = mapExtractorFlagsToBufferFlags(videoExt.sampleFlags)
                 mMuxer.writeSampleData(outVid, buf, info)
                 videoExt.advance()
@@ -312,13 +326,17 @@ class VideoRenderEngine(private val context: Context) {
 
             if (audTrack >= 0 && outAud >= 0 && audioExt != null) {
                 audioExt.selectTrack(audTrack)
+                var lastAudPtsUs = -1L
                 while (true) {
                     buf.clear()
                     val sz = audioExt.readSampleData(buf, 0)
                     if (sz < 0) break
+                    var ptsUs = audioExt.sampleTime.coerceAtLeast(0L)
+                    if (ptsUs <= lastAudPtsUs) ptsUs = lastAudPtsUs + 1L
+                    lastAudPtsUs = ptsUs
                     info.offset = 0
                     info.size = sz
-                    info.presentationTimeUs = audioExt.sampleTime.coerceAtLeast(0L)
+                    info.presentationTimeUs = ptsUs
                     info.flags = mapExtractorFlagsToBufferFlags(audioExt.sampleFlags)
                     mMuxer.writeSampleData(outAud, buf, info)
                     audioExt.advance()
@@ -328,14 +346,21 @@ class VideoRenderEngine(private val context: Context) {
                 mMuxer.stop()
                 muxerStarted = false
             }
-            if (outFile.exists() && outFile.length() > 0L) outFile else rawCopied
+            if (outFile.exists() && outFile.length() > 0L) {
+                outFile
+            } else {
+                rawCopied.copyTo(outFile, overwrite = true)
+                outFile
+            }
         } catch (_: Throwable) {
-            rawCopied
+            try { rawCopied.copyTo(outFile, overwrite = true) } catch (_: Throwable) {}
+            outFile
         } finally {
             try { if (muxerStarted) muxer?.stop() } catch (_: Throwable) {}
             try { muxer?.release() } catch (_: Throwable) {}
             try { videoExt?.release() } catch (_: Throwable) {}
             try { audioExt?.release() } catch (_: Throwable) {}
+            try { if (rawCopied !== outFile && rawCopied.exists()) rawCopied.delete() } catch (_: Throwable) {}
         }
     }
 
@@ -349,7 +374,7 @@ class VideoRenderEngine(private val context: Context) {
     ): Boolean {
         val (outWidth, outHeight) = computeTargetDimensions(request, meta)
         val fps = 24
-        val speedFactor = request.speed.coerceIn(0.25f, 3.0f)
+        val speedFactor = request.speed.coerceIn(0.25f, 4.0f)
         val totalKeptMs = keepRanges.sumOf { (it.endMs - it.startMs).coerceAtLeast(100L) }.coerceAtLeast(250L)
         val targetDurationMs = (totalKeptMs.toDouble() / speedFactor.toDouble()).toLong().coerceAtLeast(250L)
         val totalFrames = ((targetDurationMs / 1000.0) * fps).toInt().coerceIn(6, fps * 180)
@@ -605,7 +630,8 @@ class VideoRenderEngine(private val context: Context) {
         keepRanges: List<VideoCutSegment>,
         outFile: File
     ) {
-        if (request.audioOption == VideoAudioOption.MUTE) {
+        val hasMixedAudio = mixedAudioM4a != null && mixedAudioM4a.exists()
+        if (request.audioOption == VideoAudioOption.MUTE && !hasMixedAudio) {
             videoOnlyTmp.copyTo(outFile, overwrite = true)
             return
         }
@@ -631,7 +657,7 @@ class VideoRenderEngine(private val context: Context) {
             audExt = MediaExtractor()
             var aTrack = -1
             var aFmt: MediaFormat? = null
-            if (mixedAudioM4a != null && mixedAudioM4a.exists()) {
+            if (hasMixedAudio && mixedAudioM4a != null) {
                 audExt.setDataSource(mixedAudioM4a.absolutePath)
                 for (i in 0 until audExt.trackCount) {
                     val f = audExt.getTrackFormat(i)
@@ -659,13 +685,17 @@ class VideoRenderEngine(private val context: Context) {
             val buf = ByteBuffer.allocate(2 * 1024 * 1024)
             val info = MediaCodec.BufferInfo()
             vidExt.selectTrack(vTrack)
+            var lastVidPtsUs = -1L
             while (true) {
                 buf.clear()
                 val sz = vidExt.readSampleData(buf, 0)
                 if (sz < 0) break
+                var ptsUs = vidExt.sampleTime.coerceAtLeast(0L)
+                if (ptsUs <= lastVidPtsUs) ptsUs = lastVidPtsUs + 1L
+                lastVidPtsUs = ptsUs
                 info.offset = 0
                 info.size = sz
-                info.presentationTimeUs = vidExt.sampleTime.coerceAtLeast(0L)
+                info.presentationTimeUs = ptsUs
                 info.flags = mapExtractorFlagsToBufferFlags(vidExt.sampleFlags)
                 mMuxer.writeSampleData(outV, buf, info)
                 vidExt.advance()
@@ -673,14 +703,18 @@ class VideoRenderEngine(private val context: Context) {
 
             if (outA >= 0 && aTrack >= 0) {
                 audExt.selectTrack(aTrack)
-                if (mixedAudioM4a != null) {
+                var lastAudPtsUs = -1L
+                if (hasMixedAudio) {
                     while (true) {
                         buf.clear()
                         val sz = audExt.readSampleData(buf, 0)
                         if (sz < 0) break
+                        var ptsUs = audExt.sampleTime.coerceAtLeast(0L)
+                        if (ptsUs <= lastAudPtsUs) ptsUs = lastAudPtsUs + 1L
+                        lastAudPtsUs = ptsUs
                         info.offset = 0
                         info.size = sz
-                        info.presentationTimeUs = audExt.sampleTime.coerceAtLeast(0L)
+                        info.presentationTimeUs = ptsUs
                         info.flags = mapExtractorFlagsToBufferFlags(audExt.sampleFlags)
                         mMuxer.writeSampleData(outA, buf, info)
                         audExt.advance()
@@ -703,9 +737,12 @@ class VideoRenderEngine(private val context: Context) {
                                 if (firstUs < 0) firstUs = pts
                                 val rel = (pts - firstUs).coerceAtLeast(0L)
                                 lastRel = rel
+                                var outPtsUs = offsetUs + rel
+                                if (outPtsUs <= lastAudPtsUs) outPtsUs = lastAudPtsUs + 1L
+                                lastAudPtsUs = outPtsUs
                                 info.offset = 0
                                 info.size = sz
-                                info.presentationTimeUs = offsetUs + rel
+                                info.presentationTimeUs = outPtsUs
                                 info.flags = mapExtractorFlagsToBufferFlags(audExt.sampleFlags)
                                 mMuxer.writeSampleData(outA, buf, info)
                             }

@@ -1,8 +1,10 @@
 package com.example.ui.studio
 
+import android.content.Intent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.widget.Toast
+import androidx.core.content.FileProvider
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -938,7 +940,7 @@ fun VideoFeatureWorkspaceScreen(
                                         val track = com.example.video.MusicLayerTrack(
                                             title = title,
                                             uri = uri,
-                                            startMs = playerPosMs,
+                                            startMs = playerPosMs.coerceIn(0L, effectiveDurationMs.coerceAtLeast(0L)),
                                             loop = draft.defaultLoopMusicTracks,
                                             durationMs = dur
                                         )
@@ -1223,7 +1225,7 @@ fun VideoFeatureWorkspaceScreen(
                                                         FullRenderRequest(
                                                             sourceUri = src,
                                                             compressorQuality = draft.compressorQuality,
-                                                            customBitrateBps = (draft.customBitrateMbps * 1_000_000f).toInt(),
+                                                            customBitrateBps = (draft.customBitrateMbps.coerceIn(0.5f, 12.0f) * 1_000_000f).toInt(),
                                                             outputFormat = draft.outputFormat,
                                                             metadataTitle = draft.metadata.title,
                                                             metadataArtist = draft.metadata.artist,
@@ -1601,7 +1603,23 @@ fun VideoFeatureWorkspaceScreen(
                 videoPlayer.loadUri(Uri.fromFile(file)) { videoPlayer.play() }
                 showLocalQualityExportDialog = false
             },
-            onShareExported = { }
+            onShareExported = { file ->
+                try {
+                    val shareUri = FileProvider.getUriForFile(
+                        context,
+                        "${context.packageName}.fileprovider",
+                        file
+                    )
+                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = draft.outputFormat.mimeType
+                        putExtra(Intent.EXTRA_STREAM, shareUri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    context.startActivity(Intent.createChooser(shareIntent, "Share Video"))
+                } catch (_: Throwable) {
+                    Toast.makeText(context, "Unable to share exported video on this device.", Toast.LENGTH_SHORT).show()
+                }
+            }
         )
     }
 

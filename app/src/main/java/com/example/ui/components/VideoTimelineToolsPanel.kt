@@ -135,7 +135,9 @@ fun VideoTimelineToolsPanel(
     onPlayRangeSequence: ((List<Pair<Long, Long>>) -> Unit)? = null,
     onOpenFeatureGuide: (() -> Unit)? = null,
     showSectionFeatureButtons: Boolean = true,
-    onScrubPreview: ((Long) -> Unit)? = null
+    onScrubPreview: ((Long) -> Unit)? = null,
+    multiTrackContent: (@Composable () -> Unit)? = null,
+    bookmarksChaptersContent: (@Composable () -> Unit)? = null
 ) {
     val view = LocalView.current
     val isHighContrast = LocalHighContrast.current
@@ -707,6 +709,8 @@ fun VideoTimelineToolsPanel(
                                 }
                             }
 
+                            VideoStudioFeatureButton.MULTI_TRACK_TIMELINE -> multiTrackContent?.invoke()
+                            VideoStudioFeatureButton.BOOKMARKS_CHAPTERS -> bookmarksChaptersContent?.invoke()
                             else -> Unit
                         }
     }

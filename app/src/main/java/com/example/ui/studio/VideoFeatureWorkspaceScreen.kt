@@ -4,6 +4,7 @@ import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -23,12 +24,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -58,19 +66,27 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.accessibility.AccessibilityHelper
 import com.example.accessibility.VibrationType
 import com.example.audio.AudioRecorderManager
 import com.example.data.MediaRepository
+import com.example.data.StudioProjectStorage
+import com.example.ui.components.AccessibleExportDialog
+import com.example.ui.components.FeatureGuideTopic
 import com.example.ui.components.SectionToolCard
+import com.example.ui.components.SingleFeatureGuideDialog
 import com.example.ui.components.VideoAudioMusicPanel
 import com.example.ui.components.VideoAutoSplitterPanel
+import com.example.ui.components.VideoBookmarksChaptersPanel
 import com.example.ui.components.VideoConvertToolsPanel
 import com.example.ui.components.VideoCutterSection
 import com.example.ui.components.VideoDeletePartPanel
+import com.example.ui.components.VideoKeyframesTransitionsPanel
 import com.example.ui.components.VideoMetadataBanner
 import com.example.ui.components.VideoMultiDeletePanel
+import com.example.ui.components.VideoMultiTrackTimelinePanel
 import com.example.ui.components.VideoMultiTrimPanel
 import com.example.ui.components.VideoOverlaysVfxPanel
 import com.example.ui.components.VideoSplitterPanel
@@ -85,15 +101,19 @@ import com.example.video.NarrationSegment
 import com.example.video.SoundEffectOverlay
 import com.example.video.SubtitleCue
 import com.example.video.VideoAudioMixer
+import com.example.video.VideoCutMath
 import com.example.video.VideoCutSegment
 import com.example.video.VideoPlayerManager
 import com.example.video.VideoRenderEngine
 import com.example.video.VideoStudioFeatureButton
 import com.example.video.VideoToolkitProcessor
+import com.example.video.VideoTrackKind
+import com.example.video.VideoTransitionType
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 @Composable
 fun VideoFeatureWorkspaceScreen(
@@ -112,7 +132,14 @@ fun VideoFeatureWorkspaceScreen(
     multiMusicPreview: MultiMusicPreviewController? = null,
     initialFeature: VideoStudioFeatureButton? = null,
     onApplyEdits: ((VideoProjectSessionState) -> Unit)? = null,
-    showTrimExtraControls: Boolean = true
+    showTrimExtraControls: Boolean = true,
+    onQueueVideoEdit: ((VideoProjectSessionState, QueuedVideoEdit) -> Unit)? = null,
+    onRemoveQueuedEdit: ((String) -> Unit)? = null,
+    onApplyAllQueuedEdits: ((VideoProjectSessionState) -> Unit)? = null,
+    onRequestQualityExport: ((VideoProjectSessionState) -> Unit)? = null,
+    onSaveDraft: ((VideoProjectSessionState) -> Unit)? = null,
+    onResumeDraft: (() -> VideoProjectSessionState?)? = null,
+    hasSavedDraft: Boolean = false
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -132,6 +159,15 @@ fun VideoFeatureWorkspaceScreen(
     var isBusy by remember { mutableStateOf(false) }
     var busyMessage by remember { mutableStateOf("") }
     var progress by remember { mutableFloatStateOf(0f) }
+    var guideTopic by remember { mutableStateOf<FeatureGuideTopic?>(null) }
+    var cachedAudibleRanges by remember(draft.sourceUri) { mutableStateOf<List<Pair<Long, Long>>?>(null) }
+    var showLocalQualityExportDialog by remember { mutableStateOf(false) }
+    var isLocalExporting by remember { mutableStateOf(false) }
+    var localExportProgress by remember { mutableFloatStateOf(0f) }
+    var localExportedFile by remember { mutableStateOf<File?>(null) }
+    var draftSavedLocally by remember(draft.projectId, hasSavedDraft) {
+        mutableStateOf(hasSavedDraft || StudioProjectStorage.hasVideoProjectDraft(context, draft.projectId))
+    }
 
     val effectiveDurationMs = draft.durationMs.coerceAtLeast(playerDurationMs).coerceAtLeast(1000L)
 
@@ -141,6 +177,171 @@ fun VideoFeatureWorkspaceScreen(
         if (uri != null && videoPlayer.currentLoadedUri() != uri) {
             videoPlayer.loadUri(uri, autoPlay = false)
         }
+    }
+
+    LaunchedEffect(draft.selectedSpeed) {
+        videoPlayer.setPlaybackSpeed(draft.selectedSpeed)
+    }
+
+    fun performRippleDelete(rawStartMs: Long, rawEndMs: Long) {
+        val videoLocked = draft.timelineTracks.any { it.kind == VideoTrackKind.VIDEO && it.isLocked }
+        val audioLocked = draft.timelineTracks.any { it.kind == VideoTrackKind.ORIGINAL_AUDIO && it.isLocked }
+        if (videoLocked || audioLocked) {
+            val msg = "Track locked: unlock Video and Original Audio tracks before ripple deleting."
+            AccessibilityHelper.announceAction(view, message = msg)
+            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val s = rawStartMs.coerceIn(0L, effectiveDurationMs)
+        val e = rawEndMs.coerceIn(s, effectiveDurationMs)
+        val delta = e - s
+        if (delta <= 0L) {
+            val msg = "Mark a ripple range greater than 0 seconds first."
+            AccessibilityHelper.announceAction(view, message = msg)
+            return
+        }
+        val newCuts = (draft.cutSegments + VideoCutSegment(startMs = s, endMs = e)).sortedBy { it.startMs }
+        val nextBookmarks = if (draft.rippleEditEnabled) {
+            draft.bookmarks.mapNotNull { bm ->
+                when {
+                    bm.timestampMs < s -> bm
+                    bm.timestampMs >= e -> bm.copy(timestampMs = (bm.timestampMs - delta).coerceAtLeast(0L))
+                    else -> null
+                }
+            }
+        } else draft.bookmarks
+        val nextChapters = if (draft.rippleEditEnabled) {
+            draft.chapterMarkers.mapNotNull { ch ->
+                when {
+                    ch.timestampMs < s -> ch
+                    ch.timestampMs >= e -> ch.copy(timestampMs = (ch.timestampMs - delta).coerceAtLeast(0L))
+                    else -> null
+                }
+            }
+        } else draft.chapterMarkers
+        val nextKeyframes = if (draft.rippleEditEnabled) {
+            draft.keyframes.mapNotNull { kf ->
+                when {
+                    kf.timestampMs < s -> kf
+                    kf.timestampMs >= e -> kf.copy(timestampMs = (kf.timestampMs - delta).coerceAtLeast(0L))
+                    else -> null
+                }
+            }
+        } else draft.keyframes
+        val nextSplits = if (draft.rippleEditEnabled) {
+            draft.splitPointsMs.mapNotNull { pt ->
+                when {
+                    pt < s -> pt
+                    pt >= e -> (pt - delta).coerceAtLeast(0L)
+                    else -> null
+                }
+            }
+        } else draft.splitPointsMs
+
+        draft = draft.copy(
+            cutSegments = newCuts,
+            bookmarks = nextBookmarks,
+            chapterMarkers = nextChapters,
+            keyframes = nextKeyframes,
+            splitPointsMs = nextSplits,
+            hasUnsavedChanges = true
+        )
+        videoPlayer.seekTo(s)
+        val spoken = "Ripple deleted ${AccessibilityHelper.formatTimeSpoken(delta)} starting at ${AccessibilityHelper.formatTimeSpoken(s)}"
+        AccessibilityHelper.announceAction(view, message = spoken)
+        if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.SUCCESS)
+    }
+
+    fun jumpNextSpeechOrSilence(seekSpeech: Boolean) {
+        scope.launch {
+            val nowMs = videoPlayer.currentPositionMs.value
+            val audible = cachedAudibleRanges ?: run {
+                val src = draft.sourceUri
+                val decoded = if (src != null) {
+                    withContext(Dispatchers.IO) {
+                        runCatching {
+                            val pcm = audioMixer.decodeUriToPcm(src)
+                            if (pcm.isNotEmpty()) audioMixer.detectAudibleSegments(pcm, -38f, 350L) else emptyList()
+                        }.getOrDefault(emptyList())
+                    }
+                } else {
+                    emptyList()
+                }
+                cachedAudibleRanges = decoded
+                decoded
+            }
+            val targetMs = if (seekSpeech) {
+                audible.firstOrNull { it.first > nowMs + 150L }?.first
+                    ?: audible.firstOrNull()?.first
+                    ?: ((nowMs + 2500L).coerceAtMost(effectiveDurationMs))
+            } else {
+                val gaps = mutableListOf<Long>()
+                var cursor = 0L
+                audible.forEach { (aStart, aEnd) ->
+                    if (aStart - cursor >= 250L) gaps += cursor
+                    cursor = maxOf(cursor, aEnd)
+                }
+                if (effectiveDurationMs - cursor >= 250L) gaps += cursor
+                gaps.firstOrNull { it > nowMs + 150L }
+                    ?: gaps.firstOrNull()
+                    ?: ((nowMs + 2000L).coerceAtMost(effectiveDurationMs))
+            }
+            videoPlayer.seekTo(targetMs)
+            val kindLabel = if (seekSpeech) "speech" else "silence"
+            AccessibilityHelper.announceAction(view, message = "Jumped to $kindLabel at ${AccessibilityHelper.formatTimeSpoken(targetMs)}")
+        }
+    }
+
+    @Composable
+    fun RenderMultiTrackPanel() {
+        VideoMultiTrackTimelinePanel(
+            currentPositionMs = playerPosMs,
+            durationMs = effectiveDurationMs,
+            isPlaying = isPlaying,
+            tracks = draft.timelineTracks,
+            rippleEditEnabled = draft.rippleEditEnabled,
+            selectedSpeed = draft.selectedSpeed,
+            pitchCorrect = draft.pitchCorrect,
+            showExtraControls = showTrimExtraControls,
+            onUpdateTracks = { draft = draft.copy(timelineTracks = it, hasUnsavedChanges = true) },
+            onToggleRippleEdit = { draft = draft.copy(rippleEditEnabled = it) },
+            onRippleDeleteRange = { s, e -> performRippleDelete(s, e) },
+            onSeekTo = { videoPlayer.seekTo(it) },
+            onTogglePlayPause = { if (isPlaying) videoPlayer.pause() else videoPlayer.play() },
+            onJumpNextSpeech = { jumpNextSpeechOrSilence(seekSpeech = true) },
+            onJumpNextSilence = { jumpNextSpeechOrSilence(seekSpeech = false) },
+            onChangeSpeed = { draft = draft.copy(selectedSpeed = it, hasUnsavedChanges = true) },
+            onTogglePitchCorrect = { draft = draft.copy(pitchCorrect = it) },
+            onOpenGuide = { guideTopic = FeatureGuideTopic.VIDEO_MULTI_TRACK_TIMELINE }
+        )
+    }
+
+    @Composable
+    fun RenderBookmarksChaptersPanel() {
+        VideoBookmarksChaptersPanel(
+            currentPositionMs = playerPosMs,
+            durationMs = effectiveDurationMs,
+            bookmarks = draft.bookmarks,
+            chapterMarkers = draft.chapterMarkers,
+            onUpdateBookmarks = { draft = draft.copy(bookmarks = it, hasUnsavedChanges = true) },
+            onUpdateChapters = { draft = draft.copy(chapterMarkers = it, hasUnsavedChanges = true) },
+            onSeekTo = { videoPlayer.seekTo(it) },
+            onOpenGuide = { guideTopic = FeatureGuideTopic.VIDEO_BOOKMARKS_CHAPTERS }
+        )
+    }
+
+    @Composable
+    fun RenderKeyframesTransitionsPanel() {
+        VideoKeyframesTransitionsPanel(
+            currentPositionMs = playerPosMs,
+            durationMs = effectiveDurationMs,
+            keyframes = draft.keyframes,
+            transitionSpec = draft.transitionSpec,
+            onUpdateKeyframes = { draft = draft.copy(keyframes = it, hasUnsavedChanges = true) },
+            onUpdateTransitionSpec = { draft = draft.copy(transitionSpec = it, hasUnsavedChanges = true) },
+            onSeekTo = { videoPlayer.seekTo(it) },
+            onOpenGuide = { guideTopic = FeatureGuideTopic.VIDEO_KEYFRAMES_TRANSITIONS }
+        )
     }
 
     BackHandler {
@@ -439,6 +640,15 @@ fun VideoFeatureWorkspaceScreen(
                             currentPositionMsProvider = { videoPlayer.currentPositionMs.value }
                         )
                     }
+                    VideoStudioFeatureButton.MULTI_TRACK_TIMELINE -> {
+                        RenderMultiTrackPanel()
+                    }
+                    VideoStudioFeatureButton.BOOKMARKS_CHAPTERS -> {
+                        RenderBookmarksChaptersPanel()
+                    }
+                    VideoStudioFeatureButton.KEYFRAMES_TRANSITIONS -> {
+                        RenderKeyframesTransitionsPanel()
+                    }
                     else -> {
                         when (tool) {
                             VideoFeatureTool.TRIM_TIMELINE, VideoFeatureTool.FULL_VIDEO_STUDIO -> {
@@ -658,7 +868,9 @@ fun VideoFeatureWorkspaceScreen(
                                         videoPlayer.playRangeSequence(ranges)
                                     },
                                     showSectionFeatureButtons = !isSingleDirect,
-                                    onScrubPreview = { pos -> videoPlayer.scrubPreviewAt(pos, 110L) }
+                                    onScrubPreview = { pos -> videoPlayer.scrubPreviewAt(pos, 110L) },
+                                    multiTrackContent = { RenderMultiTrackPanel() },
+                                    bookmarksChaptersContent = { RenderBookmarksChaptersPanel() }
                                 )
                             }
 
@@ -827,7 +1039,8 @@ fun VideoFeatureWorkspaceScreen(
                                     onSelectFilter = { draft = draft.copy(selectedFilter = it) },
                                     onSelectVfx = { draft = draft.copy(selectedVfx = it) },
                                     initialFocusedFeature = initialFeature,
-                                    showSectionFeatureButtons = !isSingleDirect
+                                    showSectionFeatureButtons = !isSingleDirect,
+                                    keyframesTransitionsContent = { RenderKeyframesTransitionsPanel() }
                                 )
                             }
 
@@ -1001,10 +1214,137 @@ fun VideoFeatureWorkspaceScreen(
                     }
                 }
 
+                // 1. Apply to Queue Edits (no forced per-tool export)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            val queuedItem = buildQueuedVideoEditFromDraft(
+                                tool = initialFeature?.toParentTool() ?: tool,
+                                initialFeature = initialFeature,
+                                draft = draft
+                            )
+                            val updatedDraft = draft.copy(
+                                queuedEdits = draft.queuedEdits + queuedItem,
+                                hasUnsavedChanges = true,
+                                appliedEditsReadyToExport = false
+                            )
+                            draft = updatedDraft
+                            onQueueVideoEdit?.invoke(updatedDraft, queuedItem)
+                            if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.CLICK)
+                            val msg = "Added to Queue Edits. ${updatedDraft.queuedEdits.size} pending edit${if (updatedDraft.queuedEdits.size == 1) "" else "s"}."
+                            AccessibilityHelper.announceAction(view, message = msg)
+                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 50.dp)
+                            .testTag("btn_video_apply_to_queue")
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                contentDescription = "Apply to Queue Edits for ${initialFeature?.title ?: tool.title} without exporting immediately"
+                            }
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Apply to Queue Edits (${draft.queuedEdits.size})", fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                // 2. Queued Edits Review & Apply to All Card
+                if (draft.queuedEdits.isNotEmpty()) {
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("card_video_queued_edits"),
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (isHighContrast) Color(0xFF141414) else MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
+                        ),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Queued Edits (${draft.queuedEdits.size})",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Black,
+                                modifier = Modifier.semantics { heading() }
+                            )
+                            draft.queuedEdits.forEachIndexed { idx, qEdit ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "${idx + 1}. ${qEdit.toolTitle}: ${qEdit.summary}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    IconButton(
+                                        onClick = {
+                                            draft = draft.copy(
+                                                queuedEdits = draft.queuedEdits.filterNot { it.id == qEdit.id }
+                                            )
+                                            onRemoveQueuedEdit?.invoke(qEdit.id)
+                                            AccessibilityHelper.announceAction(view, message = "Removed queued edit ${qEdit.toolTitle}")
+                                        },
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .testTag("btn_video_remove_queued_$idx")
+                                            .semantics {
+                                                role = Role.Button
+                                                contentDescription = "Remove queued edit ${idx + 1}: ${qEdit.toolTitle}"
+                                            }
+                                    ) {
+                                        Icon(Icons.Default.Delete, contentDescription = null)
+                                    }
+                                }
+                            }
+                            Button(
+                                onClick = {
+                                    val totalApplied = draft.queuedEdits.size
+                                    val applied = draft.applyAllQueuedVideoEdits()
+                                    draft = applied
+                                    if (onApplyAllQueuedEdits != null) {
+                                        onApplyAllQueuedEdits(applied)
+                                    } else {
+                                        onApplyEdits?.invoke(applied)
+                                    }
+                                    if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.SUCCESS)
+                                    val msg = "Applied to all $totalApplied queued edit${if (totalApplied == 1) "" else "s"}. Ready for quality selection and export."
+                                    AccessibilityHelper.announceAction(view, message = msg)
+                                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 50.dp)
+                                    .testTag("btn_video_apply_all_queued")
+                                    .semantics(mergeDescendants = true) {
+                                        role = Role.Button
+                                        contentDescription = "Apply to All. Commits all ${draft.queuedEdits.size} queued edits to active video timeline."
+                                    },
+                                shape = RoundedCornerShape(12.dp)
+                            ) {
+                                Icon(Icons.Default.DoneAll, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Apply to All (${draft.queuedEdits.size})", fontWeight = FontWeight.Black)
+                            }
+                        }
+                    }
+                }
+
                 // Explicit Apply Edits button (required by VideoDirectFlowAndTalkBackTest)
                 Button(
                     onClick = {
-                        val committed = draft.copy(hasUnsavedChanges = true)
+                        val committed = draft.copy(hasUnsavedChanges = true, appliedEditsReadyToExport = true)
                         draft = committed
                         if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.SUCCESS)
                         AccessibilityHelper.announceAction(view, message = "Applied ${initialFeature?.title ?: tool.title} changes")
@@ -1031,8 +1371,207 @@ fun VideoFeatureWorkspaceScreen(
                     Spacer(Modifier.width(8.dp))
                     Text("Apply Changes", fontWeight = FontWeight.Black)
                 }
+
+                // 3. Export with Quality Selection button (especially highlighted after Apply to All)
+                OutlinedButton(
+                    onClick = {
+                        val committed = if (draft.queuedEdits.isNotEmpty()) {
+                            draft.applyAllQueuedVideoEdits()
+                        } else {
+                            draft.copy(hasUnsavedChanges = true)
+                        }
+                        draft = committed
+                        AccessibilityHelper.announceAction(view, message = "Showing video export quality selection")
+                        if (onRequestQualityExport != null) {
+                            onRequestQualityExport(committed)
+                        } else {
+                            localExportedFile = null
+                            localExportProgress = 0f
+                            showLocalQualityExportDialog = true
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 50.dp)
+                        .testTag("btn_video_workspace_export")
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            contentDescription = "Export Video with Quality Selection"
+                        },
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = if (draft.appliedEditsReadyToExport) "Export Ready — Choose Quality & Save" else "Export (Choose Quality)",
+                        fontWeight = FontWeight.Black
+                    )
+                }
+
+                // 4. Draft Save / Resume Project Draft controls (under Extra Controls)
+                if (showTrimExtraControls) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                if (onSaveDraft != null) {
+                                    onSaveDraft(draft)
+                                } else {
+                                    StudioProjectStorage.saveVideoProjectDraft(context, draft)
+                                }
+                                draftSavedLocally = true
+                                val msg = "Saved project draft with timeline, bookmarks, and keyframes"
+                                AccessibilityHelper.announceAction(view, message = msg)
+                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("btn_video_save_draft")
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    contentDescription = "Save current video edits as resumable draft"
+                                }
+                        ) {
+                            Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Save Draft", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                val resumed = onResumeDraft?.invoke()
+                                    ?: StudioProjectStorage.applyVideoProjectDraftIfPresent(context, draft)
+                                draft = resumed
+                                videoPlayer.setPlaybackSpeed(resumed.selectedSpeed)
+                                val msg = "Resumed saved draft for ${resumed.title}"
+                                AccessibilityHelper.announceAction(view, message = msg)
+                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                            },
+                            enabled = draftSavedLocally,
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("btn_video_resume_draft")
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    contentDescription = if (draftSavedLocally) "Resume saved video draft" else "No saved video draft available yet"
+                                }
+                        ) {
+                            Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Resume Draft", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
             }
         }
+    }
+
+    if (showLocalQualityExportDialog) {
+        AccessibleExportDialog(
+            defaultFileName = draft.baseFileName ?: "AccessibleVideoExport",
+            isVideo = true,
+            isExporting = isLocalExporting,
+            exportProgress = localExportProgress,
+            exportedFile = localExportedFile,
+            initialVideoFormat = draft.outputFormat,
+            initialVideoQualityPreset = draft.resolutionPreset,
+            initialCompressorQuality = draft.compressorQuality,
+            videoSessionSummary = draft,
+            onDismiss = {
+                if (!isLocalExporting) showLocalQualityExportDialog = false
+            },
+            onConfirmExport = { _, _ -> },
+            onConfirmVideoExport = { chosenName, vidFmt, vidRes, vidQual ->
+                val src = draft.sourceUri
+                if (src == null) {
+                    Toast.makeText(context, "Select or generate a video clip before rendering.", Toast.LENGTH_SHORT).show()
+                    return@AccessibleExportDialog
+                }
+                val updated = draft.copy(
+                    outputFormat = vidFmt,
+                    resolutionPreset = vidRes,
+                    compressorQuality = vidQual
+                )
+                draft = updated
+                isLocalExporting = true
+                localExportProgress = 0.05f
+                scope.launch {
+                    try {
+                        val keepRanges = VideoCutMath.computeMultiTrimKeepRanges(
+                            multiTrimClips = updated.multiTrimClips,
+                            cutSegments = updated.cutSegments,
+                            fallbackStartMs = updated.trimStartMs,
+                            fallbackEndMs = updated.trimEndMs
+                        )
+                        val keepSegments = keepRanges.map { VideoCutSegment(startMs = it.first, endMs = it.second) }
+                        val req = FullRenderRequest(
+                            sourceUri = src,
+                            keepRangesMs = keepSegments,
+                            speed = updated.selectedSpeed,
+                            pitchCorrect = updated.pitchCorrect,
+                            reverseVideo = updated.reverseVideo,
+                            filter = updated.selectedFilter,
+                            vfx = updated.selectedVfx,
+                            aspectRatio = updated.aspectRatio,
+                            aspectFitMode = updated.aspectFitMode,
+                            resolutionPreset = updated.resolutionPreset,
+                            customWidth = updated.customWidth,
+                            customHeight = updated.customHeight,
+                            rotation = updated.rotation,
+                            flipHorizontal = updated.flipH,
+                            flipVertical = updated.flipV,
+                            compressorQuality = updated.compressorQuality,
+                            customBitrateBps = (updated.customBitrateMbps * 1_000_000f).toInt(),
+                            textOverlay = updated.textOverlay,
+                            textPosition = updated.textPosition,
+                            textAnimStyle = updated.textAnimStyle,
+                            blurConfig = updated.blurConfig,
+                            imageOverlay = updated.imageOverlay,
+                            subtitleCues = updated.subtitleCues,
+                            soundEffects = updated.soundEffects,
+                            narrations = updated.narrations,
+                            musicTracks = updated.musicTracks,
+                            smartDucking = updated.smartDucking,
+                            audioOption = updated.audioOption,
+                            replacedAudioUri = updated.replacedAudioUri,
+                            audioVolume = updated.audioVolume,
+                            noiseReductionEnabled = updated.noiseReduceEnabled,
+                            noiseReductionStrength = updated.noiseReduceStrength,
+                            keyframes = updated.keyframes,
+                            transitionSpec = updated.transitionSpec,
+                            outputFormat = updated.outputFormat,
+                            metadataTitle = updated.metadata.title,
+                            metadataArtist = updated.metadata.artist,
+                            metadataAlbum = updated.metadata.album
+                        )
+                        val outFile = renderEngine.renderVideo(req, chosenName) { localExportProgress = it }
+                        localExportedFile = outFile
+                        isLocalExporting = false
+                        mediaRepository.refreshExports()
+                        AccessibilityHelper.announceAction(view, message = "Export finished. Saved ${outFile.name}")
+                    } catch (t: Throwable) {
+                        if (t is CancellationException) throw t
+                        isLocalExporting = false
+                        Toast.makeText(context, t.localizedMessage ?: "Export error", Toast.LENGTH_LONG).show()
+                    }
+                }
+            },
+            onPlayExported = { file ->
+                videoPlayer.loadUri(Uri.fromFile(file)) { videoPlayer.play() }
+                showLocalQualityExportDialog = false
+            },
+            onShareExported = { }
+        )
+    }
+
+    guideTopic?.let { topic ->
+        SingleFeatureGuideDialog(
+            topic = topic,
+            onDismiss = { guideTopic = null }
+        )
     }
 }
 

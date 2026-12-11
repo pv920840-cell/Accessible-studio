@@ -88,7 +88,8 @@ fun VideoOverlaysVfxPanel(
     onSelectFilter: (VideoFilter) -> Unit,
     onSelectVfx: (VideoVfx) -> Unit,
     initialFocusedFeature: VideoStudioFeatureButton? = null,
-    showSectionFeatureButtons: Boolean = true
+    showSectionFeatureButtons: Boolean = true,
+    keyframesTransitionsContent: (@Composable () -> Unit)? = null
 ) {
     val view = LocalView.current
     val isHighContrast = LocalHighContrast.current
@@ -204,7 +205,12 @@ fun VideoOverlaysVfxPanel(
                         onUpdateBlurConfig(blurConfig.copy(enabled = next))
                         AccessibilityHelper.announceStateChange(view, "Enable Video Blur Effect", next)
                     },
-                    modifier = Modifier.testTag("switch_video_blur")
+                    modifier = Modifier
+                        .testTag("switch_video_blur")
+                        .semantics {
+                            contentDescription = "Enable Video Blur Effect"
+                            stateDescription = if (blurConfig.enabled) "On" else "Off"
+                        }
                 )
             }
 
@@ -225,7 +231,12 @@ fun VideoOverlaysVfxPanel(
                             onUpdateBlurConfig(blurConfig.copy(isMosaic = next))
                             AccessibilityHelper.announceStateChange(view, "Pixelated Mosaic Style", next)
                         },
-                        modifier = Modifier.testTag("switch_blur_mosaic_mode")
+                        modifier = Modifier
+                            .testTag("switch_blur_mosaic_mode")
+                            .semantics {
+                                contentDescription = "Pixelated Mosaic Style"
+                                stateDescription = if (blurConfig.isMosaic) "On" else "Off"
+                            }
                     )
                 }
 
@@ -561,6 +572,9 @@ fun VideoOverlaysVfxPanel(
                 }
             }
         }
+        }
+        if ((focusedFeature == null || focusedFeature == VideoStudioFeatureButton.KEYFRAMES_TRANSITIONS) && keyframesTransitionsContent != null) {
+            keyframesTransitionsContent()
         }
     }
 

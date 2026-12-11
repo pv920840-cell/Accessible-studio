@@ -79,10 +79,12 @@ import com.example.accessibility.accessibleToggleRow
 import com.example.audio.AudioExportOptions
 import com.example.data.StudioPreferences
 import com.example.data.StudioSettingsState
+import com.example.ui.studio.VideoProjectSessionState
 import com.example.ui.theme.LocalHighContrast
 import com.example.update.AppUpdateChecker
 import com.example.update.UpdateCheckState
 import com.example.video.CompressorQuality
+import com.example.video.VideoExportQualityPreset
 import com.example.video.VideoFormatOption
 import com.example.video.VideoResolutionPreset
 import java.io.File
@@ -105,6 +107,7 @@ fun AccessibleExportDialog(
     initialVideoFormat: VideoFormatOption = VideoFormatOption.MP4,
     initialVideoQualityPreset: VideoResolutionPreset = VideoResolutionPreset.ORIGINAL,
     initialCompressorQuality: CompressorQuality = CompressorQuality.HIGH,
+    videoSessionSummary: VideoProjectSessionState? = null,
     onDismiss: () -> Unit,
     onConfirmExport: (chosenName: String, format: String) -> Unit,
     onConfirmAudioExportExtended: ((chosenName: String, format: String, options: AudioExportOptions) -> Unit)? = null,
@@ -271,28 +274,34 @@ fun AccessibleExportDialog(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        val presets = listOf(
-                            Triple(VideoResolutionPreset.ORIGINAL, CompressorQuality.HIGH, "original" to "Original"),
-                            Triple(VideoResolutionPreset.RES_1080P, CompressorQuality.HIGH, "1080p" to "1080p High"),
-                            Triple(VideoResolutionPreset.RES_720P, CompressorQuality.MEDIUM, "720p" to "720p Balanced"),
-                            Triple(VideoResolutionPreset.RES_480P, CompressorQuality.LOW, "480p" to "480p Compact")
-                        )
-                        presets.forEach { (resPreset, compQuality, tagAndLabel) ->
-                            val (key, labelText) = tagAndLabel
-                            val selected = selectedVideoPreset == resPreset
+                        VideoExportQualityPreset.entries.forEach { preset ->
+                            val selected = selectedVideoPreset == preset.resolutionPreset
                             FilterChip(
                                 selected = selected,
                                 onClick = {
-                                    selectedVideoPreset = resPreset
-                                    selectedQuality = compQuality
-                                    AccessibilityHelper.announceSelection(view, "Video quality", labelText)
+                                    selectedVideoPreset = preset.resolutionPreset
+                                    selectedQuality = preset.compressorQuality
+                                    AccessibilityHelper.announceSelection(
+                                        view,
+                                        "Video quality",
+                                        "${preset.title}, ${preset.description}"
+                                    )
                                 },
-                                label = { Text(labelText, fontWeight = FontWeight.Bold) },
+                                label = { Text(preset.title, fontWeight = FontWeight.Bold) },
                                 modifier = Modifier
-                                    .testTag("btn_video_quality_$key")
-                                    .accessibleChipSemantics("Video quality $labelText", selected)
+                                    .testTag("btn_video_quality_${preset.tagKey}")
+                                    .accessibleChipSemantics("${preset.title}. ${preset.description}", selected)
                             )
                         }
+                    }
+
+                    if (videoSessionSummary != null) {
+                        VideoExportPreFlightSummaryCard(
+                            videoSession = videoSessionSummary,
+                            selectedFormat = selectedVideoFormat,
+                            selectedResolution = selectedVideoPreset,
+                            selectedQuality = selectedQuality
+                        )
                     }
                 } else {
                     Text("Audio Format:", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
@@ -326,8 +335,12 @@ fun AccessibleExportDialog(
                                 val isSr = selectedSampleRate == sr
                                 FilterChip(
                                     selected = isSr,
-                                    onClick = { selectedSampleRate = sr },
-                                    label = { Text("${sr / 1000.0} kHz", fontSize = 11.sp) }
+                                    onClick = {
+                                        selectedSampleRate = sr
+                                        AccessibilityHelper.announceSelection(view, "Sample rate", "${sr / 1000.0} kilohertz")
+                                    },
+                                    label = { Text("${sr / 1000.0} kHz", fontSize = 11.sp) },
+                                    modifier = Modifier.accessibleChipSemantics("Sample rate ${sr / 1000.0} kilohertz", isSr)
                                 )
                             }
                             if (selectedAudioFormat == "WAV") {
@@ -335,15 +348,23 @@ fun AccessibleExportDialog(
                                     val isBd = selectedBitDepth == bd
                                     FilterChip(
                                         selected = isBd,
-                                        onClick = { selectedBitDepth = bd },
-                                        label = { Text("${bd}-bit", fontSize = 11.sp) }
+                                        onClick = {
+                                            selectedBitDepth = bd
+                                            AccessibilityHelper.announceSelection(view, "Bit depth", "$bd bit")
+                                        },
+                                        label = { Text("${bd}-bit", fontSize = 11.sp) },
+                                        modifier = Modifier.accessibleChipSemantics("$bd bit resolution", isBd)
                                     )
                                 }
                             }
                             FilterChip(
                                 selected = stereoOutput,
-                                onClick = { stereoOutput = !stereoOutput },
-                                label = { Text(if (stereoOutput) "Stereo" else "Mono", fontSize = 11.sp) }
+                                onClick = {
+                                    stereoOutput = !stereoOutput
+                                    AccessibilityHelper.announceSelection(view, "Channel mode", if (stereoOutput) "Stereo" else "Mono")
+                                },
+                                label = { Text(if (stereoOutput) "Stereo" else "Mono", fontSize = 11.sp) },
+                                modifier = Modifier.accessibleChipSemantics("Channel mode ${if (stereoOutput) "Stereo" else "Mono"}", stereoOutput)
                             )
                         }
                     }

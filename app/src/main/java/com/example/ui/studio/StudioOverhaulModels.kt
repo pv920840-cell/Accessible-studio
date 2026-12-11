@@ -19,15 +19,23 @@ import com.example.video.TextAnimationStyle
 import com.example.video.TextOverlayPosition
 import com.example.video.VideoAspectRatio
 import com.example.video.VideoAudioOption
+import com.example.video.VideoChapterMarker
 import com.example.video.VideoCutSegment
 import com.example.video.VideoFilter
 import com.example.video.VideoFormatOption
+import com.example.video.VideoKeyframe
 import com.example.video.VideoMetadataDetails
 import com.example.video.VideoResolutionPreset
 import com.example.video.VideoRotation
 import com.example.video.VideoStudioFeatureButton
+import com.example.video.VideoTimelineTrackState
+import com.example.video.VideoTimestampBookmark
 import com.example.video.VideoToolSection
+import com.example.video.VideoTransitionSpec
+import com.example.video.VideoTransitionType
 import com.example.video.VideoVfx
+import com.example.video.defaultVideoTracksState
+import java.util.UUID
 
 enum class ProjectMediaType(val label: String) {
     AUDIO("Audio"),
@@ -235,10 +243,18 @@ data class StudioProjectSummary(
 )
 
 data class QueuedAudioEdit(
-    val id: String = java.util.UUID.randomUUID().toString(),
+    val id: String = UUID.randomUUID().toString(),
     val toolTitle: String,
     val summary: String,
     val transform: (ShortArray, Int) -> ShortArray
+)
+
+data class QueuedVideoEdit(
+    val id: String = UUID.randomUUID().toString(),
+    val featureButton: VideoStudioFeatureButton? = null,
+    val toolTitle: String,
+    val summary: String,
+    val applyToSession: (VideoProjectSessionState) -> VideoProjectSessionState
 )
 
 data class AudioProjectSessionState(
@@ -315,5 +331,202 @@ data class VideoProjectSessionState(
     val compressorQuality: CompressorQuality = CompressorQuality.HIGH,
     val customBitrateMbps: Float = 2.0f,
     val outputFormat: VideoFormatOption = VideoFormatOption.MP4,
+    val timelineTracks: List<VideoTimelineTrackState> = defaultVideoTracksState(),
+    val rippleEditEnabled: Boolean = true,
+    val bookmarks: List<VideoTimestampBookmark> = emptyList(),
+    val chapterMarkers: List<VideoChapterMarker> = emptyList(),
+    val keyframes: List<VideoKeyframe> = emptyList(),
+    val transitionSpec: VideoTransitionSpec = VideoTransitionSpec(),
+    val queuedEdits: List<QueuedVideoEdit> = emptyList(),
+    val appliedEditsReadyToExport: Boolean = false,
     val hasUnsavedChanges: Boolean = false
 )
+
+fun VideoProjectSessionState.applyAllQueuedVideoEdits(): VideoProjectSessionState {
+    if (queuedEdits.isEmpty()) return this
+    var current = this
+    for (edit in queuedEdits) {
+        current = edit.applyToSession(current)
+    }
+    return current.copy(
+        queuedEdits = emptyList(),
+        appliedEditsReadyToExport = true,
+        hasUnsavedChanges = true
+    )
+}
+
+fun buildQueuedVideoEditFromDraft(
+    tool: VideoFeatureTool,
+    initialFeature: VideoStudioFeatureButton?,
+    draft: VideoProjectSessionState
+): QueuedVideoEdit {
+    val label = initialFeature?.title ?: tool.title
+    fun formatMs(ms: Long): String {
+        val totalSec = (ms / 1000L).coerceAtLeast(0L)
+        val min = totalSec / 60L
+        val sec = totalSec % 60L
+        val tenths = ((ms % 1000L) / 100L).coerceIn(0L, 9L)
+        return "%02d:%02d.%d".format(min, sec, tenths)
+    }
+
+    val summary = when (initialFeature) {
+        VideoStudioFeatureButton.TRIMMER ->
+            "Keep ${formatMs(draft.trimStartMs)} to ${formatMs(draft.trimEndMs)}" +
+                if (draft.streamCopyTrim) " (Stream-copy)" else ""
+        VideoStudioFeatureButton.MULTI_TRIM ->
+            "Keep ${draft.multiTrimClips.size} highlight clip(s)"
+        VideoStudioFeatureButton.DELETE_PART, VideoStudioFeatureButton.MULTI_DELETE, VideoStudioFeatureButton.CUTTER ->
+            "Remove ${draft.cutSegments.size} unwanted section(s)"
+        VideoStudioFeatureButton.SPLITTER ->
+            "Split at ${draft.splitPointsMs.size} marker(s)"
+        VideoStudioFeatureButton.AUTO_SPLITTER ->
+            "Auto-split (${draft.autoSplitMode.label})"
+        VideoStudioFeatureButton.MULTI_TRACK_TIMELINE ->
+            "Multi-track (${draft.timelineTracks.count { it.isLocked }} locked, ripple ${if (draft.rippleEditEnabled) "ON" else "OFF"}, speed ${"%.2f".format(draft.selectedSpeed)}x)"
+        VideoStudioFeatureButton.BOOKMARKS_CHAPTERS ->
+            "${draft.bookmarks.size} bookmark(s), ${draft.chapterMarkers.size} chapter(s)"
+        VideoStudioFeatureButton.KEYFRAMES_TRANSITIONS ->
+            "${draft.keyframes.size} keyframe(s), ${draft.transitionSpec.type.label}, crossfade ${draft.transitionSpec.audioCrossfadeMs}ms"
+        VideoStudioFeatureButton.TEXT_OVERLAY ->
+            if (draft.textOverlay.isNotBlank()) "Text: \"${draft.textOverlay.take(24)}\"" else "Text overlay settings"
+        VideoStudioFeatureButton.BLUR_MOSAIC ->
+            if (draft.blurConfig.enabled) "Blur mosaic ${formatMs(draft.blurConfig.startMs)}–${formatMs(draft.blurConfig.endMs)}" else "Blur off"
+        VideoStudioFeatureButton.SUBTITLES ->
+            "${draft.subtitleCues.size} subtitle cue(s)"
+        VideoStudioFeatureButton.COLOR_FILTERS ->
+            "Filter: ${draft.selectedFilter.displayName}"
+        VideoStudioFeatureButton.VFX_EFFECTS ->
+            "VFX: ${draft.selectedVfx.displayName}"
+        VideoStudioFeatureButton.SPEED_CHANGER ->
+            "Speed ${"%.2f".format(draft.selectedSpeed)}x (${if (draft.pitchCorrect) "Pitch Lock" else "Resample"})"
+        VideoStudioFeatureButton.RESIZE_RESOLUTION ->
+            "Resolution ${draft.resolutionPreset.label}"
+        VideoStudioFeatureButton.ASPECT_RATIO ->
+            "Aspect ${draft.aspectRatio.label} (${draft.aspectFitMode.label})"
+        VideoStudioFeatureButton.ROTATE_FLIP_REVERSE ->
+            "Rotate ${draft.rotation.label}${if (draft.reverseVideo) ", Reverse" else ""}"
+        VideoStudioFeatureButton.AUDIO_MANAGER ->
+            "Audio ${draft.audioOption.label}, vol ${(draft.audioVolume * 100).toInt()}%"
+        VideoStudioFeatureButton.NOISE_REDUCER ->
+            if (draft.noiseReduceEnabled) "Noise reduction ${(draft.noiseReduceStrength * 100).toInt()}%" else "Noise reduction off"
+        VideoStudioFeatureButton.NARRATION ->
+            "${draft.narrations.size} narration clip(s)"
+        VideoStudioFeatureButton.MULTI_MUSIC ->
+            "${draft.musicTracks.size} music track(s), ducking ${if (draft.smartDucking) "ON" else "OFF"}"
+        VideoStudioFeatureButton.SOUND_EFFECTS ->
+            "${draft.soundEffects.size} sound effect(s)"
+        VideoStudioFeatureButton.VIDEO_COMPRESSOR ->
+            "Compress ${draft.compressorQuality.label}"
+        VideoStudioFeatureButton.FORMAT_CONVERTER ->
+            "Format ${draft.outputFormat.label}"
+        VideoStudioFeatureButton.SILENCE_REMOVER ->
+            "Silence removal (${draft.cutSegments.size} cuts)"
+        VideoStudioFeatureButton.METADATA_TAGS ->
+            "Metadata tags (${draft.metadata.title.ifBlank { "default" }})"
+        else -> "Configured $label settings"
+    }
+
+    val captured = draft
+    return QueuedVideoEdit(
+        featureButton = initialFeature,
+        toolTitle = label,
+        summary = summary,
+        applyToSession = { target ->
+            when (initialFeature) {
+                VideoStudioFeatureButton.TRIMMER -> target.copy(
+                    trimStartMs = captured.trimStartMs,
+                    trimEndMs = captured.trimEndMs,
+                    streamCopyTrim = captured.streamCopyTrim
+                )
+                VideoStudioFeatureButton.MULTI_TRIM -> target.copy(
+                    multiTrimClips = captured.multiTrimClips,
+                    streamCopyTrim = captured.streamCopyTrim
+                )
+                VideoStudioFeatureButton.DELETE_PART,
+                VideoStudioFeatureButton.MULTI_DELETE,
+                VideoStudioFeatureButton.CUTTER,
+                VideoStudioFeatureButton.SILENCE_REMOVER -> target.copy(
+                    cutSegments = captured.cutSegments,
+                    streamCopyTrim = captured.streamCopyTrim
+                )
+                VideoStudioFeatureButton.SPLITTER -> target.copy(splitPointsMs = captured.splitPointsMs)
+                VideoStudioFeatureButton.AUTO_SPLITTER -> target.copy(
+                    trimStartMs = captured.trimStartMs,
+                    trimEndMs = captured.trimEndMs,
+                    autoSplitMode = captured.autoSplitMode,
+                    autoSplitIntervalMs = captured.autoSplitIntervalMs,
+                    autoSplitFileCount = captured.autoSplitFileCount,
+                    autoSplitTargetSizeMb = captured.autoSplitTargetSizeMb
+                )
+                VideoStudioFeatureButton.MULTI_TRACK_TIMELINE -> target.copy(
+                    timelineTracks = captured.timelineTracks,
+                    rippleEditEnabled = captured.rippleEditEnabled,
+                    selectedSpeed = captured.selectedSpeed,
+                    pitchCorrect = captured.pitchCorrect,
+                    audioOption = captured.audioOption
+                )
+                VideoStudioFeatureButton.BOOKMARKS_CHAPTERS -> target.copy(
+                    bookmarks = captured.bookmarks,
+                    chapterMarkers = captured.chapterMarkers
+                )
+                VideoStudioFeatureButton.KEYFRAMES_TRANSITIONS -> target.copy(
+                    keyframes = captured.keyframes,
+                    transitionSpec = captured.transitionSpec
+                )
+                VideoStudioFeatureButton.TEXT_OVERLAY -> target.copy(
+                    textOverlay = captured.textOverlay,
+                    textPosition = captured.textPosition,
+                    textAnimStyle = captured.textAnimStyle
+                )
+                VideoStudioFeatureButton.BLUR_MOSAIC -> target.copy(blurConfig = captured.blurConfig)
+                VideoStudioFeatureButton.IMAGE_OVERLAY -> target.copy(imageOverlay = captured.imageOverlay)
+                VideoStudioFeatureButton.SUBTITLES -> target.copy(subtitleCues = captured.subtitleCues)
+                VideoStudioFeatureButton.COLOR_FILTERS -> target.copy(selectedFilter = captured.selectedFilter)
+                VideoStudioFeatureButton.VFX_EFFECTS -> target.copy(selectedVfx = captured.selectedVfx)
+                VideoStudioFeatureButton.SPEED_CHANGER -> target.copy(
+                    selectedSpeed = captured.selectedSpeed,
+                    pitchCorrect = captured.pitchCorrect
+                )
+                VideoStudioFeatureButton.RESIZE_RESOLUTION -> target.copy(
+                    resolutionPreset = captured.resolutionPreset,
+                    customWidth = captured.customWidth,
+                    customHeight = captured.customHeight,
+                    lockAspectRatio = captured.lockAspectRatio
+                )
+                VideoStudioFeatureButton.ASPECT_RATIO -> target.copy(
+                    aspectRatio = captured.aspectRatio,
+                    aspectFitMode = captured.aspectFitMode
+                )
+                VideoStudioFeatureButton.ROTATE_FLIP_REVERSE -> target.copy(
+                    rotation = captured.rotation,
+                    flipH = captured.flipH,
+                    flipV = captured.flipV,
+                    reverseVideo = captured.reverseVideo
+                )
+                VideoStudioFeatureButton.NARRATION -> target.copy(narrations = captured.narrations)
+                VideoStudioFeatureButton.MULTI_MUSIC -> target.copy(
+                    musicTracks = captured.musicTracks,
+                    smartDucking = captured.smartDucking,
+                    defaultLoopMusicTracks = captured.defaultLoopMusicTracks
+                )
+                VideoStudioFeatureButton.SOUND_EFFECTS -> target.copy(soundEffects = captured.soundEffects)
+                VideoStudioFeatureButton.AUDIO_MANAGER -> target.copy(
+                    audioOption = captured.audioOption,
+                    replacedAudioUri = captured.replacedAudioUri,
+                    audioVolume = captured.audioVolume
+                )
+                VideoStudioFeatureButton.NOISE_REDUCER -> target.copy(
+                    noiseReduceEnabled = captured.noiseReduceEnabled,
+                    noiseReduceStrength = captured.noiseReduceStrength
+                )
+                VideoStudioFeatureButton.VIDEO_COMPRESSOR -> target.copy(
+                    compressorQuality = captured.compressorQuality,
+                    customBitrateMbps = captured.customBitrateMbps
+                )
+                VideoStudioFeatureButton.FORMAT_CONVERTER -> target.copy(outputFormat = captured.outputFormat)
+                VideoStudioFeatureButton.METADATA_TAGS -> target.copy(metadata = captured.metadata)
+                else -> captured.copy(queuedEdits = target.queuedEdits)
+            }
+        }
+    )
+}

@@ -106,6 +106,7 @@ fun ProjectHubScreen(
     queuedEditsCount: Int = 0,
     queuedEditsSummary: List<String> = emptyList(),
     onApplyAllQueuedEdits: () -> Unit = {},
+    videoAppliedReadyToExport: Boolean = false,
     videoPlayer: VideoPlayerManager? = null
 ) {
     val isHighContrast = LocalHighContrast.current
@@ -334,7 +335,7 @@ fun ProjectHubScreen(
                 }
             }
 
-            if (!isVideo && queuedEditsCount > 0) {
+            if (queuedEditsCount > 0) {
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -376,7 +377,11 @@ fun ProjectHubScreen(
                                 .testTag("btn_hub_apply_all_edits")
                                 .semantics(mergeDescendants = true) {
                                     role = Role.Button
-                                    contentDescription = "Apply to All Edits. Renders all $queuedEditsCount queued edits into final audio."
+                                    contentDescription = if (isVideo) {
+                                        "Apply to All. Applies all $queuedEditsCount queued edits to active video timeline."
+                                    } else {
+                                        "Apply to All Edits. Renders all $queuedEditsCount queued edits into final audio."
+                                    }
                                 },
                             shape = RoundedCornerShape(12.dp)
                         ) {
@@ -418,21 +423,34 @@ fun ProjectHubScreen(
                                 if (isHighContrast) 2.dp else 1.dp,
                                 if (isHighContrast) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
                             ),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 52.dp)
+                                .heightIn(min = 68.dp)
                                 .testTag("hub_video_feature_${feat.tag}")
                                 .semantics(mergeDescendants = true) {
                                     role = Role.Button
-                                    contentDescription = "${feat.title} video tool"
+                                    contentDescription = "${feat.title}. ${feat.shortDescription}"
                                 }
                         ) {
-                            Text(
-                                text = feat.title,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = feat.title,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = feat.shortDescription,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 } else {
@@ -519,7 +537,11 @@ fun ProjectHubScreen(
                 Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(22.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = if (isVideo) "Export Video Project" else "Export Audio Project",
+                    text = when {
+                        isVideo && videoAppliedReadyToExport -> "Export Video (Choose Quality)"
+                        isVideo -> "Export Video Project"
+                        else -> "Export Audio Project"
+                    },
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Black
                 )

@@ -89,6 +89,7 @@ import com.example.video.VideoResolutionPreset
 import com.example.video.VideoRotation
 import com.example.video.VideoStudioFeatureButton
 import com.example.video.VideoToolkitProcessor
+import com.example.video.VideoTransitionType
 import com.example.video.VideoVfx
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -474,7 +475,7 @@ fun StudioRootCoordinator(
                 if (uri != null) {
                     videoPlayer.loadUri(uri) {}
                 }
-                activeVideoSession = VideoProjectSessionState(
+                val baseSession = VideoProjectSessionState(
                     projectId = project.id,
                     title = project.title,
                     baseFileName = baseName,
@@ -484,6 +485,7 @@ fun StudioRootCoordinator(
                     trimStartMs = 0L,
                     trimEndMs = resolvedDur.coerceAtLeast(1000L)
                 )
+                activeVideoSession = StudioProjectStorage.applyVideoProjectDraftIfPresent(context, baseSession)
                 activeAudioSession = null
                 upsertSessionProject(project.copy(durationMillis = resolvedDur))
                 if (targetVideoFeature != null) {
@@ -553,6 +555,9 @@ fun StudioRootCoordinator(
         upsertSessionProject(optimistic)
         scope.launch {
             val savedSummary = withContext(Dispatchers.IO) {
+                if (vSession != null) {
+                    StudioProjectStorage.saveVideoProjectDraft(context, vSession.copy(hasUnsavedChanges = false))
+                }
                 StudioProjectStorage.saveVideoProject(
                     context = context,
                     project = optimistic,
@@ -565,6 +570,38 @@ fun StudioRootCoordinator(
         if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.SUCCESS)
         AccessibilityHelper.announceForAccessibility(context, "Project saved")
         Toast.makeText(context, "Project saved", Toast.LENGTH_SHORT).show()
+    }
+
+    fun applyAllQueuedVideoEdits(
+        sessionOverride: VideoProjectSessionState? = activeVideoSession,
+        returnToHub: Boolean = false
+    ) {
+        val vSession = sessionOverride ?: activeVideoSession ?: return
+        val count = vSession.queuedEdits.size
+        val applied = vSession.applyAllQueuedVideoEdits()
+        activeVideoSession = applied
+        videoPlayer.setPlaybackSpeed(applied.selectedSpeed)
+        StudioProjectStorage.saveVideoProjectDraft(context, applied)
+        activeProject?.let { cur ->
+            upsertSessionProject(
+                cur.copy(
+                    title = applied.title,
+                    sourceUri = applied.sourceUri,
+                    durationMillis = applied.durationMs,
+                    lastModifiedMillis = System.currentTimeMillis(),
+                    statusBadge = "Edited"
+                )
+            )
+        }
+        if (returnToHub) destination = StudioRootDestination.PROJECT_HUB
+        if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.SUCCESS)
+        val msg = if (count > 0) {
+            "Applied to all $count queued edit${if (count == 1) "" else "s"} — ready to choose export quality"
+        } else {
+            "Edits applied — ready to choose export quality"
+        }
+        AccessibilityHelper.announceForAccessibility(context, msg)
+        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
     }
 
     fun applyAllQueuedAudioEdits(
@@ -993,7 +1030,10 @@ fun StudioRootCoordinator(
                         onRenameProject = { proj, newName -> renameProjectItem(proj, newName) },
                         onChangeProjectType = { proj, newType -> changeProjectItemType(proj, newType) },
                         onDeleteProject = { proj -> deleteProjectItem(proj) },
-                        onShareProject = { proj -> shareProjectItem(proj) }
+                        onShareProject = { proj -> shareProjectItem(proj) },
+                        queuedEditsCount = activeVideoSession?.queuedEdits?.size ?: 0,
+                        queuedEditsSummary = activeVideoSession?.queuedEdits?.mapIndexed { idx, e -> "${idx + 1}. ${e.toolTitle}: ${e.summary}" } ?: emptyList(),
+                        onApplyAllQueuedEdits = { applyAllQueuedVideoEdits() }
                     )
                 }
 
@@ -1095,7 +1135,11 @@ fun StudioRootCoordinator(
                                 videoMultiMusicPreview.stopAll()
                                 videoPlayer.pause()
                                 destination = StudioRootDestination.HOME
-                            }
+                            },
+                            queuedEditsCount = vSession?.queuedEdits?.size ?: 0,
+                            queuedEditsSummary = vSession?.queuedEdits?.mapIndexed { idx, e -> "${idx + 1}. ${e.toolTitle}: ${e.summary}" } ?: emptyList(),
+                            onApplyAllQueuedEdits = { applyAllQueuedVideoEdits() },
+                            videoAppliedReadyToExport = vSession?.appliedEditsReadyToExport ?: false
                         )
                     } else {
                         val aSession = activeAudioSession
@@ -1283,6 +1327,7 @@ fun StudioRootCoordinator(
                                     showTrimExtraControls = studioSettings.showTrimExtraControls,
                                     onApplyEdits = { updated ->
                                         activeVideoSession = updated
+                                        StudioProjectStorage.saveVideoProjectDraft(context, updated)
                                         activeProject?.let { cur ->
                                             upsertSessionProject(
                                                 cur.copy(
@@ -1295,6 +1340,53 @@ fun StudioRootCoordinator(
                                             )
                                         }
                                         if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.SUCCESS)
+                                    },
+                                    onQueueVideoEdit = { updatedDraft, queuedEdit ->
+                                        activeVideoSession = updatedDraft
+                                        StudioProjectStorage.saveVideoProjectDraft(context, updatedDraft)
+                                        activeProject?.let { cur ->
+                                            upsertSessionProject(
+                                                cur.copy(
+                                                    title = updatedDraft.title,
+                                                    sourceUri = updatedDraft.sourceUri,
+                                                    durationMillis = updatedDraft.durationMs,
+                                                    lastModifiedMillis = System.currentTimeMillis(),
+                                                    statusBadge = "Edited"
+                                                )
+                                            )
+                                        }
+                                        AccessibilityHelper.announceForAccessibility(context, "Queued ${queuedEdit.toolTitle} (${updatedDraft.queuedEdits.size} total)")
+                                    },
+                                    onRemoveQueuedEdit = { removedId ->
+                                        val next = activeVideoSession?.let {
+                                            it.copy(queuedEdits = it.queuedEdits.filterNot { q -> q.id == removedId })
+                                        }
+                                        if (next != null) {
+                                            activeVideoSession = next
+                                            StudioProjectStorage.saveVideoProjectDraft(context, next)
+                                        }
+                                    },
+                                    onApplyAllQueuedEdits = { updated ->
+                                        applyAllQueuedVideoEdits(sessionOverride = updated, returnToHub = false)
+                                    },
+                                    onRequestQualityExport = { updated ->
+                                        activeVideoSession = updated
+                                        StudioProjectStorage.saveVideoProjectDraft(context, updated)
+                                        videoPlayer.pause()
+                                        videoMultiMusicPreview.stopAll()
+                                        hubExportProgress = 0f
+                                        hubExportedFile = null
+                                        showHubExportDialog = true
+                                    },
+                                    onSaveDraft = { updated ->
+                                        activeVideoSession = updated
+                                        StudioProjectStorage.saveVideoProjectDraft(context, updated)
+                                    },
+                                    onResumeDraft = {
+                                        val base = activeVideoSession ?: vSession
+                                        val resumed = StudioProjectStorage.applyVideoProjectDraftIfPresent(context, base)
+                                        activeVideoSession = resumed
+                                        resumed
                                     }
                                 )
                             }
@@ -1343,6 +1435,7 @@ fun StudioRootCoordinator(
             initialVideoFormat = activeVideoSession?.outputFormat ?: VideoFormatOption.MP4,
             initialVideoQualityPreset = activeVideoSession?.resolutionPreset ?: VideoResolutionPreset.ORIGINAL,
             initialCompressorQuality = activeVideoSession?.compressorQuality ?: CompressorQuality.HIGH,
+            videoSessionSummary = if (isVideo) activeVideoSession else null,
             onDismiss = { showHubExportDialog = false; isHubExporting = false; hubExportProgress = 0f },
             onConfirmVideoExport = { chosenName, vidFmt, vidRes, vidQual ->
                 val vs = activeVideoSession
@@ -1387,7 +1480,9 @@ fun StudioRootCoordinator(
                             updatedVs.musicTracks.isEmpty() &&
                             updatedVs.audioOption == VideoAudioOption.ORIGINAL_AUDIO &&
                             updatedVs.audioVolume == 1.0f &&
-                            !updatedVs.noiseReduceEnabled
+                            !updatedVs.noiseReduceEnabled &&
+                            updatedVs.keyframes.isEmpty() &&
+                            updatedVs.transitionSpec.type == VideoTransitionType.NONE
 
                         val outFile = if (canUseStreamCopy) {
                             videoToolkit.exportStreamCopyRanges(
@@ -1431,6 +1526,8 @@ fun StudioRootCoordinator(
                                 audioVolume = updatedVs.audioVolume,
                                 noiseReductionEnabled = updatedVs.noiseReduceEnabled,
                                 noiseReductionStrength = updatedVs.noiseReduceStrength,
+                                keyframes = updatedVs.keyframes,
+                                transitionSpec = updatedVs.transitionSpec,
                                 outputFormat = updatedVs.outputFormat,
                                 metadataTitle = updatedVs.metadata.title,
                                 metadataArtist = updatedVs.metadata.artist,
@@ -1487,7 +1584,9 @@ fun StudioRootCoordinator(
                                 vs.musicTracks.isEmpty() &&
                                 vs.audioOption == VideoAudioOption.ORIGINAL_AUDIO &&
                                 vs.audioVolume == 1.0f &&
-                                !vs.noiseReduceEnabled
+                                !vs.noiseReduceEnabled &&
+                                vs.keyframes.isEmpty() &&
+                                vs.transitionSpec.type == VideoTransitionType.NONE
 
                             if (canUseStreamCopy) {
                                 videoToolkit.exportStreamCopyRanges(
@@ -1531,6 +1630,8 @@ fun StudioRootCoordinator(
                                     audioVolume = vs.audioVolume,
                                     noiseReductionEnabled = vs.noiseReduceEnabled,
                                     noiseReductionStrength = vs.noiseReduceStrength,
+                                    keyframes = vs.keyframes,
+                                    transitionSpec = vs.transitionSpec,
                                     outputFormat = vs.outputFormat,
                                     metadataTitle = vs.metadata.title,
                                     metadataArtist = vs.metadata.artist,

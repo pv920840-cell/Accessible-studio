@@ -14,43 +14,217 @@ enum class VideoToolSection(val title: String, val spokenSummary: String) {
 enum class VideoStudioFeatureButton(
     val section: VideoToolSection,
     val title: String,
-    val tag: String
+    val tag: String,
+    val shortDescription: String
 ) {
-    TRIMMER(VideoToolSection.TIMELINE, "Video Trimmer", "trimmer"),
-    MULTI_TRIM(VideoToolSection.TIMELINE, "Video Multi trim", "multi_trim"),
-    DELETE_PART(VideoToolSection.TIMELINE, "Video Delete part", "delete_part"),
-    MULTI_DELETE(VideoToolSection.TIMELINE, "Video Multi delete", "multi_delete"),
-    SPLITTER(VideoToolSection.TIMELINE, "Video Splitter", "splitter"),
-    AUTO_SPLITTER(VideoToolSection.TIMELINE, "Video Auto splitter", "auto_splitter"),
-    CUTTER(VideoToolSection.TIMELINE, "Non-Destructive Cutter", "cutter"),
-    SNAPSHOT_GLIMPSE(VideoToolSection.TIMELINE, "Snapshot & Glimpse", "snapshot_glimpse"),
-    MERGER(VideoToolSection.TIMELINE, "Video Merger", "merger"),
-    SLIDESHOW_BLANK(VideoToolSection.TIMELINE, "Slideshow & Blank Clip", "slideshow_blank"),
+    TRIMMER(
+        section = VideoToolSection.TIMELINE,
+        title = "Video Trimmer",
+        tag = "trimmer",
+        shortDescription = "Keep one contiguous range between Start and Finish markers, trimming ends away."
+    ),
+    MULTI_TRIM(
+        section = VideoToolSection.TIMELINE,
+        title = "Video Multi trim",
+        tag = "multi_trim",
+        shortDescription = "Select two or more kept highlight ranges and stitch them into one video."
+    ),
+    DELETE_PART(
+        section = VideoToolSection.TIMELINE,
+        title = "Video Delete part",
+        tag = "delete_part",
+        shortDescription = "Cut out one unwanted middle section and ripple-join the remaining clip."
+    ),
+    MULTI_DELETE(
+        section = VideoToolSection.TIMELINE,
+        title = "Video Multi delete",
+        tag = "multi_delete",
+        shortDescription = "Mark several unwanted segments anywhere on the timeline and delete all of them."
+    ),
+    SPLITTER(
+        section = VideoToolSection.TIMELINE,
+        title = "Video Splitter",
+        tag = "splitter",
+        shortDescription = "Drop exact manual split markers at playhead to divide the clip into parts."
+    ),
+    AUTO_SPLITTER(
+        section = VideoToolSection.TIMELINE,
+        title = "Video Auto splitter",
+        tag = "auto_splitter",
+        shortDescription = "Split automatically into equal segments by duration, clip count, or target MB size."
+    ),
+    MULTI_TRACK_TIMELINE(
+        section = VideoToolSection.TIMELINE,
+        title = "Multi-Track Timeline",
+        tag = "multi_track_timeline",
+        shortDescription = "Manage parallel video and audio tracks with Track Lock, Ripple Edit, Speech Jump, and Speed."
+    ),
+    BOOKMARKS_CHAPTERS(
+        section = VideoToolSection.TIMELINE,
+        title = "Bookmarks & Chapters",
+        tag = "bookmarks_chapters",
+        shortDescription = "Save timestamped notes and named scene chapters with instant prev/next marker jumps."
+    ),
+    CUTTER(
+        section = VideoToolSection.TIMELINE,
+        title = "Non-Destructive Cutter",
+        tag = "cutter",
+        shortDescription = "Preview and mark cut ranges without altering your original source video."
+    ),
+    SNAPSHOT_GLIMPSE(
+        section = VideoToolSection.TIMELINE,
+        title = "Snapshot & Glimpse",
+        tag = "snapshot_glimpse",
+        shortDescription = "Capture short 2-second highlight glimpses around the playhead for quick export."
+    ),
+    MERGER(
+        section = VideoToolSection.TIMELINE,
+        title = "Video Merger",
+        tag = "merger",
+        shortDescription = "Reorder and join multiple video clips sequentially into a single file."
+    ),
+    SLIDESHOW_BLANK(
+        section = VideoToolSection.TIMELINE,
+        title = "Slideshow & Blank Clip",
+        tag = "slideshow_blank",
+        shortDescription = "Build a timed photo slideshow with music or create a blank video canvas."
+    ),
 
-    NARRATION(VideoToolSection.AUDIO_MUSIC, "Narration Recorder", "narration"),
-    MULTI_MUSIC(VideoToolSection.AUDIO_MUSIC, "Multi Music & Ducking", "multi_music"),
-    SOUND_EFFECTS(VideoToolSection.AUDIO_MUSIC, "Sound Effects & Freeze", "sound_effects"),
-    AUDIO_MANAGER(VideoToolSection.AUDIO_MUSIC, "Mute / Replace Audio", "audio_manager"),
-    NOISE_REDUCER(VideoToolSection.AUDIO_MUSIC, "Adaptive Noise Reducer", "noise_reducer"),
-    VIDEO_TO_AUDIO(VideoToolSection.AUDIO_MUSIC, "Video to Audio", "video_to_audio"),
+    NARRATION(
+        section = VideoToolSection.AUDIO_MUSIC,
+        title = "Narration Recorder",
+        tag = "narration",
+        shortDescription = "Record microphone voiceover segments synced directly to the video playhead."
+    ),
+    MULTI_MUSIC(
+        section = VideoToolSection.AUDIO_MUSIC,
+        title = "Multi Music & Ducking",
+        tag = "multi_music",
+        shortDescription = "Layer background music tracks with automatic volume ducking during speech."
+    ),
+    SOUND_EFFECTS(
+        section = VideoToolSection.AUDIO_MUSIC,
+        title = "Sound Effects & Freeze",
+        tag = "sound_effects",
+        shortDescription = "Insert built-in or custom sound effects with optional freeze-frame pauses."
+    ),
+    AUDIO_MANAGER(
+        section = VideoToolSection.AUDIO_MUSIC,
+        title = "Mute / Replace Audio",
+        tag = "audio_manager",
+        shortDescription = "Adjust original track volume, mute audio completely, or swap in a new track."
+    ),
+    NOISE_REDUCER(
+        section = VideoToolSection.AUDIO_MUSIC,
+        title = "Adaptive Noise Reducer",
+        tag = "noise_reducer",
+        shortDescription = "Clean background hum, hiss, and wind noise while preserving spoken clarity."
+    ),
+    VIDEO_TO_AUDIO(
+        section = VideoToolSection.AUDIO_MUSIC,
+        title = "Video to Audio",
+        tag = "video_to_audio",
+        shortDescription = "Extract the video soundtrack offline into MP3, WAV, M4A, AAC, or FLAC."
+    ),
 
-    TEXT_OVERLAY(VideoToolSection.OVERLAYS, "Text Overlay Studio", "text_overlay"),
-    BLUR_MOSAIC(VideoToolSection.OVERLAYS, "Blur & Mosaic", "blur_mosaic"),
-    IMAGE_OVERLAY(VideoToolSection.OVERLAYS, "Image Overlay", "image_overlay"),
-    SUBTITLES(VideoToolSection.OVERLAYS, "Burn Subtitles", "subtitles"),
-    COLOR_FILTERS(VideoToolSection.OVERLAYS, "Color Filters", "color_filters"),
-    VFX_EFFECTS(VideoToolSection.OVERLAYS, "VFX Effects", "vfx_effects"),
+    TEXT_OVERLAY(
+        section = VideoToolSection.OVERLAYS,
+        title = "Text Overlay Studio",
+        tag = "text_overlay",
+        shortDescription = "Add static titles, scrolling tickers, or typing text overlays at top, center, or bottom."
+    ),
+    BLUR_MOSAIC(
+        section = VideoToolSection.OVERLAYS,
+        title = "Blur & Mosaic",
+        tag = "blur_mosaic",
+        shortDescription = "Hide regions with soft blur or pixel mosaic during a chosen time window."
+    ),
+    IMAGE_OVERLAY(
+        section = VideoToolSection.OVERLAYS,
+        title = "Image Overlay",
+        tag = "image_overlay",
+        shortDescription = "Overlay a logo, watermark, or photo onto the video frame with timing control."
+    ),
+    SUBTITLES(
+        section = VideoToolSection.OVERLAYS,
+        title = "Burn Subtitles",
+        tag = "subtitles",
+        shortDescription = "Import SRT or VTT captions or paste timed subtitles to burn onto the video."
+    ),
+    COLOR_FILTERS(
+        section = VideoToolSection.OVERLAYS,
+        title = "Color Filters",
+        tag = "color_filters",
+        shortDescription = "Apply noir monochrome, cinematic, vintage, warm, or emerald color grades."
+    ),
+    VFX_EFFECTS(
+        section = VideoToolSection.OVERLAYS,
+        title = "VFX Effects",
+        tag = "vfx_effects",
+        shortDescription = "Add vignette shading, widescreen letterbox bars, scanlines, or VHS stamp effects."
+    ),
+    KEYFRAMES_TRANSITIONS(
+        section = VideoToolSection.OVERLAYS,
+        title = "Keyframes & Transitions",
+        tag = "keyframes_transitions",
+        shortDescription = "Animate start/end scale and opacity keyframes plus clip transitions and audio crossfades."
+    ),
 
-    SPEED_CHANGER(VideoToolSection.TRANSFORM, "Speed Changer", "speed_changer"),
-    RESIZE_RESOLUTION(VideoToolSection.TRANSFORM, "Resize & Resolution", "resize_resolution"),
-    ASPECT_RATIO(VideoToolSection.TRANSFORM, "Aspect Ratio", "aspect_ratio"),
-    ROTATE_FLIP_REVERSE(VideoToolSection.TRANSFORM, "Rotate, Flip & Reverse", "rotate_flip_reverse"),
+    SPEED_CHANGER(
+        section = VideoToolSection.TRANSFORM,
+        title = "Speed Changer",
+        tag = "speed_changer",
+        shortDescription = "Adjust playback speed from 0.25x to 4.0x with optional voice pitch preservation."
+    ),
+    RESIZE_RESOLUTION(
+        section = VideoToolSection.TRANSFORM,
+        title = "Resize & Resolution",
+        tag = "resize_resolution",
+        shortDescription = "Scale video output to 1080p, 720p, 480p, 360p, or custom dimensions."
+    ),
+    ASPECT_RATIO(
+        section = VideoToolSection.TRANSFORM,
+        title = "Aspect Ratio",
+        tag = "aspect_ratio",
+        shortDescription = "Reframe clip for landscape 16:9, vertical 9:16 reels, or square 1:1 with fit/crop."
+    ),
+    ROTATE_FLIP_REVERSE(
+        section = VideoToolSection.TRANSFORM,
+        title = "Rotate, Flip & Reverse",
+        tag = "rotate_flip_reverse",
+        shortDescription = "Rotate 90/180/270 degrees, mirror horizontally or vertically, or reverse video playback."
+    ),
 
-    SILENCE_REMOVER(VideoToolSection.TOOLS, "Silence Remover", "silence_remover"),
-    VIDEO_COMPRESSOR(VideoToolSection.TOOLS, "Video Compressor", "video_compressor"),
-    FORMAT_CONVERTER(VideoToolSection.TOOLS, "Format Converter", "format_converter"),
-    GIF_FRAME_EXTRACTOR(VideoToolSection.TOOLS, "GIF & Frame Extractor", "gif_frame_extractor"),
-    METADATA_TAGS(VideoToolSection.TOOLS, "Metadata & Tags", "metadata_tags");
+    SILENCE_REMOVER(
+        section = VideoToolSection.TOOLS,
+        title = "Silence Remover",
+        tag = "silence_remover",
+        shortDescription = "Detect quiet pauses by decibel threshold and mark them for automatic removal."
+    ),
+    VIDEO_COMPRESSOR(
+        section = VideoToolSection.TOOLS,
+        title = "Video Compressor",
+        tag = "video_compressor",
+        shortDescription = "Shrink video file size with High, Balanced, Small, or custom bitrate presets."
+    ),
+    FORMAT_CONVERTER(
+        section = VideoToolSection.TOOLS,
+        title = "Format Converter",
+        tag = "format_converter",
+        shortDescription = "Remux or convert your video container to MP4, MKV, MOV, AVI, or WEBM."
+    ),
+    GIF_FRAME_EXTRACTOR(
+        section = VideoToolSection.TOOLS,
+        title = "GIF & Frame Extractor",
+        tag = "gif_frame_extractor",
+        shortDescription = "Capture a still photo frame at playhead or render an animated looping GIF."
+    ),
+    METADATA_TAGS(
+        section = VideoToolSection.TOOLS,
+        title = "Metadata & Tags",
+        tag = "metadata_tags",
+        shortDescription = "View stream codec specs and embed title, artist, and album tags into exported video."
+    );
 
     companion object {
         fun forSection(section: VideoToolSection): List<VideoStudioFeatureButton> =
@@ -200,4 +374,101 @@ enum class AutoSplitMode(val label: String) {
     BY_LENGTH("Split by length"),
     BY_FILE_COUNT("Split into number of files"),
     BY_FILE_SIZE("Split by file size (MB)")
+}
+
+enum class VideoTrackKind(val label: String) {
+    VIDEO("Video Track"),
+    ORIGINAL_AUDIO("Original Audio Track"),
+    NARRATION("Narration Voice Track"),
+    MUSIC("Background Music Track"),
+    SFX("Sound Effects Track")
+}
+
+data class VideoTimelineTrackState(
+    val kind: VideoTrackKind,
+    val isLocked: Boolean = false,
+    val isMuted: Boolean = false,
+    val isSolo: Boolean = false
+)
+
+fun defaultVideoTracksState(): List<VideoTimelineTrackState> = listOf(
+    VideoTimelineTrackState(VideoTrackKind.VIDEO),
+    VideoTimelineTrackState(VideoTrackKind.ORIGINAL_AUDIO),
+    VideoTimelineTrackState(VideoTrackKind.NARRATION),
+    VideoTimelineTrackState(VideoTrackKind.MUSIC),
+    VideoTimelineTrackState(VideoTrackKind.SFX)
+)
+
+data class VideoTimestampBookmark(
+    val id: String = UUID.randomUUID().toString(),
+    val timestampMs: Long,
+    val note: String = ""
+)
+
+data class VideoChapterMarker(
+    val id: String = UUID.randomUUID().toString(),
+    val timestampMs: Long,
+    val label: String
+)
+
+enum class VideoKeyframeProperty(val label: String, val minValue: Float, val maxValue: Float, val defaultValue: Float) {
+    OPACITY("Opacity", 0.1f, 1.0f, 1.0f),
+    SCALE("Zoom Scale", 0.5f, 2.0f, 1.0f)
+}
+
+data class VideoKeyframe(
+    val id: String = UUID.randomUUID().toString(),
+    val timestampMs: Long,
+    val property: VideoKeyframeProperty,
+    val value: Float
+)
+
+enum class VideoTransitionType(val label: String) {
+    NONE("No Transition"),
+    FADE_BLACK("Fade Through Black"),
+    CROSS_DISSOLVE("Cross Dissolve"),
+    SLIDE_LEFT("Slide Wipe Left")
+}
+
+data class VideoTransitionSpec(
+    val type: VideoTransitionType = VideoTransitionType.NONE,
+    val durationMs: Long = 600L,
+    val audioCrossfadeMs: Long = 500L
+)
+
+enum class VideoExportQualityPreset(
+    val title: String,
+    val description: String,
+    val resolutionPreset: VideoResolutionPreset,
+    val compressorQuality: CompressorQuality,
+    val tagKey: String
+) {
+    ORIGINAL(
+        title = "Original Quality",
+        description = "Keeps source resolution with sharp CRF 18 bitrate",
+        resolutionPreset = VideoResolutionPreset.ORIGINAL,
+        compressorQuality = CompressorQuality.HIGH,
+        tagKey = "original"
+    ),
+    HIGH_1080P(
+        title = "High (1080p Full HD)",
+        description = "1920x1080 crisp high-bitrate video",
+        resolutionPreset = VideoResolutionPreset.RES_1080P,
+        compressorQuality = CompressorQuality.HIGH,
+        tagKey = "1080p"
+    ),
+    MEDIUM_720P(
+        title = "Balanced (720p HD)",
+        description = "1280x720 balanced clarity and smaller file size",
+        resolutionPreset = VideoResolutionPreset.RES_720P,
+        compressorQuality = CompressorQuality.MEDIUM,
+        tagKey = "720p"
+    ),
+    LOW_480P(
+        title = "Compact (480p SD)",
+        description = "854x480 fast export and easy sharing",
+        resolutionPreset = VideoResolutionPreset.RES_480P,
+        compressorQuality = CompressorQuality.LOW,
+        tagKey = "480p"
+    )
 }

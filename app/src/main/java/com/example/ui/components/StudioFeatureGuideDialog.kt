@@ -191,6 +191,9 @@ enum class FeatureGuideTopic {
     VIDEO_SNAPSHOT_GLIMPSE,
     VIDEO_MERGER,
     VIDEO_SLIDESHOW_BLANK,
+    VIDEO_MULTI_TRACK_TIMELINE,
+    VIDEO_BOOKMARKS_CHAPTERS,
+    VIDEO_KEYFRAMES_TRANSITIONS,
 
     // Video Audio & Mic
     VIDEO_NARRATION,
@@ -278,6 +281,9 @@ object FeatureGuideCatalog {
         VideoStudioFeatureButton.SNAPSHOT_GLIMPSE -> FeatureGuideTopic.VIDEO_SNAPSHOT_GLIMPSE
         VideoStudioFeatureButton.MERGER -> FeatureGuideTopic.VIDEO_MERGER
         VideoStudioFeatureButton.SLIDESHOW_BLANK -> FeatureGuideTopic.VIDEO_SLIDESHOW_BLANK
+        VideoStudioFeatureButton.MULTI_TRACK_TIMELINE -> FeatureGuideTopic.VIDEO_MULTI_TRACK_TIMELINE
+        VideoStudioFeatureButton.BOOKMARKS_CHAPTERS -> FeatureGuideTopic.VIDEO_BOOKMARKS_CHAPTERS
+        VideoStudioFeatureButton.KEYFRAMES_TRANSITIONS -> FeatureGuideTopic.VIDEO_KEYFRAMES_TRANSITIONS
         VideoStudioFeatureButton.NARRATION -> FeatureGuideTopic.VIDEO_NARRATION
         VideoStudioFeatureButton.MULTI_MUSIC -> FeatureGuideTopic.VIDEO_MULTI_MUSIC
         VideoStudioFeatureButton.SOUND_EFFECTS -> FeatureGuideTopic.VIDEO_SOUND_EFFECTS
@@ -710,6 +716,43 @@ object FeatureGuideCatalog {
             ),
             keyControls = "Title, Artist, Album, and Genre text fields, Save Metadata Tags button.",
             studioTip = "Filling Title and Artist helps media players and file managers organize finished series clearly."
+        )
+
+        FeatureGuideTopic.VIDEO_MULTI_TRACK_TIMELINE -> SingleFeatureGuideContent(
+            title = "Multi-Track Timeline",
+            overview = "Provides accessible parallel video, original audio, music, narration, and overlay track management with track locking, ripple editing, speech/silence jump, and live variable speed.",
+            steps = listOf(
+                "1. Use Step Back, Play/Pause, Step Forward, or Jump Next Speech / Jump Next Silence to navigate accurately without sight.",
+                "2. Lock or unlock individual tracks before performing Ripple Delete so protected tracks cannot be shifted accidentally.",
+                "3. Mark Ripple Start and Ripple End, then tap Ripple Delete Marked Range to close gaps smoothly.",
+                "4. Turn Extra Controls ON inside workspace settings to reveal Mute and Solo per track."
+            ),
+            keyControls = "Transport buttons, Speech & Silence Jump, Per-track Lock/Mute/Solo, Ripple Mode switch, Speed & Pitch Lock.",
+            studioTip = "Lock your background music track when ripple-deleting dialogue retakes so timing stays aligned."
+        )
+
+        FeatureGuideTopic.VIDEO_BOOKMARKS_CHAPTERS -> SingleFeatureGuideContent(
+            title = "Bookmarks & Chapters",
+            overview = "Drops timestamped edit notes and named scene/chapter markers so you can jump straight back to important spots across long videos.",
+            steps = listOf(
+                "1. Scrub or play to a key spot, enter an optional note, and tap Add Bookmark.",
+                "2. Enter a scene title and tap Add Chapter to create chapter markers.",
+                "3. Use Prev/Next navigation buttons or double-tap any saved item to jump directly to its timestamp."
+            ),
+            keyControls = "Add Bookmark, Add Chapter, Prev/Next navigation buttons, Item Jump and Delete controls.",
+            studioTip = "Drop Bookmarks before mistakes during review passes so you can fix every spot efficiently afterward."
+        )
+
+        FeatureGuideTopic.VIDEO_KEYFRAMES_TRANSITIONS -> SingleFeatureGuideContent(
+            title = "Keyframes & Transitions",
+            overview = "Animates frame opacity and zoom scale across timestamps using keyframes, and configures clip transitions plus audio crossfades.",
+            steps = listOf(
+                "1. Pick Opacity or Scale and slide to the target percentage at the current playhead.",
+                "2. Tap Add Keyframe Here (or Add Fade-In & Fade-Out Preset) to store animation points.",
+                "3. Choose a clip transition (Fade Through Black, Cross Dissolve, or Slide Wipe Left) and set video transition and audio crossfade durations."
+            ),
+            keyControls = "Opacity/Scale selectors, Keyframe Value slider, Fade Preset button, Transition chips, Crossfade sliders.",
+            studioTip = "Keep Fade-In at 0% opacity at start and 100% after 1 second for clean title intros."
         )
 
         FeatureGuideTopic.AUDIO_TRIM_CUT -> SingleFeatureGuideContent(

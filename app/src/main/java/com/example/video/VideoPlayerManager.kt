@@ -372,6 +372,22 @@ class VideoPlayerManager(private val context: Context) {
         } catch (_: Exception) {}
     }
 
+    private val _playbackSpeed = MutableStateFlow(1.0f)
+    val playbackSpeed: StateFlow<Float> = _playbackSpeed.asStateFlow()
+
+    fun setPlaybackSpeed(speed: Float) {
+        val clamped = speed.coerceIn(0.25f, 4.0f)
+        _playbackSpeed.value = clamped
+        if (isPrepared && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
+            try {
+                val mp = mediaPlayer ?: return
+                val params = mp.playbackParams
+                params.speed = clamped
+                mp.playbackParams = params
+            } catch (_: Exception) {}
+        }
+    }
+
     fun stop() {
         loadGeneration.incrementAndGet()
         isPrepared = false

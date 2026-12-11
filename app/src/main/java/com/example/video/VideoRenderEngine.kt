@@ -65,7 +65,9 @@ data class FullRenderRequest(
     val outputFormat: VideoFormatOption = VideoFormatOption.MP4,
     val metadataTitle: String = "",
     val metadataArtist: String = "",
-    val metadataAlbum: String = "Accessible Studio"
+    val metadataAlbum: String = "Accessible Studio",
+    val keyframes: List<VideoKeyframe> = emptyList(),
+    val transitionSpec: VideoTransitionSpec = VideoTransitionSpec()
 )
 
 class VideoRenderEngine(private val context: Context) {
@@ -114,7 +116,9 @@ class VideoRenderEngine(private val context: Context) {
             request.textOverlay.isNotBlank() ||
             request.blurConfig.enabled ||
             request.imageOverlay.uri != null ||
-            request.subtitleCues.isNotEmpty()
+            request.subtitleCues.isNotEmpty() ||
+            request.keyframes.isNotEmpty() ||
+            request.transitionSpec.type != VideoTransitionType.NONE
 
         val tempMixedAudioFile = File(context.cacheDir, "render_mix_${System.currentTimeMillis()}.m4a")
         val tempRenderedVideoFile = File(context.cacheDir, "render_vid_${System.currentTimeMillis()}.mp4")
@@ -414,6 +418,19 @@ class VideoRenderEngine(private val context: Context) {
                 val canvas = surface.lockCanvas(null)
                 try {
                     canvas.drawRect(0f, 0f, outWidth.toFloat(), outHeight.toFloat(), clearPaint)
+                    val animScale = interpolateKeyframeValue(
+                        keyframes = request.keyframes,
+                        property = VideoKeyframeProperty.SCALE,
+                        timeMs = srcTimeMs,
+                        defaultVal = 1.0f
+                    )
+                    val animOpacity = interpolateKeyframeValue(
+                        keyframes = request.keyframes,
+                        property = VideoKeyframeProperty.OPACITY,
+                        timeMs = srcTimeMs,
+                        defaultVal = 1.0f
+                    )
+                    bitmapPaint.alpha = (animOpacity.coerceIn(0.1f, 1.0f) * 255f).roundToInt()
                     cachedFrame?.let { bmp ->
                         drawTransformedBitmap(
                             canvas = canvas,
@@ -424,9 +441,11 @@ class VideoRenderEngine(private val context: Context) {
                             flipH = request.flipHorizontal,
                             flipV = request.flipVertical,
                             fitMode = request.aspectFitMode,
-                            paint = bitmapPaint
+                            paint = bitmapPaint,
+                            extraScale = animScale
                         )
                     }
+                    bitmapPaint.alpha = 255
 
                     // Blur / Mosaic zone
                     if (request.blurConfig.enabled && srcTimeMs in request.blurConfig.startMs..request.blurConfig.endMs) {
@@ -468,6 +487,31 @@ class VideoRenderEngine(private val context: Context) {
 
                     // VFX Overlays
                     drawVfxOverlay(canvas, request.vfx, frameIdx, fps, outWidth, outHeight)
+
+                    // Intro / Outro Transition overlay (Fade, Cross Dissolve, Slide Wipe)
+                    if (request.transitionSpec.type != VideoTransitionType.NONE) {
+                        val tDur = request.transitionSpec.durationMs.coerceIn(150L, 3000L).toFloat()
+                        val elapsedFrameMs = (frameIdx * 1000f) / fps
+                        val remainingMs = (targetDurationMs - elapsedFrameMs).coerceAtLeast(0f)
+                        val edgeProgress = minOf(elapsedFrameMs / tDur, remainingMs / tDur).coerceIn(0f, 1f)
+                        if (edgeProgress < 1f) {
+                            when (request.transitionSpec.type) {
+                                VideoTransitionType.FADE_BLACK, VideoTransitionType.CROSS_DISSOLVE -> {
+                                    val fadePaint = Paint().apply {
+                                        color = Color.BLACK
+                                        alpha = ((1f - edgeProgress) * 230f).roundToInt().coerceIn(0, 255)
+                                    }
+                                    canvas.drawRect(0f, 0f, outWidth.toFloat(), outHeight.toFloat(), fadePaint)
+                                }
+                                VideoTransitionType.SLIDE_LEFT -> {
+                                    val wipePaint = Paint().apply { color = Color.BLACK }
+                                    val coverW = outWidth * (1f - edgeProgress)
+                                    canvas.drawRect(0f, 0f, coverW, outHeight.toFloat(), wipePaint)
+                                }
+                                VideoTransitionType.NONE -> {}
+                            }
+                        }
+                    }
                 } finally {
                     surface.unlockCanvasAndPost(canvas)
                 }
@@ -802,6 +846,28 @@ class VideoRenderEngine(private val context: Context) {
         }
     }
 
+    private fun interpolateKeyframeValue(
+        keyframes: List<VideoKeyframe>,
+        property: VideoKeyframeProperty,
+        timeMs: Long,
+        defaultVal: Float
+    ): Float {
+        val matching = keyframes.filter { it.property == property }.sortedBy { it.timestampMs }
+        if (matching.isEmpty()) return defaultVal
+        if (matching.size == 1 || timeMs <= matching.first().timestampMs) return matching.first().value
+        if (timeMs >= matching.last().timestampMs) return matching.last().value
+        for (i in 0 until matching.lastIndex) {
+            val a = matching[i]
+            val b = matching[i + 1]
+            if (timeMs in a.timestampMs..b.timestampMs) {
+                val span = (b.timestampMs - a.timestampMs).coerceAtLeast(1L).toFloat()
+                val frac = ((timeMs - a.timestampMs).toFloat() / span).coerceIn(0f, 1f)
+                return a.value + (b.value - a.value) * frac
+            }
+        }
+        return defaultVal
+    }
+
     private fun drawTransformedBitmap(
         canvas: Canvas,
         bitmap: Bitmap,
@@ -811,18 +877,19 @@ class VideoRenderEngine(private val context: Context) {
         flipH: Boolean,
         flipV: Boolean,
         fitMode: AspectRatioFitMode,
-        paint: Paint
+        paint: Paint,
+        extraScale: Float = 1.0f
     ) {
         val bw = bitmap.width.coerceAtLeast(1).toFloat()
         val bh = bitmap.height.coerceAtLeast(1).toFloat()
         val rotated = rotationDeg == 90 || rotationDeg == 270
         val effW = if (rotated) bh else bw
         val effH = if (rotated) bw else bh
-        val scale = if (fitMode == AspectRatioFitMode.CENTER_CROP) {
+        val scale = (if (fitMode == AspectRatioFitMode.CENTER_CROP) {
             maxOf(outW / effW, outH / effH)
         } else {
             minOf(outW / effW, outH / effH)
-        }
+        }) * extraScale.coerceIn(0.4f, 2.5f)
         val m = Matrix()
         m.postTranslate(-bw / 2f, -bh / 2f)
         if (rotationDeg != 0) m.postRotate(rotationDeg.toFloat())

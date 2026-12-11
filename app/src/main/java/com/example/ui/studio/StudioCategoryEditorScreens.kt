@@ -585,7 +585,10 @@ fun VideoEditorScreen(
     onRenameProject: (StudioProjectSummary, String) -> Unit = { _, _ -> },
     onChangeProjectType: (StudioProjectSummary, ProjectMediaType) -> Unit = { _, _ -> },
     onDeleteProject: (StudioProjectSummary) -> Unit = {},
-    onShareProject: ((StudioProjectSummary) -> Unit)? = null
+    onShareProject: ((StudioProjectSummary) -> Unit)? = null,
+    queuedEditsCount: Int = 0,
+    queuedEditsSummary: List<String> = emptyList(),
+    onApplyAllQueuedEdits: () -> Unit = {}
 ) {
     val isHighContrast = LocalHighContrast.current
     val context = LocalContext.current
@@ -673,6 +676,60 @@ fun VideoEditorScreen(
                     }
                 }
 
+                if (queuedEditsCount > 0) {
+                    item(key = "queued_video_edits_card") {
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("card_video_editor_queued_edits"),
+                            colors = CardDefaults.cardColors(
+                                containerColor = if (isHighContrast) Color(0xFF1A1A1A) else MaterialTheme.colorScheme.secondaryContainer
+                            ),
+                            border = BorderStroke(
+                                if (isHighContrast) 2.dp else 1.dp,
+                                MaterialTheme.colorScheme.secondary
+                            ),
+                            shape = RoundedCornerShape(14.dp)
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "Queued Edits ($queuedEditsCount)",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Black
+                                )
+                                queuedEditsSummary.forEach { step ->
+                                    Text(
+                                        text = "• $step",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Button(
+                                    onClick = {
+                                        AccessibilityHelper.announceAction(view, message = "Applying all $queuedEditsCount queued edits")
+                                        onApplyAllQueuedEdits()
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .testTag("btn_video_editor_apply_all_edits")
+                                        .semantics(mergeDescendants = true) {
+                                            role = Role.Button
+                                            contentDescription = "Apply to All. Applies all $queuedEditsCount queued edits to active video."
+                                        },
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Text("Apply to All Edits ($queuedEditsCount)", fontWeight = FontWeight.Black)
+                                }
+                            }
+                        }
+                    }
+                }
+
                 item(key = "btn_video_pick_or_create") {
                     Button(
                         onClick = {
@@ -706,11 +763,11 @@ fun VideoEditorScreen(
                 items(VideoStudioFeatureButton.entries, key = { it.name }) { feat ->
                     CategoryFeatureButton(
                         title = feat.title,
-                        subtitle = feat.section.spokenSummary,
+                        subtitle = feat.shortDescription,
                         icon = videoFeatureIcon(feat),
                         isHighContrast = isHighContrast,
                         tag = "btn_video_editor_feature_${feat.tag}",
-                        spokenDescription = "${feat.title}. ${feat.section.title} video tool. Double tap to select.",
+                        spokenDescription = "${feat.title}. ${feat.shortDescription} Double tap to select.",
                         onClick = { onOpenVideoFeature(feat) }
                     )
                 }

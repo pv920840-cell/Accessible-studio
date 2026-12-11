@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.accessibility.AccessibilityHelper
@@ -145,7 +146,12 @@ fun VideoTransformPanel(
                     Switch(
                         checked = pitchCorrect,
                         onCheckedChange = onTogglePitchCorrect,
-                        modifier = Modifier.testTag("switch_video_pitch_lock")
+                        modifier = Modifier
+                            .testTag("switch_video_pitch_lock")
+                            .semantics {
+                                contentDescription = "Preserve Audio Pitch"
+                                stateDescription = if (pitchCorrect) "On" else "Off"
+                            }
                     )
                 }
             }
@@ -276,7 +282,16 @@ fun VideoTransformPanel(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("Reverse Video Playback", fontWeight = FontWeight.Bold)
-                    Switch(checked = reverseVideo, onCheckedChange = onToggleReverseVideo)
+                    Switch(
+                        checked = reverseVideo,
+                        onCheckedChange = onToggleReverseVideo,
+                        modifier = Modifier
+                            .testTag("switch_video_reverse")
+                            .semantics {
+                                contentDescription = "Reverse Video Playback"
+                                stateDescription = if (reverseVideo) "On" else "Off"
+                            }
+                    )
                 }
             }
         }

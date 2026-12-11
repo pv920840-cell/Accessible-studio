@@ -309,7 +309,12 @@ fun VideoAudioMusicPanel(
                         onToggleSmartDucking(next)
                         AccessibilityHelper.announceStateChange(view, "Smart Ducking", next)
                     },
-                    modifier = Modifier.testTag("switch_smart_ducking")
+                    modifier = Modifier
+                        .testTag("switch_smart_ducking")
+                        .semantics {
+                            contentDescription = "Smart Ducking, auto-lowers music volume during speech"
+                            stateDescription = if (smartDucking) "On" else "Off"
+                        }
                 )
             }
 
@@ -342,7 +347,12 @@ fun VideoAudioMusicPanel(
                         onToggleDefaultLoopNewTracks(next)
                         AccessibilityHelper.announceStateChange(view, "Repeat and loop music", next)
                     },
-                    modifier = Modifier.testTag("switch_multi_music_repeat_all")
+                    modifier = Modifier
+                        .testTag("switch_multi_music_repeat_all")
+                        .semantics {
+                            contentDescription = "Repeat and loop background music"
+                            stateDescription = if (defaultLoopNewTracks) "On" else "Off"
+                        }
                 )
             }
 
@@ -461,7 +471,12 @@ fun VideoAudioMusicPanel(
                                         onToggleMusicLoop(track.id, next)
                                         AccessibilityHelper.announceStateChange(view, "Repeat loop for ${track.title}", next)
                                     },
-                                    modifier = Modifier.testTag("switch_music_loop_${track.id}")
+                                    modifier = Modifier
+                                        .testTag("switch_music_loop_${track.id}")
+                                        .semantics {
+                                            contentDescription = "Repeat loop for ${track.title}"
+                                            stateDescription = if (track.loop) "On" else "Off"
+                                        }
                                 )
                             }
                         }
@@ -531,7 +546,12 @@ fun VideoAudioMusicPanel(
                         sfxFreezeFrame = next
                         AccessibilityHelper.announceStateChange(view, "Freeze Frame at Timestamp", next)
                     },
-                    modifier = Modifier.testTag("switch_sfx_freeze_frame")
+                    modifier = Modifier
+                        .testTag("switch_sfx_freeze_frame")
+                        .semantics {
+                            contentDescription = "Freeze Frame at Timestamp"
+                            stateDescription = if (sfxFreezeFrame) "On" else "Off"
+                        }
                 )
             }
 

@@ -4,6 +4,31 @@ import android.content.Context
 import android.net.Uri
 import com.example.ui.studio.ProjectMediaType
 import com.example.ui.studio.StudioProjectSummary
+import com.example.ui.studio.VideoProjectSessionState
+import com.example.video.AspectRatioFitMode
+import com.example.video.AutoSplitMode
+import com.example.video.BlurRegionConfig
+import com.example.video.CompressorQuality
+import com.example.video.SubtitleCue
+import com.example.video.TextAnimationStyle
+import com.example.video.TextOverlayPosition
+import com.example.video.VideoAspectRatio
+import com.example.video.VideoAudioOption
+import com.example.video.VideoChapterMarker
+import com.example.video.VideoCutSegment
+import com.example.video.VideoFilter
+import com.example.video.VideoFormatOption
+import com.example.video.VideoKeyframe
+import com.example.video.VideoKeyframeProperty
+import com.example.video.VideoResolutionPreset
+import com.example.video.VideoRotation
+import com.example.video.VideoTimelineTrackState
+import com.example.video.VideoTimestampBookmark
+import com.example.video.VideoTrackKind
+import com.example.video.VideoTransitionSpec
+import com.example.video.VideoTransitionType
+import com.example.video.VideoVfx
+import com.example.video.defaultVideoTracksState
 import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
@@ -233,6 +258,249 @@ object StudioProjectStorage {
                 }
             }
         } catch (_: Throwable) {}
+        try {
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .remove("video_draft_$projectId")
+                .apply()
+        } catch (_: Throwable) {}
         return current
+    }
+
+    fun hasVideoProjectDraft(context: Context, projectId: String): Boolean {
+        if (projectId.isBlank()) return false
+        return !context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString("video_draft_$projectId", null)
+            .isNullOrBlank()
+    }
+
+    fun saveVideoProjectDraft(context: Context, session: VideoProjectSessionState) {
+        try {
+            val obj = JSONObject().apply {
+                put("projectId", session.projectId)
+                put("title", session.title)
+                put("baseFileName", session.baseFileName ?: "")
+                put("durationMs", session.durationMs)
+                put("trimStartMs", session.trimStartMs)
+                put("trimEndMs", session.trimEndMs)
+                put("streamCopyTrim", session.streamCopyTrim)
+                put("rippleEditEnabled", session.rippleEditEnabled)
+                put("textOverlay", session.textOverlay)
+                put("textPosition", session.textPosition.name)
+                put("textAnimStyle", session.textAnimStyle.name)
+                put("selectedFilter", session.selectedFilter.name)
+                put("selectedVfx", session.selectedVfx.name)
+                put("selectedSpeed", session.selectedSpeed.toDouble())
+                put("pitchCorrect", session.pitchCorrect)
+                put("resolutionPreset", session.resolutionPreset.name)
+                put("customWidth", session.customWidth)
+                put("customHeight", session.customHeight)
+                put("lockAspectRatio", session.lockAspectRatio)
+                put("aspectRatio", session.aspectRatio.name)
+                put("aspectFitMode", session.aspectFitMode.name)
+                put("rotation", session.rotation.name)
+                put("flipH", session.flipH)
+                put("flipV", session.flipV)
+                put("reverseVideo", session.reverseVideo)
+                put("compressorQuality", session.compressorQuality.name)
+                put("customBitrateMbps", session.customBitrateMbps.toDouble())
+                put("outputFormat", session.outputFormat.name)
+                put("audioOption", session.audioOption.name)
+                put("audioVolume", session.audioVolume.toDouble())
+                put("noiseReduceEnabled", session.noiseReduceEnabled)
+                put("noiseReduceStrength", session.noiseReduceStrength.toDouble())
+                put("smartDucking", session.smartDucking)
+                put("transitionType", session.transitionSpec.type.name)
+                put("transitionDurationMs", session.transitionSpec.durationMs)
+                put("audioCrossfadeMs", session.transitionSpec.audioCrossfadeMs)
+                put("cutSegments", JSONArray().apply {
+                    session.cutSegments.forEach { seg ->
+                        put(JSONObject().put("id", seg.id).put("startMs", seg.startMs).put("endMs", seg.endMs))
+                    }
+                })
+                put("multiTrimClips", JSONArray().apply {
+                    session.multiTrimClips.forEach { seg ->
+                        put(JSONObject().put("id", seg.id).put("startMs", seg.startMs).put("endMs", seg.endMs))
+                    }
+                })
+                put("splitPointsMs", JSONArray().apply {
+                    session.splitPointsMs.forEach { put(it) }
+                })
+                put("timelineTracks", JSONArray().apply {
+                    session.timelineTracks.forEach { tr ->
+                        put(
+                            JSONObject()
+                                .put("kind", tr.kind.name)
+                                .put("isLocked", tr.isLocked)
+                                .put("isMuted", tr.isMuted)
+                                .put("isSolo", tr.isSolo)
+                        )
+                    }
+                })
+                put("bookmarks", JSONArray().apply {
+                    session.bookmarks.forEach { bm ->
+                        put(
+                            JSONObject()
+                                .put("id", bm.id)
+                                .put("timestampMs", bm.timestampMs)
+                                .put("note", bm.note)
+                        )
+                    }
+                })
+                put("chapterMarkers", JSONArray().apply {
+                    session.chapterMarkers.forEach { ch ->
+                        put(
+                            JSONObject()
+                                .put("id", ch.id)
+                                .put("timestampMs", ch.timestampMs)
+                                .put("label", ch.label)
+                        )
+                    }
+                })
+                put("keyframes", JSONArray().apply {
+                    session.keyframes.forEach { kf ->
+                        put(
+                            JSONObject()
+                                .put("id", kf.id)
+                                .put("timestampMs", kf.timestampMs)
+                                .put("property", kf.property.name)
+                                .put("value", kf.value.toDouble())
+                        )
+                    }
+                })
+            }
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putString("video_draft_${session.projectId}", obj.toString())
+                .apply()
+        } catch (_: Throwable) {}
+    }
+
+    fun applyVideoProjectDraftIfPresent(
+        context: Context,
+        baseSession: VideoProjectSessionState
+    ): VideoProjectSessionState {
+        val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString("video_draft_${baseSession.projectId}", null)
+            ?: return baseSession
+        return try {
+            val obj = JSONObject(raw)
+            fun parseSegments(arr: JSONArray?): List<VideoCutSegment> {
+                if (arr == null) return emptyList()
+                return (0 until arr.length()).mapNotNull { i ->
+                    val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                    VideoCutSegment(
+                        id = o.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
+                        startMs = o.optLong("startMs", 0L),
+                        endMs = o.optLong("endMs", 0L)
+                    )
+                }
+            }
+            val splitArr = obj.optJSONArray("splitPointsMs")
+            val splits = if (splitArr != null) {
+                (0 until splitArr.length()).map { splitArr.optLong(it) }
+            } else {
+                baseSession.splitPointsMs
+            }
+            val tracksArr = obj.optJSONArray("timelineTracks")
+            val tracks = if (tracksArr != null && tracksArr.length() > 0) {
+                (0 until tracksArr.length()).mapNotNull { i ->
+                    val o = tracksArr.optJSONObject(i) ?: return@mapNotNull null
+                    val kind = runCatching { VideoTrackKind.valueOf(o.optString("kind")) }.getOrNull() ?: return@mapNotNull null
+                    VideoTimelineTrackState(
+                        kind = kind,
+                        isLocked = o.optBoolean("isLocked", false),
+                        isMuted = o.optBoolean("isMuted", false),
+                        isSolo = o.optBoolean("isSolo", false)
+                    )
+                }.ifEmpty { defaultVideoTracksState() }
+            } else {
+                baseSession.timelineTracks
+            }
+            val bmArr = obj.optJSONArray("bookmarks")
+            val bookmarks = if (bmArr != null) {
+                (0 until bmArr.length()).mapNotNull { i ->
+                    val o = bmArr.optJSONObject(i) ?: return@mapNotNull null
+                    VideoTimestampBookmark(
+                        id = o.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
+                        timestampMs = o.optLong("timestampMs", 0L),
+                        note = o.optString("note", "")
+                    )
+                }
+            } else baseSession.bookmarks
+            val chArr = obj.optJSONArray("chapterMarkers")
+            val chapters = if (chArr != null) {
+                (0 until chArr.length()).mapNotNull { i ->
+                    val o = chArr.optJSONObject(i) ?: return@mapNotNull null
+                    VideoChapterMarker(
+                        id = o.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
+                        timestampMs = o.optLong("timestampMs", 0L),
+                        label = o.optString("label", "Chapter ${i + 1}")
+                    )
+                }
+            } else baseSession.chapterMarkers
+            val kfArr = obj.optJSONArray("keyframes")
+            val keyframes = if (kfArr != null) {
+                (0 until kfArr.length()).mapNotNull { i ->
+                    val o = kfArr.optJSONObject(i) ?: return@mapNotNull null
+                    val prop = runCatching { VideoKeyframeProperty.valueOf(o.optString("property")) }.getOrNull() ?: return@mapNotNull null
+                    VideoKeyframe(
+                        id = o.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
+                        timestampMs = o.optLong("timestampMs", 0L),
+                        property = prop,
+                        value = o.optDouble("value", prop.defaultValue.toDouble()).toFloat()
+                    )
+                }
+            } else baseSession.keyframes
+
+            val dur = obj.optLong("durationMs", baseSession.durationMs).coerceAtLeast(baseSession.durationMs)
+            baseSession.copy(
+                title = obj.optString("title", baseSession.title).ifBlank { baseSession.title },
+                baseFileName = obj.optString("baseFileName").ifBlank { baseSession.baseFileName },
+                trimStartMs = obj.optLong("trimStartMs", baseSession.trimStartMs).coerceIn(0L, dur.coerceAtLeast(1000L)),
+                trimEndMs = obj.optLong("trimEndMs", baseSession.trimEndMs).coerceIn(1L, dur.coerceAtLeast(1000L)),
+                streamCopyTrim = obj.optBoolean("streamCopyTrim", baseSession.streamCopyTrim),
+                rippleEditEnabled = obj.optBoolean("rippleEditEnabled", baseSession.rippleEditEnabled),
+                textOverlay = obj.optString("textOverlay", baseSession.textOverlay),
+                textPosition = runCatching { TextOverlayPosition.valueOf(obj.optString("textPosition")) }.getOrDefault(baseSession.textPosition),
+                textAnimStyle = runCatching { TextAnimationStyle.valueOf(obj.optString("textAnimStyle")) }.getOrDefault(baseSession.textAnimStyle),
+                selectedFilter = runCatching { VideoFilter.valueOf(obj.optString("selectedFilter")) }.getOrDefault(baseSession.selectedFilter),
+                selectedVfx = runCatching { VideoVfx.valueOf(obj.optString("selectedVfx")) }.getOrDefault(baseSession.selectedVfx),
+                selectedSpeed = obj.optDouble("selectedSpeed", baseSession.selectedSpeed.toDouble()).toFloat(),
+                pitchCorrect = obj.optBoolean("pitchCorrect", baseSession.pitchCorrect),
+                resolutionPreset = runCatching { VideoResolutionPreset.valueOf(obj.optString("resolutionPreset")) }.getOrDefault(baseSession.resolutionPreset),
+                customWidth = obj.optInt("customWidth", baseSession.customWidth),
+                customHeight = obj.optInt("customHeight", baseSession.customHeight),
+                lockAspectRatio = obj.optBoolean("lockAspectRatio", baseSession.lockAspectRatio),
+                aspectRatio = runCatching { VideoAspectRatio.valueOf(obj.optString("aspectRatio")) }.getOrDefault(baseSession.aspectRatio),
+                aspectFitMode = runCatching { AspectRatioFitMode.valueOf(obj.optString("aspectFitMode")) }.getOrDefault(baseSession.aspectFitMode),
+                rotation = runCatching { VideoRotation.valueOf(obj.optString("rotation")) }.getOrDefault(baseSession.rotation),
+                flipH = obj.optBoolean("flipH", baseSession.flipH),
+                flipV = obj.optBoolean("flipV", baseSession.flipV),
+                reverseVideo = obj.optBoolean("reverseVideo", baseSession.reverseVideo),
+                compressorQuality = runCatching { CompressorQuality.valueOf(obj.optString("compressorQuality")) }.getOrDefault(baseSession.compressorQuality),
+                customBitrateMbps = obj.optDouble("customBitrateMbps", baseSession.customBitrateMbps.toDouble()).toFloat(),
+                outputFormat = runCatching { VideoFormatOption.valueOf(obj.optString("outputFormat")) }.getOrDefault(baseSession.outputFormat),
+                audioOption = runCatching { VideoAudioOption.valueOf(obj.optString("audioOption")) }.getOrDefault(baseSession.audioOption),
+                audioVolume = obj.optDouble("audioVolume", baseSession.audioVolume.toDouble()).toFloat(),
+                noiseReduceEnabled = obj.optBoolean("noiseReduceEnabled", baseSession.noiseReduceEnabled),
+                noiseReduceStrength = obj.optDouble("noiseReduceStrength", baseSession.noiseReduceStrength.toDouble()).toFloat(),
+                smartDucking = obj.optBoolean("smartDucking", baseSession.smartDucking),
+                cutSegments = parseSegments(obj.optJSONArray("cutSegments")),
+                multiTrimClips = parseSegments(obj.optJSONArray("multiTrimClips")),
+                splitPointsMs = splits,
+                timelineTracks = tracks,
+                bookmarks = bookmarks,
+                chapterMarkers = chapters,
+                keyframes = keyframes,
+                transitionSpec = VideoTransitionSpec(
+                    type = runCatching { VideoTransitionType.valueOf(obj.optString("transitionType")) }.getOrDefault(VideoTransitionType.NONE),
+                    durationMs = obj.optLong("transitionDurationMs", 600L),
+                    audioCrossfadeMs = obj.optLong("audioCrossfadeMs", 500L)
+                )
+            )
+        } catch (_: Throwable) {
+            baseSession
+        }
     }
 }

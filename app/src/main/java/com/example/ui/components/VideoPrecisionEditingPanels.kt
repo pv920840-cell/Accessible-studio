@@ -34,10 +34,12 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.accessibility.AccessibilityHelper
+import com.example.accessibility.accessibleToggleRow
 import com.example.video.VideoCutSegment
 import kotlin.math.roundToLong
 
@@ -298,7 +300,11 @@ fun VideoTrimmerPrecisionPanel(
         }
 
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .accessibleToggleRow(view, "Fast Stream-Copy Trim (Lossless)", streamCopyTrim) {
+                    onUpdateTrim(trimStartMs, trimEndMs, it)
+                },
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -306,7 +312,12 @@ fun VideoTrimmerPrecisionPanel(
             Switch(
                 checked = streamCopyTrim,
                 onCheckedChange = { onUpdateTrim(trimStartMs, trimEndMs, it) },
-                modifier = Modifier.testTag("switch_trimmer_stream_copy")
+                modifier = Modifier
+                    .testTag("switch_trimmer_stream_copy")
+                    .semantics {
+                        contentDescription = "Fast Stream-Copy Trim Lossless"
+                        stateDescription = if (streamCopyTrim) "On" else "Off"
+                    }
             )
         }
     }
@@ -544,7 +555,11 @@ fun VideoMultiTrimPanel(
         }
         if (onToggleStreamCopyTrim != null) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .accessibleToggleRow(view, "Fast Stream-Copy vs Exact Re-Encode", streamCopyTrim) {
+                        onToggleStreamCopyTrim(it)
+                    },
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -552,7 +567,12 @@ fun VideoMultiTrimPanel(
                 Switch(
                     checked = streamCopyTrim,
                     onCheckedChange = onToggleStreamCopyTrim,
-                    modifier = Modifier.testTag("switch_multi_trim_stream_copy")
+                    modifier = Modifier
+                        .testTag("switch_multi_trim_stream_copy")
+                        .semantics {
+                            contentDescription = "Fast Stream-Copy vs Exact Re-Encode for Multi Trim"
+                            stateDescription = if (streamCopyTrim) "On" else "Off"
+                        }
                 )
             }
         }
@@ -769,7 +789,11 @@ fun VideoDeletePartPanel(
         }
         if (onToggleStreamCopyTrim != null) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .accessibleToggleRow(view, "Fast Stream-Copy vs Exact Re-Encode", streamCopyTrim) {
+                        onToggleStreamCopyTrim(it)
+                    },
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -777,7 +801,12 @@ fun VideoDeletePartPanel(
                 Switch(
                     checked = streamCopyTrim,
                     onCheckedChange = onToggleStreamCopyTrim,
-                    modifier = Modifier.testTag("switch_delete_part_stream_copy")
+                    modifier = Modifier
+                        .testTag("switch_delete_part_stream_copy")
+                        .semantics {
+                            contentDescription = "Fast Stream-Copy vs Exact Re-Encode for Delete Part"
+                            stateDescription = if (streamCopyTrim) "On" else "Off"
+                        }
                 )
             }
         }
@@ -1009,7 +1038,11 @@ fun VideoMultiDeletePanel(
         }
         if (onToggleStreamCopyTrim != null) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .accessibleToggleRow(view, "Fast Stream-Copy vs Exact Re-Encode", streamCopyTrim) {
+                        onToggleStreamCopyTrim(it)
+                    },
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -1017,7 +1050,12 @@ fun VideoMultiDeletePanel(
                 Switch(
                     checked = streamCopyTrim,
                     onCheckedChange = onToggleStreamCopyTrim,
-                    modifier = Modifier.testTag("switch_multi_delete_stream_copy")
+                    modifier = Modifier
+                        .testTag("switch_multi_delete_stream_copy")
+                        .semantics {
+                            contentDescription = "Fast Stream-Copy vs Exact Re-Encode for Multi Delete"
+                            stateDescription = if (streamCopyTrim) "On" else "Off"
+                        }
                 )
             }
         }

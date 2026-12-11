@@ -188,7 +188,7 @@ jobs:
       - name: Build and verify signed APK
         id: build
         env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 || secrets.RELEASE_KEYSTORE_BASE64 || secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 || secrets.RELEASE_KEYSTORE_BASE64 || secrets.ANDROID_KEYSTORE_BASE64 || secrets.DEBUG_KEYSTORE_BASE64 || secrets.SIGNING_KEYSTORE_BASE64 }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD || secrets.KEYSTORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD || secrets.KEYSTORE_KEY_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS || secrets.RELEASE_KEY_ALIAS }}
@@ -200,8 +200,8 @@ jobs:
           APK_OUT=".build-outputs/${APK_NAME}"
 
           if [ -n "$KEYSTORE_BASE64" ] || [ -n "$STORE_PASSWORD" ] || [ -n "$KEY_PASSWORD" ]; then
-            if [ -z "$KEYSTORE_BASE64" ] || [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_PASSWORD" ]; then
-              echo "::error::Incomplete release keystore secrets. Configure KEYSTORE_BASE64, STORE_PASSWORD, and KEY_PASSWORD together."
+            if [ -z "$KEYSTORE_BASE64" ]; then
+              echo "::error::STORE_PASSWORD or KEY_PASSWORD is set without KEYSTORE_BASE64. Add KEYSTORE_BASE64 in GitHub Repository Secrets."
               exit 1
             fi
 
@@ -211,9 +211,28 @@ jobs:
           pathlib.Path("my-upload-key.jks").write_bytes(base64.b64decode(encoded))
           PY
 
-            EFFECTIVE_ALIAS="${KEY_ALIAS:-upload}"
+            if [ -z "$STORE_PASSWORD" ] && [ -z "$KEY_PASSWORD" ]; then
+              if keytool -list -keystore my-upload-key.jks -storepass "android" -alias "androiddebugkey" >/dev/null 2>&1; then
+                echo "Detected debug keystore in KEYSTORE_BASE64; using default 'android' store/key passwords."
+                STORE_PASSWORD="android"
+                KEY_PASSWORD="android"
+              fi
+            elif [ -n "$STORE_PASSWORD" ] && [ -z "$KEY_PASSWORD" ]; then
+              KEY_PASSWORD="$STORE_PASSWORD"
+            fi
+
+            if [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_PASSWORD" ]; then
+              echo "::error::Incomplete release keystore secrets. Configure KEYSTORE_BASE64, STORE_PASSWORD, and KEY_PASSWORD together."
+              exit 1
+            fi
+
+            EFFECTIVE_ALIAS="${KEY_ALIAS}"
             if ! keytool -list -keystore my-upload-key.jks -storepass "$STORE_PASSWORD" -alias "upload" >/dev/null 2>&1; then
-              if keytool -list -keystore my-upload-key.jks -storepass "$STORE_PASSWORD" -alias "$EFFECTIVE_ALIAS" >/dev/null 2>&1; then
+              if [ -z "$EFFECTIVE_ALIAS" ]; then
+                EFFECTIVE_ALIAS=$(keytool -list -keystore my-upload-key.jks -storepass "$STORE_PASSWORD" 2>/dev/null \
+                  | awk -F',' '/PrivateKeyEntry/ {print $1; exit}' | xargs || true)
+              fi
+              if [ -n "$EFFECTIVE_ALIAS" ] && keytool -list -keystore my-upload-key.jks -storepass "$STORE_PASSWORD" -alias "$EFFECTIVE_ALIAS" >/dev/null 2>&1; then
                 echo "Aligning temporary CI keystore alias '${EFFECTIVE_ALIAS}' to 'upload' for signingConfigs.release..."
                 keytool -changealias -noprompt \
                   -keystore my-upload-key.jks \
@@ -222,18 +241,20 @@ jobs:
                   -destalias "upload" \
                   -keypass "$KEY_PASSWORD"
               else
-                echo "::error::Neither 'upload' nor '${EFFECTIVE_ALIAS}' alias exists in the configured release keystore."
+                echo "::error::Could not find 'upload' or a valid PrivateKeyEntry alias in the configured release keystore."
                 exit 1
               fi
             fi
 
             export KEYSTORE_PATH="$PWD/my-upload-key.jks"
+            export STORE_PASSWORD
+            export KEY_PASSWORD
             ./gradlew assembleRelease --no-daemon --stacktrace
             cp app/build/outputs/apk/release/app-release.apk "$APK_OUT"
             SIGNING_MODE="release"
           else
             if [ "${{ steps.keystore.outputs.has_deterministic_debug }}" != "true" ]; then
-              echo "::error::Neither release keystore secrets (KEYSTORE_BASE64/STORE_PASSWORD/KEY_PASSWORD) nor debug.keystore.base64 are present. Aborting to avoid publishing an APK with a conflicting random signing key."
+              echo "::error::Neither release keystore secrets (KEYSTORE_BASE64 / STORE_PASSWORD / KEY_PASSWORD) nor debug.keystore.base64 are present in GitHub. Note: AI Studio Push-to-GitHub omits debug.keystore.base64, so add KEYSTORE_BASE64 (using the contents of debug.keystore.base64 or your .jks file) under GitHub Repo Settings -> Secrets and variables -> Actions."
               exit 1
             fi
             echo "::notice::Release keystore secrets not set; building signed APK with deterministic debugConfig keystore from debug.keystore.base64."

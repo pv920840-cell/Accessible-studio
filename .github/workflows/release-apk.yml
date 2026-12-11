@@ -51,6 +51,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Prepare environment and deterministic debug keystore
+        id: keystore
         run: |
           if [ ! -f ".env" ] && [ -f ".env.example" ]; then
             cp .env.example .env
@@ -65,8 +66,10 @@ jobs:
               echo "::error::debug.keystore.base64 could not be decoded into a valid PKCS12/JKS keystore."
               exit 1
             fi
+            echo "has_deterministic_debug=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::warning::debug.keystore.base64 not found; generating ephemeral debug.keystore."
+            echo "::warning::debug.keystore.base64 not found in repository; cannot guarantee update compatibility without release keystore secrets."
+            echo "has_deterministic_debug=false" >> "$GITHUB_OUTPUT"
             keytool -genkeypair -noprompt \
               -keystore debug.keystore \
               -storetype PKCS12 \
@@ -229,6 +232,10 @@ jobs:
             cp app/build/outputs/apk/release/app-release.apk "$APK_OUT"
             SIGNING_MODE="release"
           else
+            if [ "${{ steps.keystore.outputs.has_deterministic_debug }}" != "true" ]; then
+              echo "::error::Neither release keystore secrets (KEYSTORE_BASE64/STORE_PASSWORD/KEY_PASSWORD) nor debug.keystore.base64 are present. Aborting to avoid publishing an APK with a conflicting random signing key."
+              exit 1
+            fi
             echo "::notice::Release keystore secrets not set; building signed APK with deterministic debugConfig keystore from debug.keystore.base64."
             ./gradlew assembleDebug --no-daemon --stacktrace
             if [ ! -f "$APK_OUT" ] && [ -f "app/build/outputs/apk/debug/app-debug.apk" ]; then

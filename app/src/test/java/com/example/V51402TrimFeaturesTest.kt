@@ -72,7 +72,7 @@ class V51402TrimFeaturesTest {
     @Test
     fun versionMetadata_matchesBuild51402() {
         assertEquals("1.5.4.0.3", BuildConfig.VERSION_NAME)
-        assertEquals(52, BuildConfig.VERSION_CODE)
+        assertEquals(54, BuildConfig.VERSION_CODE)
         assertEquals("com.aistudio.accessiblestudio.qmztxp", BuildConfig.APPLICATION_ID)
     }
 

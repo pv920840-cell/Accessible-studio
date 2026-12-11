@@ -82,7 +82,7 @@ class V15403VideoAccessibilityTest {
     @Test
     fun versionMetadata_upgradedTo15403_withPreservedPackageIdentity() {
         assertEquals("1.5.4.0.3", BuildConfig.VERSION_NAME)
-        assertEquals(52, BuildConfig.VERSION_CODE)
+        assertEquals(54, BuildConfig.VERSION_CODE)
         assertEquals("com.aistudio.accessiblestudio.qmztxp", BuildConfig.APPLICATION_ID)
     }
 

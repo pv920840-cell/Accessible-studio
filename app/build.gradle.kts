@@ -16,7 +16,7 @@ android {
     applicationId = "com.aistudio.accessiblestudio.qmztxp"
     minSdk = 24
     targetSdk = 36
-    versionCode = 52
+    versionCode = 54
     versionName = "1.5.4.0.3"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -177,7 +177,16 @@ abstract class SyncVersionedApkTask : DefaultTask() {
     val dst = destApk.get().asFile
     if (src.exists()) {
       dst.parentFile?.mkdirs()
+      dst.parentFile?.listFiles()?.forEach { existing ->
+        if (existing.isFile && existing.extension.equals("apk", ignoreCase = true) && existing.name != dst.name) {
+          existing.delete()
+        }
+      }
       src.copyTo(dst, overwrite = true)
+      val canonicalDebug = File(dst.parentFile, "app-debug.apk")
+      if (canonicalDebug.name != dst.name) {
+        src.copyTo(canonicalDebug, overwrite = true)
+      }
 
       val jsonFile = versionJsonFile.get().asFile
       if (jsonFile.exists()) {

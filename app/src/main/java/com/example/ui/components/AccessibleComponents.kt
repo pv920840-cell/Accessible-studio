@@ -815,7 +815,17 @@ fun AccessiblePreviewPlaybackSlider(
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(
+                    if (isPlaying) {
+                        Modifier.clearAndSetSemantics {
+                            contentDescription = "Preview playback, total duration ${AccessibilityHelper.formatTimeSpoken(safeDuration)}"
+                        }
+                    } else {
+                        Modifier
+                    }
+                ),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {

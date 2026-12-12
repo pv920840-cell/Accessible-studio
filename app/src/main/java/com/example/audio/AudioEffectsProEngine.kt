@@ -172,7 +172,9 @@ object AudioEffectsProEngine {
     }
 
     private class SpeechFrameCacheEntry(
-        val samples: ShortArray,
+        val samplesRef: java.lang.ref.WeakReference<ShortArray>,
+        val sampleCount: Int,
+        val startOffset: Int,
         val sampleRate: Int,
         val frameSamples: Int,
         val fingerprint: Long,
@@ -182,26 +184,30 @@ object AudioEffectsProEngine {
     private val speechFrameCacheLock = Any()
     private val speechFrameCache = ArrayList<SpeechFrameCacheEntry>(6)
 
-    private fun computeQuickFingerprint(samples: ShortArray): Long {
-        val len = samples.size
-        if (len == 0) return 0L
-        var h = len.toLong() * 31L + samples[0].toLong()
+    private fun computeQuickFingerprint(
+        samples: ShortArray,
+        startOffset: Int = 0,
+        sampleCount: Int = (samples.size - startOffset).coerceAtLeast(0)
+    ): Long {
+        if (sampleCount <= 0 || startOffset < 0 || startOffset >= samples.size) return 0L
+        val len = min(sampleCount, samples.size - startOffset)
+        var h = len.toLong() * 31L + samples[startOffset].toLong()
         val probes = 24
         val step = (len / probes).coerceAtLeast(1)
         var i = 0
         var count = 0
         while (i < len && count < probes) {
-            h = h * 1315423911L xor samples[i].toLong()
+            h = h * 1315423911L xor samples[startOffset + i].toLong()
             i += step
             count++
         }
-        h = h * 31L + samples[len - 1].toLong()
+        h = h * 31L + samples[startOffset + len - 1].toLong()
         return h
     }
 
     /**
-     * Public fast speech-frame detector cached by buffer identity + fingerprint so repeated
-     * Voiceover previews start instantaneously with zero UI lag.
+     * Public fast speech-frame detector cached by WeakReference + fingerprint so repeated
+     * Voiceover previews start instantaneously without pinning large PCM arrays in heap.
      */
     internal fun computeSpeechFramesForPreview(
         voiceTrack: ShortArray,
@@ -219,18 +225,25 @@ object AudioEffectsProEngine {
     private fun computeAdaptiveSpeechFrames(
         voiceTrack: ShortArray,
         sampleRate: Int,
-        frameSamples: Int
+        frameSamples: Int,
+        startOffset: Int = 0,
+        sampleCount: Int = (voiceTrack.size - startOffset).coerceAtLeast(0)
     ): BooleanArray {
-        if (voiceTrack.isEmpty() || frameSamples <= 0) return BooleanArray(0)
+        val safeStart = startOffset.coerceIn(0, voiceTrack.size)
+        val safeCount = min(sampleCount, voiceTrack.size - safeStart).coerceAtLeast(0)
+        if (safeCount <= 0 || frameSamples <= 0) return BooleanArray(0)
         val safeSr = sampleRate.coerceIn(8000, 192000)
-        val fp = computeQuickFingerprint(voiceTrack)
+        val fp = computeQuickFingerprint(voiceTrack, safeStart, safeCount)
         synchronized(speechFrameCacheLock) {
+            speechFrameCache.removeAll { it.samplesRef.get() == null }
             for (idx in speechFrameCache.indices) {
                 val entry = speechFrameCache[idx]
-                if (entry.sampleRate == safeSr &&
+                val cachedArr = entry.samplesRef.get()
+                if (cachedArr != null &&
+                    entry.sampleRate == safeSr &&
                     entry.frameSamples == frameSamples &&
-                    entry.samples.size == voiceTrack.size &&
-                    (entry.samples === voiceTrack || entry.fingerprint == fp)
+                    entry.sampleCount == safeCount &&
+                    ((cachedArr === voiceTrack && entry.startOffset == safeStart) || entry.fingerprint == fp)
                 ) {
                     if (idx > 0) {
                         speechFrameCache.removeAt(idx)
@@ -241,17 +254,18 @@ object AudioEffectsProEngine {
             }
         }
 
-        val totalFrames = (voiceTrack.size + frameSamples - 1) / frameSamples
+        val totalFrames = (safeCount + frameSamples - 1) / frameSamples
         val frameRms = FloatArray(totalFrames)
         val framePeak = FloatArray(totalFrames)
         val nonZeroRms = FloatArray(totalFrames)
         var nonZeroCount = 0
         var maxPeak = 0f
         val stride = if (frameSamples > 640) 2 else 1
+        val endLimit = safeStart + safeCount
 
         for (f in 0 until totalFrames) {
-            val start = f * frameSamples
-            val end = min(start + frameSamples, voiceTrack.size)
+            val start = safeStart + f * frameSamples
+            val end = min(start + frameSamples, endLimit)
             var count = 0
             var sumSq = 0.0
             var peak = 0f
@@ -328,10 +342,22 @@ object AudioEffectsProEngine {
             }
         }
         synchronized(speechFrameCacheLock) {
+            speechFrameCache.removeAll { it.samplesRef.get() == null }
             if (speechFrameCache.size >= 6) {
                 speechFrameCache.removeAt(speechFrameCache.lastIndex)
             }
-            speechFrameCache.add(0, SpeechFrameCacheEntry(voiceTrack, safeSr, frameSamples, fp, smoothed))
+            speechFrameCache.add(
+                0,
+                SpeechFrameCacheEntry(
+                    samplesRef = java.lang.ref.WeakReference(voiceTrack),
+                    sampleCount = safeCount,
+                    startOffset = safeStart,
+                    sampleRate = safeSr,
+                    frameSamples = frameSamples,
+                    fingerprint = fp,
+                    frames = smoothed
+                )
+            )
         }
         return smoothed
     }
@@ -360,12 +386,13 @@ object AudioEffectsProEngine {
         val vGain = voiceGain.coerceIn(0f, 3.0f)
 
         val frameSamples = ((0.010 * sr).roundToInt()).coerceAtLeast(16)
-        val usableVoiceSlice = if (usableClipLen > 0) {
-            voiceClip.copyOfRange(clipSkip, clipSkip + usableClipLen)
-        } else {
-            ShortArray(0)
-        }
-        val speechFrames = computeAdaptiveSpeechFrames(usableVoiceSlice, sr, frameSamples)
+        val speechFrames = computeAdaptiveSpeechFrames(
+            voiceTrack = voiceClip,
+            sampleRate = sr,
+            frameSamples = frameSamples,
+            startOffset = clipSkip,
+            sampleCount = usableClipLen
+        )
         val lookaheadSamples = ((0.035 * sr).roundToInt()).coerceAtLeast(1)
 
         val attackAlpha = (1.0 - exp(-1.0 / (0.055 * sr))).toFloat()

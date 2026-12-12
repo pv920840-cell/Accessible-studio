@@ -1192,7 +1192,9 @@ fun StudioCuePointsDialog(
     onJumpNextCue: () -> Unit,
     onSeekToCue: (CuePoint) -> Unit,
     onDeleteCue: (CuePoint) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    isPlaying: Boolean = false,
+    onTogglePlayPause: (() -> Unit)? = null
 ) {
     val view = LocalView.current
     var showCueGuide by remember { mutableStateOf(false) }
@@ -1229,7 +1231,9 @@ fun StudioCuePointsDialog(
                     onJumpPrevCue = onJumpPrevCue,
                     onJumpNextCue = onJumpNextCue,
                     onSeekToCue = onSeekToCue,
-                    onDeleteCue = onDeleteCue
+                    onDeleteCue = onDeleteCue,
+                    isPlaying = isPlaying,
+                    onTogglePlayPause = onTogglePlayPause
                 )
                 Button(
                     onClick = {

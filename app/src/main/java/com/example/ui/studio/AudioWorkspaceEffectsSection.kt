@@ -1,5 +1,6 @@
 package com.example.ui.studio
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.focusable
@@ -310,6 +311,13 @@ fun AudioWorkspaceEffectsSection(
                 onAuditionPreviewBuffer(previewPcm, "Preview $label")
             } catch (t: Throwable) {
                 if (t is CancellationException) throw t
+                val msg = if (t is OutOfMemoryError) {
+                    "Audio selection too large to preview — select a shorter range."
+                } else {
+                    "Preview failed: ${t.localizedMessage ?: "Unsupported audio range"}"
+                }
+                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                AccessibilityHelper.announceAction(view, context, msg)
             } finally {
                 isPreviewGenerating = false
             }
@@ -482,6 +490,16 @@ fun AudioWorkspaceEffectsSection(
                                             buf,
                                             if (paramsSnap.bypass) "A/B Preview Original" else "A/B Preview De-Noised"
                                         )
+                                    } catch (t: Throwable) {
+                                        if (t is CancellationException) throw t
+                                        isAbPlayingPreview = false
+                                        val msg = if (t is OutOfMemoryError) {
+                                            "Selection too large for de-noise preview — select a shorter range."
+                                        } else {
+                                            "De-noise preview failed: ${t.localizedMessage ?: "Unsupported format"}"
+                                        }
+                                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                        AccessibilityHelper.announceAction(view, context, msg)
                                     } finally {
                                         isPreviewGenerating = false
                                     }
@@ -525,6 +543,15 @@ fun AudioWorkspaceEffectsSection(
                                     } else {
                                         "Selection too short to learn noise profile"
                                     }
+                                    AccessibilityHelper.announceAction(view, context, msg)
+                                } catch (t: Throwable) {
+                                    if (t is CancellationException) throw t
+                                    val msg = if (t is OutOfMemoryError) {
+                                        "Selection too large to analyze noise profile."
+                                    } else {
+                                        "Noise profile capture failed: ${t.localizedMessage ?: "Error"}"
+                                    }
+                                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                                     AccessibilityHelper.announceAction(view, context, msg)
                                 } finally {
                                     isPreviewGenerating = false
@@ -714,6 +741,15 @@ fun AudioWorkspaceEffectsSection(
                             onSettingsChanged = { next ->
                                 onUpdateFxSettings(next)
                                 onUpdateEditSettings(editSettings.copy(studioFx = next))
+                                queueScopedEffect("Apply Dynamics Compressor") { src, _ ->
+                                    StudioAudioProcessor.applyCompressor(
+                                        src,
+                                        next.compressorThresholdDb,
+                                        next.compressorRatio,
+                                        next.compressorMakeupGainDb,
+                                        peakLimiter = false
+                                    )
+                                }
                             },
                             alwaysExpanded = true,
                             onPreviewSingleEffect = {
@@ -740,6 +776,9 @@ fun AudioWorkspaceEffectsSection(
                             onSettingsChanged = { next ->
                                 onUpdateFxSettings(next)
                                 onUpdateEditSettings(editSettings.copy(studioFx = next))
+                                queueScopedEffect("Apply Peak Limiter") { src, _ ->
+                                    StudioAudioProcessor.applyTruePeakLimiter(src, next.peakLimiterCeilingDb)
+                                }
                             },
                             alwaysExpanded = true,
                             onPreviewSingleEffect = {
@@ -760,6 +799,9 @@ fun AudioWorkspaceEffectsSection(
                             onSettingsChanged = { next ->
                                 onUpdateFxSettings(next)
                                 onUpdateEditSettings(editSettings.copy(studioFx = next))
+                                queueScopedEffect("Apply Flanger") { src, sr ->
+                                    StudioAudioProcessor.applyFlanger(src, next.flangerRateHz, next.flangerDepthMs, next.flangerFeedback, next.flangerMix, sr)
+                                }
                             },
                             alwaysExpanded = true,
                             onPreviewSingleEffect = {
@@ -787,6 +829,9 @@ fun AudioWorkspaceEffectsSection(
                             onSettingsChanged = { next ->
                                 onUpdateFxSettings(next)
                                 onUpdateEditSettings(editSettings.copy(studioFx = next))
+                                queueScopedEffect("Apply Chorus") { src, sr ->
+                                    StudioAudioProcessor.applyChorus(src, next.chorusRateHz, next.chorusDepthMs, next.chorusMix, sr)
+                                }
                             },
                             alwaysExpanded = true,
                             onPreviewSingleEffect = {
@@ -813,6 +858,9 @@ fun AudioWorkspaceEffectsSection(
                             onSettingsChanged = { next ->
                                 onUpdateFxSettings(next)
                                 onUpdateEditSettings(editSettings.copy(studioFx = next))
+                                queueScopedEffect("Apply Overdrive Distortion") { src, _ ->
+                                    StudioAudioProcessor.applyDistortion(src, next.distortionDrive, next.distortionTone)
+                                }
                             },
                             alwaysExpanded = true,
                             onPreviewSingleEffect = {
@@ -833,6 +881,18 @@ fun AudioWorkspaceEffectsSection(
                             onSettingsChanged = { next ->
                                 onUpdateFxSettings(next)
                                 onUpdateEditSettings(editSettings.copy(studioFx = next))
+                                queueScopedEffect("Apply 7-Band Graphic EQ") { src, _ ->
+                                    StudioAudioProcessor.apply7BandEq(
+                                        src,
+                                        next.eqBand60Hz,
+                                        next.eqBand150Hz,
+                                        next.eqBand400Hz,
+                                        next.eqBand1kHz,
+                                        next.eqBand2_5kHz,
+                                        next.eqBand6kHz,
+                                        next.eqBand15kHz
+                                    )
+                                }
                             },
                             alwaysExpanded = true,
                             onPreviewSingleEffect = {
@@ -862,6 +922,16 @@ fun AudioWorkspaceEffectsSection(
                             onSettingsChanged = { next ->
                                 onUpdateFxSettings(next)
                                 onUpdateEditSettings(editSettings.copy(studioFx = next))
+                                queueScopedEffect("Apply Pitch & Polarity") { src, sr ->
+                                    var out = src
+                                    if (next.pitchShiftSemitones != 0) {
+                                        out = StudioAudioProcessor.applyPitchShift(out, next.pitchShiftSemitones)
+                                    }
+                                    if (next.invertPhase) {
+                                        out = AudioEffectsProEngine.invertPhase(out, sampleRate = sr)
+                                    }
+                                    out
+                                }
                             },
                             onPreviewSingleEffect = {
                                 toggleEffectPreview("rack_pitch_polarity", "Pitch & Polarity") { src ->

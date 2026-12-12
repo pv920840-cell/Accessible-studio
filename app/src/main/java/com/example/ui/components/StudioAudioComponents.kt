@@ -38,6 +38,8 @@ import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Crop
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.TrendingDown
@@ -73,6 +75,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -763,7 +766,9 @@ fun StudioCuePointsSection(
     onJumpNextCue: () -> Unit,
     onSeekToCue: (CuePoint) -> Unit,
     onDeleteCue: (CuePoint) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isPlaying: Boolean = false,
+    onTogglePlayPause: (() -> Unit)? = null
 ) {
     val isHighContrast = LocalHighContrast.current
     val view = LocalView.current
@@ -791,7 +796,8 @@ fun StudioCuePointsSection(
             ) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
                 ) {
                     Icon(Icons.Default.Bookmark, contentDescription = null, tint = MaterialTheme.colorScheme.secondary)
                     Column {
@@ -802,12 +808,14 @@ fun StudioCuePointsSection(
                             color = if (isHighContrast) Color.White else MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "${cuePoints.size} cue markers placed on track",
+                            text = "At ${AccessibilityHelper.formatTimeVisual(currentMs)} • ${cuePoints.size} cue markers",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
+
+                Spacer(Modifier.width(8.dp))
 
                 // Drop Cue Button
                 Button(
@@ -820,8 +828,9 @@ fun StudioCuePointsSection(
                         contentColor = if (isHighContrast) Color.Black else MaterialTheme.colorScheme.onSecondaryContainer
                     ),
                     modifier = Modifier
+                        .heightIn(min = 48.dp)
                         .testTag("btn_studio_drop_cue")
-                        .semantics {
+                        .semantics(mergeDescendants = true) {
                             role = Role.Button
                             contentDescription = "Drop cue marker at current position: ${AccessibilityHelper.formatTimeSpoken(currentMs)}"
                         }
@@ -829,6 +838,40 @@ fun StudioCuePointsSection(
                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
                     Text("Drop Cue", fontWeight = FontWeight.Bold)
+                }
+            }
+
+            if (onTogglePlayPause != null) {
+                Button(
+                    onClick = { onTogglePlayPause() },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (isPlaying) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary,
+                        contentColor = if (isPlaying) MaterialTheme.colorScheme.onSecondary else MaterialTheme.colorScheme.onPrimary
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("btn_studio_cue_play_pause")
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            stateDescription = if (isPlaying) "Playing" else "Paused"
+                            contentDescription = if (isPlaying) {
+                                "Pause audio at ${AccessibilityHelper.formatTimeSpoken(currentMs)} to drop cue"
+                            } else {
+                                "Play audio from ${AccessibilityHelper.formatTimeSpoken(currentMs)} to find cue position"
+                            }
+                        }
+                ) {
+                    Icon(
+                        imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = if (isPlaying) "Pause" else "Play",
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
 
@@ -845,9 +888,9 @@ fun StudioCuePointsSection(
                     enabled = cuePoints.isNotEmpty(),
                     modifier = Modifier
                         .weight(1f)
-                        .height(44.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("btn_jump_prev_cue")
-                        .semantics {
+                        .semantics(mergeDescendants = true) {
                             role = Role.Button
                             contentDescription = "Jump to previous cue marker"
                         }
@@ -865,9 +908,9 @@ fun StudioCuePointsSection(
                     enabled = cuePoints.isNotEmpty(),
                     modifier = Modifier
                         .weight(1f)
-                        .height(44.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("btn_jump_next_cue")
-                        .semantics {
+                        .semantics(mergeDescendants = true) {
                             role = Role.Button
                             contentDescription = "Jump to next cue marker"
                         }

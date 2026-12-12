@@ -438,8 +438,15 @@ object StudioAudioProcessor {
         if (samples.isEmpty() || endMs <= startMs) return samples
         val output = samples.clone()
         val safeRate = sampleRate.coerceAtLeast(8000)
-        val startSample = ((startMs.toDouble() / 1000.0) * safeRate).toInt().coerceIn(0, output.size)
-        val endSample = ((endMs.toDouble() / 1000.0) * safeRate).toInt().coerceIn(startSample, output.size)
+        val startSample = kotlin.math.round((startMs.coerceAtLeast(0L).toDouble() / 1000.0) * safeRate)
+            .toInt()
+            .coerceIn(0, output.lastIndex)
+        var endSample = kotlin.math.round((endMs.toDouble() / 1000.0) * safeRate)
+            .toInt()
+            .coerceIn(startSample, output.size)
+        if (endSample <= startSample && startSample < output.size) {
+            endSample = min(output.size, startSample + 1)
+        }
 
         for (i in startSample until endSample) {
             output[i] = 0
@@ -456,10 +463,17 @@ object StudioAudioProcessor {
         endMs: Long,
         sampleRate: Int = SAMPLE_RATE
     ): ShortArray {
-        if (samples.isEmpty()) return samples
+        if (samples.isEmpty() || endMs <= startMs) return samples
         val safeRate = sampleRate.coerceAtLeast(8000)
-        val startSample = ((startMs.toDouble() / 1000.0) * safeRate).toInt().coerceIn(0, samples.size)
-        val endSample = ((endMs.toDouble() / 1000.0) * safeRate).toInt().coerceIn(startSample, samples.size)
+        val startSample = kotlin.math.round((startMs.coerceAtLeast(0L).toDouble() / 1000.0) * safeRate)
+            .toInt()
+            .coerceIn(0, samples.lastIndex)
+        var endSample = kotlin.math.round((endMs.toDouble() / 1000.0) * safeRate)
+            .toInt()
+            .coerceIn(startSample, samples.size)
+        if (endSample <= startSample && startSample < samples.size) {
+            endSample = min(samples.size, startSample + 1)
+        }
         val cutCount = endSample - startSample
         val newLength = (samples.size - cutCount).coerceAtLeast(0)
         if (newLength == 0) return ShortArray(0)
@@ -476,10 +490,17 @@ object StudioAudioProcessor {
      * Studio Crop / Trim to selection (Keeps only inside selection)
      */
     fun cropToSelection(samples: ShortArray, startMs: Long, endMs: Long, sampleRate: Int = SAMPLE_RATE): ShortArray {
-        if (samples.isEmpty()) return ShortArray(0)
+        if (samples.isEmpty() || endMs <= startMs) return ShortArray(0)
         val safeSr = sampleRate.coerceAtLeast(8000)
-        val startSample = ((startMs.toDouble() / 1000.0) * safeSr).toInt().coerceIn(0, samples.size)
-        val endSample = ((endMs.toDouble() / 1000.0) * safeSr).toInt().coerceIn(startSample, samples.size)
+        val startSample = kotlin.math.round((startMs.coerceAtLeast(0L).toDouble() / 1000.0) * safeSr)
+            .toInt()
+            .coerceIn(0, samples.lastIndex)
+        var endSample = kotlin.math.round((endMs.toDouble() / 1000.0) * safeSr)
+            .toInt()
+            .coerceIn(startSample, samples.size)
+        if (endSample <= startSample && startSample < samples.size) {
+            endSample = min(samples.size, startSample + 1)
+        }
         val len = endSample - startSample
         if (len <= 0) return ShortArray(0)
         val output = ShortArray(len)
@@ -520,12 +541,16 @@ object StudioAudioProcessor {
             return transform(samples)
         }
         val safeSr = sampleRate.coerceAtLeast(8000)
-        val startIdx = ((startMs.toDouble() / 1000.0) * safeSr).toInt().coerceIn(0, samples.size)
-        val endIdx = ((endMs.toDouble() / 1000.0) * safeSr).toInt().coerceIn(startIdx, samples.size)
-        if (startIdx == 0 && endIdx == samples.size) {
-            return transform(samples)
-        }
+        val startIdx = kotlin.math.round((startMs.coerceAtLeast(0L).toDouble() / 1000.0) * safeSr)
+            .toInt()
+            .coerceIn(0, samples.lastIndex)
+        var endIdx = kotlin.math.round((endMs.toDouble() / 1000.0) * safeSr)
+            .toInt()
+            .coerceIn(startIdx, samples.size)
         if (endIdx <= startIdx) {
+            endIdx = min(samples.size, startIdx + 1)
+        }
+        if (startIdx == 0 && endIdx == samples.size) {
             return transform(samples)
         }
 
@@ -1301,6 +1326,7 @@ object StudioAudioProcessor {
         sampleRate: Int = SAMPLE_RATE
     ): ShortArray {
         if (samples.isEmpty()) return samples
+        val safeSr = sampleRate.coerceAtLeast(8000)
         val threshAmp = (32767.0 * 10.0.pow((thresholdDb / 20.0).toDouble())).toInt().coerceIn(20, 16000)
         var firstActive = -1
         var lastActive = -1
@@ -1310,8 +1336,8 @@ object StudioAudioProcessor {
                 lastActive = i
             }
         }
-        if (firstActive < 0 || lastActive <= firstActive) return samples
-        val padSamples = ((padMs.toDouble() / 1000.0) * sampleRate).toInt().coerceAtLeast(0)
+        if (firstActive < 0 || lastActive <= firstActive) return samples.copyOf()
+        val padSamples = ((padMs.toDouble() / 1000.0) * safeSr).toInt().coerceAtLeast(0)
         val start = (firstActive - padSamples).coerceAtLeast(0)
         val end = (lastActive + padSamples + 1).coerceAtMost(samples.size)
         return samples.copyOfRange(start, end)
@@ -1320,6 +1346,7 @@ object StudioAudioProcessor {
     /**
      * Truncate Silence: trims boundary silence and tightens internal silent pauses longer than minSilenceMs
      * down to targetGapMs with short crossfades to keep speech crisp and click-free.
+     * Uses two-pass primitive allocation (zero boxed ArrayList<Short> overhead).
      */
     fun truncateSilence(
         samples: ShortArray,
@@ -1328,15 +1355,18 @@ object StudioAudioProcessor {
         targetGapMs: Long = 160L,
         sampleRate: Int = SAMPLE_RATE
     ): ShortArray {
-        val trimmed = trimLeadingTrailingSilence(samples, thresholdDb, 40L, sampleRate)
+        val safeSr = sampleRate.coerceAtLeast(8000)
+        val trimmed = trimLeadingTrailingSilence(samples, thresholdDb, 40L, safeSr)
         if (trimmed.isEmpty()) return trimmed
 
         val threshAmp = (32767.0 * 10.0.pow((thresholdDb / 20.0).toDouble())).toInt().coerceIn(20, 16000)
-        val minSilentSamples = ((minSilenceMs.toDouble() / 1000.0) * sampleRate).toInt().coerceAtLeast(64)
-        val targetGapSamples = ((targetGapMs.toDouble() / 1000.0) * sampleRate).toInt().coerceIn(16, minSilentSamples)
-        val fadeSamples = ((0.006 * sampleRate).toInt()).coerceIn(4, targetGapSamples / 2)
+        val minSilentSamples = ((minSilenceMs.toDouble() / 1000.0) * safeSr).toInt().coerceAtLeast(64)
+        val targetGapSamples = ((targetGapMs.toDouble() / 1000.0) * safeSr).toInt().coerceIn(16, minSilentSamples)
+        val half = targetGapSamples / 2
+        val fadeSamples = ((0.006 * safeSr).toInt()).coerceIn(4, max(4, half))
 
-        val out = ArrayList<Short>(trimmed.size)
+        // Pass 1: calculate exact output length without boxing Short objects
+        var outLen = 0
         var i = 0
         while (i < trimmed.size) {
             if (abs(trimmed[i].toInt()) < threshAmp) {
@@ -1346,13 +1376,37 @@ object StudioAudioProcessor {
                 }
                 val silentLen = i - silentStart
                 if (silentLen > minSilentSamples) {
-                    val half = targetGapSamples / 2
+                    val tailStart = (i - (targetGapSamples - half)).coerceAtLeast(silentStart)
+                    outLen += half + (i - tailStart)
+                } else {
+                    outLen += silentLen
+                }
+            } else {
+                outLen++
+                i++
+            }
+        }
+        if (outLen <= 0) return ShortArray(0)
+        if (outLen == trimmed.size) return trimmed
+
+        // Pass 2: write directly into a single primitive ShortArray
+        val out = ShortArray(outLen)
+        var outIdx = 0
+        i = 0
+        while (i < trimmed.size) {
+            if (abs(trimmed[i].toInt()) < threshAmp) {
+                val silentStart = i
+                while (i < trimmed.size && abs(trimmed[i].toInt()) < threshAmp) {
+                    i++
+                }
+                val silentLen = i - silentStart
+                if (silentLen > minSilentSamples) {
                     for (k in 0 until half) {
                         val s = trimmed[silentStart + k]
                         val atten = if (k >= half - fadeSamples) {
                             ((half - k).toFloat() / fadeSamples.toFloat()).coerceIn(0f, 1f)
                         } else 1f
-                        out.add((s * atten).toInt().toShort())
+                        out[outIdx++] = (s * atten).toInt().toShort()
                     }
                     val tailStart = (i - (targetGapSamples - half)).coerceAtLeast(silentStart)
                     for (k in tailStart until i) {
@@ -1361,17 +1415,18 @@ object StudioAudioProcessor {
                         val ramp = if (pos < fadeSamples) {
                             (pos.toFloat() / fadeSamples.toFloat()).coerceIn(0f, 1f)
                         } else 1f
-                        out.add((s * ramp).toInt().toShort())
+                        out[outIdx++] = (s * ramp).toInt().toShort()
                     }
                 } else {
-                    for (k in silentStart until i) out.add(trimmed[k])
+                    System.arraycopy(trimmed, silentStart, out, outIdx, silentLen)
+                    outIdx += silentLen
                 }
             } else {
-                out.add(trimmed[i])
+                out[outIdx++] = trimmed[i]
                 i++
             }
         }
-        return out.toShortArray()
+        return out
     }
 
     /**
@@ -1406,17 +1461,24 @@ object StudioAudioProcessor {
     }
 
     /**
-     * Computes ITU-R BS.1770 style K-weighted gated Integrated Loudness in LUFS.
+     * Computes ITU-R BS.1770 style K-weighted gated Integrated Loudness in LUFS
+     * using streaming sub-blocks (zero full-track DoubleArray or boxed ArrayList overhead).
      */
     fun computeIntegratedLufs(samples: ShortArray, sampleRate: Int = SAMPLE_RATE): Float {
         if (samples.isEmpty()) return -70f
-        // Stage 1 pre-filter shelf (+4 dB high-frequency weighting approximation via 1-pole high shelf)
-        // Stage 2 RLB high-pass (~38 Hz)
-        val filtered = DoubleArray(samples.size)
+        val safeSr = sampleRate.coerceAtLeast(8000)
         val hpRc = 1.0 / (2.0 * PI * 38.0)
-        val dt = 1.0 / sampleRate.coerceAtLeast(8000).toDouble()
+        val dt = 1.0 / safeSr.toDouble()
         val hpAlpha = hpRc / (hpRc + dt)
         val shelfAlpha = (1.0 / (2.0 * PI * 1500.0)) / ((1.0 / (2.0 * PI * 1500.0)) + dt)
+
+        val blockSize = (safeSr * 0.4).toInt().coerceIn(64, samples.size)
+        val hop = (blockSize / 4).coerceAtLeast(16)
+        val subBlocksPerWindow = (blockSize + hop - 1) / hop
+        val numHops = (samples.size + hop - 1) / hop
+        val hopSumSq = DoubleArray(numHops)
+        val hopCounts = IntArray(numHops)
+
         var prevIn = 0.0
         var prevHp = 0.0
         var prevLp = 0.0
@@ -1427,35 +1489,50 @@ object StudioAudioProcessor {
             prevHp = hp
             prevLp += (1.0 - shelfAlpha) * (hp - prevLp)
             val high = hp - prevLp
-            filtered[i] = hp + 0.585 * high // +4 dB high-shelf boost (~1.585x highs)
+            val kw = hp + 0.585 * high // +4 dB high-shelf boost (~1.585x highs)
+            val hIdx = (i / hop).coerceAtMost(numHops - 1)
+            hopSumSq[hIdx] += kw * kw
+            hopCounts[hIdx]++
         }
 
-        val blockSize = (sampleRate * 0.4).toInt().coerceIn(64, samples.size)
-        val hop = (blockSize / 4).coerceAtLeast(32)
-        val blockLoudnesses = ArrayList<Double>()
-        var idx = 0
-        while (idx + blockSize <= filtered.size || (idx == 0 && filtered.isNotEmpty())) {
-            val end = min(idx + blockSize, filtered.size)
+        val blockPowers = DoubleArray(numHops)
+        var validBlockCount = 0
+        var totalValidPower = 0.0
+        var startHop = 0
+        while (startHop == 0 || startHop + subBlocksPerWindow <= numHops) {
+            val endHop = min(startHop + subBlocksPerWindow, numHops)
             var sumSq = 0.0
-            for (k in idx until end) {
-                val v = filtered[k]
-                sumSq += v * v
+            var cnt = 0
+            for (h in startHop until endHop) {
+                sumSq += hopSumSq[h]
+                cnt += hopCounts[h]
             }
-            val meanSq = sumSq / (end - idx).coerceAtLeast(1)
+            val meanSq = if (cnt > 0) sumSq / cnt else 0.0
             if (meanSq > 1e-12) {
                 val lufs = -0.691 + 10.0 * kotlin.math.log10(meanSq)
-                if (lufs > -70.0) blockLoudnesses.add(meanSq)
+                if (lufs > -70.0) {
+                    blockPowers[validBlockCount++] = meanSq
+                    totalValidPower += meanSq
+                }
             }
-            if (end >= filtered.size) break
-            idx += hop
+            if (endHop >= numHops) break
+            startHop++
         }
-        if (blockLoudnesses.isEmpty()) return -70f
+        if (validBlockCount == 0) return -70f
 
-        val absMean = blockLoudnesses.average()
+        val absMean = totalValidPower / validBlockCount.toDouble()
         val absLufs = -0.691 + 10.0 * kotlin.math.log10(absMean.coerceAtLeast(1e-12))
         val relThresholdPower = 10.0.pow((absLufs - 10.0 + 0.691) / 10.0)
-        val gated = blockLoudnesses.filter { it >= relThresholdPower }
-        val finalMean = (if (gated.isNotEmpty()) gated else blockLoudnesses).average()
+        var gatedSum = 0.0
+        var gatedCount = 0
+        for (b in 0 until validBlockCount) {
+            val p = blockPowers[b]
+            if (p >= relThresholdPower) {
+                gatedSum += p
+                gatedCount++
+            }
+        }
+        val finalMean = if (gatedCount > 0) gatedSum / gatedCount.toDouble() else absMean
         return (-0.691 + 10.0 * kotlin.math.log10(finalMean.coerceAtLeast(1e-12))).toFloat()
     }
 

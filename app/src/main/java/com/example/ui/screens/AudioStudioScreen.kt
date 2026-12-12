@@ -2753,7 +2753,34 @@ fun AudioStudioScreen(
             },
             onSeekToCue = { cue -> playerManager.seekTo(cue.positionMs) },
             onDeleteCue = { cue -> cuePoints = cuePoints.filter { it.id != cue.id } },
-            onDismiss = { showCuePointsDialog = false }
+            onDismiss = { showCuePointsDialog = false },
+            isPlaying = isPlaying,
+            onTogglePlayPause = {
+                if (isPlaying) {
+                    playerManager.pause()
+                    AccessibilityHelper.announceAction(
+                        view,
+                        context,
+                        "Paused audio at ${AccessibilityHelper.formatTimeSpoken(cueDialogPosMs)}"
+                    )
+                } else if (ensurePcmReadyForPlayback()) {
+                    val startMs = if (durationMs > 0L && cueDialogPosMs >= durationMs - 20L) {
+                        0L
+                    } else {
+                        cueDialogPosMs.coerceIn(0L, durationMs.coerceAtLeast(1L))
+                    }
+                    playerManager.play(
+                        startFromMs = startMs,
+                        endLimitMs = durationMs.takeIf { it > 0L },
+                        loopSegment = false
+                    )
+                    AccessibilityHelper.announceAction(
+                        view,
+                        context,
+                        "Playing audio from ${AccessibilityHelper.formatTimeSpoken(startMs)}"
+                    )
+                }
+            }
         )
     }
 

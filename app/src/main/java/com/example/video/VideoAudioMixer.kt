@@ -12,7 +12,9 @@ import com.example.audio.WavAudioProcessor
 import com.example.storage.StorageExportManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.BufferedInputStream
 import java.io.File
+import java.io.FileInputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.PI
@@ -146,16 +148,15 @@ class VideoAudioMixer(private val context: Context) {
     fun detectAudibleSegments(
         pcm: ShortArray,
         thresholdDb: Float = -35f,
-        minSilenceMs: Long = 500L
+        minSilenceMs: Long = 500L,
+        pcmSampleRate: Int = sampleRate
     ): List<Pair<Long, Long>> {
         if (pcm.isEmpty()) return emptyList()
-        val totalMs = (pcm.size * 1000L) / sampleRate
-        val chunkSamples = (sampleRate * 0.05).toInt() // 50ms
-        val threshLinear = 32767.0 * Math.pow(10.0, thresholdDb / 20.0)
-        val minSilenceChunks = (minSilenceMs / 50L).toInt().coerceAtLeast(2)
-
+        val sr = pcmSampleRate.coerceAtLeast(8000)
+        val totalMs = (pcm.size * 1000L) / sr
+        val chunkSamples = (sr * 0.05).toInt().coerceAtLeast(64) // 50ms
         val totalChunks = (pcm.size + chunkSamples - 1) / chunkSamples
-        val isSilentChunk = BooleanArray(totalChunks)
+        val rmsWindows = FloatArray(totalChunks)
         for (c in 0 until totalChunks) {
             val start = c * chunkSamples
             val end = minOf(start + chunkSamples, pcm.size)
@@ -164,11 +165,36 @@ class VideoAudioMixer(private val context: Context) {
                 val v = pcm[i].toDouble()
                 sumSq += v * v
             }
-            val rms = sqrt(sumSq / (end - start).coerceAtLeast(1))
-            isSilentChunk[c] = rms < threshLinear
+            rmsWindows[c] = sqrt(sumSq / (end - start).coerceAtLeast(1)).toFloat()
         }
+        return detectAudibleSegmentsFromRmsWindows(
+            rmsWindows = rmsWindows,
+            totalDurationMs = totalMs,
+            thresholdDb = thresholdDb,
+            minSilenceMs = minSilenceMs,
+            windowMs = 50L
+        )
+    }
 
-        // Convert long silent runs into cut regions; return kept audible ranges
+    /**
+     * Constant-memory audible interval detector over precomputed 50ms RMS energy windows.
+     */
+    fun detectAudibleSegmentsFromRmsWindows(
+        rmsWindows: FloatArray,
+        totalDurationMs: Long,
+        thresholdDb: Float = -35f,
+        minSilenceMs: Long = 500L,
+        windowMs: Long = 50L
+    ): List<Pair<Long, Long>> {
+        if (rmsWindows.isEmpty()) return emptyList()
+        val safeWinMs = windowMs.coerceIn(20L, 500L)
+        val totalMs = totalDurationMs.coerceAtLeast(rmsWindows.size * safeWinMs)
+        val threshLinear = 32767.0 * Math.pow(10.0, thresholdDb / 20.0)
+        val minSilenceChunks = (minSilenceMs / safeWinMs).toInt().coerceAtLeast(2)
+
+        val totalChunks = rmsWindows.size
+        val isSilentChunk = BooleanArray(totalChunks) { c -> rmsWindows[c] < threshLinear }
+
         val kept = mutableListOf<Pair<Long, Long>>()
         var segStartChunk = 0
         var c = 0
@@ -177,8 +203,8 @@ class VideoAudioMixer(private val context: Context) {
                 var run = 0
                 while (c + run < totalChunks && isSilentChunk[c + run]) run++
                 if (run >= minSilenceChunks) {
-                    val endMs = (c * 50L).coerceAtMost(totalMs)
-                    val startMs = (segStartChunk * 50L).coerceAtLeast(0L)
+                    val endMs = (c * safeWinMs).coerceAtMost(totalMs)
+                    val startMs = (segStartChunk * safeWinMs).coerceAtLeast(0L)
                     if (endMs - startMs >= 150L) kept.add(startMs to endMs)
                     segStartChunk = c + run
                     c += run
@@ -187,9 +213,36 @@ class VideoAudioMixer(private val context: Context) {
             }
             c++
         }
-        val finalStart = (segStartChunk * 50L).coerceAtLeast(0L)
+        val finalStart = (segStartChunk * safeWinMs).coerceAtLeast(0L)
         if (totalMs - finalStart >= 150L) kept.add(finalStart to totalMs)
         return if (kept.isEmpty()) listOf(0L to totalMs) else kept
+    }
+
+    /**
+     * Streams [uri] in 50ms RMS windows (constant memory, safe for long videos) and returns
+     * both kept audible segments and computed duration in milliseconds.
+     */
+    suspend fun detectAudibleSegmentsStreaming(
+        uri: Uri,
+        thresholdDb: Float = -35f,
+        minSilenceMs: Long = 500L
+    ): Pair<List<Pair<Long, Long>>, Long> = withContext(Dispatchers.IO) {
+        try {
+            val (rmsWindows, scannedDurationMs) = wavProcessor.scanRmsWindowsFromUri(uri, windowMs = 50L)
+            if (rmsWindows.isEmpty()) return@withContext emptyList<Pair<Long, Long>>() to scannedDurationMs
+            val audible = detectAudibleSegmentsFromRmsWindows(
+                rmsWindows = rmsWindows,
+                totalDurationMs = scannedDurationMs,
+                thresholdDb = thresholdDb,
+                minSilenceMs = minSilenceMs,
+                windowMs = 50L
+            )
+            audible to scannedDurationMs
+        } catch (_: OutOfMemoryError) {
+            emptyList<Pair<Long, Long>>() to 0L
+        } catch (_: Throwable) {
+            emptyList<Pair<Long, Long>>() to 0L
+        }
     }
 
     /**
@@ -217,12 +270,11 @@ class VideoAudioMixer(private val context: Context) {
         noiseDenoiseParams: com.example.audio.SpectralDenoiseParams? = null,
         loopReplacedAudio: Boolean = false
     ): ShortArray = withContext(Dispatchers.IO) {
-        val targetSamples = ((targetDurationMs.coerceAtLeast(500L) / 1000.0) * sampleRate).toInt()
+        val targetSamples = ((targetDurationMs.coerceAtLeast(500L) / 1000.0) * sampleRate).toInt().coerceAtLeast(1)
         var primary = when {
-            audioOption == VideoAudioOption.MUTE -> ShortArray(targetSamples)
+            audioOption == VideoAudioOption.MUTE -> ShortArray(0)
             audioOption == VideoAudioOption.REPLACE_WITH_STUDIO_AUDIO && replacedAudioUri != null -> {
-                val rep = decodeUriToPcm(replacedAudioUri)
-                if (rep.isEmpty()) ShortArray(targetSamples) else rep
+                decodeUriToPcm(replacedAudioUri)
             }
             else -> basePcm
         }
@@ -237,7 +289,8 @@ class VideoAudioMixer(private val context: Context) {
 
         val musicPcms = musicTracks.map { track ->
             val pcm = decodeUriToPcm(track.uri)
-            track to pcm
+            val startIdx = ((track.startMs.coerceAtLeast(0L) / 1000.0) * sampleRate).toInt()
+            Triple(track, pcm, startIdx)
         }
 
         val sfxPcms = soundEffects.map { sfx ->
@@ -247,101 +300,131 @@ class VideoAudioMixer(private val context: Context) {
             } else {
                 synthesizeSfx(sfx.preset, sfx.durationMs)
             }
-            sfx to pcm
+            val startIdx = ((sfx.timestampMs.coerceAtLeast(0L) / 1000.0) * sampleRate).toInt().coerceIn(0, targetSamples)
+            val maxSamples = ((sfx.durationMs / 1000.0) * sampleRate).toInt().coerceAtLeast(1)
+            Triple(sfx.volume, pcm, startIdx to minOf(pcm.size, maxSamples))
         }
 
-        val rawMix = FloatArray(targetSamples)
-        val speechActive = BooleanArray(targetSamples)
-
-        if (audioOption == VideoAudioOption.ORIGINAL_AUDIO) {
-            for (i in 0 until targetSamples) {
-                if (i < primary.size) {
-                    val s = primary[i] * baseVolume
-                    rawMix[i] += s
-                    if (abs(s) > 1600f) speechActive[i] = true
+        // Compact 10ms speech-activity bins (~100 bytes/sec instead of 44,100 bytes/sec)
+        val binSamples = (sampleRate * 0.010).toInt().coerceAtLeast(16)
+        val totalBins = ((targetSamples + binSamples - 1) / binSamples).coerceAtLeast(1)
+        val smoothedBins = if (smartDuckingEnabled) {
+            val rawBins = BooleanArray(totalBins)
+            if (audioOption == VideoAudioOption.ORIGINAL_AUDIO && primary.isNotEmpty()) {
+                val limit = minOf(targetSamples, primary.size)
+                for (i in 0 until limit) {
+                    if (abs(primary[i] * baseVolume) > 1600f) {
+                        rawBins[i / binSamples] = true
+                    }
                 }
             }
-        }
-
-        for (narration in narrations) {
-            val startIdx = ((narration.startMs / 1000.0) * sampleRate).toInt().coerceIn(0, targetSamples)
-            for (j in narration.pcmSamples.indices) {
-                val idx = startIdx + j
-                if (idx >= targetSamples) break
-                val s = narration.pcmSamples[j].toFloat() * 1.1f
-                rawMix[idx] += s
-                if (abs(s) > 900f) speechActive[idx] = true
+            for (narration in narrations) {
+                val startIdx = ((narration.startMs.coerceAtLeast(0L) / 1000.0) * sampleRate).toInt().coerceIn(0, targetSamples)
+                val avail = minOf(narration.pcmSamples.size, targetSamples - startIdx)
+                for (j in 0 until avail) {
+                    if (abs(narration.pcmSamples[j].toFloat() * 1.1f) > 900f) {
+                        rawBins[(startIdx + j) / binSamples] = true
+                    }
+                }
             }
-        }
-
-        for ((sfx, sfxPcm) in sfxPcms) {
-            val startIdx = ((sfx.timestampMs / 1000.0) * sampleRate).toInt().coerceIn(0, targetSamples)
-            val maxSamples = ((sfx.durationMs / 1000.0) * sampleRate).toInt().coerceAtLeast(1)
-            val limit = minOf(sfxPcm.size, maxSamples)
-            for (j in 0 until limit) {
-                val idx = startIdx + j
-                if (idx >= targetSamples) break
-                rawMix[idx] += sfxPcm[j] * sfx.volume
+            val lookaheadBins = 4  // ~40ms lookahead
+            val hangoverBins = 20  // ~200ms hangover
+            val smoothed = BooleanArray(totalBins)
+            var holdCounter = 0
+            for (b in 0 until totalBins) {
+                val lookIdx = (b + lookaheadBins).coerceAtMost(totalBins - 1)
+                if (rawBins[b] || rawBins[lookIdx]) {
+                    holdCounter = hangoverBins
+                    smoothed[b] = true
+                } else if (holdCounter > 0) {
+                    holdCounter--
+                    smoothed[b] = true
+                }
             }
+            smoothed
+        } else {
+            BooleanArray(0)
         }
 
-        // Smooth speech-activity lookahead (~35ms) + hangover (~200ms) so ducking enters ahead of syllables
-        // and stays steady across natural pauses between words without chattering.
-        val lookaheadSamples = (sampleRate * 0.035).toInt().coerceAtLeast(1)
-        val hangoverSamples = (sampleRate * 0.200).toInt().coerceAtLeast(1)
-        val smoothedSpeech = BooleanArray(targetSamples)
-        var speechHoldCounter = 0
-        for (i in 0 until targetSamples) {
-            val lookIdx = (i + lookaheadSamples).coerceAtMost(targetSamples - 1)
-            if (speechActive[i] || speechActive[lookIdx]) {
-                speechHoldCounter = hangoverSamples
-                smoothedSpeech[i] = true
-            } else if (speechHoldCounter > 0) {
-                speechHoldCounter--
-                smoothedSpeech[i] = true
-            }
-        }
+        // Process audio mixing in bounded 16,384-sample chunks using one reusable FloatArray
+        val chunkCap = 16384
+        val chunkMix = FloatArray(chunkCap)
+        var mixed = ShortArray(targetSamples)
 
-        // Mix Multi-Music and looped replacement audio with smooth sample-rate-independent ducking
-        // (~55ms attack, ~320ms release), 12ms loop boundary taper, and 15ms clean video-end cutoff taper.
         var duckEnv = 1.0f
         val attackAlpha = (1.0 - exp(-1.0 / (0.055 * sampleRate))).toFloat()
         val releaseAlpha = (1.0 - exp(-1.0 / (0.320 * sampleRate))).toFloat()
         val fadeSamples = (sampleRate * 0.012).toInt().coerceAtLeast(1) // 12ms loop boundary taper
         val endFadeSamples = (sampleRate * 0.015).toInt().coerceIn(1, (targetSamples / 8).coerceAtLeast(1)) // 15ms video-end cutoff taper
-        for (i in 0 until targetSamples) {
-            val targetDuck = if (smartDuckingEnabled && smoothedSpeech[i]) 0.25f else 1.0f
-            val alpha = if (targetDuck < duckEnv) attackAlpha else releaseAlpha
-            duckEnv += (targetDuck - duckEnv) * alpha
+        val hasPrimaryReplace = audioOption == VideoAudioOption.REPLACE_WITH_STUDIO_AUDIO && primary.isNotEmpty()
+        val replaceEndCutoffApplies = hasPrimaryReplace && (loopReplacedAudio || primary.size >= targetSamples)
 
-            val videoEndTaper = if (targetSamples > endFadeSamples * 2 && i >= targetSamples - endFadeSamples) {
-                ((targetSamples - 1 - i).coerceAtLeast(0)).toFloat() / endFadeSamples.toFloat()
-            } else {
-                1.0f
-            }
+        var chunkStart = 0
+        while (chunkStart < targetSamples) {
+            val count = minOf(chunkCap, targetSamples - chunkStart)
+            val chunkEnd = chunkStart + count
+            java.util.Arrays.fill(chunkMix, 0, count, 0f)
 
-            if (audioOption == VideoAudioOption.REPLACE_WITH_STUDIO_AUDIO && primary.isNotEmpty()) {
-                val pIdx = if (loopReplacedAudio) i % primary.size else i
-                if (pIdx < primary.size) {
-                    val loopTaper = if (loopReplacedAudio && primary.size > fadeSamples * 3 && i >= primary.size) {
-                        when {
-                            pIdx < fadeSamples -> pIdx.toFloat() / fadeSamples
-                            pIdx >= primary.size - fadeSamples -> (primary.size - 1 - pIdx).toFloat() / fadeSamples
-                            else -> 1.0f
-                        }
-                    } else {
-                        1.0f
-                    }
-                    val endCutoff = if (loopReplacedAudio || primary.size >= targetSamples) videoEndTaper else 1.0f
-                    val replaceDuck = if (smartDuckingEnabled && narrations.isNotEmpty()) duckEnv else 1.0f
-                    rawMix[i] += primary[pIdx] * baseVolume * replaceDuck * loopTaper * endCutoff
+            if (audioOption == VideoAudioOption.ORIGINAL_AUDIO && primary.isNotEmpty()) {
+                val overlapEnd = minOf(chunkEnd, primary.size)
+                for (i in chunkStart until overlapEnd) {
+                    chunkMix[i - chunkStart] += primary[i] * baseVolume
                 }
             }
 
-            for ((track, mPcm) in musicPcms) {
-                if (mPcm.isEmpty()) continue
-                val trackStartIdx = ((track.startMs / 1000.0) * sampleRate).toInt()
-                if (i >= trackStartIdx) {
+            for (narration in narrations) {
+                val nStart = ((narration.startMs.coerceAtLeast(0L) / 1000.0) * sampleRate).toInt().coerceIn(0, targetSamples)
+                val nEnd = minOf(targetSamples, nStart + narration.pcmSamples.size)
+                val oStart = maxOf(chunkStart, nStart)
+                val oEnd = minOf(chunkEnd, nEnd)
+                for (i in oStart until oEnd) {
+                    chunkMix[i - chunkStart] += narration.pcmSamples[i - nStart].toFloat() * 1.1f
+                }
+            }
+
+            for ((sfxVol, sfxPcm, sfxRange) in sfxPcms) {
+                val (sStart, sLen) = sfxRange
+                val sEnd = minOf(targetSamples, sStart + sLen)
+                val oStart = maxOf(chunkStart, sStart)
+                val oEnd = minOf(chunkEnd, sEnd)
+                for (i in oStart until oEnd) {
+                    chunkMix[i - chunkStart] += sfxPcm[i - sStart] * sfxVol
+                }
+            }
+
+            for (k in 0 until count) {
+                val i = chunkStart + k
+                val speechNow = smartDuckingEnabled && smoothedBins.isNotEmpty() && smoothedBins[i / binSamples]
+                val targetDuck = if (speechNow) 0.25f else 1.0f
+                val alpha = if (targetDuck < duckEnv) attackAlpha else releaseAlpha
+                duckEnv += (targetDuck - duckEnv) * alpha
+
+                val videoEndTaper = if (targetSamples > endFadeSamples * 2 && i >= targetSamples - endFadeSamples) {
+                    ((targetSamples - 1 - i).coerceAtLeast(0)).toFloat() / endFadeSamples.toFloat()
+                } else {
+                    1.0f
+                }
+
+                if (hasPrimaryReplace) {
+                    val pIdx = if (loopReplacedAudio) i % primary.size else i
+                    if (pIdx < primary.size) {
+                        val loopTaper = if (loopReplacedAudio && primary.size > fadeSamples * 3 && i >= primary.size) {
+                            when {
+                                pIdx < fadeSamples -> pIdx.toFloat() / fadeSamples
+                                pIdx >= primary.size - fadeSamples -> (primary.size - 1 - pIdx).toFloat() / fadeSamples
+                                else -> 1.0f
+                            }
+                        } else {
+                            1.0f
+                        }
+                        val endCutoff = if (replaceEndCutoffApplies) videoEndTaper else 1.0f
+                        val replaceDuck = if (smartDuckingEnabled && narrations.isNotEmpty()) duckEnv else 1.0f
+                        chunkMix[k] += primary[pIdx] * baseVolume * replaceDuck * loopTaper * endCutoff
+                    }
+                }
+
+                for ((track, mPcm, trackStartIdx) in musicPcms) {
+                    if (mPcm.isEmpty() || i < trackStartIdx) continue
                     val relIdx = i - trackStartIdx
                     val sampleIdx = if (track.loop) relIdx % mPcm.size else relIdx
                     if (sampleIdx < mPcm.size) {
@@ -355,15 +438,16 @@ class VideoAudioMixer(private val context: Context) {
                             1.0f
                         }
                         val endCutoff = if (track.loop || relIdx + 1 >= targetSamples - trackStartIdx) videoEndTaper else 1.0f
-                        rawMix[i] += mPcm[sampleIdx] * track.volume * duckEnv * loopTaper * endCutoff
+                        chunkMix[k] += mPcm[sampleIdx] * track.volume * duckEnv * loopTaper * endCutoff
                     }
                 }
+
+                mixed[i] = chunkMix[k].toInt().coerceIn(-32767, 32767).toShort()
             }
+            chunkStart += count
         }
 
-        var mixed = ShortArray(targetSamples) { i ->
-            rawMix[i].toInt().coerceIn(-32767, 32767).toShort()
-        }
+        primary = ShortArray(0)
         mixed = StudioAudioProcessor.applyTruePeakLimiter(mixed, -0.8f)
 
         if (abs(speed - 1.0f) >= 0.03f) {
@@ -377,9 +461,68 @@ class VideoAudioMixer(private val context: Context) {
 
     /**
      * Encodes a 44.1kHz mono ShortArray into an M4A (AAC-LC in MPEG-4 container) file
+     * using bounded reusable byte buffers.
      */
     fun encodePcmToM4a(pcm: ShortArray, outFile: File): Boolean {
         if (pcm.isEmpty()) return false
+        var sampleOffset = 0
+        return encodeStreamToM4a(outFile, pcm.size) { dst, maxSamples ->
+            if (sampleOffset >= pcm.size) {
+                0
+            } else {
+                val count = minOf(maxSamples, pcm.size - sampleOffset)
+                System.arraycopy(pcm, sampleOffset, dst, 0, count)
+                sampleOffset += count
+                count
+            }
+        }
+    }
+
+    /**
+     * Streams a raw little-endian 16-bit mono PCM file into an M4A file in bounded 1024-sample chunks
+     * so long multi-clip merges never require holding the entire concatenated PCM buffer in heap.
+     */
+    fun encodeRawPcmFileToM4a(rawPcmFile: File, totalSamples: Int, outFile: File): Boolean {
+        if (!rawPcmFile.exists() || totalSamples <= 0) return false
+        val readBuf = ByteArray(1024 * 2)
+        val shortView = ByteBuffer.wrap(readBuf).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+        var samplesRead = 0
+        return try {
+            BufferedInputStream(FileInputStream(rawPcmFile), 16 * 1024).use { bis ->
+                encodeStreamToM4a(outFile, totalSamples) { dst, maxSamples ->
+                    if (samplesRead >= totalSamples) {
+                        0
+                    } else {
+                        val wantSamples = minOf(maxSamples, dst.size, totalSamples - samplesRead)
+                        val wantBytes = wantSamples * 2
+                        var filled = 0
+                        while (filled < wantBytes) {
+                            val r = bis.read(readBuf, filled, wantBytes - filled)
+                            if (r <= 0) break
+                            filled += r
+                        }
+                        val gotSamples = filled / 2
+                        if (gotSamples > 0) {
+                            shortView.clear()
+                            shortView.limit(gotSamples)
+                            shortView.get(dst, 0, gotSamples)
+                            samplesRead += gotSamples
+                        }
+                        gotSamples
+                    }
+                }
+            }
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun encodeStreamToM4a(
+        outFile: File,
+        totalSamples: Int,
+        nextSamplesChunk: (dst: ShortArray, maxSamples: Int) -> Int
+    ): Boolean {
+        if (totalSamples <= 0) return false
         var codec: MediaCodec? = null
         var muxer: MediaMuxer? = null
         var muxerStarted = false
@@ -397,6 +540,9 @@ class VideoAudioMixer(private val context: Context) {
             var trackIndex = -1
             val info = MediaCodec.BufferInfo()
             val samplesPerChunk = 1024
+            val scratchShorts = ShortArray(samplesPerChunk)
+            val scratchBytes = ByteArray(samplesPerChunk * 2)
+            val scratchShortView = ByteBuffer.wrap(scratchBytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
             var sampleOffset = 0
             var inputDone = false
             var outputDone = false
@@ -409,16 +555,17 @@ class VideoAudioMixer(private val context: Context) {
                         val inBuf = codec.getInputBuffer(inIdx)
                         if (inBuf != null) {
                             inBuf.clear()
-                            if (sampleOffset >= pcm.size) {
+                            val count = nextSamplesChunk(scratchShorts, samplesPerChunk)
+                            if (count <= 0) {
                                 codec.queueInputBuffer(inIdx, 0, 0, (sampleOffset * 1_000_000L) / sampleRate, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                                 inputDone = true
                             } else {
-                                val count = minOf(samplesPerChunk, pcm.size - sampleOffset)
-                                val bytes = ByteArray(count * 2)
-                                ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().put(pcm, sampleOffset, count)
-                                inBuf.put(bytes)
+                                scratchShortView.clear()
+                                scratchShortView.put(scratchShorts, 0, count)
+                                val byteCount = count * 2
+                                inBuf.put(scratchBytes, 0, byteCount)
                                 val ptsUs = (sampleOffset * 1_000_000L) / sampleRate
-                                codec.queueInputBuffer(inIdx, 0, bytes.size, ptsUs, 0)
+                                codec.queueInputBuffer(inIdx, 0, byteCount, ptsUs, 0)
                                 sampleOffset += count
                             }
                         }
@@ -454,11 +601,11 @@ class VideoAudioMixer(private val context: Context) {
                 }
             }
             muxerStarted
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             false
         } finally {
-            try { codec?.stop(); codec?.release() } catch (_: Exception) {}
-            try { if (muxerStarted) muxer?.stop(); muxer?.release() } catch (_: Exception) {}
+            try { codec?.stop(); codec?.release() } catch (_: Throwable) {}
+            try { if (muxerStarted) muxer?.stop(); muxer?.release() } catch (_: Throwable) {}
         }
     }
 

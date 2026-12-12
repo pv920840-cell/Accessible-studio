@@ -141,7 +141,10 @@ fun VideoFeatureWorkspaceScreen(
     onRequestQualityExport: ((VideoProjectSessionState) -> Unit)? = null,
     onSaveDraft: ((VideoProjectSessionState) -> Unit)? = null,
     onResumeDraft: (() -> VideoProjectSessionState?)? = null,
-    hasSavedDraft: Boolean = false
+    hasSavedDraft: Boolean = false,
+    returnToTimelineHub: Boolean = false,
+    onOpenTimelineShortcut: ((VideoProjectSessionState, VideoStudioFeatureButton) -> Unit)? = null,
+    onReturnToTimelineHub: ((VideoProjectSessionState) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -291,10 +294,13 @@ fun VideoFeatureWorkspaceScreen(
                 val src = draft.sourceUri
                 val decoded = if (src != null) {
                     withContext(Dispatchers.IO) {
-                        runCatching {
-                            val pcm = audioMixer.decodeUriToPcm(src)
-                            if (pcm.isNotEmpty()) audioMixer.detectAudibleSegments(pcm, -38f, 350L) else emptyList()
-                        }.getOrDefault(emptyList())
+                        try {
+                            audioMixer.detectAudibleSegmentsStreaming(src, -38f, 350L).first
+                        } catch (_: OutOfMemoryError) {
+                            emptyList()
+                        } catch (_: Throwable) {
+                            emptyList()
+                        }
                     }
                 } else {
                     emptyList()
@@ -326,6 +332,15 @@ fun VideoFeatureWorkspaceScreen(
 
     @Composable
     fun RenderMultiTrackPanel() {
+        val invokeTimelineShortcut: ((VideoStudioFeatureButton) -> Unit)? = if (onOpenTimelineShortcut != null) {
+            { targetFeature ->
+                videoPlayer.pause()
+                multiMusicPreview?.stopAll()
+                onOpenTimelineShortcut(draft, targetFeature)
+            }
+        } else {
+            null
+        }
         VideoMultiTrackTimelinePanel(
             currentPositionMs = playerPosMs,
             durationMs = effectiveDurationMs,
@@ -344,7 +359,42 @@ fun VideoFeatureWorkspaceScreen(
             onJumpNextSilence = { jumpNextSpeechOrSilence(seekSpeech = false) },
             onChangeSpeed = { draft = draft.copy(selectedSpeed = it, hasUnsavedChanges = true) },
             onTogglePitchCorrect = { draft = draft.copy(pitchCorrect = it) },
-            onOpenGuide = { guideTopic = FeatureGuideTopic.VIDEO_MULTI_TRACK_TIMELINE }
+            onOpenGuide = { guideTopic = FeatureGuideTopic.VIDEO_MULTI_TRACK_TIMELINE },
+            queuedEditsCount = draft.queuedEdits.size,
+            queuedEditsSummary = draft.queuedEdits.mapIndexed { idx, q -> "${idx + 1}. ${q.toolTitle}: ${q.summary}" },
+            appliedEditsReadyToExport = draft.appliedEditsReadyToExport,
+            onOpenToolShortcut = invokeTimelineShortcut,
+            onApplyAllQueued = {
+                val pendingSnapshot = draft
+                val totalApplied = pendingSnapshot.queuedEdits.size
+                val applied = pendingSnapshot.applyAllQueuedVideoEdits()
+                draft = applied
+                if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.SUCCESS)
+                if (onApplyAllQueuedEdits != null) {
+                    onApplyAllQueuedEdits(applied)
+                } else {
+                    onApplyEdits?.invoke(applied)
+                }
+                val msg = "Applied to all $totalApplied queued edit${if (totalApplied == 1) "" else "s"}. Ready to export."
+                AccessibilityHelper.announceAction(view, message = msg)
+                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            },
+            onExportWithQuality = {
+                val committed = if (draft.queuedEdits.isNotEmpty()) {
+                    draft.applyAllQueuedVideoEdits()
+                } else {
+                    draft.copy(hasUnsavedChanges = true)
+                }
+                draft = committed
+                AccessibilityHelper.announceAction(view, message = "Showing video export quality selection")
+                if (onRequestQualityExport != null) {
+                    onRequestQualityExport(committed)
+                } else {
+                    localExportedFile = null
+                    localExportProgress = 0f
+                    showLocalQualityExportDialog = true
+                }
+            }
         )
     }
 
@@ -358,7 +408,25 @@ fun VideoFeatureWorkspaceScreen(
             onUpdateBookmarks = { draft = draft.copy(bookmarks = it, hasUnsavedChanges = true) },
             onUpdateChapters = { draft = draft.copy(chapterMarkers = it, hasUnsavedChanges = true) },
             onSeekTo = { videoPlayer.seekTo(it) },
-            onOpenGuide = { guideTopic = FeatureGuideTopic.VIDEO_BOOKMARKS_CHAPTERS }
+            onOpenGuide = { guideTopic = FeatureGuideTopic.VIDEO_BOOKMARKS_CHAPTERS },
+            isPlaying = isPlaying,
+            onTogglePlayPause = {
+                if (isPlaying) {
+                    videoPlayer.pause()
+                    AccessibilityHelper.announceAction(
+                        view,
+                        context,
+                        "Paused at ${AccessibilityHelper.formatTimeSpoken(playerPosMs)}"
+                    )
+                } else {
+                    videoPlayer.play()
+                    AccessibilityHelper.announceAction(
+                        view,
+                        context,
+                        "Playing video from ${AccessibilityHelper.formatTimeSpoken(playerPosMs)}"
+                    )
+                }
+            }
         )
     }
 
@@ -1175,10 +1243,12 @@ fun VideoFeatureWorkspaceScreen(
                                             scope.launch {
                                                 try {
                                                     val silentCuts = withContext(Dispatchers.IO) {
-                                                        val pcm = audioMixer.decodeUriToPcm(src)
-                                                        if (pcm.isEmpty()) return@withContext emptyList<VideoCutSegment>()
-                                                        val audible = audioMixer.detectAudibleSegments(pcm, threshDb, minSilenceMs)
-                                                        val totalMs = ((pcm.size.toDouble() / audioMixer.sampleRate) * 1000.0).toLong().coerceAtLeast(effectiveDurationMs)
+                                                        val (audible, scannedMs) = audioMixer.detectAudibleSegmentsStreaming(
+                                                            uri = src,
+                                                            thresholdDb = threshDb,
+                                                            minSilenceMs = minSilenceMs
+                                                        )
+                                                        val totalMs = scannedMs.coerceAtLeast(effectiveDurationMs)
                                                         if (audible.isEmpty()) return@withContext emptyList<VideoCutSegment>()
                                                         val cuts = mutableListOf<VideoCutSegment>()
                                                         var cursor = 0L
@@ -1199,11 +1269,19 @@ fun VideoFeatureWorkspaceScreen(
                                                         AccessibilityHelper.announceAction(view, message = msg)
                                                         Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                                                     } else {
-                                                        Toast.makeText(context, "No long silent gaps found above threshold", Toast.LENGTH_SHORT).show()
+                                                        val msg = "No long silent gaps found above threshold"
+                                                        AccessibilityHelper.announceAction(view, message = msg)
+                                                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                                                     }
+                                                } catch (_: OutOfMemoryError) {
+                                                    val msg = "Video audio too large for memory scan. Try a shorter clip or Silence Trimmer chunk mode."
+                                                    AccessibilityHelper.announceAction(view, message = msg)
+                                                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                                                 } catch (t: Throwable) {
                                                     if (t is CancellationException) throw t
-                                                    Toast.makeText(context, t.localizedMessage ?: "Silence scan failed", Toast.LENGTH_LONG).show()
+                                                    val msg = t.localizedMessage ?: "Silence scan failed"
+                                                    AccessibilityHelper.announceAction(view, message = msg)
+                                                    Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                                                 } finally {
                                                     isBusy = false
                                                     busyMessage = ""
@@ -1253,7 +1331,7 @@ fun VideoFeatureWorkspaceScreen(
                     }
                 }
 
-                // 1. Apply to Queue Edits (no forced per-tool export)
+                // 1. Apply to Queue Edits (returns cleanly to Multi-Track Timeline Hub when opened from Hub)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1273,9 +1351,20 @@ fun VideoFeatureWorkspaceScreen(
                             draft = updatedDraft
                             onQueueVideoEdit?.invoke(updatedDraft, queuedItem)
                             if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.CLICK)
-                            val msg = "Added to Queue Edits. ${updatedDraft.queuedEdits.size} pending edit${if (updatedDraft.queuedEdits.size == 1) "" else "s"}."
+                            val count = updatedDraft.queuedEdits.size
+                            val pendingText = "$count pending edit${if (count == 1) "" else "s"}"
+                            val msg = if (returnToTimelineHub) {
+                                "Added ${queuedItem.toolTitle} to Queue Edits ($pendingText). Returning to Multi-Track Timeline."
+                            } else {
+                                "Added to Queue Edits. $pendingText."
+                            }
                             AccessibilityHelper.announceAction(view, message = msg)
                             Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                            if (returnToTimelineHub) {
+                                videoPlayer.pause()
+                                multiMusicPreview?.stopAll()
+                                onReturnToTimelineHub?.invoke(updatedDraft)
+                            }
                         },
                         modifier = Modifier
                             .weight(1f)
@@ -1283,12 +1372,23 @@ fun VideoFeatureWorkspaceScreen(
                             .testTag("btn_video_apply_to_queue")
                             .semantics(mergeDescendants = true) {
                                 role = Role.Button
-                                contentDescription = "Apply to Queue Edits for ${initialFeature?.title ?: tool.title} without exporting immediately"
+                                contentDescription = if (returnToTimelineHub) {
+                                    "Apply to Queue Edits for ${initialFeature?.title ?: tool.title} and return to Multi-Track Timeline (${draft.queuedEdits.size} pending)"
+                                } else {
+                                    "Apply to Queue Edits for ${initialFeature?.title ?: tool.title} without exporting immediately"
+                                }
                             }
                     ) {
                         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Apply to Queue Edits (${draft.queuedEdits.size})", fontWeight = FontWeight.Bold)
+                        Text(
+                            text = if (returnToTimelineHub) {
+                                "Apply to Queue Edits (${draft.queuedEdits.size}) • Back to Timeline"
+                            } else {
+                                "Apply to Queue Edits (${draft.queuedEdits.size})"
+                            },
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
 
@@ -1349,18 +1449,19 @@ fun VideoFeatureWorkspaceScreen(
                             }
                             Button(
                                 onClick = {
-                                    val totalApplied = draft.queuedEdits.size
-                                    val applied = draft.applyAllQueuedVideoEdits()
+                                    val pendingSnapshot = draft
+                                    val totalApplied = pendingSnapshot.queuedEdits.size
+                                    val applied = pendingSnapshot.applyAllQueuedVideoEdits()
                                     draft = applied
+                                    if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.SUCCESS)
                                     if (onApplyAllQueuedEdits != null) {
                                         onApplyAllQueuedEdits(applied)
                                     } else {
                                         onApplyEdits?.invoke(applied)
+                                        val msg = "Applied to all $totalApplied queued edit${if (totalApplied == 1) "" else "s"}. Ready for quality selection and export."
+                                        AccessibilityHelper.announceAction(view, message = msg)
+                                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                                     }
-                                    if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.SUCCESS)
-                                    val msg = "Applied to all $totalApplied queued edit${if (totalApplied == 1) "" else "s"}. Ready for quality selection and export."
-                                    AccessibilityHelper.announceAction(view, message = msg)
-                                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                                 },
                                 modifier = Modifier
                                     .fillMaxWidth()

@@ -218,7 +218,8 @@ sealed class ActiveFeatureWorkspace {
     data class AudioTool(val tool: AudioFeatureTool) : ActiveFeatureWorkspace()
     data class VideoTool(
         val tool: VideoFeatureTool,
-        val initialFeature: VideoStudioFeatureButton? = null
+        val initialFeature: VideoStudioFeatureButton? = null,
+        val returnToTimelineHub: Boolean = false
     ) : ActiveFeatureWorkspace()
 }
 

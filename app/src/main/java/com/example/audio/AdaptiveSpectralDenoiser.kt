@@ -434,24 +434,36 @@ object AdaptiveSpectralDenoiser {
         val a1 = (-2.0 * cosW0) / a0
         val a2 = (1.0 - alpha) / a0
 
-        val work = DoubleArray(samples.size) { i -> samples[i].toDouble() - dc }
+        val out = ShortArray(samples.size)
         val wetMix = if (params.voiceDialogueFocus) (0.45 + 0.55 * strengthNorm).coerceIn(0.45, 1.0) else 0.55
 
-        for (st in 0 until stages) {
+        if (stages == 1) {
             var z1 = 0.0
             var z2 = 0.0
-            for (i in work.indices) {
-                val x = work[i]
+            for (i in samples.indices) {
+                val x = samples[i].toDouble() - dc
                 val y = b0 * x + z1
                 z1 = b1 * x - a1 * y + z2
                 z2 = b2 * x - a2 * y
-                work[i] = if (stages == 1) x * (1.0 - wetMix) + y * wetMix else y
+                val blended = x * (1.0 - wetMix) + y * wetMix
+                out[i] = blended.toInt().coerceIn(-32767, 32767).toShort()
             }
-        }
+        } else {
+            var z1a = 0.0
+            var z2a = 0.0
+            var z1b = 0.0
+            var z2b = 0.0
+            for (i in samples.indices) {
+                val x0 = samples[i].toDouble() - dc
+                val y1 = b0 * x0 + z1a
+                z1a = b1 * x0 - a1 * y1 + z2a
+                z2a = b2 * x0 - a2 * y1
 
-        val out = ShortArray(samples.size)
-        for (i in samples.indices) {
-            out[i] = work[i].toInt().coerceIn(-32767, 32767).toShort()
+                val y2 = b0 * y1 + z1b
+                z1b = b1 * y1 - a1 * y2 + z2b
+                z2b = b2 * y1 - a2 * y2
+                out[i] = y2.toInt().coerceIn(-32767, 32767).toShort()
+            }
         }
         return out
     }

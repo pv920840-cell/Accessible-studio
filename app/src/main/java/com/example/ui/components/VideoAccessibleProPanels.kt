@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,6 +32,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -74,6 +76,7 @@ import com.example.video.VideoFormatOption
 import com.example.video.VideoKeyframe
 import com.example.video.VideoKeyframeProperty
 import com.example.video.VideoResolutionPreset
+import com.example.video.VideoStudioFeatureButton
 import com.example.video.VideoTimelineTrackState
 import com.example.video.VideoTimestampBookmark
 import com.example.video.VideoTrackKind
@@ -101,7 +104,13 @@ fun VideoMultiTrackTimelinePanel(
     onJumpNextSilence: () -> Unit,
     onChangeSpeed: (Float) -> Unit,
     onTogglePitchCorrect: (Boolean) -> Unit,
-    onOpenGuide: (() -> Unit)? = null
+    onOpenGuide: (() -> Unit)? = null,
+    queuedEditsCount: Int = 0,
+    queuedEditsSummary: List<String> = emptyList(),
+    appliedEditsReadyToExport: Boolean = false,
+    onOpenToolShortcut: ((VideoStudioFeatureButton) -> Unit)? = null,
+    onApplyAllQueued: (() -> Unit)? = null,
+    onExportWithQuality: (() -> Unit)? = null
 ) {
     val view = LocalView.current
     val isHighContrast = LocalHighContrast.current
@@ -419,6 +428,7 @@ fun VideoMultiTrackTimelinePanel(
                     },
                     label = { Text("${spd}x", fontWeight = FontWeight.Bold) },
                     modifier = Modifier
+                        .heightIn(min = 48.dp)
                         .testTag("chip_multitrack_speed_${spd.toString().replace('.', '_')}")
                         .accessibleChipSemantics("Playback speed ${spd}x", selected)
                 )
@@ -457,6 +467,33 @@ fun VideoMultiTrackTimelinePanel(
                     }
             )
         }
+
+        if (onOpenToolShortcut != null) {
+            VideoTimelineHubToolSections(
+                tracks = tracks,
+                rippleEditEnabled = rippleEditEnabled,
+                queuedEditsCount = queuedEditsCount,
+                queuedEditsSummary = queuedEditsSummary,
+                appliedEditsReadyToExport = appliedEditsReadyToExport,
+                isHighContrast = isHighContrast,
+                onOpenToolShortcut = onOpenToolShortcut,
+                onToggleRippleEdit = onToggleRippleEdit,
+                onJumpNextSpeech = onJumpNextSpeech,
+                onJumpNextSilence = onJumpNextSilence,
+                onCycleTrackLockOrMute = {
+                    val orig = tracks.firstOrNull { it.kind == VideoTrackKind.ORIGINAL_AUDIO }
+                    if (orig != null) {
+                        val nextMuted = !orig.isMuted
+                        onUpdateTracks(tracks.map { if (it.kind == VideoTrackKind.ORIGINAL_AUDIO) it.copy(isMuted = nextMuted) else it })
+                        AccessibilityHelper.announceStateChange(view, "Original Audio Track Mute", nextMuted)
+                    } else {
+                        AccessibilityHelper.announceAction(view, message = "${tracks.count { it.isLocked }} locked tracks, ${tracks.count { it.isMuted }} muted tracks")
+                    }
+                },
+                onApplyAllQueued = { onApplyAllQueued?.invoke() },
+                onExportWithQuality = { onExportWithQuality?.invoke() }
+            )
+        }
     }
 }
 
@@ -469,7 +506,9 @@ fun VideoBookmarksChaptersPanel(
     onUpdateBookmarks: (List<VideoTimestampBookmark>) -> Unit,
     onUpdateChapters: (List<VideoChapterMarker>) -> Unit,
     onSeekTo: (Long) -> Unit,
-    onOpenGuide: (() -> Unit)? = null
+    onOpenGuide: (() -> Unit)? = null,
+    isPlaying: Boolean = false,
+    onTogglePlayPause: (() -> Unit)? = null
 ) {
     val view = LocalView.current
     val isHighContrast = LocalHighContrast.current
@@ -485,6 +524,39 @@ fun VideoBookmarksChaptersPanel(
         onFeatureGuide = onOpenGuide,
         featureGuideTag = "btn_feature_guide_bookmarks_chapters"
     ) {
+        if (onTogglePlayPause != null) {
+            Button(
+                onClick = { onTogglePlayPause() },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (isPlaying) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary,
+                    contentColor = if (isPlaying) MaterialTheme.colorScheme.onSecondary else MaterialTheme.colorScheme.onPrimary
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("btn_video_bookmarks_play_pause")
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        stateDescription = if (isPlaying) "Playing" else "Paused"
+                        contentDescription = if (isPlaying) {
+                            "Pause playback at ${AccessibilityHelper.formatTimeSpoken(clampedPos)} to mark bookmark"
+                        } else {
+                            "Play from ${AccessibilityHelper.formatTimeSpoken(clampedPos)} to find bookmark position"
+                        }
+                    }
+            ) {
+                Icon(
+                    imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = if (isPlaying) "Pause" else "Play",
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
         Text("Timestamp Bookmarks & Notes (${bookmarks.size})", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Black)
         OutlinedTextField(
             value = noteDraft,
@@ -565,6 +637,7 @@ fun VideoBookmarksChaptersPanel(
                         onSeekTo(bm.timestampMs)
                         AccessibilityHelper.announceAction(view, message = "Jumped to ${bm.note}")
                     },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp)
@@ -574,7 +647,7 @@ fun VideoBookmarksChaptersPanel(
                             contentDescription = "Jump to bookmark ${idx + 1}: ${bm.note} at ${AccessibilityHelper.formatTimeSpoken(bm.timestampMs)}"
                         }
                 ) {
-                    Text("${AccessibilityHelper.formatTimeVisual(bm.timestampMs)} — ${bm.note}", maxLines = 1)
+                    Text("${AccessibilityHelper.formatTimeVisual(bm.timestampMs)} — ${bm.note}", maxLines = 2)
                 }
                 IconButton(
                     onClick = { onUpdateBookmarks(bookmarks.filterNot { it.id == bm.id }) },
@@ -672,6 +745,7 @@ fun VideoBookmarksChaptersPanel(
                         onSeekTo(ch.timestampMs)
                         AccessibilityHelper.announceAction(view, message = "Jumped to chapter ${ch.label}")
                     },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp)
@@ -681,7 +755,7 @@ fun VideoBookmarksChaptersPanel(
                             contentDescription = "Jump to chapter ${ch.label} at ${AccessibilityHelper.formatTimeSpoken(ch.timestampMs)}"
                         }
                 ) {
-                    Text("${AccessibilityHelper.formatTimeVisual(ch.timestampMs)} — ${ch.label}", maxLines = 1)
+                    Text("${AccessibilityHelper.formatTimeVisual(ch.timestampMs)} — ${ch.label}", maxLines = 2)
                 }
                 IconButton(
                     onClick = { onUpdateChapters(chapterMarkers.filterNot { it.id == ch.id }) },
@@ -739,6 +813,7 @@ fun VideoKeyframesTransitionsPanel(
                     },
                     label = { Text(prop.label, fontWeight = FontWeight.Bold) },
                     modifier = Modifier
+                        .heightIn(min = 48.dp)
                         .testTag("chip_kf_prop_${prop.name.lowercase()}")
                         .accessibleChipSemantics("Keyframe property ${prop.label}", selected)
                 )
@@ -805,6 +880,7 @@ fun VideoKeyframesTransitionsPanel(
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 OutlinedButton(
                     onClick = { onSeekTo(kf.timestampMs) },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp)
@@ -814,7 +890,7 @@ fun VideoKeyframesTransitionsPanel(
                             contentDescription = "Jump to ${kf.property.label} keyframe value ${"%.2f".format(kf.value)} at ${AccessibilityHelper.formatTimeSpoken(kf.timestampMs)}"
                         }
                 ) {
-                    Text("${AccessibilityHelper.formatTimeVisual(kf.timestampMs)} • ${kf.property.label}: ${"%.2f".format(kf.value)}", maxLines = 1)
+                    Text("${AccessibilityHelper.formatTimeVisual(kf.timestampMs)} • ${kf.property.label}: ${"%.2f".format(kf.value)}", maxLines = 2)
                 }
                 IconButton(
                     onClick = { onUpdateKeyframes(keyframes.filterNot { it.id == kf.id }) },
@@ -844,6 +920,7 @@ fun VideoKeyframesTransitionsPanel(
                     },
                     label = { Text(tType.label, fontWeight = FontWeight.Bold) },
                     modifier = Modifier
+                        .heightIn(min = 48.dp)
                         .testTag("chip_transition_${tType.name.lowercase()}")
                         .accessibleChipSemantics("Transition ${tType.label}", selected)
                 )

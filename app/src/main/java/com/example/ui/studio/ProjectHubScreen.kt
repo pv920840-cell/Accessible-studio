@@ -71,6 +71,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -164,6 +165,7 @@ fun ProjectHubScreen(
                                     contentDescription = "Save Project"
                                 },
                             shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = if (isHighContrast) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary,
                                 contentColor = if (isHighContrast) Color.Black else MaterialTheme.colorScheme.onPrimary
@@ -174,8 +176,10 @@ fun ProjectHubScreen(
                             Text(
                                 text = "Save Project",
                                 fontWeight = FontWeight.Black,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                fontSize = 13.sp,
+                                maxLines = 2,
+                                softWrap = true,
+                                textAlign = TextAlign.Center
                             )
                         }
 
@@ -193,6 +197,7 @@ fun ProjectHubScreen(
                                     contentDescription = "Go back to Home Screen"
                                 },
                             shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
                             border = BorderStroke(
                                 if (isHighContrast) 2.dp else 1.dp,
                                 if (isHighContrast) Color.White else MaterialTheme.colorScheme.outline
@@ -203,8 +208,10 @@ fun ProjectHubScreen(
                             Text(
                                 text = "Go Back to Home Screen",
                                 fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                fontSize = 13.sp,
+                                maxLines = 2,
+                                softWrap = true,
+                                textAlign = TextAlign.Center
                             )
                         }
                     }
@@ -254,7 +261,7 @@ fun ProjectHubScreen(
                                 text = project.title,
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Black,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier
                                     .testTag("hub_project_title")
@@ -362,7 +369,7 @@ fun ProjectHubScreen(
                             Text(
                                 text = "• $step",
                                 style = MaterialTheme.typography.bodySmall,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
@@ -412,6 +419,34 @@ fun ProjectHubScreen(
                 }
 
                 if (isVideo) {
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "timeline_hub_entry") {
+                        OutlinedButton(
+                            onClick = {
+                                AccessibilityHelper.announceAction(view, message = "Opening Multi-Track Timeline Hub")
+                                onOpenVideoFeature(VideoStudioFeatureButton.MULTI_TRACK_TIMELINE)
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 52.dp)
+                                .testTag("btn_hub_open_timeline_hub")
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    contentDescription = "Open Timeline Hub. Multi-Track Timeline with grouped tools, queue status, Apply to All, and Quality Export."
+                                },
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(
+                                if (isHighContrast) 2.dp else 1.5.dp,
+                                MaterialTheme.colorScheme.primary
+                            )
+                        ) {
+                            Icon(Icons.Default.Layers, contentDescription = null, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "Open Timeline Hub (Multi-Track & Tools)",
+                                fontWeight = FontWeight.Black
+                            )
+                        }
+                    }
                     items(VideoStudioFeatureButton.entries, key = { "vid_feat_${it.name}" }) { feat ->
                         OutlinedButton(
                             onClick = {

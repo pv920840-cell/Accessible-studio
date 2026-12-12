@@ -216,11 +216,18 @@ fun StudioRootCoordinator(
     val videoDurationMs by videoPlayer.durationMs.collectAsState()
     var hubBaseSpeechBins by remember(activeVideoSession?.sourceUri) { mutableStateOf(BooleanArray(0)) }
 
-    LaunchedEffect(activeVideoSession?.sourceUri) {
-        val uri = activeVideoSession?.sourceUri ?: return@LaunchedEffect
+    LaunchedEffect(activeVideoSession?.sourceUri, activeVideoSession?.musicTracks) {
+        val vs = activeVideoSession
+        val uri = vs?.sourceUri
+        if (uri == null || vs.musicTracks.isEmpty()) {
+            hubBaseSpeechBins = BooleanArray(0)
+            return@LaunchedEffect
+        }
         try {
-            val pcm = withContext(Dispatchers.IO) { videoAudioMixer.decodeUriToPcm(uri) }
-            hubBaseSpeechBins = MultiMusicPreviewController.computeSpeechActivityBins(pcm)
+            hubBaseSpeechBins = withContext(Dispatchers.IO) {
+                val pcm = videoAudioMixer.decodeUriToPcm(uri)
+                MultiMusicPreviewController.computeSpeechActivityBins(pcm)
+            }
         } catch (_: Throwable) {
             hubBaseSpeechBins = BooleanArray(0)
         }
@@ -578,8 +585,16 @@ fun StudioRootCoordinator(
         returnToHub: Boolean = false
     ) {
         val vSession = sessionOverride ?: activeVideoSession ?: return
-        val count = vSession.queuedEdits.size
-        val applied = vSession.applyAllQueuedVideoEdits()
+        val count = vSession.queuedEdits.size.takeIf { it > 0 } ?: (activeVideoSession?.queuedEdits?.size ?: 0)
+        val applied = if (vSession.queuedEdits.isNotEmpty()) {
+            vSession.applyAllQueuedVideoEdits()
+        } else {
+            vSession.copy(
+                queuedEdits = emptyList(),
+                appliedEditsReadyToExport = true,
+                hasUnsavedChanges = true
+            )
+        }
         activeVideoSession = applied
         videoPlayer.setPlaybackSpeed(applied.selectedSpeed)
         StudioProjectStorage.saveVideoProjectDraft(context, applied)
@@ -659,11 +674,13 @@ fun StudioRootCoordinator(
                 Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
             } catch (t: Throwable) {
                 if (t is CancellationException) throw t
-                Toast.makeText(
-                    context,
-                    "Could not render queued edits: ${t.localizedMessage ?: "Audio processing error"}",
-                    Toast.LENGTH_LONG
-                ).show()
+                val msg = if (t is OutOfMemoryError) {
+                    "Not enough memory to render queued edits. Try removing heavy steps or using a shorter clip."
+                } else {
+                    "Could not render queued edits: ${t.localizedMessage ?: "Audio processing error"}"
+                }
+                AccessibilityHelper.announceForAccessibility(context, msg)
+                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -1302,6 +1319,7 @@ fun StudioRootCoordinator(
                                     hapticsEnabled = hapticsEnabled,
                                     onSaveAndReturn = { updated ->
                                         activeVideoSession = updated
+                                        StudioProjectStorage.saveVideoProjectDraft(context, updated)
                                         activeProject?.let { cur ->
                                             upsertSessionProject(
                                                 cur.copy(
@@ -1313,12 +1331,33 @@ fun StudioRootCoordinator(
                                                 )
                                             )
                                         }
-                                        destination = StudioRootDestination.PROJECT_HUB
+                                        if (ws.returnToTimelineHub) {
+                                            activeFeatureWorkspace = ActiveFeatureWorkspace.VideoTool(
+                                                tool = VideoFeatureTool.TRIM_TIMELINE,
+                                                initialFeature = VideoStudioFeatureButton.MULTI_TRACK_TIMELINE,
+                                                returnToTimelineHub = false
+                                            )
+                                            AccessibilityHelper.announceForAccessibility(
+                                                context,
+                                                "Saved changes. Returned to Multi-Track Timeline."
+                                            )
+                                        } else {
+                                            destination = StudioRootDestination.PROJECT_HUB
+                                            Toast.makeText(context, "Saved video workspace progress", Toast.LENGTH_SHORT).show()
+                                        }
                                         if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.SUCCESS)
-                                        Toast.makeText(context, "Saved video workspace progress", Toast.LENGTH_SHORT).show()
                                     },
                                     onCancelBack = {
-                                        destination = StudioRootDestination.PROJECT_HUB
+                                        if (ws.returnToTimelineHub) {
+                                            activeFeatureWorkspace = ActiveFeatureWorkspace.VideoTool(
+                                                tool = VideoFeatureTool.TRIM_TIMELINE,
+                                                initialFeature = VideoStudioFeatureButton.MULTI_TRACK_TIMELINE,
+                                                returnToTimelineHub = false
+                                            )
+                                            AccessibilityHelper.announceForAccessibility(context, "Returned to Multi-Track Timeline")
+                                        } else {
+                                            destination = StudioRootDestination.PROJECT_HUB
+                                        }
                                     },
                                     onNavigateToExports = {
                                         destination = StudioRootDestination.EXPORTS
@@ -1388,6 +1427,26 @@ fun StudioRootCoordinator(
                                         val resumed = StudioProjectStorage.applyVideoProjectDraftIfPresent(context, base)
                                         activeVideoSession = resumed
                                         resumed
+                                    },
+                                    returnToTimelineHub = ws.returnToTimelineHub,
+                                    onOpenTimelineShortcut = { currentTimelineDraft, shortcutFeature ->
+                                        val synced = currentTimelineDraft.copy(hasUnsavedChanges = true)
+                                        activeVideoSession = synced
+                                        StudioProjectStorage.saveVideoProjectDraft(context, synced)
+                                        activeFeatureWorkspace = ActiveFeatureWorkspace.VideoTool(
+                                            tool = shortcutFeature.toParentTool(),
+                                            initialFeature = shortcutFeature,
+                                            returnToTimelineHub = true
+                                        )
+                                    },
+                                    onReturnToTimelineHub = { updatedDraft ->
+                                        activeVideoSession = updatedDraft
+                                        StudioProjectStorage.saveVideoProjectDraft(context, updatedDraft)
+                                        activeFeatureWorkspace = ActiveFeatureWorkspace.VideoTool(
+                                            tool = VideoFeatureTool.TRIM_TIMELINE,
+                                            initialFeature = VideoStudioFeatureButton.MULTI_TRACK_TIMELINE,
+                                            returnToTimelineHub = false
+                                        )
                                     }
                                 )
                             }
@@ -1548,7 +1607,13 @@ fun StudioRootCoordinator(
                     } catch (t: Throwable) {
                         if (t is CancellationException) throw t
                         isHubExporting = false
-                        Toast.makeText(context, "Export error: ${t.localizedMessage ?: "Storage or encoding error"}", Toast.LENGTH_LONG).show()
+                        val msg = if (t is OutOfMemoryError) {
+                            "Export failed: Not enough memory. Try 720p or Medium quality preset."
+                        } else {
+                            "Export error: ${t.localizedMessage ?: "Storage or encoding error"}"
+                        }
+                        AccessibilityHelper.announceForAccessibility(context, msg)
+                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                     }
                 }
             },

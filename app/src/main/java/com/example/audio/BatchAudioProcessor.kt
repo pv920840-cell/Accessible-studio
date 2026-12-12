@@ -287,11 +287,16 @@ class BatchAudioProcessor(private val context: Context) {
 
                 onProgress(index + 1, total, 1.0f, "Completed ${item.name}")
             } catch (t: Throwable) {
-                t.printStackTrace()
+                if (t is kotlinx.coroutines.CancellationException) throw t
+                val msg = if (t is OutOfMemoryError) {
+                    "Not enough memory for ${item.name} — try shorter segments"
+                } else {
+                    t.localizedMessage ?: "Processing failed"
+                }
                 results.add(
                     item.copy(
                         status = BatchItemStatus.ERROR,
-                        errorMessage = t.localizedMessage ?: "Processing failed"
+                        errorMessage = msg
                     )
                 )
             }

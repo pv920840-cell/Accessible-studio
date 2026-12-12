@@ -131,34 +131,13 @@ class VideoRenderEngine(private val context: Context) {
         try {
             if (needsCustomAudioMix && (request.audioOption != VideoAudioOption.MUTE || hasLayeredAudio)) {
                 onProgress(0.12f)
-                val baseFullPcm = if (request.audioOption == VideoAudioOption.ORIGINAL_AUDIO && meta.hasAudio) {
-                    audioMixer.decodeUriToPcm(request.sourceUri)
-                } else {
-                    ShortArray(0)
-                }
-                val slicedBasePcm = slicePcmByRanges(baseFullPcm, keepRanges, audioMixer.sampleRate)
-                val mixedPcm = audioMixer.buildMixedMasterPcm(
-                    basePcm = slicedBasePcm,
-                    targetDurationMs = totalKeptDurationMs,
-                    audioOption = request.audioOption,
-                    replacedAudioUri = request.replacedAudioUri,
-                    baseVolume = request.audioVolume,
-                    noiseReduceEnabled = request.noiseReductionEnabled,
-                    noiseReduceIntensity = request.noiseReductionStrength,
-                    musicTracks = request.musicTracks,
-                    smartDuckingEnabled = request.smartDucking,
-                    narrations = request.narrations,
-                    soundEffects = request.soundEffects,
-                    speed = request.speed,
-                    keepPitch = request.pitchCorrect,
-                    reverse = request.reverseVideo,
-                    loopReplacedAudio = request.loopReplacedAudio
+                hasCustomM4aAudio = prepareMixedAudioFile(
+                    request = request,
+                    meta = meta,
+                    keepRanges = keepRanges,
+                    totalKeptDurationMs = totalKeptDurationMs,
+                    tempMixedAudioFile = tempMixedAudioFile
                 )
-                hasCustomM4aAudio = if (mixedPcm.isNotEmpty()) {
-                    audioMixer.encodePcmToM4a(mixedPcm, tempMixedAudioFile)
-                } else {
-                    false
-                }
             }
 
             onProgress(0.28f)
@@ -211,29 +190,66 @@ class VideoRenderEngine(private val context: Context) {
         }
     }
 
+    private suspend fun prepareMixedAudioFile(
+        request: FullRenderRequest,
+        meta: VideoMetadata,
+        keepRanges: List<VideoCutSegment>,
+        totalKeptDurationMs: Long,
+        tempMixedAudioFile: File
+    ): Boolean {
+        val slicedBasePcm = if (request.audioOption == VideoAudioOption.ORIGINAL_AUDIO && meta.hasAudio) {
+            val fullPcm = audioMixer.decodeUriToPcm(request.sourceUri)
+            slicePcmByRanges(fullPcm, keepRanges, audioMixer.sampleRate)
+        } else {
+            ShortArray(0)
+        }
+        val mixedPcm = audioMixer.buildMixedMasterPcm(
+            basePcm = slicedBasePcm,
+            targetDurationMs = totalKeptDurationMs,
+            audioOption = request.audioOption,
+            replacedAudioUri = request.replacedAudioUri,
+            baseVolume = request.audioVolume,
+            noiseReduceEnabled = request.noiseReductionEnabled,
+            noiseReduceIntensity = request.noiseReductionStrength,
+            musicTracks = request.musicTracks,
+            smartDuckingEnabled = request.smartDucking,
+            narrations = request.narrations,
+            soundEffects = request.soundEffects,
+            speed = request.speed,
+            keepPitch = request.pitchCorrect,
+            reverse = request.reverseVideo,
+            loopReplacedAudio = request.loopReplacedAudio
+        )
+        return if (mixedPcm.isNotEmpty()) {
+            audioMixer.encodePcmToM4a(mixedPcm, tempMixedAudioFile)
+        } else {
+            false
+        }
+    }
+
     private fun slicePcmByRanges(
         fullPcm: ShortArray,
         keepRanges: List<VideoCutSegment>,
         sampleRate: Int
     ): ShortArray {
         if (fullPcm.isEmpty() || keepRanges.isEmpty()) return fullPcm
-        val chunks = ArrayList<ShortArray>(keepRanges.size)
         var total = 0
         for (seg in keepRanges) {
             val s = ((seg.startMs.toDouble() / 1000.0) * sampleRate).toInt().coerceIn(0, fullPcm.size)
             val e = ((seg.endMs.toDouble() / 1000.0) * sampleRate).toInt().coerceIn(s, fullPcm.size)
-            if (e > s) {
-                val slice = fullPcm.copyOfRange(s, e)
-                chunks.add(slice)
-                total += slice.size
-            }
+            if (e > s) total += (e - s)
         }
         if (total <= 0) return ShortArray(0)
         val out = ShortArray(total)
         var off = 0
-        for (chunk in chunks) {
-            System.arraycopy(chunk, 0, out, off, chunk.size)
-            off += chunk.size
+        for (seg in keepRanges) {
+            val s = ((seg.startMs.toDouble() / 1000.0) * sampleRate).toInt().coerceIn(0, fullPcm.size)
+            val e = ((seg.endMs.toDouble() / 1000.0) * sampleRate).toInt().coerceIn(s, fullPcm.size)
+            val len = e - s
+            if (len > 0) {
+                System.arraycopy(fullPcm, s, out, off, len)
+                off += len
+            }
         }
         return out
     }
@@ -396,6 +412,7 @@ class VideoRenderEngine(private val context: Context) {
         var muxerStarted = false
         val videoOnlyTmp = File(context.cacheDir, "render_vonly_${System.currentTimeMillis()}.mp4")
 
+        var cachedFrame: Bitmap? = null
         return try {
             retriever = MediaMetadataRetriever().apply { setDataSource(context, request.sourceUri) }
 
@@ -426,9 +443,9 @@ class VideoRenderEngine(private val context: Context) {
                 textAlign = Paint.Align.CENTER
                 isFakeBoldText = true
             }
+            val transitionPaint = Paint().apply { color = Color.BLACK }
 
             var lastSourceBucket = -1L
-            var cachedFrame: Bitmap? = null
 
             for (frameIdx in 0 until totalFrames) {
                 val srcTimeMs = timelineMap[frameIdx]
@@ -527,16 +544,13 @@ class VideoRenderEngine(private val context: Context) {
                         if (edgeProgress < 1f) {
                             when (request.transitionSpec.type) {
                                 VideoTransitionType.FADE_BLACK, VideoTransitionType.CROSS_DISSOLVE -> {
-                                    val fadePaint = Paint().apply {
-                                        color = Color.BLACK
-                                        alpha = ((1f - edgeProgress) * 230f).roundToInt().coerceIn(0, 255)
-                                    }
-                                    canvas.drawRect(0f, 0f, outWidth.toFloat(), outHeight.toFloat(), fadePaint)
+                                    transitionPaint.alpha = ((1f - edgeProgress) * 230f).roundToInt().coerceIn(0, 255)
+                                    canvas.drawRect(0f, 0f, outWidth.toFloat(), outHeight.toFloat(), transitionPaint)
                                 }
                                 VideoTransitionType.SLIDE_LEFT -> {
-                                    val wipePaint = Paint().apply { color = Color.BLACK }
+                                    transitionPaint.alpha = 255
                                     val coverW = outWidth * (1f - edgeProgress)
-                                    canvas.drawRect(0f, 0f, coverW, outHeight.toFloat(), wipePaint)
+                                    canvas.drawRect(0f, 0f, coverW, outHeight.toFloat(), transitionPaint)
                                 }
                                 VideoTransitionType.NONE -> {}
                             }
@@ -572,6 +586,7 @@ class VideoRenderEngine(private val context: Context) {
             }
 
             cachedFrame?.let { if (!it.isRecycled) it.recycle() }
+            cachedFrame = null
             codec.signalEndOfInputStream()
             var eos = false
             var drainGuard = 0
@@ -611,6 +626,7 @@ class VideoRenderEngine(private val context: Context) {
         } catch (_: Throwable) {
             false
         } finally {
+            try { cachedFrame?.let { if (!it.isRecycled) it.recycle() } } catch (_: Throwable) {}
             try { overlayBitmap?.let { if (!it.isRecycled) it.recycle() } } catch (_: Throwable) {}
             try { codec?.stop() } catch (_: Throwable) {}
             try { codec?.release() } catch (_: Throwable) {}

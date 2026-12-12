@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -65,6 +66,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.accessibility.AccessibilityHelper
@@ -126,7 +128,9 @@ fun AudioWorkspaceToolsSection(
     onUpdateTrimRange: ((Long, Long) -> Unit)? = null,
     onLoadMainAudioPcm: ((ShortArray, Int, String) -> Unit)? = null,
     onStreamVoiceOverPreview: ((voicePcm: ShortArray, musicPcm: ShortArray, duckLevel: Float, voiceGain: Float, musicVolume: Float, autoDuckEnabled: Boolean, loopMusic: Boolean, startOffsetMs: Long, sampleRate: Int, startFromMs: Long) -> Unit)? = null,
-    showTrimExtraControls: Boolean = true
+    showTrimExtraControls: Boolean = true,
+    onToggleCuePlayPause: (() -> Unit)? = null,
+    isCuePlayingOverride: Boolean? = null
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -783,6 +787,16 @@ fun AudioWorkspaceToolsSection(
                                                             }
                                                             isPreviewingVoiceOver = true
                                                             onAuditionPreviewBuffer(previewBuffer, "Playing voiceover audio preview")
+                                                        } catch (t: Throwable) {
+                                                            if (t is CancellationException) throw t
+                                                            isPreviewingVoiceOver = false
+                                                            val msg = if (t is OutOfMemoryError) {
+                                                                "Not enough memory to preview full voiceover — try Apply Voice Over or Export directly."
+                                                            } else {
+                                                                "Voiceover preview failed: ${t.localizedMessage ?: "Audio error"}"
+                                                            }
+                                                            Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                                                            AccessibilityHelper.announceAction(view, context, msg)
                                                         } finally {
                                                             isRenderingPreview = false
                                                         }
@@ -2116,23 +2130,58 @@ fun AudioWorkspaceToolsSection(
                         spokenDescription = "Keep gap $targetGapMs milliseconds",
                         testTag = "slider_silence_keep_gap"
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
                         OutlinedButton(
                             onClick = {
                                 onApplyPcmTransform("Trimmed start and end silence") {
                                     StudioAudioProcessor.trimLeadingTrailingSilence(it, thresholdDb, 50L, sampleRate)
                                 }
                             },
-                            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                        ) { Text("Edges Only") }
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("btn_silence_trimmer_edges")
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    contentDescription = "Edges Only. Trim leading and trailing silence."
+                                }
+                        ) {
+                            Text(
+                                text = "Edges Only",
+                                maxLines = 2,
+                                softWrap = true,
+                                textAlign = TextAlign.Center
+                            )
+                        }
                         Button(
                             onClick = {
                                 onApplyPcmTransform("Truncated silence pauses") {
                                     StudioAudioProcessor.truncateSilence(it, thresholdDb, minSilenceMs, targetGapMs, sampleRate)
                                 }
                             },
-                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_silence_trimmer_apply")
-                        ) { Text("Strip Pauses", fontWeight = FontWeight.Bold) }
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("btn_silence_trimmer_apply")
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    contentDescription = "Strip Pauses. Truncate long silent pauses across audio."
+                                }
+                        ) {
+                            Text(
+                                text = "Strip Pauses",
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 2,
+                                softWrap = true,
+                                textAlign = TextAlign.Center
+                            )
+                        }
                     }
                 }
             }
@@ -2320,45 +2369,183 @@ fun AudioWorkspaceToolsSection(
         }
 
         AudioFeatureTool.CUE_POINTS -> {
+            val playerIsPlaying by playerManager.isPlaying.collectAsState()
+            val isCuePlaying = isCuePlayingOverride ?: playerIsPlaying
             Card(modifier = Modifier.fillMaxWidth().testTag("card_workspace_cue_points")) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Cue Points & Bookmarks", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Cue Points & Bookmarks",
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.semantics { heading() }
+                    )
+                    Text(
+                        text = "Cursor: ${AccessibilityHelper.formatTimeVisual(currentPosMs)} / ${AccessibilityHelper.formatTimeVisual(durationMs.coerceAtLeast(0L))} • ${cuePoints.size} cues",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     Button(
+                        onClick = {
+                            if (onToggleCuePlayPause != null) {
+                                onToggleCuePlayPause()
+                            } else if (isCuePlaying) {
+                                playerManager.pause()
+                                AccessibilityHelper.announceAction(
+                                    view,
+                                    context,
+                                    "Paused at ${AccessibilityHelper.formatTimeSpoken(currentPosMs)}. Tap Drop Cue Marker to mark here."
+                                )
+                            } else if (pcm.isEmpty()) {
+                                AccessibilityHelper.announceAction(view, context, "No audio loaded to play")
+                                Toast.makeText(context, "Load or record audio first", Toast.LENGTH_SHORT).show()
+                            } else {
+                                if (!playerManager.hasPcmData()) {
+                                    playerManager.loadPcmData(pcm, sampleRate)
+                                }
+                                val resumeMs = if (durationMs > 0L && currentPosMs >= durationMs - 20L) 0L else currentPosMs.coerceIn(0L, durationMs.coerceAtLeast(1L))
+                                playerManager.play(
+                                    startFromMs = resumeMs,
+                                    endLimitMs = durationMs.takeIf { it > 0L },
+                                    loopSegment = false
+                                )
+                                AccessibilityHelper.announceAction(
+                                    view,
+                                    context,
+                                    "Playing audio from ${AccessibilityHelper.formatTimeSpoken(resumeMs)}"
+                                )
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (isCuePlaying) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary,
+                            contentColor = if (isCuePlaying) MaterialTheme.colorScheme.onSecondary else MaterialTheme.colorScheme.onPrimary
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("btn_cue_play_pause")
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                stateDescription = if (isCuePlaying) "Playing" else "Paused"
+                                contentDescription = if (isCuePlaying) {
+                                    "Pause playback at ${AccessibilityHelper.formatTimeSpoken(currentPosMs)} to place a cue marker"
+                                } else {
+                                    "Play audio from ${AccessibilityHelper.formatTimeSpoken(currentPosMs)} to find cue marker position"
+                                }
+                            }
+                    ) {
+                        Icon(
+                            imageVector = if (isCuePlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                            contentDescription = null
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = if (isCuePlaying) "Pause" else "Play",
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    FilledTonalButton(
                         onClick = {
                             val next = (cuePoints + CuePoint(positionMs = currentPosMs, name = "Cue ${cuePoints.size + 1}")).sortedBy { it.positionMs }
                             onUpdateCuePoints(next)
-                            AccessibilityHelper.announceAction(view, context, "Added cue at ${AccessibilityHelper.formatTimeVisual(currentPosMs)}")
+                            AccessibilityHelper.announceAction(view, context, "Dropped cue marker at ${AccessibilityHelper.formatTimeSpoken(currentPosMs)}")
                         },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_cue_add")
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("btn_cue_add")
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                contentDescription = "Drop cue marker at current cursor ${AccessibilityHelper.formatTimeSpoken(currentPosMs)}"
+                            }
                     ) {
                         Icon(Icons.Default.Bookmark, contentDescription = null)
                         Spacer(Modifier.width(6.dp))
-                        Text("Drop Cue Marker at Cursor")
+                        Text("Drop Cue Marker at Cursor", fontWeight = FontWeight.SemiBold)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         OutlinedButton(
                             onClick = {
-                                cuePoints.lastOrNull { it.positionMs < currentPosMs - 50L }?.let { onSeekTo(it.positionMs) }
+                                val prev = cuePoints.lastOrNull { it.positionMs < currentPosMs - 50L }
+                                if (prev != null) {
+                                    onSeekTo(prev.positionMs)
+                                    AccessibilityHelper.announceAction(
+                                        view,
+                                        context,
+                                        "Jumped to ${prev.name} at ${AccessibilityHelper.formatTimeSpoken(prev.positionMs)}"
+                                    )
+                                } else {
+                                    AccessibilityHelper.announceAction(view, context, "No previous cue marker")
+                                }
                             },
-                            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                            enabled = cuePoints.isNotEmpty(),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("btn_cue_prev")
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    contentDescription = "Jump to previous cue marker"
+                                }
                         ) { Text("Previous Cue") }
                         OutlinedButton(
                             onClick = {
-                                cuePoints.firstOrNull { it.positionMs > currentPosMs + 50L }?.let { onSeekTo(it.positionMs) }
+                                val nextCue = cuePoints.firstOrNull { it.positionMs > currentPosMs + 50L }
+                                if (nextCue != null) {
+                                    onSeekTo(nextCue.positionMs)
+                                    AccessibilityHelper.announceAction(
+                                        view,
+                                        context,
+                                        "Jumped to ${nextCue.name} at ${AccessibilityHelper.formatTimeSpoken(nextCue.positionMs)}"
+                                    )
+                                } else {
+                                    AccessibilityHelper.announceAction(view, context, "No next cue marker")
+                                }
                             },
-                            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                            enabled = cuePoints.isNotEmpty(),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("btn_cue_next")
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    contentDescription = "Jump to next cue marker"
+                                }
                         ) { Text("Next Cue") }
                     }
                     cuePoints.forEach { cue ->
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            OutlinedButton(onClick = { onSeekTo(cue.positionMs) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp)) {
+                            OutlinedButton(
+                                onClick = {
+                                    onSeekTo(cue.positionMs)
+                                    AccessibilityHelper.announceAction(
+                                        view,
+                                        context,
+                                        "Jumped to ${cue.name} at ${AccessibilityHelper.formatTimeSpoken(cue.positionMs)}"
+                                    )
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .semantics(mergeDescendants = true) {
+                                        role = Role.Button
+                                        contentDescription = "Jump to ${cue.name} at ${AccessibilityHelper.formatTimeSpoken(cue.positionMs)}"
+                                    }
+                            ) {
                                 Text("${cue.name} (${AccessibilityHelper.formatTimeVisual(cue.positionMs)})")
                             }
                             Spacer(Modifier.width(6.dp))
                             OutlinedButton(
-                                onClick = { onUpdateCuePoints(cuePoints.filterNot { it.id == cue.id }) },
-                                modifier = Modifier.heightIn(min = 48.dp)
-                            ) { Icon(Icons.Default.Delete, contentDescription = "Delete ${cue.name}") }
+                                onClick = {
+                                    onUpdateCuePoints(cuePoints.filterNot { it.id == cue.id })
+                                    AccessibilityHelper.announceAction(view, context, "Deleted ${cue.name}")
+                                },
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .semantics {
+                                        role = Role.Button
+                                        contentDescription = "Delete ${cue.name}"
+                                    }
+                            ) { Icon(Icons.Default.Delete, contentDescription = null) }
                         }
                     }
                 }

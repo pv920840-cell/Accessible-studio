@@ -49,6 +49,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -189,6 +190,11 @@ fun AudioFeatureWorkspaceScreen(
     var pendingSeekAfterPcmUpdate by remember(session.projectId) { mutableStateOf<Long?>(null) }
 
     val undoStack = remember(session.projectId) { mutableStateListOf<ShortArray>() }
+    DisposableEffect(session.projectId) {
+        onDispose {
+            undoStack.clear()
+        }
+    }
     var isProcessing by remember { mutableStateOf(false) }
     var isAuditioningPreview by remember { mutableStateOf(false) }
     var pendingQueueEdit by remember(session.projectId, tool) { mutableStateOf<QueuedAudioEdit?>(null) }
@@ -291,10 +297,24 @@ fun AudioFeatureWorkspaceScreen(
                 }
             } catch (t: Throwable) {
                 if (t is kotlinx.coroutines.CancellationException) throw t
-                Toast.makeText(context, "Failed to load audio: ${t.localizedMessage ?: "Unsupported format"}", Toast.LENGTH_LONG).show()
+                val msg = if (t is OutOfMemoryError) {
+                    "Not enough memory to load this audio file."
+                } else {
+                    "Failed to load audio: ${t.localizedMessage ?: "Unsupported format"}"
+                }
+                AccessibilityHelper.announceAction(view, context, msg)
+                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
             } finally {
                 isProcessing = false
             }
+        }
+    }
+
+    fun pushUndoSnapshot(snapshot: ShortArray) {
+        if (snapshot.isEmpty()) return
+        undoStack.add(snapshot)
+        while (undoStack.size > 5 || (undoStack.size > 1 && undoStack.sumOf { it.size.toLong() } > 12_000_000L)) {
+            undoStack.removeAt(0)
         }
     }
 
@@ -314,8 +334,11 @@ fun AudioFeatureWorkspaceScreen(
                 val out = withContext(Dispatchers.Default) {
                     transform(sourceSnapshot)
                 }
-                undoStack.add(sourceSnapshot)
+                pushUndoSnapshot(sourceSnapshot)
                 val newDur = ((out.size.toDouble() / srSnapshot.toDouble()) * 1000.0).toLong().coerceAtLeast(0L)
+                if (out.isEmpty()) {
+                    playerManager.stop()
+                }
                 workingPcm = out
                 pendingQueueEdit = null
                 if (resetTrimFlags) {
@@ -334,12 +357,19 @@ fun AudioFeatureWorkspaceScreen(
                     trimEndMs = if (trimEndMs == prevDuration || trimEndMs > newDur) newDur else trimEndMs.coerceIn(trimStartMs, newDur)
                 }
                 hasChanges = true
-                statusText = announcement
+                val finalMsg = if (out.isEmpty()) "$announcement (track is now empty — tap Undo to restore)" else announcement
+                statusText = finalMsg
                 if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.CLICK)
-                AccessibilityHelper.announceAction(view, context, announcement)
+                AccessibilityHelper.announceAction(view, context, finalMsg)
             } catch (t: Throwable) {
                 if (t is kotlinx.coroutines.CancellationException) throw t
-                Toast.makeText(context, "Processing failed: ${t.localizedMessage ?: "Audio error"}", Toast.LENGTH_LONG).show()
+                val msg = if (t is OutOfMemoryError) {
+                    "Not enough memory to process this selection. Try a shorter segment."
+                } else {
+                    "Processing failed: ${t.localizedMessage ?: "Audio error"}"
+                }
+                AccessibilityHelper.announceAction(view, context, msg)
+                Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
             } finally {
                 isProcessing = false
             }
@@ -517,7 +547,7 @@ fun AudioFeatureWorkspaceScreen(
                         text = tool.title,
                         fontWeight = FontWeight.Bold,
                         style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.testTag("workspace_title")
                     )
@@ -1149,7 +1179,16 @@ fun AudioFeatureWorkspaceScreen(
                                         isAuditioningPreview = true
                                         playerManager.loadPcmData(rendered, srSnap)
                                         playerManager.play(startFromMs = 0L, endLimitMs = null, loopSegment = false)
-                                        AccessibilityHelper.announceAction(view, context, "Auditioning: $ann")
+                                         AccessibilityHelper.announceAction(view, context, "Auditioning: $ann")
+                                    } catch (t: Throwable) {
+                                        if (t is kotlinx.coroutines.CancellationException) throw t
+                                        val msg = if (t is OutOfMemoryError) {
+                                            "Not enough memory to preview this selection."
+                                        } else {
+                                            "Preview failed: ${t.localizedMessage ?: "Audio error"}"
+                                        }
+                                        AccessibilityHelper.announceAction(view, context, msg)
+                                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                                     } finally {
                                         isProcessing = false
                                     }
@@ -1289,6 +1328,40 @@ fun AudioFeatureWorkspaceScreen(
                             onScrubPreview = { pos ->
                                 ensureMainBufferLoadedForTransport()
                                 playerManager.scrubPreviewAt(pos, 110L)
+                            },
+                            onToggleCuePlayPause = {
+                                ensureMainBufferLoadedForTransport()
+                                if (isPlaying) {
+                                    playerManager.pause()
+                                    AccessibilityHelper.announceAction(
+                                        view,
+                                        context,
+                                        "Paused at ${AccessibilityHelper.formatTimeSpoken(currentPosMs)}. Tap Drop Cue Marker to mark here."
+                                    )
+                                } else if (workingPcm.isNotEmpty()) {
+                                    playFromMovedStartMarker = false
+                                    isMarkerStepAuditioning = false
+                                    if (!playerManager.hasPcmData()) {
+                                        playerManager.loadPcmData(workingPcm, workingSampleRate)
+                                    }
+                                    val startMs = if (initialDurationMs > 0L && currentPosMs >= initialDurationMs - 20L) {
+                                        0L
+                                    } else {
+                                        currentPosMs.coerceIn(0L, initialDurationMs.coerceAtLeast(1L))
+                                    }
+                                    playerManager.play(
+                                        startFromMs = startMs,
+                                        endLimitMs = initialDurationMs.takeIf { it > 0L },
+                                        loopSegment = false
+                                    )
+                                    AccessibilityHelper.announceAction(
+                                        view,
+                                        context,
+                                        "Playing audio from ${AccessibilityHelper.formatTimeSpoken(startMs)}"
+                                    )
+                                } else {
+                                    AccessibilityHelper.announceAction(view, context, "No audio loaded to play")
+                                }
                             },
                             onUpdateTrimRange = { s, e ->
                                 trimStartMs = s
@@ -1449,7 +1522,13 @@ fun AudioFeatureWorkspaceScreen(
                                         }
                                     } catch (t: Throwable) {
                                         if (t is kotlinx.coroutines.CancellationException) throw t
-                                        Toast.makeText(context, "Could not load export: ${t.localizedMessage ?: "Decode failed"}", Toast.LENGTH_LONG).show()
+                                        val msg = if (t is OutOfMemoryError) {
+                                            "Not enough memory to load this exported audio."
+                                        } else {
+                                            "Could not load export: ${t.localizedMessage ?: "Decode failed"}"
+                                        }
+                                        AccessibilityHelper.announceAction(view, context, msg)
+                                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                                     } finally {
                                         isProcessing = false
                                     }

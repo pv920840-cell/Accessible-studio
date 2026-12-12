@@ -45,42 +45,40 @@ class AnimatedGifEncoder(
         }
     }
 
-    fun encode(frames: List<Bitmap>, out: OutputStream) {
-        if (frames.isEmpty()) return
-        val width = frames.first().width
-        val height = frames.first().height
+    inner class GifStreamSession internal constructor(
+        private val width: Int,
+        private val height: Int,
+        private val out: OutputStream
+    ) {
+        private val delayCs = (delayMs / 10).coerceAtLeast(2)
+        private val pixels = IntArray(width * height)
+        private val indexed = ByteArray(width * height)
 
-        // GIF89a Header
-        out.write("GIF89a".toByteArray(Charsets.US_ASCII))
-        writeShort(out, width)
-        writeShort(out, height)
-        // Global Color Table Flag (1), Color Res (7), Sort (0), Size of GCT (7 -> 256 colors)
-        out.write(0xF7)
-        out.write(0x00) // Background color index
-        out.write(0x00) // Pixel aspect ratio
+        init {
+            out.write("GIF89a".toByteArray(Charsets.US_ASCII))
+            writeShort(out, width)
+            writeShort(out, height)
+            out.write(0xF7)
+            out.write(0x00)
+            out.write(0x00)
 
-        // Global Color Table (256 * 3 bytes)
-        for (i in 0 until 256) {
-            out.write(paletteR[i])
-            out.write(paletteG[i])
-            out.write(paletteB[i])
+            for (i in 0 until 256) {
+                out.write(paletteR[i])
+                out.write(paletteG[i])
+                out.write(paletteB[i])
+            }
+
+            out.write(0x21)
+            out.write(0xFF)
+            out.write(11)
+            out.write("NETSCAPE2.0".toByteArray(Charsets.US_ASCII))
+            out.write(3)
+            out.write(1)
+            writeShort(out, loopCount)
+            out.write(0)
         }
 
-        // Netscape 2.0 Application Extension for looping
-        out.write(0x21)
-        out.write(0xFF)
-        out.write(11)
-        out.write("NETSCAPE2.0".toByteArray(Charsets.US_ASCII))
-        out.write(3)
-        out.write(1)
-        writeShort(out, loopCount)
-        out.write(0)
-
-        val delayCs = (delayMs / 10).coerceAtLeast(2)
-        val pixels = IntArray(width * height)
-        val indexed = ByteArray(width * height)
-
-        for (bitmap in frames) {
+        fun addFrame(bitmap: Bitmap) {
             val scaled = if (bitmap.width != width || bitmap.height != height) {
                 Bitmap.createScaledBitmap(bitmap, width, height, true)
             } else bitmap
@@ -91,12 +89,10 @@ class AnimatedGifEncoder(
                 val r = (c shr 16) and 0xFF
                 val g = (c shr 8) and 0xFF
                 val b = c and 0xFF
-                // Fast uniform cube quantize to 6x6x6 indices (0..215)
                 val ri = (r * 5 + 127) / 255
                 val gi = (g * 5 + 127) / 255
                 val bi = (b * 5 + 127) / 255
                 val cubeIdx = ri * 36 + gi * 6 + bi
-                // Check if near neutral grayscale for smoother skin/monochrome gradients
                 val maxCh = maxOf(r, g, b)
                 val minCh = minOf(r, g, b)
                 if (maxCh - minCh < 12) {
@@ -110,30 +106,40 @@ class AnimatedGifEncoder(
             }
             if (scaled !== bitmap) scaled.recycle()
 
-            // Graphic Control Extension
             out.write(0x21)
             out.write(0xF9)
             out.write(4)
-            out.write(0x04) // disposal method: do not dispose
+            out.write(0x04)
             writeShort(out, delayCs)
-            out.write(0x00) // transparent index
+            out.write(0x00)
             out.write(0x00)
 
-            // Image Descriptor
             out.write(0x2C)
             writeShort(out, 0)
             writeShort(out, 0)
             writeShort(out, width)
             writeShort(out, height)
-            out.write(0x00) // No local color table
+            out.write(0x00)
 
-            // LZW compressed raster data
             encodeLzw(indexed, out)
         }
 
-        // GIF Trailer
-        out.write(0x3B)
-        out.flush()
+        fun finish() {
+            out.write(0x3B)
+            out.flush()
+        }
+    }
+
+    fun startStream(width: Int, height: Int, out: OutputStream): GifStreamSession =
+        GifStreamSession(width.coerceAtLeast(1), height.coerceAtLeast(1), out)
+
+    fun encode(frames: List<Bitmap>, out: OutputStream) {
+        if (frames.isEmpty()) return
+        val session = startStream(frames.first().width, frames.first().height, out)
+        for (bitmap in frames) {
+            session.addFrame(bitmap)
+        }
+        session.finish()
     }
 
     private fun writeShort(out: OutputStream, value: Int) {

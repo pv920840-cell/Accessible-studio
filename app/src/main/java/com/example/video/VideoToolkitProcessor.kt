@@ -443,11 +443,12 @@ class VideoToolkitProcessor(private val context: Context) {
 
         val videoOnlyFile = File(context.cacheDir, "merge_vonly_${System.currentTimeMillis()}.mp4")
         val audioTempFile = File(context.cacheDir, "merge_aud_${System.currentTimeMillis()}.m4a")
+        val rawAudioPcmFile = File(context.cacheDir, "merge_aud_${System.currentTimeMillis()}.pcm")
         var codec: android.media.MediaCodec? = null
         var surface: android.view.Surface? = null
         var muxer: android.media.MediaMuxer? = null
         var muxerStarted = false
-        val audioChunks = ArrayList<ShortArray>(clipUris.size)
+        var totalAudioSamples = 0
         var anyAudioFound = false
 
         try {
@@ -498,64 +499,80 @@ class VideoToolkitProcessor(private val context: Context) {
                 }
             }
 
-            clipUris.forEachIndexed { clipIdx, uri ->
-                val clipMeta = inspectDetailedMetadata(uri)
-                val clipDurMs = clipMeta.durationMs.coerceIn(300L, 120_000L)
-                val clipFrames = ((clipDurMs / 1000.0) * fps).toInt().coerceIn(4, fps * 120)
-                val targetAudioSamples = ((clipFrames.toDouble() / fps.toDouble()) * audioSr).toInt().coerceAtLeast(1)
+            java.io.BufferedOutputStream(rawAudioPcmFile.outputStream(), 16 * 1024).use { rawAudOut ->
+                val writeChunkBuf = ByteArray(2048 * 2)
+                clipUris.forEachIndexed { clipIdx, uri ->
+                    val clipMeta = inspectDetailedMetadata(uri)
+                    val clipDurMs = clipMeta.durationMs.coerceIn(300L, 120_000L)
+                    val clipFrames = ((clipDurMs / 1000.0) * fps).toInt().coerceIn(4, fps * 120)
+                    val targetAudioSamples = ((clipFrames.toDouble() / fps.toDouble()) * audioSr).toInt().coerceAtLeast(1)
 
-                val decodedAudio = try {
-                    if (clipMeta.hasAudio) mixer.decodeUriToPcm(uri) else ShortArray(0)
-                } catch (_: Throwable) { ShortArray(0) }
-                if (decodedAudio.isNotEmpty()) anyAudioFound = true
-                val alignedAudio = ShortArray(targetAudioSamples)
-                if (decodedAudio.isNotEmpty()) {
-                    System.arraycopy(decodedAudio, 0, alignedAudio, 0, minOf(decodedAudio.size, alignedAudio.size))
-                }
-                audioChunks.add(alignedAudio)
-
-                val retriever = MediaMetadataRetriever()
-                var lastBucket = -1L
-                var cachedBmp: android.graphics.Bitmap? = null
-                try {
-                    retriever.setDataSource(context, uri)
-                    for (f in 0 until clipFrames) {
-                        val tMs = ((f.toDouble() / fps.toDouble()) * 1000.0).toLong().coerceIn(0L, clipDurMs)
-                        val bucket = (tMs / 40L) * 40L
-                        if (cachedBmp == null || bucket != lastBucket) {
-                            val fetched = retriever.getFrameAtTime(tMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                                ?: retriever.frameAtTime
-                            if (fetched != null) {
-                                if (cachedBmp != null && cachedBmp !== fetched && !cachedBmp.isRecycled) {
-                                    cachedBmp.recycle()
-                                }
-                                cachedBmp = fetched
-                                lastBucket = bucket
+                    // Stream clip audio to raw temp PCM file so decoded arrays release before bitmap/surface rendering
+                    run {
+                        val decodedAudio = try {
+                            if (clipMeta.hasAudio) mixer.decodeUriToPcm(uri) else ShortArray(0)
+                        } catch (_: Throwable) { ShortArray(0) }
+                        if (decodedAudio.isNotEmpty()) anyAudioFound = true
+                        var written = 0
+                        while (written < targetAudioSamples) {
+                            val count = minOf(2048, targetAudioSamples - written)
+                            var bIdx = 0
+                            for (k in 0 until count) {
+                                val sIdx = written + k
+                                val s = if (sIdx < decodedAudio.size) decodedAudio[sIdx].toInt() else 0
+                                writeChunkBuf[bIdx++] = (s and 0xFF).toByte()
+                                writeChunkBuf[bIdx++] = ((s shr 8) and 0xFF).toByte()
                             }
+                            rawAudOut.write(writeChunkBuf, 0, count * 2)
+                            written += count
                         }
-                        val canvas = inputSurface.lockCanvas(null)
-                        try {
-                            canvas.drawColor(android.graphics.Color.BLACK)
-                            val bmp = cachedBmp
-                            if (bmp != null && !bmp.isRecycled) {
-                                val scale = minOf(width.toFloat() / bmp.width.coerceAtLeast(1), height.toFloat() / bmp.height.coerceAtLeast(1))
-                                val dw = bmp.width * scale
-                                val dh = bmp.height * scale
-                                val left = (width - dw) / 2f
-                                val top = (height - dh) / 2f
-                                canvas.drawBitmap(bmp, null, android.graphics.RectF(left, top, left + dw, top + dh), paint)
-                            }
-                        } finally {
-                            inputSurface.unlockCanvasAndPost(canvas)
-                        }
-                        drain(false)
-                        encodedFrames++
+                        totalAudioSamples += targetAudioSamples
                     }
-                } finally {
-                    try { cachedBmp?.let { if (!it.isRecycled) it.recycle() } } catch (_: Throwable) {}
-                    try { retriever.release() } catch (_: Throwable) {}
+
+                    val retriever = MediaMetadataRetriever()
+                    var lastBucket = -1L
+                    var cachedBmp: android.graphics.Bitmap? = null
+                    try {
+                        retriever.setDataSource(context, uri)
+                        for (f in 0 until clipFrames) {
+                            val tMs = ((f.toDouble() / fps.toDouble()) * 1000.0).toLong().coerceIn(0L, clipDurMs)
+                            val bucket = (tMs / 40L) * 40L
+                            if (cachedBmp == null || bucket != lastBucket) {
+                                val fetched = retriever.getFrameAtTime(tMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                                    ?: retriever.frameAtTime
+                                if (fetched != null) {
+                                    if (cachedBmp != null && cachedBmp !== fetched && !cachedBmp.isRecycled) {
+                                        cachedBmp.recycle()
+                                    }
+                                    cachedBmp = fetched
+                                    lastBucket = bucket
+                                }
+                            }
+                            val canvas = inputSurface.lockCanvas(null)
+                            try {
+                                canvas.drawColor(android.graphics.Color.BLACK)
+                                val bmp = cachedBmp
+                                if (bmp != null && !bmp.isRecycled) {
+                                    val scale = minOf(width.toFloat() / bmp.width.coerceAtLeast(1), height.toFloat() / bmp.height.coerceAtLeast(1))
+                                    val dw = bmp.width * scale
+                                    val dh = bmp.height * scale
+                                    val left = (width - dw) / 2f
+                                    val top = (height - dh) / 2f
+                                    canvas.drawBitmap(bmp, null, android.graphics.RectF(left, top, left + dw, top + dh), paint)
+                                }
+                            } finally {
+                                inputSurface.unlockCanvasAndPost(canvas)
+                            }
+                            drain(false)
+                            encodedFrames++
+                        }
+                    } finally {
+                        try { cachedBmp?.let { if (!it.isRecycled) it.recycle() } } catch (_: Throwable) {}
+                        try { retriever.release() } catch (_: Throwable) {}
+                    }
+                    onProgress(0.1f + 0.72f * ((clipIdx + 1).toFloat() / clipUris.size.toFloat()))
                 }
-                onProgress(0.1f + 0.72f * ((clipIdx + 1).toFloat() / clipUris.size.toFloat()))
+                rawAudOut.flush()
             }
 
             drain(true)
@@ -563,15 +580,8 @@ class VideoToolkitProcessor(private val context: Context) {
                 try { mMuxer.stop(); muxerStarted = false } catch (_: Throwable) {}
             }
 
-            if (anyAudioFound && audioChunks.isNotEmpty()) {
-                val totalSamples = audioChunks.sumOf { it.size }
-                val mergedPcm = ShortArray(totalSamples)
-                var pos = 0
-                for (chunk in audioChunks) {
-                    System.arraycopy(chunk, 0, mergedPcm, pos, chunk.size)
-                    pos += chunk.size
-                }
-                val encOk = mixer.encodePcmToM4a(mergedPcm, audioTempFile)
+            if (anyAudioFound && totalAudioSamples > 0) {
+                val encOk = mixer.encodeRawPcmFileToM4a(rawAudioPcmFile, totalAudioSamples, audioTempFile)
                 if (encOk && audioTempFile.exists() && audioTempFile.length() > 0L) {
                     muxVideoAndAudioTracks(videoOnlyFile, audioTempFile, outFile)
                 }
@@ -590,6 +600,7 @@ class VideoToolkitProcessor(private val context: Context) {
             try { surface?.release() } catch (_: Throwable) {}
             try { if (videoOnlyFile.exists()) videoOnlyFile.delete() } catch (_: Throwable) {}
             try { if (audioTempFile.exists()) audioTempFile.delete() } catch (_: Throwable) {}
+            try { if (rawAudioPcmFile.exists()) rawAudioPcmFile.delete() } catch (_: Throwable) {}
         }
     }
 
@@ -756,13 +767,32 @@ class VideoToolkitProcessor(private val context: Context) {
                 val musicPcm = mixer.decodeUriToPcm(musicUri)
                 if (musicPcm.isNotEmpty()) {
                     val targetSamples = ((totalMs / 1000.0) * 44100).toInt().coerceAtLeast(1)
-                    val looped = ShortArray(targetSamples) { i -> musicPcm[i % musicPcm.size] }
-                    val encodedOk = mixer.encodePcmToM4a(looped, musicTempFile)
-                    if (encodedOk && musicTempFile.exists() && musicTempFile.length() > 0L) {
-                        muxVideoAndAudioTracks(videoOnlyFile, musicTempFile, finalStageFile)
-                        if (finalStageFile.exists() && finalStageFile.length() > 0L) {
-                            outputSource = finalStageFile
+                    val slidePcmTemp = File(context.cacheDir, "slide_pcm_${System.currentTimeMillis()}.pcm")
+                    try {
+                        java.io.BufferedOutputStream(java.io.FileOutputStream(slidePcmTemp), 16384).use { bos ->
+                            val byteBuf = ByteArray(16384 * 2)
+                            var written = 0
+                            while (written < targetSamples) {
+                                val chunk = minOf(16384, targetSamples - written)
+                                for (k in 0 until chunk) {
+                                    val v = musicPcm[(written + k) % musicPcm.size].toInt()
+                                    byteBuf[k * 2] = (v and 0xFF).toByte()
+                                    byteBuf[k * 2 + 1] = ((v ushr 8) and 0xFF).toByte()
+                                }
+                                bos.write(byteBuf, 0, chunk * 2)
+                                written += chunk
+                            }
+                            bos.flush()
                         }
+                        val encodedOk = mixer.encodeRawPcmFileToM4a(slidePcmTemp, targetSamples, musicTempFile)
+                        if (encodedOk && musicTempFile.exists() && musicTempFile.length() > 0L) {
+                            muxVideoAndAudioTracks(videoOnlyFile, musicTempFile, finalStageFile)
+                            if (finalStageFile.exists() && finalStageFile.length() > 0L) {
+                                outputSource = finalStageFile
+                            }
+                        }
+                    } finally {
+                        try { if (slidePcmTemp.exists()) slidePcmTemp.delete() } catch (_: Throwable) {}
                     }
                 }
             }
@@ -874,7 +904,7 @@ class VideoToolkitProcessor(private val context: Context) {
     ): File = withContext(Dispatchers.IO) {
         val retriever = MediaMetadataRetriever()
         val tmpGif = File(context.cacheDir, "${outputBaseName.ifBlank { "clip" }}.gif")
-        val collectedFrames = mutableListOf<android.graphics.Bitmap>()
+        var framesWritten = 0
         try {
             retriever.setDataSource(context, sourceUri)
             val clampedFps = fps.coerceIn(2, 15)
@@ -884,35 +914,45 @@ class VideoToolkitProcessor(private val context: Context) {
             val duration = (safeEnd - safeStart).coerceIn(500L, 12_000L)
             val stepMs = delayMs.toLong().coerceAtLeast(80L)
             val totalFrames = (duration / stepMs).toInt().coerceIn(2, 60)
-            for (i in 0 until totalFrames) {
-                val tUs = (safeStart + i * stepMs) * 1000L
-                val bmp = retriever.getFrameAtTime(tUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                if (bmp != null) {
-                    val scaled = android.graphics.Bitmap.createScaledBitmap(bmp, 320, 180, true)
-                    collectedFrames.add(scaled)
-                    if (scaled !== bmp) bmp.recycle()
-                }
-                onProgress(((i + 1).toFloat() / totalFrames.toFloat()) * 0.8f)
-            }
-            if (collectedFrames.isEmpty()) {
-                val fallbackBmp = retriever.getFrameAtTime(safeStart * 1000L) ?: retriever.frameAtTime
-                if (fallbackBmp != null) {
-                    val scaled = android.graphics.Bitmap.createScaledBitmap(fallbackBmp, 320, 180, true)
-                    collectedFrames.add(scaled)
-                    if (scaled !== fallbackBmp) fallbackBmp.recycle()
-                }
-            }
-            if (collectedFrames.isEmpty()) {
-                throw IllegalStateException("Could not decode video frames for GIF export.")
-            }
             val encoder = AnimatedGifEncoder(delayMs = delayMs, loopCount = 0)
-            tmpGif.outputStream().use { fos ->
-                encoder.encode(collectedFrames, fos)
+            tmpGif.outputStream().buffered(16 * 1024).use { fos ->
+                val session = encoder.startStream(320, 180, fos)
+                for (i in 0 until totalFrames) {
+                    val tUs = (safeStart + i * stepMs) * 1000L
+                    val bmp = retriever.getFrameAtTime(tUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                    if (bmp != null) {
+                        val scaled = android.graphics.Bitmap.createScaledBitmap(bmp, 320, 180, true)
+                        if (scaled !== bmp) bmp.recycle()
+                        try {
+                            session.addFrame(scaled)
+                            framesWritten++
+                        } finally {
+                            if (!scaled.isRecycled) scaled.recycle()
+                        }
+                    }
+                    onProgress(((i + 1).toFloat() / totalFrames.toFloat()) * 0.85f)
+                }
+                if (framesWritten == 0) {
+                    val fallbackBmp = retriever.getFrameAtTime(safeStart * 1000L) ?: retriever.frameAtTime
+                    if (fallbackBmp != null) {
+                        val scaled = android.graphics.Bitmap.createScaledBitmap(fallbackBmp, 320, 180, true)
+                        if (scaled !== fallbackBmp) fallbackBmp.recycle()
+                        try {
+                            session.addFrame(scaled)
+                            framesWritten++
+                        } finally {
+                            if (!scaled.isRecycled) scaled.recycle()
+                        }
+                    }
+                }
+                if (framesWritten == 0) {
+                    throw IllegalStateException("Could not decode video frames for GIF export.")
+                }
+                session.finish()
             }
             onProgress(1.0f)
             StorageExportManager.saveImageOrGifFile(context, tmpGif, "${outputBaseName.ifBlank { "clip" }}.gif", "image/gif")
         } finally {
-            collectedFrames.forEach { if (!it.isRecycled) it.recycle() }
             try { retriever.release() } catch (_: Throwable) {}
             try { if (tmpGif.exists()) tmpGif.delete() } catch (_: Throwable) {}
         }

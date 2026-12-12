@@ -16,8 +16,8 @@ android {
     applicationId = "com.aistudio.accessiblestudio.qmztxp"
     minSdk = 24
     targetSdk = 36
-    versionCode = 63
-    versionName = "1.5.4.0.11"
+    versionCode = 71
+    versionName = "1.5.4.0.19"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -194,65 +194,109 @@ abstract class SyncVersionedApkTask : DefaultTask() {
         src.copyTo(canonicalDebug, overwrite = true)
       }
 
-      val jsonFile = versionJsonFile.get().asFile
-      if (jsonFile.exists()) {
-        val vCode = appVersionCode.get()
-        val vName = appVersionName.get()
-        val sizeBytes = dst.length()
-        val apkName = dst.name
-        val text = jsonFile.readText()
-        val updated = text
-          .replace(Regex(""""versionCode"\s*:\s*\d+"""), """"versionCode": $vCode""")
-          .replace(Regex(""""versionName"\s*:\s*"[^"]*""""), """"versionName": "$vName"""")
-          .replace(Regex(""""apkSizeBytes"\s*:\s*\d+"""), """"apkSizeBytes": $sizeBytes""")
-          .replace(
-            Regex("""(/releases/download/)v[^/]+/"""),
-            "$1v$vName/"
-          )
-          .replace(
-            Regex(""""apkUrl"\s*:\s*"([^"]*)/AccessibleStudio_V[^"]*\.apk""""),
-            """"apkUrl": "$1/$apkName""""
-          )
-        jsonFile.writeText(updated)
-      }
+      updateVersionJsonMetadata(
+        jsonFile = versionJsonFile.get().asFile,
+        vCode = appVersionCode.get(),
+        vName = appVersionName.get(),
+        apkName = dst.name,
+        sizeBytes = dst.length()
+      )
 
       if (autoBumpNextBuild.getOrElse(false)) {
-        val gradleFile = gradleBuildFile.get().asFile
-        if (gradleFile.exists()) {
-          val gText = gradleFile.readText()
-          val codeRegex = Regex("""(^\s*versionCode\s*=\s*)(\d+)""", RegexOption.MULTILINE)
-          val nameRegex = Regex("""(^\s*versionName\s*=\s*")([^"]+)(")""", RegexOption.MULTILINE)
-          val codeMatch = codeRegex.find(gText)
-          val nameMatch = nameRegex.find(gText)
-          if (codeMatch != null && nameMatch != null) {
-            val curCode = codeMatch.groupValues[2].toIntOrNull() ?: appVersionCode.get()
-            val curName = nameMatch.groupValues[2]
-            val nextCode = maxOf(curCode, appVersionCode.get()) + 1
-            val parts = curName.split(".").toMutableList()
-            val lastDigitIdx = parts.indexOfLast { it.toIntOrNull() != null }
-            val nextName = if (lastDigitIdx >= 0) {
-              parts[lastDigitIdx] = ((parts[lastDigitIdx].toIntOrNull() ?: 0) + 1).toString()
-              parts.joinToString(".")
-            } else {
-              "$curName.1"
-            }
-            val codeReplaced = codeMatch.groupValues[1] + nextCode.toString()
-            var nextGradle = gText.replaceRange(codeMatch.range, codeReplaced)
-            val nameMatch2 = nameRegex.find(nextGradle)
-            if (nameMatch2 != null) {
-              val nameReplaced = nameMatch2.groupValues[1] + nextName + nameMatch2.groupValues[3]
-              nextGradle = nextGradle.replaceRange(nameMatch2.range, nameReplaced)
-            }
-            gradleFile.writeText(nextGradle)
-          }
-        }
+        bumpBuildGradleVersion(gradleBuildFile.get().asFile, appVersionCode.get())
       }
+    }
+  }
+
+  companion object {
+    fun updateVersionJsonMetadata(
+      jsonFile: File,
+      vCode: Int,
+      vName: String,
+      apkName: String?,
+      sizeBytes: Long?
+    ) {
+      if (!jsonFile.exists()) return
+      var updated = jsonFile.readText()
+        .replace(Regex(""""versionCode"\s*:\s*\d+"""), """"versionCode": $vCode""")
+        .replace(Regex(""""versionName"\s*:\s*"[^"]*""""), """"versionName": "$vName"""")
+        .replace(Regex("""(/releases/download/)v[^/]+/"""), "$1v$vName/")
+      if (sizeBytes != null) {
+        updated = updated.replace(Regex(""""apkSizeBytes"\s*:\s*\d+"""), """"apkSizeBytes": $sizeBytes""")
+      }
+      if (!apkName.isNullOrBlank()) {
+        updated = updated.replace(
+          Regex(""""apkUrl"\s*:\s*"([^"]*)/AccessibleStudio_V[^"]*\.apk""""),
+          """"apkUrl": "$1/$apkName""""
+        )
+      }
+      jsonFile.writeText(updated)
+    }
+
+    fun bumpBuildGradleVersion(gradleFile: File, builtVersionCode: Int) {
+      if (!gradleFile.exists()) return
+      val gText = gradleFile.readText()
+      val codeRegex = Regex("""(^\s*versionCode\s*=\s*)(\d+)""", RegexOption.MULTILINE)
+      val nameRegex = Regex("""(^\s*versionName\s*=\s*")([^"]+)(")""", RegexOption.MULTILINE)
+      val codeMatch = codeRegex.find(gText) ?: return
+      val nameMatch = nameRegex.find(gText) ?: return
+      val curCode = codeMatch.groupValues[2].toIntOrNull() ?: builtVersionCode
+      val curName = nameMatch.groupValues[2]
+      val nextCode = maxOf(curCode, builtVersionCode) + 1
+      val parts = curName.split(".").toMutableList()
+      val lastDigitIdx = parts.indexOfLast { it.toIntOrNull() != null }
+      val nextName = if (lastDigitIdx >= 0) {
+        parts[lastDigitIdx] = ((parts[lastDigitIdx].toIntOrNull() ?: 0) + 1).toString()
+        parts.joinToString(".")
+      } else {
+        "$curName.1"
+      }
+      val codeReplaced = codeMatch.groupValues[1] + nextCode.toString()
+      var nextGradle = gText.replaceRange(codeMatch.range, codeReplaced)
+      val nameMatch2 = nameRegex.find(nextGradle)
+      if (nameMatch2 != null) {
+        val nameReplaced = nameMatch2.groupValues[1] + nextName + nameMatch2.groupValues[3]
+        nextGradle = nextGradle.replaceRange(nameMatch2.range, nameReplaced)
+      }
+      gradleFile.writeText(nextGradle)
+    }
+  }
+}
+
+abstract class BumpBundleVersionTask : DefaultTask() {
+  @get:Input
+  abstract val appVersionCode: Property<Int>
+
+  @get:Input
+  abstract val appVersionName: Property<String>
+
+  @get:Internal
+  abstract val versionJsonFile: RegularFileProperty
+
+  @get:Internal
+  abstract val gradleBuildFile: RegularFileProperty
+
+  @get:Input
+  abstract val autoBumpNextBuild: Property<Boolean>
+
+  @TaskAction
+  fun bumpOnBundle() {
+    SyncVersionedApkTask.updateVersionJsonMetadata(
+      jsonFile = versionJsonFile.get().asFile,
+      vCode = appVersionCode.get(),
+      vName = appVersionName.get(),
+      apkName = null,
+      sizeBytes = null
+    )
+    if (autoBumpNextBuild.getOrElse(false)) {
+      SyncVersionedApkTask.bumpBuildGradleVersion(gradleBuildFile.get().asFile, appVersionCode.get())
     }
   }
 }
 
 val isCiBuild = providers.environmentVariable("GITHUB_ACTIONS").orNull?.equals("true", ignoreCase = true) == true
 val skipAutoBump = providers.gradleProperty("skipAutoBump").orNull?.toBooleanStrictOrNull() == true
+val shouldAutoBump = !isCiBuild && !skipAutoBump
 val versionedApkFileName = "AccessibleStudio_V${android.defaultConfig.versionName}.apk"
 val syncVersionedDebugApk = tasks.register<SyncVersionedApkTask>("syncVersionedDebugApk") {
   sourceApk.set(layout.buildDirectory.file("outputs/apk/debug/app-debug.apk"))
@@ -261,7 +305,8 @@ val syncVersionedDebugApk = tasks.register<SyncVersionedApkTask>("syncVersionedD
   appVersionName.set(android.defaultConfig.versionName ?: "1.0")
   versionJsonFile.set(rootProject.layout.projectDirectory.file("version.json"))
   gradleBuildFile.set(layout.projectDirectory.file("build.gradle.kts"))
-  autoBumpNextBuild.set(!isCiBuild && !skipAutoBump)
+  autoBumpNextBuild.set(shouldAutoBump)
+  outputs.upToDateWhen { task -> !(task as SyncVersionedApkTask).autoBumpNextBuild.getOrElse(false) }
 }
 
 val syncVersionedReleaseApk = tasks.register<SyncVersionedApkTask>("syncVersionedReleaseApk") {
@@ -271,7 +316,17 @@ val syncVersionedReleaseApk = tasks.register<SyncVersionedApkTask>("syncVersione
   appVersionName.set(android.defaultConfig.versionName ?: "1.0")
   versionJsonFile.set(rootProject.layout.projectDirectory.file("version.json"))
   gradleBuildFile.set(layout.projectDirectory.file("build.gradle.kts"))
-  autoBumpNextBuild.set(!isCiBuild && !skipAutoBump)
+  autoBumpNextBuild.set(shouldAutoBump)
+  outputs.upToDateWhen { task -> !(task as SyncVersionedApkTask).autoBumpNextBuild.getOrElse(false) }
+}
+
+val bumpBundleVersion = tasks.register<BumpBundleVersionTask>("bumpBundleVersion") {
+  appVersionCode.set(android.defaultConfig.versionCode ?: 1)
+  appVersionName.set(android.defaultConfig.versionName ?: "1.0")
+  versionJsonFile.set(rootProject.layout.projectDirectory.file("version.json"))
+  gradleBuildFile.set(layout.projectDirectory.file("build.gradle.kts"))
+  autoBumpNextBuild.set(shouldAutoBump)
+  outputs.upToDateWhen { task -> !(task as BumpBundleVersionTask).autoBumpNextBuild.getOrElse(false) }
 }
 
 tasks.matching { it.name == "assembleDebug" }.configureEach {
@@ -279,4 +334,7 @@ tasks.matching { it.name == "assembleDebug" }.configureEach {
 }
 tasks.matching { it.name == "assembleRelease" }.configureEach {
   finalizedBy(syncVersionedReleaseApk)
+}
+tasks.matching { it.name == "bundleDebug" || it.name == "bundleRelease" }.configureEach {
+  finalizedBy(bumpBundleVersion)
 }

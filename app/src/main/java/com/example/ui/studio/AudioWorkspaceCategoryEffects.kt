@@ -4,9 +4,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
@@ -18,6 +18,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -107,16 +108,21 @@ internal fun PreviewEffectButton(
             )
             onClick()
         },
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .height(48.dp)
+            .heightIn(min = 48.dp)
             .testTag(testTag)
             .semantics(mergeDescendants = true) {
                 role = Role.Button
                 contentDescription = if (isPlaying) "Stop $label Preview" else "Play $label Preview"
             }
     ) {
-        Text(if (isPlaying) "Stop Preview" else "Play Preview ($label)", fontWeight = FontWeight.Bold)
+        Text(
+            if (isPlaying) "Stop Preview" else "Play Preview ($label)",
+            fontWeight = FontWeight.Bold,
+            maxLines = 2
+        )
     }
 }
 
@@ -202,6 +208,159 @@ internal fun CategoryUtilitySingleEffectPanel(
     fun applyScopedAndClose(label: String, fn: (ShortArray) -> ShortArray) {
         onScopedTransform(label, fn)
         onAfterApplyEffect()
+    }
+
+    LaunchedEffect(
+        effectKey,
+        gateDb,
+        humFreqHz,
+        humBandwidthHz,
+        deClickSens,
+        dcAutoZero,
+        dcBiasShift,
+        dopplerIntensity,
+        dopplerProximity,
+        dopplerPasses,
+        targetDbFs,
+        expanderThreshDb,
+        expanderRatio,
+        shapeType,
+        shapeDepth,
+        selectedEq,
+        editSettings.bassBoost,
+        editSettings.trebleBoost,
+        paramHz,
+        paramQ,
+        paramGainDb,
+        isBandStop,
+        hpCutoffHz,
+        lpCutoffHz,
+        bandCenterHz,
+        timeStretchRate,
+        voicePitchSt,
+        mechanizeHz,
+        mechanizeDepth,
+        customSpeed,
+        reverseToggle,
+        panLeftGain,
+        panRightGain,
+        stereoPan,
+        stereoWidth,
+        censorMode,
+        censorHz
+    ) {
+        when (effectKey) {
+            CategoryUtilityEffectKey.NOISE_GATE -> {
+                val lin = 10.0.pow((gateDb / 20.0)).toFloat().coerceIn(0.002f, 0.4f)
+                onQueueScopedEffect("Noise Gate (${gateDb.roundToInt()} dB)", false) { src, sr ->
+                    audioProcessor.applyNoiseGate(src, lin, sr)
+                }
+            }
+            CategoryUtilityEffectKey.DE_HUM -> {
+                val freq = humFreqHz; val bw = humBandwidthHz
+                onQueueScopedEffect("De-Hum (${freq.roundToInt()} Hz)", false) { src, sr ->
+                    if (freq <= 65f) StudioAudioProcessor.removeMainsHum(src, is50Hz = freq < 55f, sampleRate = sr)
+                    else StudioAudioProcessor.applyNotchFilter(src, freq, bw, sr)
+                }
+            }
+            CategoryUtilityEffectKey.DE_CLICK -> {
+                val sens = deClickSens
+                onQueueScopedEffect("Pop/Click Repair ($sens)", false) { src, _ ->
+                    StudioAudioProcessor.deClickDeCrackle(src, sens)
+                }
+            }
+            CategoryUtilityEffectKey.DC_OFFSET -> {
+                val autoZero = dcAutoZero; val bias = dcBiasShift
+                onQueueScopedEffect("DC Offset Correction", false) { src, _ ->
+                    val centered = if (autoZero) StudioAudioProcessor.removeDcOffset(src) else src
+                    if (abs(bias) < 0.002f) centered else {
+                        val biasSamples = (bias.coerceIn(-0.2f, 0.2f) * 32767f).roundToInt()
+                        ShortArray(centered.size) { idx -> (centered[idx] + biasSamples).coerceIn(-32767, 32767).toShort() }
+                    }
+                }
+            }
+            CategoryUtilityEffectKey.DOPPLER -> {
+                val inten = dopplerIntensity; val prox = dopplerProximity; val pass = dopplerPasses
+                onQueueScopedEffect("Doppler (${(inten * 100).roundToInt()}%)", false) { src, sr ->
+                    AudioEffectsProEngine.applyDopplerMotion(src, inten, prox, pass, sr)
+                }
+            }
+            CategoryUtilityEffectKey.AUTO_GAIN -> {
+                val t = targetDbFs
+                onQueueScopedEffect("Auto Gain (${t.roundToInt()} dBFS)", false) { src, sr ->
+                    StudioAudioProcessor.applyAutoGain(src, targetRmsDb = t, sampleRate = sr)
+                }
+            }
+            CategoryUtilityEffectKey.EXPANDER -> {
+                val thresh = expanderThreshDb; val ratio = expanderRatio
+                onQueueScopedEffect("Dynamic Expander (${thresh.roundToInt()} dB)", false) { src, _ ->
+                    StudioAudioProcessor.applyExpander(src, thresh, ratio)
+                }
+            }
+            CategoryUtilityEffectKey.VOLUME_SHAPE_FADES -> {
+                val st = shapeType; val depth = shapeDepth
+                onQueueScopedEffect("Volume Shape ${st.label}", false) { src, sr ->
+                    val dur = ((src.size.toDouble() / sr.coerceAtLeast(8000)) * 1000.0).toLong().coerceAtLeast(1L)
+                    AudioEffectsProEngine.applyShapeVolume(src, 0L, dur, st, depth, sr)
+                }
+            }
+            CategoryUtilityEffectKey.TONE_EQ -> {
+                val eq = selectedEq; val bass = editSettings.bassBoost; val treble = editSettings.trebleBoost
+                onQueueScopedEffect("Tone & EQ (${eq.name})", false) { src, sr ->
+                    var out = audioProcessor.applyEqualizerPreset(src, eq, sr)
+                    if (bass > 0.02f || treble > 0.02f) {
+                        out = StudioAudioProcessor.apply7BandEqualizer(out, bass * 6f, bass * 3f, 0f, 0f, treble * 3f, treble * 5f, treble * 6f, sr)
+                    }
+                    out
+                }
+            }
+            CategoryUtilityEffectKey.PARAMETRIC_EQ -> {
+                val hz = paramHz; val q = paramQ; val g = paramGainDb
+                onQueueScopedEffect("Parametric EQ (${hz.roundToInt()} Hz)", false) { src, sr ->
+                    AudioEffectsProEngine.applySingleBandParametricEq(src, hz, q, g, sr)
+                }
+            }
+            CategoryUtilityEffectKey.FILTER_SWEEP -> {
+                val bs = isBandStop; val bc = bandCenterHz; val hp = hpCutoffHz; val lp = lpCutoffHz
+                onQueueScopedEffect("Filter Sweep", false) { src, sr ->
+                    AudioEffectsProEngine.applyFilterSweep(src, bs, bc, hp, lp, sr)
+                }
+            }
+            CategoryUtilityEffectKey.TIME_STRETCH_PITCH -> {
+                val rate = timeStretchRate; val pitch = voicePitchSt
+                onQueueScopedEffect("Time ${"%.2fx".format(rate)} & Pitch $pitch", false) { src, _ ->
+                    var out = if (abs(rate - 1.0f) > 0.02f) audioProcessor.applySpeed(src, rate) else src
+                    if (pitch != 0) out = StudioAudioProcessor.applyPitchShift(out, pitch)
+                    out
+                }
+            }
+            CategoryUtilityEffectKey.MECHANIZE -> {
+                val hz = mechanizeHz; val depth = mechanizeDepth
+                onQueueScopedEffect("Mechanize (${hz.roundToInt()} Hz)", false) { src, sr ->
+                    StudioAudioProcessor.applyMechanize(src, hz, depth, sr)
+                }
+            }
+            CategoryUtilityEffectKey.SPEED_REVERSE -> {
+                val spd = customSpeed; val rev = reverseToggle
+                onQueueScopedEffect("Speed ${"%.2fx".format(spd)}${if (rev) " + Reverse" else ""}", false) { src, _ ->
+                    val s = if (abs(spd - 1.0f) > 0.02f) audioProcessor.applySpeed(src, spd) else src
+                    if (rev) StudioAudioProcessor.reverseAudio(s) else s
+                }
+            }
+            CategoryUtilityEffectKey.CHANNELS_PAN -> {
+                val lg = panLeftGain; val rg = panRightGain; val pan = stereoPan; val width = stereoWidth
+                onQueueScopedEffect("Channels & Stereo Mix", false) { src, sr ->
+                    val ch = AudioEffectsProEngine.applyChannelMixer(src, lg, rg)
+                    AudioEffectsProEngine.applyPanAndStereoCenter(ch, pan, width, sr)
+                }
+            }
+            CategoryUtilityEffectKey.CENSOR -> {
+                val m = censorMode; val f = censorHz
+                onQueueScopedEffect("Censor ($m)", false) { src, sr ->
+                    AudioEffectsProEngine.applyCensorEffect(src, m, f, sr)
+                }
+            }
+        }
     }
 
     Card(

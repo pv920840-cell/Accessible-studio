@@ -73,6 +73,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.accessibility.AccessibilityHelper
@@ -215,7 +216,7 @@ fun AudioEditorScreen(
                                     Text(
                                         text = "• $step",
                                         style = MaterialTheme.typography.bodySmall,
-                                        maxLines = 1,
+                                        maxLines = 2,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
@@ -704,7 +705,7 @@ fun VideoEditorScreen(
                                     Text(
                                         text = "• $step",
                                         style = MaterialTheme.typography.bodySmall,
-                                        maxLines = 1,
+                                        maxLines = 2,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
@@ -760,6 +761,35 @@ fun VideoEditorScreen(
                     }
                 }
 
+                item(key = "btn_video_timeline_hub_entry") {
+                    OutlinedButton(
+                        onClick = {
+                            AccessibilityHelper.announceAction(view, message = "Opening Multi-Track Timeline Hub")
+                            onOpenVideoFeature(VideoStudioFeatureButton.MULTI_TRACK_TIMELINE)
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 52.dp)
+                            .testTag("btn_video_editor_open_timeline_hub")
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                contentDescription = "Open Timeline Hub. Multi-Track Timeline with grouped editing tools and auto-queue workflow."
+                            },
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(
+                            if (isHighContrast) 2.dp else 1.5.dp,
+                            MaterialTheme.colorScheme.primary
+                        )
+                    ) {
+                        Icon(Icons.Default.Layers, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "Open Timeline Hub (Multi-Track & Grouped Tools)",
+                            fontWeight = FontWeight.Black
+                        )
+                    }
+                }
+
                 items(VideoStudioFeatureButton.entries, key = { it.name }) { feat ->
                     CategoryFeatureButton(
                         title = feat.title,
@@ -809,7 +839,7 @@ fun VideoEditorScreen(
                                 Text(
                                     text = proj.title,
                                     fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f)
                                 )
@@ -1060,7 +1090,7 @@ private fun ActiveCategoryProjectCard(
                     text = title,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Black,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
@@ -1085,6 +1115,7 @@ private fun ActiveCategoryProjectCard(
                         AccessibilityHelper.announceAction(view, message = "Saving project $title")
                         onSaveProject()
                     },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp)
@@ -1097,13 +1128,14 @@ private fun ActiveCategoryProjectCard(
                 ) {
                     Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Save Project", fontWeight = FontWeight.Black, maxLines = 1)
+                    Text("Save Project", fontWeight = FontWeight.Black, maxLines = 2, textAlign = TextAlign.Center)
                 }
                 OutlinedButton(
                     onClick = {
                         AccessibilityHelper.announceAction(view, message = exportLabel)
                         onExport()
                     },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp)
@@ -1116,7 +1148,7 @@ private fun ActiveCategoryProjectCard(
                 ) {
                     Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text(exportLabel, fontWeight = FontWeight.Bold, maxLines = 1)
+                    Text(exportLabel, fontWeight = FontWeight.Bold, maxLines = 2, textAlign = TextAlign.Center)
                 }
             }
         }

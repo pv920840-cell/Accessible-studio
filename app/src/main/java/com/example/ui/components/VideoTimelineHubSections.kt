@@ -555,10 +555,7 @@ private fun TimelineHubToolButton(
 ) {
     val view = LocalView.current
     OutlinedButton(
-        onClick = {
-            AccessibilityHelper.announceAction(view, message = "Opening ${action.label}")
-            action.onClick()
-        },
+        onClick = { action.onClick() },
         modifier = modifier
             .heightIn(min = 54.dp)
             .testTag(action.tag)

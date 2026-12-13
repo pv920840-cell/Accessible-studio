@@ -111,6 +111,14 @@ import com.example.video.VideoStudioFeatureButton
 import com.example.video.VideoToolkitProcessor
 import com.example.video.VideoTrackKind
 import com.example.video.VideoTransitionType
+import com.example.video.buildFullRenderRequestFromSession
+import com.example.video.canStreamCopySession
+import com.example.video.defaultTargetTrack
+import com.example.video.isTrackLocked
+import com.example.video.resolveTimelineAudioMix
+import com.example.video.syncAudioOptionForUpdatedTracks
+import com.example.video.syncTracksForAudioOption
+import com.example.video.targetTrack
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -175,6 +183,16 @@ fun VideoFeatureWorkspaceScreen(
     }
 
     val effectiveDurationMs = draft.durationMs.coerceAtLeast(playerDurationMs).coerceAtLeast(1000L)
+    val resolvedMix = remember(
+        draft.timelineTracks,
+        draft.audioOption,
+        draft.narrations,
+        draft.musicTracks,
+        draft.soundEffects
+    ) {
+        resolveTimelineAudioMix(draft)
+    }
+    var workspaceBaseSpeechBins by remember(draft.sourceUri) { mutableStateOf(BooleanArray(0)) }
 
     LaunchedEffect(session.projectId, session.sourceUri) {
         if (session.durationMs > 0L) videoPlayer.updateDurationHint(session.durationMs)
@@ -188,34 +206,60 @@ fun VideoFeatureWorkspaceScreen(
         videoPlayer.setPlaybackSpeed(draft.selectedSpeed)
     }
 
+    LaunchedEffect(resolvedMix.isOriginalAudioMuted) {
+        videoPlayer.setMute(resolvedMix.isOriginalAudioMuted)
+    }
+
+    LaunchedEffect(draft.sourceUri, resolvedMix.effectiveMusicTracks, draft.smartDucking) {
+        val uri = draft.sourceUri
+        if (uri == null || resolvedMix.effectiveMusicTracks.isEmpty() || !draft.smartDucking) {
+            workspaceBaseSpeechBins = BooleanArray(0)
+            return@LaunchedEffect
+        }
+        workspaceBaseSpeechBins = try {
+            audioMixer.scanSpeechActivityBinsStreaming(uri)
+        } catch (_: Throwable) {
+            BooleanArray(0)
+        }
+    }
+
     LaunchedEffect(
         multiMusicPreview,
         isPlaying,
-        draft.musicTracks,
+        resolvedMix,
         draft.smartDucking,
-        draft.narrations,
-        draft.audioOption,
+        workspaceBaseSpeechBins,
         effectiveDurationMs
     ) {
         val controller = multiMusicPreview ?: return@LaunchedEffect
-        if (!isPlaying && draft.musicTracks.isEmpty()) return@LaunchedEffect
         fun syncWorkspaceMusic() {
+            val posMs = videoPlayer.currentPositionMs.value
             controller.syncTimelinePlayback(
                 isVideoPlaying = isPlaying,
-                videoPositionMs = videoPlayer.currentPositionMs.value,
-                musicTracks = draft.musicTracks,
+                videoPositionMs = posMs,
+                musicTracks = resolvedMix.effectiveMusicTracks,
                 smartDucking = draft.smartDucking,
-                narrations = draft.narrations,
-                audioOption = draft.audioOption,
-                baseAudioActiveAtPlayhead = false,
+                narrations = resolvedMix.effectiveNarrations,
+                audioOption = resolvedMix.effectiveAudioOption,
+                baseAudioActiveAtPlayhead = MultiMusicPreviewController.isBinActive(workspaceBaseSpeechBins, posMs),
                 videoDurationMs = effectiveDurationMs
             )
         }
         syncWorkspaceMusic()
-        while (isPlaying && draft.musicTracks.isNotEmpty()) {
+        while (isPlaying && resolvedMix.effectiveMusicTracks.isNotEmpty()) {
             kotlinx.coroutines.delay(200L)
             syncWorkspaceMusic()
         }
+    }
+
+    fun requireTrackUnlocked(kind: VideoTrackKind, actionLabel: String): Boolean {
+        if (draft.timelineTracks.isTrackLocked(kind)) {
+            val msg = "${kind.label} is locked. Unlock ${kind.label} before $actionLabel."
+            AccessibilityHelper.announceAction(view, message = msg)
+            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            return false
+        }
+        return true
     }
 
     fun performRippleDelete(rawStartMs: Long, rawEndMs: Long) {
@@ -350,24 +394,38 @@ fun VideoFeatureWorkspaceScreen(
             selectedSpeed = draft.selectedSpeed,
             pitchCorrect = draft.pitchCorrect,
             showExtraControls = showTrimExtraControls,
-            onUpdateTracks = { draft = draft.copy(timelineTracks = it, hasUnsavedChanges = true) },
+            onUpdateTracks = { nextTracks ->
+                draft = draft.copy(
+                    timelineTracks = nextTracks,
+                    audioOption = syncAudioOptionForUpdatedTracks(draft.audioOption, nextTracks),
+                    hasUnsavedChanges = true
+                )
+            },
             onToggleRippleEdit = { draft = draft.copy(rippleEditEnabled = it) },
             onRippleDeleteRange = { s, e -> performRippleDelete(s, e) },
             onSeekTo = { videoPlayer.seekTo(it) },
             onTogglePlayPause = { if (isPlaying) videoPlayer.pause() else videoPlayer.play() },
             onJumpNextSpeech = { jumpNextSpeechOrSilence(seekSpeech = true) },
             onJumpNextSilence = { jumpNextSpeechOrSilence(seekSpeech = false) },
-            onChangeSpeed = { draft = draft.copy(selectedSpeed = it, hasUnsavedChanges = true) },
-            onTogglePitchCorrect = { draft = draft.copy(pitchCorrect = it) },
+            onChangeSpeed = {
+                if (requireTrackUnlocked(VideoTrackKind.VIDEO, "changing speed")) {
+                    draft = draft.copy(selectedSpeed = it, hasUnsavedChanges = true)
+                }
+            },
+            onTogglePitchCorrect = {
+                if (requireTrackUnlocked(VideoTrackKind.VIDEO, "changing pitch lock")) {
+                    draft = draft.copy(pitchCorrect = it)
+                }
+            },
             onOpenGuide = { guideTopic = FeatureGuideTopic.VIDEO_MULTI_TRACK_TIMELINE },
             queuedEditsCount = draft.queuedEdits.size,
-            queuedEditsSummary = draft.queuedEdits.mapIndexed { idx, q -> "${idx + 1}. ${q.toolTitle}: ${q.summary}" },
+            queuedEditsSummary = draft.queuedEdits.mapIndexed { idx, q -> "${idx + 1}. ${q.toolTitle} [${q.targetTrack.label}]: ${q.summary}" },
             appliedEditsReadyToExport = draft.appliedEditsReadyToExport,
             onOpenToolShortcut = invokeTimelineShortcut,
             onApplyAllQueued = {
                 val pendingSnapshot = draft
-                val totalApplied = pendingSnapshot.queuedEdits.size
-                val applied = pendingSnapshot.applyAllQueuedVideoEdits()
+                val report = pendingSnapshot.applyAllQueuedVideoEditsWithReport()
+                val applied = report.session
                 draft = applied
                 if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.SUCCESS)
                 if (onApplyAllQueuedEdits != null) {
@@ -375,13 +433,18 @@ fun VideoFeatureWorkspaceScreen(
                 } else {
                     onApplyEdits?.invoke(applied)
                 }
-                val msg = "Applied to all $totalApplied queued edit${if (totalApplied == 1) "" else "s"}. Ready to export."
+                val skippedSuffix = if (report.skippedLockedTracks.isNotEmpty()) {
+                    " Skipped locked track(s): ${report.skippedLockedTracks.joinToString { it.label }}."
+                } else {
+                    ""
+                }
+                val msg = "Applied ${report.appliedCount} queued edit${if (report.appliedCount == 1) "" else "s"}. Ready to export.$skippedSuffix"
                 AccessibilityHelper.announceAction(view, message = msg)
                 Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
             },
             onExportWithQuality = {
                 val committed = if (draft.queuedEdits.isNotEmpty()) {
-                    draft.applyAllQueuedVideoEdits()
+                    draft.applyAllQueuedVideoEditsWithReport().session
                 } else {
                     draft.copy(hasUnsavedChanges = true)
                 }
@@ -600,6 +663,58 @@ fun VideoFeatureWorkspaceScreen(
                 }
 
                 val isSingleDirect = initialFeature != null
+                val focusedTargetTrack = initialFeature?.targetTrack()
+                if (focusedTargetTrack != null &&
+                    initialFeature != VideoStudioFeatureButton.MULTI_TRACK_TIMELINE &&
+                    draft.timelineTracks.isTrackLocked(focusedTargetTrack)
+                ) {
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("card_locked_track_notice"),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.errorContainer
+                        ),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "${focusedTargetTrack.label} is Locked on your Timeline. Unlock it to modify.",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            OutlinedButton(
+                                onClick = {
+                                    draft = draft.copy(
+                                        timelineTracks = draft.timelineTracks.map { t ->
+                                            if (t.kind == focusedTargetTrack) t.copy(isLocked = false) else t
+                                        },
+                                        hasUnsavedChanges = true
+                                    )
+                                    AccessibilityHelper.announceAction(view, message = "Unlocked ${focusedTargetTrack.label}")
+                                },
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("btn_unlock_target_track")
+                                    .semantics(mergeDescendants = true) {
+                                        role = Role.Button
+                                        contentDescription = "Unlock ${focusedTargetTrack.label} for editing"
+                                    }
+                            ) {
+                                Text("Unlock", fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
                 when (initialFeature) {
                     VideoStudioFeatureButton.TRIMMER -> {
                         SectionToolCard("Video Trimmer", "Set Start and Finish around the part to keep", isHighContrast, modifier = Modifier.testTag("section_video_trimmer")) {
@@ -610,7 +725,9 @@ fun VideoFeatureWorkspaceScreen(
                                 trimEndMs = draft.trimEndMs,
                                 streamCopyTrim = draft.streamCopyTrim,
                                 onUpdateTrim = { s, e, sc ->
-                                    draft = draft.copy(trimStartMs = s, trimEndMs = e, streamCopyTrim = sc)
+                                    if (requireTrackUnlocked(VideoTrackKind.VIDEO, "updating trim range")) {
+                                        draft = draft.copy(trimStartMs = s, trimEndMs = e, streamCopyTrim = sc)
+                                    }
                                 },
                                 onPlaySelection = { s, e -> videoPlayer.play(startMs = s, endLimitMs = e) },
                                 currentPositionMsProvider = { videoPlayer.currentPositionMs.value },
@@ -625,7 +742,11 @@ fun VideoFeatureWorkspaceScreen(
                                 durationMs = effectiveDurationMs,
                                 currentPositionMs = playerPosMs,
                                 multiTrimClips = draft.multiTrimClips,
-                                onUpdateMultiTrimClips = { draft = draft.copy(multiTrimClips = it) },
+                                onUpdateMultiTrimClips = {
+                                    if (requireTrackUnlocked(VideoTrackKind.VIDEO, "updating highlight clips")) {
+                                        draft = draft.copy(multiTrimClips = it)
+                                    }
+                                },
                                 onPlaySelection = { s, e -> videoPlayer.play(startMs = s, endLimitMs = e) },
                                 currentPositionMsProvider = { videoPlayer.currentPositionMs.value },
                                 onScrubPreview = { pos -> videoPlayer.scrubPreviewAt(pos, 110L) },
@@ -641,7 +762,11 @@ fun VideoFeatureWorkspaceScreen(
                                 durationMs = effectiveDurationMs,
                                 currentPositionMs = playerPosMs,
                                 cutSegments = draft.cutSegments,
-                                onUpdateCutSegments = { draft = draft.copy(cutSegments = it) },
+                                onUpdateCutSegments = {
+                                    if (requireTrackUnlocked(VideoTrackKind.VIDEO, "editing cut sections")) {
+                                        draft = draft.copy(cutSegments = it)
+                                    }
+                                },
                                 onPlaySelection = { s, e -> videoPlayer.play(startMs = s, endLimitMs = e) },
                                 currentPositionMsProvider = { videoPlayer.currentPositionMs.value },
                                 onScrubPreview = { pos -> videoPlayer.scrubPreviewAt(pos, 110L) },
@@ -657,7 +782,11 @@ fun VideoFeatureWorkspaceScreen(
                                 durationMs = effectiveDurationMs,
                                 currentPositionMs = playerPosMs,
                                 cutSegments = draft.cutSegments,
-                                onUpdateCutSegments = { draft = draft.copy(cutSegments = it) },
+                                onUpdateCutSegments = {
+                                    if (requireTrackUnlocked(VideoTrackKind.VIDEO, "editing deleted sections")) {
+                                        draft = draft.copy(cutSegments = it)
+                                    }
+                                },
                                 onPlaySelection = { s, e -> videoPlayer.play(startMs = s, endLimitMs = e) },
                                 currentPositionMsProvider = { videoPlayer.currentPositionMs.value },
                                 onScrubPreview = { pos -> videoPlayer.scrubPreviewAt(pos, 110L) },
@@ -675,7 +804,11 @@ fun VideoFeatureWorkspaceScreen(
                                 trimStartMs = draft.trimStartMs,
                                 trimEndMs = draft.trimEndMs,
                                 splitPointsMs = draft.splitPointsMs,
-                                onUpdateSplitPoints = { draft = draft.copy(splitPointsMs = it) },
+                                onUpdateSplitPoints = {
+                                    if (requireTrackUnlocked(VideoTrackKind.VIDEO, "updating split points")) {
+                                        draft = draft.copy(splitPointsMs = it)
+                                    }
+                                },
                                 onPlayFrom = { pt -> videoPlayer.play(startMs = pt, endLimitMs = effectiveDurationMs) },
                                 currentPositionMsProvider = { videoPlayer.currentPositionMs.value },
                                 onScrubPreview = { pos -> videoPlayer.scrubPreviewAt(pos, 110L) },
@@ -982,6 +1115,10 @@ fun VideoFeatureWorkspaceScreen(
                                     recordingAmplitude = recordingAmp,
                                     narrations = draft.narrations,
                                     onToggleRecordNarration = {
+                                        if (!requireTrackUnlocked(VideoTrackKind.NARRATION, "recording or modifying narration")) {
+                                            if (isRecording) recorder.stopRecording()
+                                            return@VideoAudioMusicPanel
+                                        }
                                         if (isRecording) {
                                             val rec = recorder.stopRecording()
                                             if (rec != null && rec.isNotEmpty()) {
@@ -1000,50 +1137,93 @@ fun VideoFeatureWorkspaceScreen(
                                             })
                                         }
                                     },
-                                    onDeleteNarration = { id -> draft = draft.copy(narrations = draft.narrations.filterNot { it.id == id }) },
+                                    onDeleteNarration = { id ->
+                                        if (requireTrackUnlocked(VideoTrackKind.NARRATION, "deleting narration")) {
+                                            draft = draft.copy(narrations = draft.narrations.filterNot { it.id == id })
+                                        }
+                                    },
                                     musicTracks = draft.musicTracks,
                                     smartDucking = draft.smartDucking,
                                     onAddMusicTrack = { uri ->
-                                        val (title, dur) = MultiMusicPreviewController.inspectMusicTrackInfo(context, uri, "Music Track")
-                                        val track = com.example.video.MusicLayerTrack(
-                                            title = title,
-                                            uri = uri,
-                                            startMs = playerPosMs.coerceIn(0L, effectiveDurationMs.coerceAtLeast(0L)),
-                                            loop = draft.defaultLoopMusicTracks,
-                                            durationMs = dur
-                                        )
-                                        draft = draft.copy(musicTracks = draft.musicTracks + track)
+                                        if (requireTrackUnlocked(VideoTrackKind.MUSIC, "adding background music")) {
+                                            val (title, dur) = MultiMusicPreviewController.inspectMusicTrackInfo(context, uri, "Music Track")
+                                            val track = com.example.video.MusicLayerTrack(
+                                                title = title,
+                                                uri = uri,
+                                                startMs = playerPosMs.coerceIn(0L, effectiveDurationMs.coerceAtLeast(0L)),
+                                                loop = draft.defaultLoopMusicTracks,
+                                                durationMs = dur
+                                            )
+                                            draft = draft.copy(musicTracks = draft.musicTracks + track)
+                                        }
                                     },
                                     onUpdateMusicVolume = { id, vol ->
-                                        draft = draft.copy(musicTracks = draft.musicTracks.map { if (it.id == id) it.copy(volume = vol) else it })
+                                        if (requireTrackUnlocked(VideoTrackKind.MUSIC, "changing music volume")) {
+                                            draft = draft.copy(musicTracks = draft.musicTracks.map { if (it.id == id) it.copy(volume = vol) else it })
+                                        }
                                     },
                                     onRemoveMusicTrack = { id ->
-                                        draft = draft.copy(musicTracks = draft.musicTracks.filterNot { it.id == id })
+                                        if (requireTrackUnlocked(VideoTrackKind.MUSIC, "removing background music")) {
+                                            draft = draft.copy(musicTracks = draft.musicTracks.filterNot { it.id == id })
+                                        }
                                     },
-                                    onToggleSmartDucking = { draft = draft.copy(smartDucking = it) },
+                                    onToggleSmartDucking = {
+                                        if (requireTrackUnlocked(VideoTrackKind.MUSIC, "changing auto-ducking")) {
+                                            draft = draft.copy(smartDucking = it)
+                                        }
+                                    },
                                     soundEffects = draft.soundEffects,
                                     onAddSoundEffect = { preset, customUri, durMs, freeze ->
-                                        val sfx = SoundEffectOverlay(
-                                            name = preset.displayName,
-                                            preset = preset,
-                                            customUri = customUri,
-                                            timestampMs = playerPosMs,
-                                            durationMs = durMs,
-                                            freezeFrameAtTimestamp = freeze
-                                        )
-                                        draft = draft.copy(soundEffects = draft.soundEffects + sfx)
+                                        if (requireTrackUnlocked(VideoTrackKind.SFX, "adding sound effects")) {
+                                            val sfx = SoundEffectOverlay(
+                                                name = preset.displayName,
+                                                preset = preset,
+                                                customUri = customUri,
+                                                timestampMs = playerPosMs,
+                                                durationMs = durMs,
+                                                freezeFrameAtTimestamp = freeze
+                                            )
+                                            draft = draft.copy(soundEffects = draft.soundEffects + sfx)
+                                        }
                                     },
-                                    onRemoveSoundEffect = { id -> draft = draft.copy(soundEffects = draft.soundEffects.filterNot { it.id == id }) },
+                                    onRemoveSoundEffect = { id ->
+                                        if (requireTrackUnlocked(VideoTrackKind.SFX, "removing sound effects")) {
+                                            draft = draft.copy(soundEffects = draft.soundEffects.filterNot { it.id == id })
+                                        }
+                                    },
                                     audioOption = draft.audioOption,
                                     replacedAudioUri = draft.replacedAudioUri,
                                     audioVolume = draft.audioVolume,
-                                    onSelectAudioOption = { draft = draft.copy(audioOption = it) },
-                                    onPickReplacementAudio = { draft = draft.copy(replacedAudioUri = it) },
-                                    onChangeAudioVolume = { draft = draft.copy(audioVolume = it) },
+                                    onSelectAudioOption = { opt ->
+                                        if (requireTrackUnlocked(VideoTrackKind.ORIGINAL_AUDIO, "changing original audio mode")) {
+                                            draft = draft.copy(
+                                                audioOption = opt,
+                                                timelineTracks = syncTracksForAudioOption(draft.timelineTracks, opt)
+                                            )
+                                        }
+                                    },
+                                    onPickReplacementAudio = {
+                                        if (requireTrackUnlocked(VideoTrackKind.ORIGINAL_AUDIO, "replacing original audio")) {
+                                            draft = draft.copy(replacedAudioUri = it)
+                                        }
+                                    },
+                                    onChangeAudioVolume = {
+                                        if (requireTrackUnlocked(VideoTrackKind.ORIGINAL_AUDIO, "changing original audio volume")) {
+                                            draft = draft.copy(audioVolume = it)
+                                        }
+                                    },
                                     noiseReduceEnabled = draft.noiseReduceEnabled,
                                     noiseReduceStrength = draft.noiseReduceStrength,
-                                    onToggleNoiseReduce = { draft = draft.copy(noiseReduceEnabled = it) },
-                                    onChangeNoiseReduceStrength = { draft = draft.copy(noiseReduceStrength = it) },
+                                    onToggleNoiseReduce = {
+                                        if (requireTrackUnlocked(VideoTrackKind.ORIGINAL_AUDIO, "toggling noise reduction")) {
+                                            draft = draft.copy(noiseReduceEnabled = it)
+                                        }
+                                    },
+                                    onChangeNoiseReduceStrength = {
+                                        if (requireTrackUnlocked(VideoTrackKind.ORIGINAL_AUDIO, "adjusting noise reduction")) {
+                                            draft = draft.copy(noiseReduceStrength = it)
+                                        }
+                                    },
                                     onExtractVideoToAudio = { fmt ->
                                         val src = draft.sourceUri
                                         if (src != null && !isBusy) {
@@ -1143,8 +1323,16 @@ fun VideoFeatureWorkspaceScreen(
                                     onClearSubtitles = { draft = draft.copy(subtitleCues = emptyList()) },
                                     selectedFilter = draft.selectedFilter,
                                     selectedVfx = draft.selectedVfx,
-                                    onSelectFilter = { draft = draft.copy(selectedFilter = it) },
-                                    onSelectVfx = { draft = draft.copy(selectedVfx = it) },
+                                    onSelectFilter = {
+                                        if (requireTrackUnlocked(VideoTrackKind.VIDEO, "applying color filters")) {
+                                            draft = draft.copy(selectedFilter = it)
+                                        }
+                                    },
+                                    onSelectVfx = {
+                                        if (requireTrackUnlocked(VideoTrackKind.VIDEO, "applying visual effects")) {
+                                            draft = draft.copy(selectedVfx = it)
+                                        }
+                                    },
                                     initialFocusedFeature = initialFeature,
                                     showSectionFeatureButtons = !isSingleDirect,
                                     keyframesTransitionsContent = { RenderKeyframesTransitionsPanel() }
@@ -1155,8 +1343,16 @@ fun VideoFeatureWorkspaceScreen(
                                 VideoTransformPanel(
                                     selectedSpeed = draft.selectedSpeed,
                                     pitchCorrect = draft.pitchCorrect,
-                                    onChangeSpeed = { draft = draft.copy(selectedSpeed = it) },
-                                    onTogglePitchCorrect = { draft = draft.copy(pitchCorrect = it) },
+                                    onChangeSpeed = {
+                                        if (requireTrackUnlocked(VideoTrackKind.VIDEO, "changing video speed")) {
+                                            draft = draft.copy(selectedSpeed = it)
+                                        }
+                                    },
+                                    onTogglePitchCorrect = {
+                                        if (requireTrackUnlocked(VideoTrackKind.VIDEO, "toggling pitch lock")) {
+                                            draft = draft.copy(pitchCorrect = it)
+                                        }
+                                    },
                                     resolutionPreset = draft.resolutionPreset,
                                     customWidth = draft.customWidth,
                                     customHeight = draft.customHeight,
@@ -1338,6 +1534,12 @@ fun VideoFeatureWorkspaceScreen(
                 ) {
                     OutlinedButton(
                         onClick = {
+                            val targetTrack = initialFeature?.targetTrack() ?: tool.defaultTargetTrack()
+                            if (initialFeature != VideoStudioFeatureButton.MULTI_TRACK_TIMELINE &&
+                                !requireTrackUnlocked(targetTrack, "queuing edits on it")
+                            ) {
+                                return@OutlinedButton
+                            }
                             val queuedItem = buildQueuedVideoEditFromDraft(
                                 tool = initialFeature?.toParentTool() ?: tool,
                                 initialFeature = initialFeature,
@@ -1354,9 +1556,9 @@ fun VideoFeatureWorkspaceScreen(
                             val count = updatedDraft.queuedEdits.size
                             val pendingText = "$count pending edit${if (count == 1) "" else "s"}"
                             val msg = if (returnToTimelineHub) {
-                                "Added ${queuedItem.toolTitle} to Queue Edits ($pendingText). Returning to Multi-Track Timeline."
+                                "Added ${queuedItem.toolTitle} (${queuedItem.targetTrack.label}) to Queue Edits ($pendingText). Returning to Multi-Track Timeline."
                             } else {
-                                "Added to Queue Edits. $pendingText."
+                                "Added ${queuedItem.toolTitle} to Queue Edits. $pendingText."
                             }
                             AccessibilityHelper.announceAction(view, message = msg)
                             Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
@@ -1423,7 +1625,7 @@ fun VideoFeatureWorkspaceScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = "${idx + 1}. ${qEdit.toolTitle}: ${qEdit.summary}",
+                                        text = "${idx + 1}. ${qEdit.toolTitle} [${qEdit.targetTrack.label}]: ${qEdit.summary}",
                                         style = MaterialTheme.typography.bodySmall,
                                         modifier = Modifier.weight(1f)
                                     )
@@ -1450,15 +1652,20 @@ fun VideoFeatureWorkspaceScreen(
                             Button(
                                 onClick = {
                                     val pendingSnapshot = draft
-                                    val totalApplied = pendingSnapshot.queuedEdits.size
-                                    val applied = pendingSnapshot.applyAllQueuedVideoEdits()
+                                    val report = pendingSnapshot.applyAllQueuedVideoEditsWithReport()
+                                    val applied = report.session
                                     draft = applied
                                     if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.SUCCESS)
                                     if (onApplyAllQueuedEdits != null) {
                                         onApplyAllQueuedEdits(applied)
                                     } else {
                                         onApplyEdits?.invoke(applied)
-                                        val msg = "Applied to all $totalApplied queued edit${if (totalApplied == 1) "" else "s"}. Ready for quality selection and export."
+                                        val skippedSuffix = if (report.skippedLockedTracks.isNotEmpty()) {
+                                            " Skipped locked track(s): ${report.skippedLockedTracks.joinToString { it.label }}."
+                                        } else {
+                                            ""
+                                        }
+                                        val msg = "Applied ${report.appliedCount} queued edit${if (report.appliedCount == 1) "" else "s"}. Ready for quality selection and export.$skippedSuffix"
                                         AccessibilityHelper.announceAction(view, message = msg)
                                         Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                                     }
@@ -1647,48 +1854,18 @@ fun VideoFeatureWorkspaceScreen(
                             fallbackEndMs = updated.trimEndMs
                         )
                         val keepSegments = keepRanges.map { VideoCutSegment(startMs = it.first, endMs = it.second) }
-                        val req = FullRenderRequest(
-                            sourceUri = src,
-                            keepRangesMs = keepSegments,
-                            speed = updated.selectedSpeed,
-                            pitchCorrect = updated.pitchCorrect,
-                            reverseVideo = updated.reverseVideo,
-                            filter = updated.selectedFilter,
-                            vfx = updated.selectedVfx,
-                            aspectRatio = updated.aspectRatio,
-                            aspectFitMode = updated.aspectFitMode,
-                            resolutionPreset = updated.resolutionPreset,
-                            customWidth = updated.customWidth,
-                            customHeight = updated.customHeight,
-                            rotation = updated.rotation,
-                            flipHorizontal = updated.flipH,
-                            flipVertical = updated.flipV,
-                            compressorQuality = updated.compressorQuality,
-                            customBitrateBps = (updated.customBitrateMbps * 1_000_000f).toInt(),
-                            textOverlay = updated.textOverlay,
-                            textPosition = updated.textPosition,
-                            textAnimStyle = updated.textAnimStyle,
-                            blurConfig = updated.blurConfig,
-                            imageOverlay = updated.imageOverlay,
-                            subtitleCues = updated.subtitleCues,
-                            soundEffects = updated.soundEffects,
-                            narrations = updated.narrations,
-                            musicTracks = updated.musicTracks,
-                            smartDucking = updated.smartDucking,
-                            audioOption = updated.audioOption,
-                            replacedAudioUri = updated.replacedAudioUri,
-                            loopReplacedAudio = updated.loopReplacedAudio,
-                            audioVolume = updated.audioVolume,
-                            noiseReductionEnabled = updated.noiseReduceEnabled,
-                            noiseReductionStrength = updated.noiseReduceStrength,
-                            keyframes = updated.keyframes,
-                            transitionSpec = updated.transitionSpec,
-                            outputFormat = updated.outputFormat,
-                            metadataTitle = updated.metadata.title,
-                            metadataArtist = updated.metadata.artist,
-                            metadataAlbum = updated.metadata.album
-                        )
-                        val outFile = renderEngine.renderVideo(req, chosenName) { localExportProgress = it }
+                        val outFile = if (canStreamCopySession(updated)) {
+                            toolkit.exportStreamCopyRanges(
+                                sourceUri = src,
+                                keepRangesMs = keepSegments,
+                                outputFileName = chosenName,
+                                formatOption = updated.outputFormat,
+                                onProgress = { localExportProgress = it }
+                            )
+                        } else {
+                            val req = buildFullRenderRequestFromSession(updated, keepSegments)
+                            renderEngine.renderVideo(req, chosenName) { localExportProgress = it }
+                        }
                         localExportedFile = outFile
                         isLocalExporting = false
                         mediaRepository.refreshExports()
@@ -1696,7 +1873,13 @@ fun VideoFeatureWorkspaceScreen(
                     } catch (t: Throwable) {
                         if (t is CancellationException) throw t
                         isLocalExporting = false
-                        Toast.makeText(context, t.localizedMessage ?: "Export error", Toast.LENGTH_LONG).show()
+                        val errMsg = if (t is OutOfMemoryError) {
+                            "Export failed: Out of memory. Try 720p or Balanced quality preset."
+                        } else {
+                            t.localizedMessage ?: "Export error"
+                        }
+                        AccessibilityHelper.announceAction(view, message = errMsg)
+                        Toast.makeText(context, errMsg, Toast.LENGTH_LONG).show()
                     }
                 }
             },

@@ -163,6 +163,30 @@ class MultiMusicPreviewController(private val context: Context) {
             return smoothed
         }
 
+        /**
+         * Constant-memory variant of [computeSpeechActivityBins] consuming precomputed 50ms RMS windows
+         * from [WavAudioProcessor.scanRmsWindowsFromUri] so long videos never allocate full PCM in heap.
+         */
+        fun computeSpeechActivityBinsFromRms(
+            rmsWindows: FloatArray,
+            thresholdLinear: Double = 1400.0
+        ): BooleanArray {
+            if (rmsWindows.isEmpty()) return BooleanArray(0)
+            val totalBins = rmsWindows.size
+            val smoothed = BooleanArray(totalBins)
+            var hold = 0
+            for (b in 0 until totalBins) {
+                if (rmsWindows[b] > thresholdLinear) {
+                    hold = 3
+                    smoothed[b] = true
+                } else if (hold > 0) {
+                    hold--
+                    smoothed[b] = true
+                }
+            }
+            return smoothed
+        }
+
         fun isBinActive(bins: BooleanArray, positionMs: Long, binMs: Long = 50L): Boolean {
             if (bins.isEmpty() || positionMs < 0L) return false
             val idx = (positionMs / binMs).toInt()

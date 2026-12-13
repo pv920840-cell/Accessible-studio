@@ -33,8 +33,13 @@ import com.example.video.VideoTimestampBookmark
 import com.example.video.VideoToolSection
 import com.example.video.VideoTransitionSpec
 import com.example.video.VideoTransitionType
+import com.example.video.VideoTrackKind
 import com.example.video.VideoVfx
+import com.example.video.defaultTargetTrack
 import com.example.video.defaultVideoTracksState
+import com.example.video.isTrackLocked
+import com.example.video.syncTracksForAudioOption
+import com.example.video.targetTrack
 import java.util.UUID
 
 enum class ProjectMediaType(val label: String) {
@@ -253,9 +258,16 @@ data class QueuedAudioEdit(
 data class QueuedVideoEdit(
     val id: String = UUID.randomUUID().toString(),
     val featureButton: VideoStudioFeatureButton? = null,
+    val targetTrack: VideoTrackKind = featureButton?.targetTrack() ?: VideoTrackKind.VIDEO,
     val toolTitle: String,
     val summary: String,
     val applyToSession: (VideoProjectSessionState) -> VideoProjectSessionState
+)
+
+data class QueuedVideoApplyResult(
+    val session: VideoProjectSessionState,
+    val appliedCount: Int,
+    val skippedLockedTracks: List<VideoTrackKind>
 )
 
 data class AudioProjectSessionState(
@@ -344,18 +356,47 @@ data class VideoProjectSessionState(
     val hasUnsavedChanges: Boolean = false
 )
 
-fun VideoProjectSessionState.applyAllQueuedVideoEdits(): VideoProjectSessionState {
-    if (queuedEdits.isEmpty()) return this
-    var current = this
-    for (edit in queuedEdits) {
-        current = edit.applyToSession(current)
+fun VideoProjectSessionState.applyAllQueuedVideoEditsWithReport(): QueuedVideoApplyResult {
+    if (queuedEdits.isEmpty()) {
+        return QueuedVideoApplyResult(session = this, appliedCount = 0, skippedLockedTracks = emptyList())
     }
-    return current.copy(
+    var current = this
+    var appliedCount = 0
+    val skippedTracks = linkedSetOf<VideoTrackKind>()
+    for (edit in queuedEdits) {
+        val isTimelineTrackController = edit.featureButton == VideoStudioFeatureButton.MULTI_TRACK_TIMELINE
+        if (!isTimelineTrackController && current.timelineTracks.isTrackLocked(edit.targetTrack)) {
+            skippedTracks.add(edit.targetTrack)
+            continue
+        }
+        val next = edit.applyToSession(current)
+        // Preserve current timelineTracks flags unless the edit itself was MULTI_TRACK_TIMELINE
+        val mergedTracks = if (isTimelineTrackController) {
+            next.timelineTracks
+        } else if (edit.featureButton == VideoStudioFeatureButton.AUDIO_MANAGER ||
+            (edit.featureButton == null && next.audioOption != current.audioOption)
+        ) {
+            syncTracksForAudioOption(current.timelineTracks, next.audioOption)
+        } else {
+            current.timelineTracks
+        }
+        current = next.copy(timelineTracks = mergedTracks)
+        appliedCount++
+    }
+    val finalized = current.copy(
         queuedEdits = emptyList(),
-        appliedEditsReadyToExport = true,
-        hasUnsavedChanges = true
+        appliedEditsReadyToExport = appliedCount > 0 || current.appliedEditsReadyToExport,
+        hasUnsavedChanges = appliedCount > 0 || current.hasUnsavedChanges
+    )
+    return QueuedVideoApplyResult(
+        session = finalized,
+        appliedCount = appliedCount,
+        skippedLockedTracks = skippedTracks.toList()
     )
 }
+
+fun VideoProjectSessionState.applyAllQueuedVideoEdits(): VideoProjectSessionState =
+    applyAllQueuedVideoEditsWithReport().session
 
 fun buildQueuedVideoEditFromDraft(
     tool: VideoFeatureTool,
@@ -444,8 +485,10 @@ fun buildQueuedVideoEditFromDraft(
     }
 
     val captured = draft
+    val resolvedTargetTrack = initialFeature?.targetTrack() ?: tool.defaultTargetTrack()
     return QueuedVideoEdit(
         featureButton = initialFeature,
+        targetTrack = resolvedTargetTrack,
         toolTitle = label,
         summary = summary,
         applyToSession = { target ->

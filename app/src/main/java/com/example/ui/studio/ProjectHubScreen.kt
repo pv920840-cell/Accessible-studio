@@ -475,7 +475,7 @@ fun ProjectHubScreen(
                                 Text(
                                     text = feat.title,
                                     fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
+                                    maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(

@@ -190,6 +190,15 @@ class VideoRenderEngine(private val context: Context) {
         }
     }
 
+    private suspend fun decodeSlicedBasePcm(
+        sourceUri: Uri,
+        keepRanges: List<VideoCutSegment>,
+        sampleRate: Int
+    ): ShortArray {
+        val fullPcm = audioMixer.decodeUriToPcm(sourceUri)
+        return slicePcmByRanges(fullPcm, keepRanges, sampleRate)
+    }
+
     private suspend fun prepareMixedAudioFile(
         request: FullRenderRequest,
         meta: VideoMetadata,
@@ -198,8 +207,7 @@ class VideoRenderEngine(private val context: Context) {
         tempMixedAudioFile: File
     ): Boolean {
         val slicedBasePcm = if (request.audioOption == VideoAudioOption.ORIGINAL_AUDIO && meta.hasAudio) {
-            val fullPcm = audioMixer.decodeUriToPcm(request.sourceUri)
-            slicePcmByRanges(fullPcm, keepRanges, audioMixer.sampleRate)
+            decodeSlicedBasePcm(request.sourceUri, keepRanges, audioMixer.sampleRate)
         } else {
             ShortArray(0)
         }
@@ -320,14 +328,13 @@ class VideoRenderEngine(private val context: Context) {
 
             mMuxer.start()
             muxerStarted = true
-            val buf = ByteBuffer.allocate(2 * 1024 * 1024)
+            val bufHolder = arrayOf(ByteBuffer.allocate(512 * 1024))
             val info = MediaCodec.BufferInfo()
 
             videoExt.selectTrack(vidTrack)
             var lastVidPtsUs = -1L
             while (true) {
-                buf.clear()
-                val sz = videoExt.readSampleData(buf, 0)
+                val sz = readExtractorSampleSafe(videoExt, bufHolder)
                 if (sz < 0) break
                 var ptsUs = videoExt.sampleTime.coerceAtLeast(0L)
                 if (ptsUs <= lastVidPtsUs) ptsUs = lastVidPtsUs + 1L
@@ -336,7 +343,7 @@ class VideoRenderEngine(private val context: Context) {
                 info.size = sz
                 info.presentationTimeUs = ptsUs
                 info.flags = mapExtractorFlagsToBufferFlags(videoExt.sampleFlags)
-                mMuxer.writeSampleData(outVid, buf, info)
+                mMuxer.writeSampleData(outVid, bufHolder[0], info)
                 videoExt.advance()
             }
 
@@ -344,8 +351,7 @@ class VideoRenderEngine(private val context: Context) {
                 audioExt.selectTrack(audTrack)
                 var lastAudPtsUs = -1L
                 while (true) {
-                    buf.clear()
-                    val sz = audioExt.readSampleData(buf, 0)
+                    val sz = readExtractorSampleSafe(audioExt, bufHolder)
                     if (sz < 0) break
                     var ptsUs = audioExt.sampleTime.coerceAtLeast(0L)
                     if (ptsUs <= lastAudPtsUs) ptsUs = lastAudPtsUs + 1L
@@ -354,7 +360,7 @@ class VideoRenderEngine(private val context: Context) {
                     info.size = sz
                     info.presentationTimeUs = ptsUs
                     info.flags = mapExtractorFlagsToBufferFlags(audioExt.sampleFlags)
-                    mMuxer.writeSampleData(outAud, buf, info)
+                    mMuxer.writeSampleData(outAud, bufHolder[0], info)
                     audioExt.advance()
                 }
             }
@@ -698,13 +704,12 @@ class VideoRenderEngine(private val context: Context) {
             mMuxer.start()
             muxerStarted = true
 
-            val buf = ByteBuffer.allocate(2 * 1024 * 1024)
+            val bufHolder = arrayOf(ByteBuffer.allocate(512 * 1024))
             val info = MediaCodec.BufferInfo()
             vidExt.selectTrack(vTrack)
             var lastVidPtsUs = -1L
             while (true) {
-                buf.clear()
-                val sz = vidExt.readSampleData(buf, 0)
+                val sz = readExtractorSampleSafe(vidExt, bufHolder)
                 if (sz < 0) break
                 var ptsUs = vidExt.sampleTime.coerceAtLeast(0L)
                 if (ptsUs <= lastVidPtsUs) ptsUs = lastVidPtsUs + 1L
@@ -713,7 +718,7 @@ class VideoRenderEngine(private val context: Context) {
                 info.size = sz
                 info.presentationTimeUs = ptsUs
                 info.flags = mapExtractorFlagsToBufferFlags(vidExt.sampleFlags)
-                mMuxer.writeSampleData(outV, buf, info)
+                mMuxer.writeSampleData(outV, bufHolder[0], info)
                 vidExt.advance()
             }
 
@@ -722,8 +727,7 @@ class VideoRenderEngine(private val context: Context) {
                 var lastAudPtsUs = -1L
                 if (hasMixedAudio) {
                     while (true) {
-                        buf.clear()
-                        val sz = audExt.readSampleData(buf, 0)
+                        val sz = readExtractorSampleSafe(audExt, bufHolder)
                         if (sz < 0) break
                         var ptsUs = audExt.sampleTime.coerceAtLeast(0L)
                         if (ptsUs <= lastAudPtsUs) ptsUs = lastAudPtsUs + 1L
@@ -732,7 +736,7 @@ class VideoRenderEngine(private val context: Context) {
                         info.size = sz
                         info.presentationTimeUs = ptsUs
                         info.flags = mapExtractorFlagsToBufferFlags(audExt.sampleFlags)
-                        mMuxer.writeSampleData(outA, buf, info)
+                        mMuxer.writeSampleData(outA, bufHolder[0], info)
                         audExt.advance()
                     }
                 } else {
@@ -744,8 +748,7 @@ class VideoRenderEngine(private val context: Context) {
                         var firstUs = -1L
                         var lastRel = 0L
                         while (true) {
-                            buf.clear()
-                            val sz = audExt.readSampleData(buf, 0)
+                            val sz = readExtractorSampleSafe(audExt, bufHolder)
                             if (sz < 0) break
                             val pts = audExt.sampleTime
                             if (pts > eUs) break
@@ -760,7 +763,7 @@ class VideoRenderEngine(private val context: Context) {
                                 info.size = sz
                                 info.presentationTimeUs = outPtsUs
                                 info.flags = mapExtractorFlagsToBufferFlags(audExt.sampleFlags)
-                                mMuxer.writeSampleData(outA, buf, info)
+                                mMuxer.writeSampleData(outA, bufHolder[0], info)
                             }
                             audExt.advance()
                         }
@@ -782,6 +785,23 @@ class VideoRenderEngine(private val context: Context) {
             try { muxer?.release() } catch (_: Throwable) {}
             try { vidExt?.release() } catch (_: Throwable) {}
             try { audExt?.release() } catch (_: Throwable) {}
+        }
+    }
+
+    private fun readExtractorSampleSafe(
+        extractor: MediaExtractor,
+        bufHolder: Array<ByteBuffer>
+    ): Int {
+        var cur = bufHolder[0]
+        return try {
+            cur.clear()
+            extractor.readSampleData(cur, 0)
+        } catch (_: IllegalArgumentException) {
+            val nextCap = (cur.capacity() * 2).coerceIn(1024 * 1024, 4 * 1024 * 1024)
+            cur = ByteBuffer.allocate(nextCap)
+            bufHolder[0] = cur
+            cur.clear()
+            extractor.readSampleData(cur, 0)
         }
     }
 
@@ -893,12 +913,29 @@ class VideoRenderEngine(private val context: Context) {
         return ColorMatrixColorFilter(cm)
     }
 
-    private fun loadOverlayBitmap(uri: Uri?): Bitmap? {
+    private fun loadOverlayBitmap(uri: Uri?, maxDimensionPx: Int = 1080): Bitmap? {
         if (uri == null) return null
         return try {
+            val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             context.contentResolver.openInputStream(uri)?.use { stream ->
-                BitmapFactory.decodeStream(stream)
+                BitmapFactory.decodeStream(stream, null, boundsOpts)
             }
+            var inSample = 1
+            val maxSide = maxOf(boundsOpts.outWidth, boundsOpts.outHeight)
+            if (maxSide > maxDimensionPx && maxDimensionPx > 0) {
+                while ((maxSide / inSample) > maxDimensionPx) {
+                    inSample *= 2
+                }
+            }
+            val decodeOpts = BitmapFactory.Options().apply {
+                inSampleSize = inSample.coerceAtLeast(1)
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, decodeOpts)
+            }
+        } catch (_: OutOfMemoryError) {
+            null
         } catch (_: Throwable) {
             null
         }

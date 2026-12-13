@@ -74,6 +74,9 @@ import com.example.ui.theme.LocalHighContrast
 import com.example.video.CompressorQuality
 import com.example.video.FullRenderRequest
 import com.example.video.MultiMusicPreviewController
+import com.example.video.buildFullRenderRequestFromSession
+import com.example.video.canStreamCopySession
+import com.example.video.resolveTimelineAudioMix
 import com.example.video.VideoAspectRatio
 import com.example.video.VideoAudioMixer
 import com.example.video.VideoAudioOption
@@ -216,20 +219,30 @@ fun StudioRootCoordinator(
     val videoDurationMs by videoPlayer.durationMs.collectAsState()
     var hubBaseSpeechBins by remember(activeVideoSession?.sourceUri) { mutableStateOf(BooleanArray(0)) }
 
-    LaunchedEffect(activeVideoSession?.sourceUri, activeVideoSession?.musicTracks) {
+    LaunchedEffect(
+        activeVideoSession?.sourceUri,
+        activeVideoSession?.musicTracks,
+        activeVideoSession?.timelineTracks,
+        activeVideoSession?.smartDucking
+    ) {
         val vs = activeVideoSession
         val uri = vs?.sourceUri
-        if (uri == null || vs.musicTracks.isEmpty()) {
+        val mix = vs?.let { resolveTimelineAudioMix(it) }
+        if (uri == null || mix == null || mix.effectiveMusicTracks.isEmpty() || !vs.smartDucking) {
             hubBaseSpeechBins = BooleanArray(0)
             return@LaunchedEffect
         }
         try {
-            hubBaseSpeechBins = withContext(Dispatchers.IO) {
-                val pcm = videoAudioMixer.decodeUriToPcm(uri)
-                MultiMusicPreviewController.computeSpeechActivityBins(pcm)
-            }
+            hubBaseSpeechBins = videoAudioMixer.scanSpeechActivityBinsStreaming(uri)
         } catch (_: Throwable) {
             hubBaseSpeechBins = BooleanArray(0)
+        }
+    }
+
+    LaunchedEffect(activeVideoSession?.timelineTracks, activeVideoSession?.audioOption) {
+        val vs = activeVideoSession
+        if (vs != null) {
+            videoPlayer.setMute(resolveTimelineAudioMix(vs).isOriginalAudioMuted)
         }
     }
 
@@ -241,21 +254,23 @@ fun StudioRootCoordinator(
     ) {
         val vs = activeVideoSession
         if (destination == StudioRootDestination.PROJECT_HUB && vs != null) {
+            val mix = resolveTimelineAudioMix(vs)
+            videoPlayer.setMute(mix.isOriginalAudioMuted)
             fun syncNow() {
                 val posMs = videoPlayer.currentPositionMs.value
                 videoMultiMusicPreview.syncTimelinePlayback(
                     isVideoPlaying = videoIsPlaying,
                     videoPositionMs = posMs,
-                    musicTracks = vs.musicTracks,
+                    musicTracks = mix.effectiveMusicTracks,
                     smartDucking = vs.smartDucking,
-                    narrations = vs.narrations,
-                    audioOption = vs.audioOption,
+                    narrations = mix.effectiveNarrations,
+                    audioOption = mix.effectiveAudioOption,
                     baseAudioActiveAtPlayhead = MultiMusicPreviewController.isBinActive(hubBaseSpeechBins, posMs),
                     videoDurationMs = vs.durationMs.coerceAtLeast(videoDurationMs)
                 )
             }
             syncNow()
-            while (isActive && videoIsPlaying) {
+            while (isActive && videoIsPlaying && mix.effectiveMusicTracks.isNotEmpty()) {
                 delay(200L)
                 syncNow()
             }
@@ -585,18 +600,23 @@ fun StudioRootCoordinator(
         returnToHub: Boolean = false
     ) {
         val vSession = sessionOverride ?: activeVideoSession ?: return
-        val count = vSession.queuedEdits.size.takeIf { it > 0 } ?: (activeVideoSession?.queuedEdits?.size ?: 0)
-        val applied = if (vSession.queuedEdits.isNotEmpty()) {
-            vSession.applyAllQueuedVideoEdits()
+        val report = if (vSession.queuedEdits.isNotEmpty()) {
+            vSession.applyAllQueuedVideoEditsWithReport()
         } else {
-            vSession.copy(
-                queuedEdits = emptyList(),
-                appliedEditsReadyToExport = true,
-                hasUnsavedChanges = true
+            QueuedVideoApplyResult(
+                session = vSession.copy(
+                    queuedEdits = emptyList(),
+                    appliedEditsReadyToExport = true,
+                    hasUnsavedChanges = true
+                ),
+                appliedCount = 0,
+                skippedLockedTracks = emptyList()
             )
         }
+        val applied = report.session
         activeVideoSession = applied
         videoPlayer.setPlaybackSpeed(applied.selectedSpeed)
+        videoPlayer.setMute(resolveTimelineAudioMix(applied).isOriginalAudioMuted)
         StudioProjectStorage.saveVideoProjectDraft(context, applied)
         activeProject?.let { cur ->
             upsertSessionProject(
@@ -611,10 +631,15 @@ fun StudioRootCoordinator(
         }
         if (returnToHub) destination = StudioRootDestination.PROJECT_HUB
         if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.SUCCESS)
-        val msg = if (count > 0) {
-            "Applied to all $count queued edit${if (count == 1) "" else "s"} — ready to choose export quality"
+        val skippedNote = if (report.skippedLockedTracks.isNotEmpty()) {
+            " Skipped locked track(s): ${report.skippedLockedTracks.joinToString { it.label }}."
         } else {
-            "Edits applied — ready to choose export quality"
+            ""
+        }
+        val msg = if (report.appliedCount > 0) {
+            "Applied ${report.appliedCount} queued edit${if (report.appliedCount == 1) "" else "s"} — ready to choose export quality.$skippedNote"
+        } else {
+            "Edits applied — ready to choose export quality.$skippedNote"
         }
         AccessibilityHelper.announceForAccessibility(context, msg)
         Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
@@ -1521,30 +1546,7 @@ fun StudioRootCoordinator(
                             fallbackEndMs = updatedVs.trimEndMs
                         )
                         val keepSegments = keepRanges.map { VideoCutSegment(startMs = it.first, endMs = it.second) }
-                        val canUseStreamCopy = updatedVs.streamCopyTrim &&
-                            updatedVs.selectedSpeed == 1.0f &&
-                            !updatedVs.reverseVideo &&
-                            updatedVs.selectedFilter == VideoFilter.NORMAL &&
-                            updatedVs.selectedVfx == VideoVfx.NONE &&
-                            updatedVs.aspectRatio == VideoAspectRatio.ORIGINAL &&
-                            updatedVs.resolutionPreset == VideoResolutionPreset.ORIGINAL &&
-                            updatedVs.rotation == VideoRotation.DEG_0 &&
-                            !updatedVs.flipH &&
-                            !updatedVs.flipV &&
-                            updatedVs.textOverlay.isBlank() &&
-                            !updatedVs.blurConfig.enabled &&
-                            updatedVs.imageOverlay.uri == null &&
-                            updatedVs.subtitleCues.isEmpty() &&
-                            updatedVs.soundEffects.isEmpty() &&
-                            updatedVs.narrations.isEmpty() &&
-                            updatedVs.musicTracks.isEmpty() &&
-                            updatedVs.audioOption == VideoAudioOption.ORIGINAL_AUDIO &&
-                            updatedVs.audioVolume == 1.0f &&
-                            !updatedVs.noiseReduceEnabled &&
-                            updatedVs.keyframes.isEmpty() &&
-                            updatedVs.transitionSpec.type == VideoTransitionType.NONE
-
-                        val outFile = if (canUseStreamCopy) {
+                        val outFile = if (canStreamCopySession(updatedVs)) {
                             videoToolkit.exportStreamCopyRanges(
                                 sourceUri = sourceUri,
                                 keepRangesMs = keepSegments,
@@ -1553,47 +1555,7 @@ fun StudioRootCoordinator(
                                 onProgress = { hubExportProgress = it }
                             )
                         } else {
-                            val req = FullRenderRequest(
-                                sourceUri = sourceUri,
-                                keepRangesMs = keepSegments,
-                                speed = updatedVs.selectedSpeed,
-                                pitchCorrect = updatedVs.pitchCorrect,
-                                reverseVideo = updatedVs.reverseVideo,
-                                filter = updatedVs.selectedFilter,
-                                vfx = updatedVs.selectedVfx,
-                                aspectRatio = updatedVs.aspectRatio,
-                                aspectFitMode = updatedVs.aspectFitMode,
-                                resolutionPreset = updatedVs.resolutionPreset,
-                                customWidth = updatedVs.customWidth,
-                                customHeight = updatedVs.customHeight,
-                                rotation = updatedVs.rotation,
-                                flipHorizontal = updatedVs.flipH,
-                                flipVertical = updatedVs.flipV,
-                                compressorQuality = updatedVs.compressorQuality,
-                                customBitrateBps = (updatedVs.customBitrateMbps * 1_000_000f).toInt(),
-                                textOverlay = updatedVs.textOverlay,
-                                textPosition = updatedVs.textPosition,
-                                textAnimStyle = updatedVs.textAnimStyle,
-                                blurConfig = updatedVs.blurConfig,
-                                imageOverlay = updatedVs.imageOverlay,
-                                subtitleCues = updatedVs.subtitleCues,
-                                soundEffects = updatedVs.soundEffects,
-                                narrations = updatedVs.narrations,
-                                musicTracks = updatedVs.musicTracks,
-                                smartDucking = updatedVs.smartDucking,
-                                audioOption = updatedVs.audioOption,
-                                replacedAudioUri = updatedVs.replacedAudioUri,
-                                loopReplacedAudio = updatedVs.loopReplacedAudio,
-                                audioVolume = updatedVs.audioVolume,
-                                noiseReductionEnabled = updatedVs.noiseReduceEnabled,
-                                noiseReductionStrength = updatedVs.noiseReduceStrength,
-                                keyframes = updatedVs.keyframes,
-                                transitionSpec = updatedVs.transitionSpec,
-                                outputFormat = updatedVs.outputFormat,
-                                metadataTitle = updatedVs.metadata.title,
-                                metadataArtist = updatedVs.metadata.artist,
-                                metadataAlbum = updatedVs.metadata.album
-                            )
+                            val req = buildFullRenderRequestFromSession(updatedVs, keepSegments)
                             videoRenderEngine.renderVideo(req, chosenName) { hubExportProgress = it }
                         }
                         hubExportedFile = outFile
@@ -1632,30 +1594,7 @@ fun StudioRootCoordinator(
                                 fallbackEndMs = vs.trimEndMs
                             )
                             val keepSegments = keepRanges.map { VideoCutSegment(startMs = it.first, endMs = it.second) }
-                            val canUseStreamCopy = vs.streamCopyTrim &&
-                                vs.selectedSpeed == 1.0f &&
-                                !vs.reverseVideo &&
-                                vs.selectedFilter == VideoFilter.NORMAL &&
-                                vs.selectedVfx == VideoVfx.NONE &&
-                                vs.aspectRatio == VideoAspectRatio.ORIGINAL &&
-                                vs.resolutionPreset == VideoResolutionPreset.ORIGINAL &&
-                                vs.rotation == VideoRotation.DEG_0 &&
-                                !vs.flipH &&
-                                !vs.flipV &&
-                                vs.textOverlay.isBlank() &&
-                                !vs.blurConfig.enabled &&
-                                vs.imageOverlay.uri == null &&
-                                vs.subtitleCues.isEmpty() &&
-                                vs.soundEffects.isEmpty() &&
-                                vs.narrations.isEmpty() &&
-                                vs.musicTracks.isEmpty() &&
-                                vs.audioOption == VideoAudioOption.ORIGINAL_AUDIO &&
-                                vs.audioVolume == 1.0f &&
-                                !vs.noiseReduceEnabled &&
-                                vs.keyframes.isEmpty() &&
-                                vs.transitionSpec.type == VideoTransitionType.NONE
-
-                            if (canUseStreamCopy) {
+                            if (canStreamCopySession(vs)) {
                                 videoToolkit.exportStreamCopyRanges(
                                     sourceUri = sourceUri,
                                     keepRangesMs = keepSegments,
@@ -1664,47 +1603,7 @@ fun StudioRootCoordinator(
                                     onProgress = { hubExportProgress = it }
                                 )
                             } else {
-                                val req = FullRenderRequest(
-                                    sourceUri = sourceUri,
-                                    keepRangesMs = keepSegments,
-                                    speed = vs.selectedSpeed,
-                                    pitchCorrect = vs.pitchCorrect,
-                                    reverseVideo = vs.reverseVideo,
-                                    filter = vs.selectedFilter,
-                                    vfx = vs.selectedVfx,
-                                    aspectRatio = vs.aspectRatio,
-                                    aspectFitMode = vs.aspectFitMode,
-                                    resolutionPreset = vs.resolutionPreset,
-                                    customWidth = vs.customWidth,
-                                    customHeight = vs.customHeight,
-                                    rotation = vs.rotation,
-                                    flipHorizontal = vs.flipH,
-                                    flipVertical = vs.flipV,
-                                    compressorQuality = vs.compressorQuality,
-                                    customBitrateBps = (vs.customBitrateMbps * 1_000_000f).toInt(),
-                                    textOverlay = vs.textOverlay,
-                                    textPosition = vs.textPosition,
-                                    textAnimStyle = vs.textAnimStyle,
-                                    blurConfig = vs.blurConfig,
-                                    imageOverlay = vs.imageOverlay,
-                                    subtitleCues = vs.subtitleCues,
-                                    soundEffects = vs.soundEffects,
-                                    narrations = vs.narrations,
-                                    musicTracks = vs.musicTracks,
-                                    smartDucking = vs.smartDucking,
-                                    audioOption = vs.audioOption,
-                                    replacedAudioUri = vs.replacedAudioUri,
-                                    loopReplacedAudio = vs.loopReplacedAudio,
-                                    audioVolume = vs.audioVolume,
-                                    noiseReductionEnabled = vs.noiseReduceEnabled,
-                                    noiseReductionStrength = vs.noiseReduceStrength,
-                                    keyframes = vs.keyframes,
-                                    transitionSpec = vs.transitionSpec,
-                                    outputFormat = vs.outputFormat,
-                                    metadataTitle = vs.metadata.title,
-                                    metadataArtist = vs.metadata.artist,
-                                    metadataAlbum = vs.metadata.album
-                                )
+                                val req = buildFullRenderRequestFromSession(vs, keepSegments)
                                 videoRenderEngine.renderVideo(req, chosenName) { hubExportProgress = it }
                             }
                         } else {

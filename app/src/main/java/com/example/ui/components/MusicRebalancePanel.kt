@@ -7,14 +7,19 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.HelpOutline
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CallSplit
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.PlayArrow
@@ -25,13 +30,14 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -46,11 +52,15 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.accessibility.AccessibilityHelper
+import com.example.audio.AiStemModelState
+import com.example.audio.RoformerModelManager
 import com.example.audio.StemSeparationMode
 import com.example.ui.theme.LocalHighContrast
 import kotlin.math.roundToInt
@@ -58,8 +68,9 @@ import kotlin.math.roundToInt
 /**
  * iZotope RX-inspired Music Rebalance & Stem Separation UI panel.
  * Supports independent Vocals / Bass / Percussion / Instruments rebalance gains,
- * 2-6 Stem Selection dropdown, auditioning, applying rebalance to project audio,
- * and exporting separated stem files.
+ * 2-6 Stem Selection dropdown, optional downloadable Mel-Band RoFormer AI model
+ * for offline neural Lead/Backing Vocals & Instrumental separation, auditioning,
+ * applying rebalance to project audio, and exporting separated stem files.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -76,6 +87,12 @@ fun MusicRebalancePanel(
     onAuditionStem: (stemName: String) -> Unit = {},
     onExportStems: (StemSeparationMode) -> Unit = {},
     onOpenGuide: () -> Unit = {},
+    aiModelState: AiStemModelState = AiStemModelState.NotDownloaded(),
+    useAiStemModel: Boolean = false,
+    onToggleUseAiStemModel: (Boolean) -> Unit = {},
+    onDownloadAiModel: () -> Unit = {},
+    onCancelAiModelDownload: () -> Unit = {},
+    onDeleteAiModel: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val isHighContrast = LocalHighContrast.current
@@ -150,6 +167,18 @@ fun MusicRebalancePanel(
                 )
             }
 
+            // Optional Hugging Face AI Stem Model Downloader Card
+            AiStemModelDownloadCard(
+                aiModelState = aiModelState,
+                useAiStemModel = useAiStemModel,
+                isProcessing = isProcessing,
+                isHighContrast = isHighContrast,
+                onToggleUseAiStemModel = onToggleUseAiStemModel,
+                onDownloadAiModel = onDownloadAiModel,
+                onCancelAiModelDownload = onCancelAiModelDownload,
+                onDeleteAiModel = onDeleteAiModel
+            )
+
             // Rebalance Sliders (0% .. 200%)
             AccessibleEffectSlider(
                 title = "Vocals",
@@ -204,7 +233,7 @@ fun MusicRebalancePanel(
                     enabled = hasAudioLoaded && !isProcessing,
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("btn_preview_music_rebalance")
                         .semantics(mergeDescendants = true) {
                             role = Role.Button
@@ -223,7 +252,7 @@ fun MusicRebalancePanel(
                     enabled = hasAudioLoaded && !isProcessing,
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("btn_apply_music_rebalance")
                         .semantics(mergeDescendants = true) {
                             role = Role.Button
@@ -286,13 +315,17 @@ fun MusicRebalancePanel(
             ) {
                 Button(
                     onClick = {
-                        AccessibilityHelper.announceAction(view, message = "Separating ${selectedStemMode.stemCount} stems")
+                        val engineLabel = if (useAiStemModel && aiModelState is AiStemModelState.Ready) "with AI Model" else ""
+                        AccessibilityHelper.announceAction(
+                            view,
+                            message = "Separating ${selectedStemMode.stemCount} stems $engineLabel".trim()
+                        )
                         onSeparateStems(selectedStemMode)
                     },
                     enabled = hasAudioLoaded && !isProcessing,
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("btn_separate_stems")
                         .semantics(mergeDescendants = true) {
                             role = Role.Button
@@ -313,7 +346,7 @@ fun MusicRebalancePanel(
                         enabled = !isProcessing,
                         modifier = Modifier
                             .weight(1f)
-                            .height(48.dp)
+                            .heightIn(min = 48.dp)
                             .testTag("btn_export_separated_stems")
                             .semantics(mergeDescendants = true) {
                                 role = Role.Button
@@ -359,7 +392,7 @@ fun MusicRebalancePanel(
                                         onAuditionStem(stemName)
                                     },
                                     modifier = Modifier
-                                        .height(48.dp)
+                                        .heightIn(min = 48.dp)
                                         .testTag("btn_audition_stem_$idx")
                                         .semantics(mergeDescendants = true) {
                                             role = Role.Button
@@ -378,3 +411,267 @@ fun MusicRebalancePanel(
         }
     }
 }
+
+@Composable
+private fun AiStemModelDownloadCard(
+    aiModelState: AiStemModelState,
+    useAiStemModel: Boolean,
+    isProcessing: Boolean,
+    isHighContrast: Boolean,
+    onToggleUseAiStemModel: (Boolean) -> Unit,
+    onDownloadAiModel: () -> Unit,
+    onCancelAiModelDownload: () -> Unit,
+    onDeleteAiModel: () -> Unit
+) {
+    val view = LocalView.current
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("card_ai_stem_model"),
+        colors = CardDefaults.cardColors(
+            containerColor = if (isHighContrast) {
+                Color(0xFF101010)
+            } else {
+                MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)
+            }
+        ),
+        border = BorderStroke(
+            1.dp,
+            if (isHighContrast) Color.White else MaterialTheme.colorScheme.outlineVariant
+        ),
+        shape = RoundedCornerShape(12.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.AutoAwesome,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "AI Stem Model (Mel-Band RoFormer)",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.semantics { heading() }
+                    )
+                    Text(
+                        text = "High-accuracy Lead Vocals, Backing Vocals & Instrumental separation offline after one-time download.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            when (aiModelState) {
+                is AiStemModelState.NotDownloaded -> {
+                    val estLabel = RoformerModelManager.formatBytes(aiModelState.estimatedSizeBytes)
+                    Text(
+                        text = "Status: Not downloaded (~$estLabel). Currently using built-in fast DSP separator.",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.testTag("txt_ai_model_status")
+                    )
+                    FilledTonalButton(
+                        onClick = {
+                            AccessibilityHelper.announceAction(view, message = "Starting AI stem model download")
+                            onDownloadAiModel()
+                        },
+                        enabled = !isProcessing,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("btn_download_ai_model")
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                contentDescription = "Download AI Stem Model, about $estLabel"
+                            }
+                    ) {
+                        Icon(Icons.Default.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Download AI Model (~$estLabel)")
+                    }
+                }
+
+                is AiStemModelState.Checking -> {
+                    Text(
+                        text = "Status: Checking Hugging Face model repository...",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.testTag("txt_ai_model_status")
+                    )
+                    LinearProgressIndicator(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            AccessibilityHelper.announceAction(view, message = "Cancelling AI model download")
+                            onCancelAiModelDownload()
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("btn_cancel_ai_model_download")
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                contentDescription = "Cancel Download"
+                            }
+                    ) {
+                        Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Cancel Download")
+                    }
+                }
+
+                is AiStemModelState.Downloading -> {
+                    val pct = (aiModelState.progress * 100f).roundToInt().coerceIn(0, 100)
+                    val dlStr = RoformerModelManager.formatBytes(aiModelState.downloadedBytes)
+                    val totStr = if (aiModelState.totalBytes > 0L) {
+                        RoformerModelManager.formatBytes(aiModelState.totalBytes)
+                    } else {
+                        "..."
+                    }
+                    Text(
+                        text = "Downloading ${aiModelState.currentFileName} (${aiModelState.currentFileIndex}/${aiModelState.totalFiles}) — $dlStr / $totStr ($pct%)",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.testTag("txt_ai_model_status")
+                    )
+                    LinearProgressIndicator(
+                        progress = { aiModelState.progress.coerceIn(0f, 1f) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(8.dp)
+                            .testTag("progress_ai_model_download")
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            AccessibilityHelper.announceAction(view, message = "Cancelled AI model download")
+                            onCancelAiModelDownload()
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("btn_cancel_ai_model_download")
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                contentDescription = "Cancel AI Model Download"
+                            }
+                    ) {
+                        Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Cancel Download")
+                    }
+                }
+
+                is AiStemModelState.Ready -> {
+                    val sizeLabel = RoformerModelManager.formatBytes(aiModelState.totalSizeBytes)
+                    Text(
+                        text = "Status: Downloaded & Ready offline ($sizeLabel)",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.testTag("txt_ai_model_status")
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .toggleable(
+                                value = useAiStemModel,
+                                enabled = !isProcessing,
+                                role = Role.Switch,
+                                onValueChange = { enabled ->
+                                    AccessibilityHelper.announceSelection(
+                                        view,
+                                        "Use AI Stem Model",
+                                        if (enabled) "Enabled" else "Disabled"
+                                    )
+                                    onToggleUseAiStemModel(enabled)
+                                }
+                            )
+                            .padding(vertical = 4.dp)
+                            .testTag("row_toggle_ai_stem_model")
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Switch
+                                stateDescription = if (useAiStemModel) "On" else "Off"
+                                contentDescription = "Use Downloaded AI Model for Stem Separation and Rebalance"
+                            },
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Use Downloaded AI Model",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Switch(
+                            checked = useAiStemModel,
+                            onCheckedChange = null,
+                            enabled = !isProcessing,
+                            modifier = Modifier.testTag("switch_use_ai_stem_model")
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            AccessibilityHelper.announceAction(view, message = "Deleted AI stem model from device")
+                            onDeleteAiModel()
+                        },
+                        enabled = !isProcessing,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("btn_delete_ai_model")
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                contentDescription = "Delete downloaded AI model to free $sizeLabel"
+                            }
+                    ) {
+                        Icon(Icons.Default.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Delete Model ($sizeLabel)")
+                    }
+                }
+
+                is AiStemModelState.Error -> {
+                    Text(
+                        text = "Error: ${aiModelState.message}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.testTag("txt_ai_model_status")
+                    )
+                    FilledTonalButton(
+                        onClick = {
+                            AccessibilityHelper.announceAction(view, message = "Retrying AI stem model download")
+                            onDownloadAiModel()
+                        },
+                        enabled = !isProcessing,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("btn_download_ai_model")
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                contentDescription = "Retry AI Stem Model Download"
+                            }
+                    ) {
+                        Icon(Icons.Default.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Retry Download")
+                    }
+                }
+            }
+        }
+    }
+}
+

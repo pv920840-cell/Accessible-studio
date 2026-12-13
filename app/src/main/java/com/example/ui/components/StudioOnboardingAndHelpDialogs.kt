@@ -76,7 +76,8 @@ object StudioUserGuideContent {
             "5. 20 Pro Mastering & Vocal DSP Effects + Noise Reduction:\n" +
             "• Effect tools process your marked Start-End selection or the full track if unselected.\n" +
             "• Run Adaptive Noise Reduction with separate Learn Noise Profile, Live Preview, and A/B Compare, plus Repair (DC Offset / De-Click) and Auto Gain.\n" +
-            "• Individual cards and Presets cover Parametric EQ, Multiband EQ, Dynamic EQ, 7-Band Graphic EQ, De-Esser, Compressor, Noise Gate, Multiband Compressor, Peak Limiter, Maximizer, Transient Shaper, Delay/Echo, Reverb, Pitch Correction, Pitch Shifter & Polarity, Vocal Harmonizer, Vocal Doubler, Stereo Imager, Distortion/Saturation, Harmonic Exciter, Flanger, and Chorus.\n\n" +
+            "• Individual cards and Presets cover Parametric EQ, Multiband EQ, Dynamic EQ, 7-Band Graphic EQ, De-Esser, Compressor, Noise Gate, Multiband Compressor, Peak Limiter, Maximizer, Transient Shaper, Delay/Echo, Reverb, Pitch Correction, Pitch Shifter & Polarity, Vocal Harmonizer, Vocal Doubler, Stereo Imager, Distortion/Saturation, Harmonic Exciter, Flanger, and Chorus.\n" +
+            "• Music Rebalance & Stem Separation lets you rebalance Vocals/Bass/Percussion/Instruments or split tracks into 2–6 stems—with a one-tap downloadable Mel-Band RoFormer AI Stem Model (plus Cancel, Offline Toggle & Delete Storage Manager) and fast built-in DSP fallback.\n\n" +
             "6. Video Studio Unified Multi-Track Timeline Hub:\n" +
             "• Open Multi-Track Timeline to work from a single central hub with visual 5-track lanes (Video, Original Audio, Narration Voice, Background Music, Sound Effects), active playhead cursor, and Quick Jump controls.\n" +
             "• Navigate by speech or silence (Next Speech / Next Silence), -1s/+1s, Lock/Unlock tracks, Mute/Solo tracks, or toggle Ripple Edit Mode (Mark Start, Mark End, Ripple Delete).\n" +
@@ -112,7 +113,8 @@ object StudioUserGuideContent {
             "5. 20 प्रो मास्टरिंग व वोकल DSP इफ़ेक्ट्स और Noise Reduction:\n" +
             "• सभी इफ़ेक्ट्स चुने हुए Start-End हिस्से पर (या रेंज न चुनने पर पूरे ट्रैक पर) लागू होते हैं।\n" +
             "• Adaptive Noise Reduction में अलग Learn Noise Profile, Live Preview और A/B Compare के साथ Repair (DC Offset / De-Click) व Auto Gain शामिल हैं।\n" +
-            "• हर इफ़ेक्ट कार्ड (Parametric/Multiband/Dynamic/7-Band EQ, De-Esser, Compressor, Peak Limiter, Maximizer, Delay/Echo, Reverb, Pitch Correction/Shifter, Vocal Harmonizer/Doubler, Stereo Imager, Saturation/Distortion, Chorus, Flanger आदि) में Presets और स्लाइडर दिए गए हैं।\n\n" +
+            "• हर इफ़ेक्ट कार्ड (Parametric/Multiband/Dynamic/7-Band EQ, De-Esser, Compressor, Peak Limiter, Maximizer, Delay/Echo, Reverb, Pitch Correction/Shifter, Vocal Harmonizer/Doubler, Stereo Imager, Saturation/Distortion, Chorus, Flanger आदि) में Presets और स्लाइडर दिए गए हैं।\n" +
+            "• Music Rebalance & Stem Separation में आप Vocals/Bass/Percussion/Instruments को अलग कर सकते हैं या 2–6 स्टेम निकाल सकते हैं — अब इसमें एक-टैप Downloadable AI Stem Model (Mel-Band RoFormer) भी उपलब्ध है (प्रोग्रेस, Cancel, Offline Toggle और Delete विकल्प के साथ)।\n\n" +
             "6. Video Studio Unified Multi-Track Timeline Hub:\n" +
             "• Multi-Track Timeline सीधे एक सेंट्रल हब के रूप में काम करता है जहाँ Video, Original Audio, Narration Voice, Background Music और Sound Effects की 5 विज़ुअल ट्रैक्स, प्लेहेड और Quick Jump बटन दिखते हैं।\n" +
             "• Next Speech, Next Silence, -1s/+1s, Track Lock/Mute/Solo और Ripple Edit Mode (Mark Start / Mark End / Ripple Delete) का उपयोग करें।\n" +
@@ -144,29 +146,28 @@ object StudioUserGuideContent {
         versionName: String = BuildConfig.VERSION_NAME,
         versionCode: Int = BuildConfig.VERSION_CODE
     ): String =
-        "What's New in Version $versionName (Build $versionCode) — Unified Timeline Hub, Memory Stability & TalkBack Polish:\n\n" +
-            "1. Unified Multi-Track Timeline Hub & Sighted Visual Track Strip:\n" +
-            "• Multi-Track Timeline now acts directly as the central hub with high-contrast 5-track visual lanes (Video, Original Audio, Voice, Music, SFX), playhead cursor, markers, and grouped tool shortcuts.\n" +
+        "What's New in Version $versionName (Build $versionCode) — AI Stem Model Downloader, Timeline Hub & Stability:\n\n" +
+            "1. Downloadable AI Stem Model (Mel-Band RoFormer):\n" +
+            "• Added one-tap Hugging Face model downloader inside Music Rebalance & Stem Separation with live MB/percentage progress, Cancel, offline Toggle, and Delete to reclaim storage.\n" +
+            "• Runs chunked offline ONNX Runtime inference to separate Lead Vocals, Backing Vocals & Instruments, with safe low-memory fallback to the fast built-in DSP separator.\n\n" +
+            "2. Unified Multi-Track Timeline Hub & Sighted Visual Track Strip:\n" +
+            "• Multi-Track Timeline acts directly as the central hub with high-contrast 5-track visual lanes (Video, Original Audio, Voice, Music, SFX), playhead cursor, markers, and grouped tool shortcuts.\n" +
             "• Tapping Apply to Queue Edits inside any hub tool increments the queue cleanly and returns automatically to the Timeline Hub for Apply to All -> Quality Export.\n\n" +
-            "2. Cue Points Playback & Memory Footprint Hardening:\n" +
-            "• Added an integrated Play/Pause toggle inside Cue Points & Bookmarks alongside Previous/Next Cue and Drop Marker.\n" +
-            "• Eliminated large duplicate audio/video buffer allocations across mixing, DSP, Video Audio Extraction, Repeat Loop + Auto-Ducking, and Batch Processing.\n\n" +
-            "3. Header, Button & User Guide Upgrades:\n" +
-            "• Fixed clipped buttons and 1-line truncated titles, refined TalkBack focus bounds, and expanded the in-app English & Hindi User Guide to cover every tool."
+            "3. Cue Points Playback, Memory Hardening & TalkBack Polish:\n" +
+            "• Integrated Play/Pause inside Cue Points & Bookmarks, eliminated duplicate large buffer allocations, fixed clipped buttons/headers, and expanded the in-app User Guide."
 
     fun whatsNewHindi(
         versionName: String = BuildConfig.VERSION_NAME,
         versionCode: Int = BuildConfig.VERSION_CODE
     ): String =
-        "Version $versionName (Build $versionCode) में नया क्या है — Unified Timeline Hub, बेहतर मेमोरी और TalkBack सुधार:\n\n" +
-            "1. Unified Multi-Track Timeline Hub और 5-ट्रैक विज़ुअल स्ट्रिप:\n" +
-            "• Multi-Track Timeline अब सीधे सेंट्रल हब है, जिसमें 5 पैरेलल ट्रैक लेन्स (Video, Original Audio, Voice, Music, SFX), प्लेहेड कर्सर और ग्रुप्ड शॉर्टकट बटन मिलते हैं।\n" +
-            "• किसी टूल में Apply to Queue Edits दबाने पर पेंडिंग क्यू अपडेट होकर अपने आप Timeline Hub पर लौटता है, जहाँ से Apply to All और Quality Export करें।\n\n" +
-            "2. Cue Points Play/Pause और कम मेमोरी उपयोग:\n" +
-            "• Cue Points & Bookmarks में Previous/Next Cue और Drop Marker के साथ Play/Pause बटन जोड़ा गया है।\n" +
-            "• Audio Mix, Repeat Loop + Auto-Ducking, Video Audio Extraction और Batch Processing से बड़े डुप्लीकेट बफ़र्स और मेमोरी एरर्स हटाए गए हैं।\n\n" +
-            "3. बटन/हेडर लेआउट और संपूर्ण यूज़र गाइड:\n" +
-            "• कटे हुए बटन और 1-लाइन हेडर ट्रंकेशन ठीक किए गए, TalkBack फ़ोकस सुधारा गया, और English व हिंदी User Guide में हर टूल की पूरी जानकारी जोड़ी गई।"
+        "Version $versionName (Build $versionCode) में नया क्या है — AI Stem Model डाउनलोडर, Timeline Hub और बेहतर मेमोरी:\n\n" +
+            "1. Downloadable AI Stem Model (Mel-Band RoFormer):\n" +
+            "• Music Rebalance & Stem Separation में Hugging Face से एक-टैप AI मॉडल डाउनलोड (MB व % प्रोग्रेस, Cancel, Offline Toggle और Delete बटन के साथ) जोड़ा गया है।\n" +
+            "• यह Lead Vocals, Backing Vocals और Instruments को ऑफ़लाइन अलग करता है और कम RAM होने पर सुरक्षित रूप से तेज़ DSP पर फ़ॉलबैक करता है।\n\n" +
+            "2. Unified Multi-Track Timeline Hub और 5-ट्रैक विज़ुअल स्ट्रिप:\n" +
+            "• Multi-Track Timeline अब सीधे सेंट्रल हब है, जिसमें 5 पैरेलल ट्रैक लेन्स, प्लेहेड कर्सर, ग्रुप्ड शॉर्टकट बटन और Apply to Queue Edits के बाद ऑटो-रिटर्न मिलता है।\n\n" +
+            "3. Cue Points Play/Pause, कम मेमोरी और संपूर्ण गाइड:\n" +
+            "• Cue Points में Play/Pause बटन, कम मेमोरी प्रोसेसिंग, साफ बटन/हेडर लेआउट और अपडेटेड English/हिंदी User Guide शामिल हैं।"
 
     val WHATS_NEW_ENGLISH: String
         get() = whatsNewEnglish()

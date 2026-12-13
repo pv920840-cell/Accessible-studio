@@ -89,9 +89,12 @@ import com.example.audio.AudioEditSettings
 import com.example.audio.AudioEffectsProEngine
 import com.example.audio.AudioPlayerManager
 import com.example.audio.AudioRecorderManager
+import com.example.audio.AiStemModelState
 import com.example.audio.CuePoint
 import com.example.audio.EqPreset
 import com.example.audio.MusicRebalanceProcessor
+import com.example.audio.RoformerModelManager
+import com.example.audio.RoformerOnnxSeparator
 import com.example.audio.ScrubDirection
 import com.example.audio.SpectralDenoiseParams
 import com.example.audio.SpectralNoiseProfile
@@ -140,6 +143,7 @@ import com.example.storage.StorageExportManager
 import com.example.ui.theme.LocalHighContrast
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -2946,6 +2950,15 @@ fun AudioStudioScreen(
         var stemFiles by remember { mutableStateOf<Map<String, File>>(emptyMap()) }
         var stemProgress by remember { mutableFloatStateOf(0f) }
         var isStemBusy by remember { mutableStateOf(false) }
+        var aiModelState by remember { mutableStateOf(RoformerModelManager.getInstalledState(context)) }
+        var useAiStemModel by remember { mutableStateOf(aiModelState is AiStemModelState.Ready) }
+        var aiDownloadJob by remember { mutableStateOf<Job?>(null) }
+
+        DisposableEffect(Unit) {
+            onDispose {
+                aiDownloadJob?.cancel()
+            }
+        }
 
         Dialog(
             onDismissRequest = { if (!isStemBusy) showMusicRebalanceDialog = false },
@@ -3006,6 +3019,37 @@ fun AudioStudioScreen(
                             selectedStemMode = selectedStemMode,
                             onSelectStemMode = { selectedStemMode = it },
                             separatedStemNames = stemFiles.keys.toList(),
+                            aiModelState = aiModelState,
+                            useAiStemModel = useAiStemModel,
+                            onToggleUseAiStemModel = { useAiStemModel = it },
+                            onDownloadAiModel = {
+                                if (aiDownloadJob?.isActive != true) {
+                                    aiDownloadJob = scope.launch {
+                                        val resultState = RoformerModelManager.downloadModel(context) { updated ->
+                                            aiModelState = updated
+                                        }
+                                        if (resultState is AiStemModelState.Ready) {
+                                            useAiStemModel = true
+                                            AccessibilityHelper.announceForAccessibility(context, "AI stem model downloaded and ready")
+                                            Toast.makeText(context, "AI Stem Model downloaded (${RoformerModelManager.formatBytes(resultState.totalSizeBytes)})", Toast.LENGTH_SHORT).show()
+                                        } else if (resultState is AiStemModelState.Error) {
+                                            AccessibilityHelper.announceForAccessibility(context, "AI model download failed: ${resultState.message}")
+                                        }
+                                    }
+                                }
+                            },
+                            onCancelAiModelDownload = {
+                                aiDownloadJob?.cancel()
+                                aiDownloadJob = null
+                                aiModelState = RoformerModelManager.getInstalledState(context)
+                            },
+                            onDeleteAiModel = {
+                                aiDownloadJob?.cancel()
+                                aiDownloadJob = null
+                                useAiStemModel = false
+                                aiModelState = RoformerModelManager.deleteModel(context)
+                                Toast.makeText(context, "Deleted downloaded AI model", Toast.LENGTH_SHORT).show()
+                            },
                             onPreviewRebalance = { vGain, bGain, pGain, oGain ->
                                 val basePcm = rawOriginalPcm
                                 if (basePcm != null && basePcm.isNotEmpty() && !isStemBusy) {
@@ -3014,16 +3058,50 @@ fun AudioStudioScreen(
                                     scope.launch {
                                         try {
                                             playerManager.stop()
+                                            val readyState = aiModelState as? AiStemModelState.Ready
+                                            var usedFallbackMsg: String? = null
                                             val preview = withContext(Dispatchers.Default) {
-                                                MusicRebalanceProcessor.rebalanceMix(
-                                                    samples = basePcm,
-                                                    sampleRate = workingSampleRate,
-                                                    vocalsGain = vGain,
-                                                    bassGain = bGain,
-                                                    percussionGain = pGain,
-                                                    otherGain = oGain,
-                                                    isCancelled = { !isActive }
-                                                ) { stemProgress = it }
+                                                if (useAiStemModel && readyState != null) {
+                                                    try {
+                                                        RoformerOnnxSeparator.rebalanceWithAiModel(
+                                                            context = context,
+                                                            onnxFile = readyState.onnxFile,
+                                                            samples = basePcm,
+                                                            sampleRate = workingSampleRate,
+                                                            vocalsGain = vGain,
+                                                            bassGain = bGain,
+                                                            percussionGain = pGain,
+                                                            otherGain = oGain,
+                                                            isCancelled = { !isActive }
+                                                        ) { stemProgress = it }
+                                                    } catch (ce: CancellationException) {
+                                                        throw ce
+                                                    } catch (t: Throwable) {
+                                                        usedFallbackMsg = t.localizedMessage ?: "Low memory for AI"
+                                                        MusicRebalanceProcessor.rebalanceMix(
+                                                            samples = basePcm,
+                                                            sampleRate = workingSampleRate,
+                                                            vocalsGain = vGain,
+                                                            bassGain = bGain,
+                                                            percussionGain = pGain,
+                                                            otherGain = oGain,
+                                                            isCancelled = { !isActive }
+                                                        ) { stemProgress = it }
+                                                    }
+                                                } else {
+                                                    MusicRebalanceProcessor.rebalanceMix(
+                                                        samples = basePcm,
+                                                        sampleRate = workingSampleRate,
+                                                        vocalsGain = vGain,
+                                                        bassGain = bGain,
+                                                        percussionGain = pGain,
+                                                        otherGain = oGain,
+                                                        isCancelled = { !isActive }
+                                                    ) { stemProgress = it }
+                                                }
+                                            }
+                                            if (usedFallbackMsg != null) {
+                                                Toast.makeText(context, "AI fallback to fast DSP: $usedFallbackMsg", Toast.LENGTH_LONG).show()
                                             }
                                             playerManager.loadPcmData(preview, workingSampleRate)
                                             playerManager.play()
@@ -3037,9 +3115,30 @@ fun AudioStudioScreen(
                                 }
                             },
                             onApplyRebalance = { vGain, bGain, pGain, oGain ->
+                                val readyState = aiModelState as? AiStemModelState.Ready
+                                val runAi = useAiStemModel && readyState != null
                                 showMusicRebalanceDialog = false
                                 applyTransform("Applied Music Rebalance mix") { pcm ->
-                                    MusicRebalanceProcessor.rebalanceMix(pcm, workingSampleRate, vGain, bGain, pGain, oGain)
+                                    if (runAi && readyState != null) {
+                                        try {
+                                            RoformerOnnxSeparator.rebalanceWithAiModel(
+                                                context = context,
+                                                onnxFile = readyState.onnxFile,
+                                                samples = pcm,
+                                                sampleRate = workingSampleRate,
+                                                vocalsGain = vGain,
+                                                bassGain = bGain,
+                                                percussionGain = pGain,
+                                                otherGain = oGain
+                                            )
+                                        } catch (ce: CancellationException) {
+                                            throw ce
+                                        } catch (_: Throwable) {
+                                            MusicRebalanceProcessor.rebalanceMix(pcm, workingSampleRate, vGain, bGain, pGain, oGain)
+                                        }
+                                    } else {
+                                        MusicRebalanceProcessor.rebalanceMix(pcm, workingSampleRate, vGain, bGain, pGain, oGain)
+                                    }
                                 }
                             },
                             onSeparateStems = { mode ->
@@ -3051,20 +3150,54 @@ fun AudioStudioScreen(
                                         try {
                                             val stemsDir = File(context.cacheDir, "stems/studio_active")
                                             val base = openedFileBaseName?.takeIf { it.isNotBlank() } ?: "Track"
+                                            val readyState = aiModelState as? AiStemModelState.Ready
+                                            var aiFallbackNotice: String? = null
                                             val stems = withContext(Dispatchers.Default) {
                                                 stemsDir.listFiles()?.forEach { try { it.delete() } catch (_: Throwable) {} }
-                                                MusicRebalanceProcessor.separateStemsStreamingToFiles(
-                                                    samples = basePcm,
-                                                    sampleRate = workingSampleRate,
-                                                    mode = mode,
-                                                    outputDir = stemsDir,
-                                                    baseName = base,
-                                                    isCancelled = { !isActive }
-                                                ) { stemProgress = it }
+                                                if (useAiStemModel && readyState != null) {
+                                                    try {
+                                                        RoformerOnnxSeparator.separateToFiles(
+                                                            context = context,
+                                                            onnxFile = readyState.onnxFile,
+                                                            samples = basePcm,
+                                                            sampleRate = workingSampleRate,
+                                                            mode = mode,
+                                                            outputDir = stemsDir,
+                                                            baseName = base,
+                                                            isCancelled = { !isActive }
+                                                        ) { stemProgress = it }
+                                                    } catch (ce: CancellationException) {
+                                                        throw ce
+                                                    } catch (t: Throwable) {
+                                                        aiFallbackNotice = t.localizedMessage ?: "Low RAM for AI model"
+                                                        MusicRebalanceProcessor.separateStemsStreamingToFiles(
+                                                            samples = basePcm,
+                                                            sampleRate = workingSampleRate,
+                                                            mode = mode,
+                                                            outputDir = stemsDir,
+                                                            baseName = base,
+                                                            isCancelled = { !isActive }
+                                                        ) { stemProgress = it }
+                                                    }
+                                                } else {
+                                                    MusicRebalanceProcessor.separateStemsStreamingToFiles(
+                                                        samples = basePcm,
+                                                        sampleRate = workingSampleRate,
+                                                        mode = mode,
+                                                        outputDir = stemsDir,
+                                                        baseName = base,
+                                                        isCancelled = { !isActive }
+                                                    ) { stemProgress = it }
+                                                }
                                             }
                                             stemFiles = stems
-                                            AccessibilityHelper.announceForAccessibility(context, "Separated ${stems.size} stems")
-                                            Toast.makeText(context, "Separated ${stems.size} stems ready to audition or save", Toast.LENGTH_SHORT).show()
+                                            if (aiFallbackNotice != null) {
+                                                AccessibilityHelper.announceForAccessibility(context, "Used built-in separator due to device memory limit. Separated ${stems.size} stems")
+                                                Toast.makeText(context, "Used fast DSP separator: $aiFallbackNotice", Toast.LENGTH_LONG).show()
+                                            } else {
+                                                AccessibilityHelper.announceForAccessibility(context, "Separated ${stems.size} stems")
+                                                Toast.makeText(context, "Separated ${stems.size} stems ready to audition or save", Toast.LENGTH_SHORT).show()
+                                            }
                                         } catch (t: Throwable) {
                                             if (t is CancellationException) throw t
                                             Toast.makeText(context, "Stem separation failed: ${t.localizedMessage ?: "Error"}", Toast.LENGTH_LONG).show()

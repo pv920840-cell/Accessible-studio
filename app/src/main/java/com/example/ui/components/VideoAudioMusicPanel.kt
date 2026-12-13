@@ -202,7 +202,7 @@ fun VideoAudioMusicPanel(
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(48.dp)
+                    .heightIn(min = 48.dp)
                     .testTag("btn_video_record_narration")
                     .semantics(mergeDescendants = true) {
                         role = Role.Button
@@ -285,7 +285,7 @@ fun VideoAudioMusicPanel(
                     },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("btn_narration_add_music")
                         .semantics(mergeDescendants = true) {
                             role = Role.Button
@@ -499,7 +499,7 @@ fun VideoAudioMusicPanel(
                 },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(48.dp)
+                    .heightIn(min = 48.dp)
                     .testTag("btn_add_multi_music")
                     .semantics(mergeDescendants = true) {
                         role = Role.Button
@@ -807,7 +807,7 @@ fun VideoAudioMusicPanel(
                     },
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("btn_insert_sfx_preset")
                         .semantics(mergeDescendants = true) {
                             role = Role.Button
@@ -830,7 +830,7 @@ fun VideoAudioMusicPanel(
                         customSfxPicker.launch("audio/*")
                     },
                     modifier = Modifier
-                        .height(48.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("btn_pick_custom_sfx")
                         .semantics(mergeDescendants = true) {
                             role = Role.Button
@@ -900,7 +900,7 @@ fun VideoAudioMusicPanel(
                     },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("btn_replace_video_audio")
                         .semantics(mergeDescendants = true) {
                             role = Role.Button
@@ -1028,7 +1028,7 @@ fun VideoAudioMusicPanel(
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.tertiary),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(48.dp)
+                    .heightIn(min = 48.dp)
                     .testTag("btn_video_to_audio")
                     .semantics(mergeDescendants = true) {
                         role = Role.Button

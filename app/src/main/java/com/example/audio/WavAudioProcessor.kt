@@ -1091,7 +1091,7 @@ class WavAudioProcessor(val context: Context? = null) {
         }
 
         if (settings.isReversed) {
-            pcm = StudioAudioProcessor.reverseAudio(pcm)
+            pcm = StudioAudioProcessor.reverseAudioInPlace(pcm)
         }
 
         if (settings.noiseGateEnabled) {

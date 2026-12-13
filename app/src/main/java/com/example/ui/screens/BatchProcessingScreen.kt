@@ -176,7 +176,7 @@ fun BatchProcessingDialog(
                     enabled = !isProcessing,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("btn_batch_add_files")
                         .semantics(mergeDescendants = true) {
                             role = Role.Button
@@ -309,7 +309,7 @@ fun BatchProcessingDialog(
                 OutlinedButton(
                     onClick = onNavigateToExports,
                     enabled = !isProcessing,
-                    modifier = Modifier.weight(1f).height(48.dp).testTag("btn_batch_view_exports")
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_batch_view_exports")
                 ) {
                     Text("View Exports", fontWeight = FontWeight.Bold)
                 }
@@ -338,7 +338,7 @@ fun BatchProcessingDialog(
                     enabled = queue.isNotEmpty() && !isProcessing,
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("btn_batch_run")
                 ) {
                     Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))

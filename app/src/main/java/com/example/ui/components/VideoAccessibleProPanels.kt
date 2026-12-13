@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -53,6 +54,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -70,7 +73,11 @@ import com.example.accessibility.accessibleToggleRow
 import com.example.ui.studio.VideoProjectSessionState
 import com.example.ui.theme.LocalHighContrast
 import com.example.video.CompressorQuality
+import com.example.video.MusicLayerTrack
+import com.example.video.NarrationSegment
+import com.example.video.SoundEffectOverlay
 import com.example.video.VideoChapterMarker
+import com.example.video.VideoCutSegment
 import com.example.video.VideoExportQualityPreset
 import com.example.video.VideoFormatOption
 import com.example.video.VideoKeyframe
@@ -110,7 +117,15 @@ fun VideoMultiTrackTimelinePanel(
     appliedEditsReadyToExport: Boolean = false,
     onOpenToolShortcut: ((VideoStudioFeatureButton) -> Unit)? = null,
     onApplyAllQueued: (() -> Unit)? = null,
-    onExportWithQuality: (() -> Unit)? = null
+    onExportWithQuality: (() -> Unit)? = null,
+    trimStartMs: Long = 0L,
+    trimEndMs: Long = durationMs,
+    cutSegments: List<VideoCutSegment> = emptyList(),
+    narrations: List<NarrationSegment> = emptyList(),
+    musicTracks: List<MusicLayerTrack> = emptyList(),
+    soundEffects: List<SoundEffectOverlay> = emptyList(),
+    bookmarks: List<VideoTimestampBookmark> = emptyList(),
+    chapterMarkers: List<VideoChapterMarker> = emptyList()
 ) {
     val view = LocalView.current
     val isHighContrast = LocalHighContrast.current
@@ -251,6 +266,263 @@ fun VideoMultiTrackTimelinePanel(
                 Icon(Icons.Default.VolumeOff, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))
                 Text("Next Silence", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+
+        // Sighted & Low-Vision Multi-Track Visual Strip + Quick Jump Buttons
+        val activeTrimStart = trimStartMs.coerceIn(0L, safeDur)
+        val activeTrimEnd = trimEndMs.coerceIn(activeTrimStart, safeDur)
+        val laneSummary = buildString {
+            append("Timeline lanes overview. Keep range ${AccessibilityHelper.formatTimeSpoken(activeTrimStart)} to ${AccessibilityHelper.formatTimeSpoken(activeTrimEnd)}. ")
+            append("${cutSegments.size} deleted cuts, ${narrations.size} voice clips, ${musicTracks.size} music tracks, ${soundEffects.size} sound effects, ${bookmarks.size + chapterMarkers.size} markers.")
+        }
+        val laneVideoColor = if (isHighContrast) Color(0xFF00E5FF) else MaterialTheme.colorScheme.primary
+        val laneAudioColor = if (isHighContrast) Color(0xFF69F0AE) else MaterialTheme.colorScheme.secondary
+        val laneVoiceColor = if (isHighContrast) Color(0xFFFFD54F) else MaterialTheme.colorScheme.tertiary
+        val laneMusicColor = Color(0xFF9C27B0)
+        val laneSfxColor = Color(0xFFFF7043)
+        val cutColor = if (isHighContrast) Color(0xFFFF5252) else MaterialTheme.colorScheme.error
+        val trackBgColor = if (isHighContrast) Color(0xFF1C1C1C) else MaterialTheme.colorScheme.surfaceVariant
+        val playheadColor = if (isHighContrast) Color.Yellow else MaterialTheme.colorScheme.onSurface
+
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("card_multitrack_visual_strip"),
+            colors = CardDefaults.cardColors(
+                containerColor = if (isHighContrast) Color(0xFF0A0A0A) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+            ),
+            border = BorderStroke(
+                if (isHighContrast) 1.5.dp else 1.dp,
+                if (isHighContrast) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+            ),
+            shape = RoundedCornerShape(12.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics(mergeDescendants = true) {
+                            contentDescription = laneSummary
+                        },
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Track Strip",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Black
+                        )
+                        Text(
+                            text = "Keep ${AccessibilityHelper.formatTimeVisual(activeTrimStart)}–${AccessibilityHelper.formatTimeVisual(activeTrimEnd)} • ${cutSegments.size} cut",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Canvas(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(86.dp)
+                    ) {
+                        val w = size.width.coerceAtLeast(1f)
+                        val h = size.height.coerceAtLeast(1f)
+                        val laneGap = 4f
+                        val laneCount = 5
+                        val laneH = ((h - laneGap * (laneCount - 1)) / laneCount).coerceAtLeast(4f)
+                        val durF = safeDur.toFloat()
+
+                        fun xForMs(ms: Long): Float = ((ms.coerceIn(0L, safeDur).toFloat() / durF) * w)
+
+                        // Draw 5 track lane backgrounds
+                        val trackStates = listOf(
+                            VideoTrackKind.VIDEO,
+                            VideoTrackKind.ORIGINAL_AUDIO,
+                            VideoTrackKind.NARRATION,
+                            VideoTrackKind.MUSIC,
+                            VideoTrackKind.SFX
+                        ).map { kind -> tracks.firstOrNull { it.kind == kind } }
+
+                        for (idx in 0 until laneCount) {
+                            val topY = idx * (laneH + laneGap)
+                            drawRect(
+                                color = trackBgColor,
+                                topLeft = Offset(0f, topY),
+                                size = Size(w, laneH)
+                            )
+                        }
+
+                        // Lane 0: Video Track (active keep range + cut blocks)
+                        val vidTop = 0f
+                        val trimStartX = xForMs(activeTrimStart)
+                        val trimEndX = xForMs(activeTrimEnd)
+                        val vidAlpha = if (trackStates[0]?.isMuted == true) 0.3f else 0.78f
+                        drawRect(
+                            color = laneVideoColor.copy(alpha = vidAlpha),
+                            topLeft = Offset(trimStartX, vidTop),
+                            size = Size((trimEndX - trimStartX).coerceAtLeast(2f), laneH)
+                        )
+                        // Lane 1: Original Audio Track
+                        val audTop = laneH + laneGap
+                        val audAlpha = if (trackStates[1]?.isMuted == true) 0.22f else 0.75f
+                        drawRect(
+                            color = laneAudioColor.copy(alpha = audAlpha),
+                            topLeft = Offset(trimStartX, audTop),
+                            size = Size((trimEndX - trimStartX).coerceAtLeast(2f), laneH)
+                        )
+                        // Overlay cut segments on Video & Original Audio
+                        cutSegments.forEach { seg ->
+                            val cx0 = xForMs(seg.startMs)
+                            val cx1 = xForMs(seg.endMs)
+                            val cw = (cx1 - cx0).coerceAtLeast(3f)
+                            drawRect(color = cutColor, topLeft = Offset(cx0, vidTop), size = Size(cw, laneH))
+                            drawRect(color = cutColor, topLeft = Offset(cx0, audTop), size = Size(cw, laneH))
+                        }
+
+                        // Lane 2: Narration Voice Track
+                        val narTop = 2f * (laneH + laneGap)
+                        val narAlpha = if (trackStates[2]?.isMuted == true) 0.25f else 0.88f
+                        narrations.forEach { seg ->
+                            val nx0 = xForMs(seg.startMs)
+                            val nx1 = xForMs(seg.startMs + seg.durationMs.coerceAtLeast(400L))
+                            drawRect(
+                                color = laneVoiceColor.copy(alpha = narAlpha),
+                                topLeft = Offset(nx0, narTop),
+                                size = Size((nx1 - nx0).coerceAtLeast(4f), laneH)
+                            )
+                        }
+
+                        // Lane 3: Background Music Track
+                        val musTop = 3f * (laneH + laneGap)
+                        val musAlpha = if (trackStates[3]?.isMuted == true) 0.25f else 0.82f
+                        musicTracks.forEach { track ->
+                            val mx0 = xForMs(track.startMs)
+                            val mx1 = if (track.loop || track.durationMs <= 0L) w else xForMs(track.startMs + track.durationMs)
+                            drawRect(
+                                color = laneMusicColor.copy(alpha = musAlpha),
+                                topLeft = Offset(mx0, musTop),
+                                size = Size((mx1 - mx0).coerceAtLeast(4f), laneH)
+                            )
+                        }
+
+                        // Lane 4: Sound Effects Track
+                        val sfxTop = 4f * (laneH + laneGap)
+                        val sfxAlpha = if (trackStates[4]?.isMuted == true) 0.25f else 0.9f
+                        soundEffects.forEach { sfx ->
+                            val sx0 = xForMs(sfx.timestampMs)
+                            val sx1 = xForMs(sfx.timestampMs + sfx.durationMs.coerceAtLeast(350L))
+                            drawRect(
+                                color = laneSfxColor.copy(alpha = sfxAlpha),
+                                topLeft = Offset(sx0, sfxTop),
+                                size = Size((sx1 - sx0).coerceAtLeast(5f), laneH)
+                            )
+                        }
+
+                        // Bookmark & Chapter ticks
+                        bookmarks.forEach { bm ->
+                            val bx = xForMs(bm.timestampMs)
+                            drawLine(
+                                color = Color(0xFFFFB300),
+                                start = Offset(bx, 0f),
+                                end = Offset(bx, h),
+                                strokeWidth = 2.5f
+                            )
+                        }
+                        chapterMarkers.forEach { ch ->
+                            val cx = xForMs(ch.timestampMs)
+                            drawLine(
+                                color = Color(0xFF00BCD4),
+                                start = Offset(cx, 0f),
+                                end = Offset(cx, h),
+                                strokeWidth = 3f
+                            )
+                        }
+
+                        // High-contrast vertical Playhead cursor
+                        val px = xForMs(clampedPos)
+                        drawLine(
+                            color = playheadColor,
+                            start = Offset(px, 0f),
+                            end = Offset(px, h),
+                            strokeWidth = 4f
+                        )
+                    }
+                }
+
+                // Button-driven timeline quick-jump row (no drag-only gestures required)
+                val markerTimes = (bookmarks.map { it.timestampMs } + chapterMarkers.map { it.timestampMs }).distinct().sorted()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            onSeekTo(0L)
+                            AccessibilityHelper.announceAction(view, message = "Playhead jumped to start, 0 seconds")
+                        },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("btn_multitrack_jump_start")
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                contentDescription = "Jump timeline to start 0:00"
+                            }
+                    ) {
+                        Text("0:00", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                    if (markerTimes.isNotEmpty()) {
+                        OutlinedButton(
+                            onClick = {
+                                val nextMarker = markerTimes.firstOrNull { it > clampedPos + 150L } ?: markerTimes.first()
+                                onSeekTo(nextMarker)
+                                AccessibilityHelper.announceAction(
+                                    view,
+                                    message = "Jumped to marker at ${AccessibilityHelper.formatTimeSpoken(nextMarker)}"
+                                )
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                            modifier = Modifier
+                                .weight(1.3f)
+                                .heightIn(min = 48.dp)
+                                .testTag("btn_multitrack_jump_cue")
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    contentDescription = "Jump to next bookmark or chapter marker"
+                                }
+                        ) {
+                            Text("Next Marker", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            onSeekTo(safeDur)
+                            AccessibilityHelper.announceAction(
+                                view,
+                                message = "Playhead jumped to end at ${AccessibilityHelper.formatTimeSpoken(safeDur)}"
+                            )
+                        },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("btn_multitrack_jump_end")
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                contentDescription = "Jump timeline to end ${AccessibilityHelper.formatTimeSpoken(safeDur)}"
+                            }
+                    ) {
+                        Text("End", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
             }
         }
 

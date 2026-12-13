@@ -761,35 +761,6 @@ fun VideoEditorScreen(
                     }
                 }
 
-                item(key = "btn_video_timeline_hub_entry") {
-                    OutlinedButton(
-                        onClick = {
-                            AccessibilityHelper.announceAction(view, message = "Opening Multi-Track Timeline Hub")
-                            onOpenVideoFeature(VideoStudioFeatureButton.MULTI_TRACK_TIMELINE)
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 52.dp)
-                            .testTag("btn_video_editor_open_timeline_hub")
-                            .semantics(mergeDescendants = true) {
-                                role = Role.Button
-                                contentDescription = "Open Timeline Hub. Multi-Track Timeline with grouped editing tools and auto-queue workflow."
-                            },
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(
-                            if (isHighContrast) 2.dp else 1.5.dp,
-                            MaterialTheme.colorScheme.primary
-                        )
-                    ) {
-                        Icon(Icons.Default.Layers, contentDescription = null, modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = "Open Timeline Hub (Multi-Track & Grouped Tools)",
-                            fontWeight = FontWeight.Black
-                        )
-                    }
-                }
-
                 items(VideoStudioFeatureButton.entries, key = { it.name }) { feat ->
                     CategoryFeatureButton(
                         title = feat.title,

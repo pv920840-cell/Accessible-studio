@@ -333,7 +333,7 @@ class VideoAudioMixer(private val context: Context) {
             val startIdx = ((sfx.timestampMs.coerceAtLeast(0L) / 1000.0) * sampleRate).toInt().coerceIn(0, targetSamples)
             val maxSamples = ((sfx.durationMs / 1000.0) * sampleRate).toInt().coerceAtLeast(1)
             Triple(sfx.volume, pcm, startIdx to minOf(pcm.size, maxSamples))
-        }
+        }.toMutableList()
 
         // Compact 10ms speech-activity bins (~100 bytes/sec instead of 44,100 bytes/sec)
         val binSamples = (sampleRate * 0.010).toInt().coerceAtLeast(16)
@@ -457,8 +457,9 @@ class VideoAudioMixer(private val context: Context) {
             chunkStart += count
         }
 
-        // Release primary PCM immediately BEFORE sequentially decoding & mixing each background music track
+        // Release primary & SFX PCMs immediately BEFORE sequentially decoding & mixing each background music track
         primary = ShortArray(0)
+        sfxPcms.clear()
 
         for (track in musicTracks) {
             val mPcm = try {
@@ -501,13 +502,13 @@ class VideoAudioMixer(private val context: Context) {
             }
         }
 
-        mixed = StudioAudioProcessor.applyTruePeakLimiter(mixed, -0.8f)
+        mixed = StudioAudioProcessor.applyTruePeakLimiterInPlace(mixed, -0.8f)
 
         if (abs(speed - 1.0f) >= 0.03f) {
             mixed = changeSpeed(mixed, speed, keepPitch)
         }
         if (reverse) {
-            mixed = StudioAudioProcessor.reverseAudio(mixed)
+            mixed = StudioAudioProcessor.reverseAudioInPlace(mixed)
         }
         mixed
     }
@@ -693,29 +694,33 @@ class VideoAudioMixer(private val context: Context) {
         val cleanBase = outputFileName.substringBeforeLast('.')
         val targetName = "$cleanBase.$ext"
         val tempFile = File(context.cacheDir, "v2a_${System.currentTimeMillis()}.$ext")
-
-        if (ext == "m4a" || ext == "aac") {
-            val m4aTemp = File(context.cacheDir, "v2a_${System.currentTimeMillis()}.m4a")
-            val ok = encodePcmToM4a(pcm, m4aTemp)
-            if (ok && m4aTemp.exists()) {
-                m4aTemp.copyTo(tempFile, overwrite = true)
-                m4aTemp.delete()
+        val m4aTemp = if (ext == "m4a" || ext == "aac") File(context.cacheDir, "v2a_${System.currentTimeMillis()}.m4a") else null
+        try {
+            if (m4aTemp != null) {
+                val ok = encodePcmToM4a(pcm, m4aTemp)
+                if (ok && m4aTemp.exists()) {
+                    m4aTemp.copyTo(tempFile, overwrite = true)
+                    m4aTemp.delete()
+                } else {
+                    wavProcessor.writeWavFile(tempFile, pcm, sampleRate, 1)
+                }
             } else {
                 wavProcessor.writeWavFile(tempFile, pcm, sampleRate, 1)
             }
-        } else {
-            wavProcessor.writeWavFile(tempFile, pcm, sampleRate, 1)
-        }
-        onProgress(0.9f)
+            pcm = ShortArray(0)
+            onProgress(0.9f)
 
-        val saved = StorageExportManager.saveAudioFile(
-            context = context,
-            sourceFile = tempFile,
-            targetFileName = targetName,
-            mimeType = StorageExportManager.getAudioMimeType(targetName)
-        )
-        try { tempFile.delete() } catch (_: Exception) {}
-        onProgress(1.0f)
-        saved
+            val saved = StorageExportManager.saveAudioFile(
+                context = context,
+                sourceFile = tempFile,
+                targetFileName = targetName,
+                mimeType = StorageExportManager.getAudioMimeType(targetName)
+            )
+            onProgress(1.0f)
+            saved
+        } finally {
+            try { m4aTemp?.delete() } catch (_: Throwable) {}
+            try { tempFile.delete() } catch (_: Throwable) {}
+        }
     }
 }

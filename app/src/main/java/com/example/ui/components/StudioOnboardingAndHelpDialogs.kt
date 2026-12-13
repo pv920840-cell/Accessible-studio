@@ -45,6 +45,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import com.example.BuildConfig
 import com.example.accessibility.AccessibilityHelper
 import com.example.ui.theme.LocalHighContrast
 
@@ -53,89 +54,125 @@ object StudioUserGuideContent {
         "Accessible Studio is a 100% offline, TalkBack-friendly Audio & Video Editing Studio. Edit voice recordings, songs, podcasts, and videos directly on your phone without internet."
 
     const val HELP_ENGLISH_GUIDE =
-        "1. Open, Record & Blank Projects:\n" +
-            "• Use File -> Open Audio File to load audio from your phone.\n" +
-            "• Use File -> New Blank Project to create a clean empty or silent project tab.\n" +
-            "• Open multiple files in separate tabs and switch tracks anytime.\n" +
-            "• Tap Record on the transport dock to capture live microphone audio.\n\n" +
-            "2. Select, Delete, Mute, Paste & Mix Audio:\n" +
-            "• Use Selection -> Select All (or [ Start / ] End markers) to mark any region.\n" +
-            "• Use Edit -> Copy, Cut, Mute Selection, Delete, Paste, Undo, and Redo.\n" +
-            "• Clean Replace & Mix workflow: open a blank or main tab, run Select All -> Delete if clearing old audio, Paste your new track, and open Mix Audio or Voice Over (File, Edit, or Tools menu) to blend clipboard, open tabs, or phone audio files with Auto-Ducking.\n\n" +
-            "3. Audio Effects, Adaptive De-Noise & Auto Gain:\n" +
-            "• Open Effect for Repair, Cleaning, Adaptive Noise Reduction (with Real-Time Live Preview, Learn Mode, and A/B Compare), Auto Gain, Compressor, Peak Limiter, 7-Band EQ, Echo, Reverb, Speed/Pitch, Flanger, and Chorus.\n" +
-            "• Inside each effect panel, use the Presets menu at the top to apply studio presets, fine-tune with custom sliders, or choose Default / Reset.\n\n" +
-            "4. Playback, View, Scrubbing & Rewind/Forward Speed:\n" +
-            "• Play 1 plays the active selection; Play 2 plays continuously; toggle Follow Cursor and Time/Amplitude Zoom in View.\n" +
-            "• Tap -5s / +5s for audible reverse rewind or fast forward (adjust rewind/forward speed in Audio Editing); tap again to resume.\n\n" +
-            "5. Save, Original File Names & Export Settings:\n" +
-            "• Saving preserves the exact file name you opened.\n" +
-            "• Open Settings from the Home screen to choose your default Export Selection Format (WAV, MP3, FLAC, M4A), High Contrast mode, and Haptic vibration, then tap Save All Settings.\n\n" +
-            "6. Video Studio & Batch Processing:\n" +
-            "• Switch to the Video Studio tab to trim video, reduce fan/room noise, replace audio tracks, apply effects, and export MP4.\n" +
-            "• Use Tools -> Batch Processing to convert or process multiple files at once.\n" +
-            "• Exports save offline to Music/Audio Studio/ and Movies/Accessible Studio/."
+        "1. Home, Open Files, Voice Recorder & Blank Projects:\n" +
+            "• From Home, create an Audio or Video Project, open Recent Projects, browse Exported Files, or launch a tool directly.\n" +
+            "• Use File -> Open Audio File to load tracks from your device, or File -> New Blank Project for a clean canvas.\n" +
+            "• Switch between multiple open project tabs anytime, or tap Record / Punch-In on the transport bar to record voice.\n" +
+            "• Open Settings -> Recording Settings to configure microphone source, sample rate, live monitor, and Pause/Resume behavior.\n\n" +
+            "2. Precision Cutting, Cue Points, Silence Trimmer & Editing:\n" +
+            "• Mark [ Start and ] End points (from 0ms step presets up to 60m) to define your working range.\n" +
+            "• Use Trim, Multi Trim, Delete Part, Multi Delete, Splitter, Auto Splitter, Join/Merge, Copy, Cut, Mute Selection, Paste, Ripple Delete, Undo, and Redo.\n" +
+            "• Silence Trimmer includes Edges Only (trim leading/trailing silence) and Strip Pauses (truncate long internal pauses while preserving natural gaps).\n" +
+            "• Cue Points & Bookmarks includes unified Play/Pause right beside Previous Cue, Next Cue, and Drop Cue Marker so you can listen live and place markers effortlessly.\n\n" +
+            "3. Smart Zoom, Dedicated Preview & Scrubbing:\n" +
+            "• Play 1 auditions only your marked Start-End selection; Play 2 plays continuously across the track.\n" +
+            "• Smart Zoom scales step size smoothly and announces zoom level, window span, and cursor position via TalkBack without unwanted auto-play.\n" +
+            "• Tap Preview around cursor/selection, or use -5s / +5s audible Rewind/Forward scrubbing (customize speeds in Settings).\n\n" +
+            "4. Mix Audio, Voiceover, Repeat Loop & Auto-Ducking:\n" +
+            "• Open Mix Audio or Voice Over to blend clipboard audio, open tabs, or music files.\n" +
+            "• Adjust Main & Background volumes live during preview.\n" +
+            "• Enable Repeat Loop to extend shorter background music cleanly to exact video/track duration and stop cleanly at the end.\n" +
+            "• Enable Auto-Ducking (Smart Ducking) to automatically lower background music whenever speech or narration occurs.\n\n" +
+            "5. 20 Pro Mastering & Vocal DSP Effects + Noise Reduction:\n" +
+            "• Effect tools process your marked Start-End selection or the full track if unselected.\n" +
+            "• Run Adaptive Noise Reduction with separate Learn Noise Profile, Live Preview, and A/B Compare, plus Repair (DC Offset / De-Click) and Auto Gain.\n" +
+            "• Individual cards and Presets cover Parametric EQ, Multiband EQ, Dynamic EQ, 7-Band Graphic EQ, De-Esser, Compressor, Noise Gate, Multiband Compressor, Peak Limiter, Maximizer, Transient Shaper, Delay/Echo, Reverb, Pitch Correction, Pitch Shifter & Polarity, Vocal Harmonizer, Vocal Doubler, Stereo Imager, Distortion/Saturation, Harmonic Exciter, Flanger, and Chorus.\n\n" +
+            "6. Video Studio Unified Multi-Track Timeline Hub:\n" +
+            "• Open Multi-Track Timeline to work from a single central hub with visual 5-track lanes (Video, Original Audio, Narration Voice, Background Music, Sound Effects), active playhead cursor, and Quick Jump controls.\n" +
+            "• Navigate by speech or silence (Next Speech / Next Silence), -1s/+1s, Lock/Unlock tracks, Mute/Solo tracks, or toggle Ripple Edit Mode (Mark Start, Mark End, Ripple Delete).\n" +
+            "• Grouped shortcut sections launch every video tool: Cut/Trim/Split (Trimmer, Multi Trim, Delete Part, Multi Delete, Splitter, Auto Splitter, Silence Trimmer), Audio/Music/Voice (Multi Music & Repeat Loop, Voiceover & Auto-Ducking, Audio Track Manager, Noise Reducer, Video to Audio), Navigation & Markers (Bookmarks & Chapters), and Visual & Output (Color Filters, Speed & Transform, Transitions & Keyframes).\n" +
+            "• Inside any hub-launched tool, tap Apply to Queue Edits to increment pending edits and automatically return to the Timeline Hub, then tap Apply to All -> Export (with Quality Selection).\n\n" +
+            "7. Batch Processing, Save, Exports & Settings:\n" +
+            "• Use Tools -> Batch Processing to normalize, de-click, denoise, strip silence, and convert multiple audio files together.\n" +
+            "• Saving keeps your original opened filename cleanly; outputs save 100% offline into Music/Audio Studio/ and Movies/Accessible Studio/.\n" +
+            "• Open Settings anytime for Export Format (WAV, MP3, FLAC, M4A), High Contrast OLED mode, Haptic Feedback, What's New, Check for Updates, and Share APK."
 
     const val HELP_HINDI_OVERVIEW =
         "Accessible Studio एक 100% ऑफ़लाइन, TalkBack और टच-फ्रेंडली ऑडियो और वीडियो एडिटिंग स्टूडियो ऐप है। बिना इंटरनेट के आप अपने फ़ोन पर ही आवाज़, गाने, पॉडकास्ट और वीडियो एडिट कर सकते हैं।"
 
     const val HELP_HINDI_GUIDE =
-        "1. फ़ाइल खोलें, रिकॉर्ड करें और ब्लैंक प्रोजेक्ट बनाएं:\n" +
-            "• फ़ोन से ऑडियो खोलने के लिए File -> Open Audio File दबाएं।\n" +
-            "• खाली या साइलेंस प्रोजेक्ट बनाने के लिए File -> New Blank Project चुनें।\n" +
-            "• एक साथ कई फ़ाइलें अलग-अलग टैब्स में खोलें और कभी भी स्विच करें।\n" +
-            "• लाइव आवाज़ रिकॉर्ड करने के लिए नीचे Record बटन का उपयोग करें।\n\n" +
-            "2. Select All, Delete, Mute Selection, Paste और Audio Mix:\n" +
-            "• किसी भी हिस्से को चुनने के लिए Selection -> Select All (या [ Start / ] End) का उपयोग करें।\n" +
-            "• Edit मेनू से Copy, Cut, Mute Selection, Delete, Paste, Undo और Redo करें।\n" +
-            "• नया ऑडियो जोड़ने या मिक्स करने के लिए: Select All -> Delete से पुराना ऑडियो हटाकर नई फ़ाइल Paste करें, या File / Edit -> Mix Audio व Tools -> Voice Over (Auto-Ducking के साथ) का उपयोग करें।\n\n" +
-            "3. ऑडियो इफ़ेक्ट्स, Adaptive Noise Reduction और Auto Gain:\n" +
-            "• Effect मेनू में Adaptive Noise Reduction (Live Preview, Learn Mode व A/B Compare के साथ), Auto Gain, Compressor, Peak Limiter, 7-Band EQ, Echo, Reverb, Speed/Pitch, Flanger और Chorus उपलब्ध हैं।\n" +
-            "• हर इफ़ेक्ट पैनल के ऊपर Presets मेनू दिया गया है — प्रीसेट चुनते ही स्लाइडर्स अपने आप सेट हो जाते हैं, और आप चाहें तो स्लाइडर्स से कस्टम बदलाव या Default / Reset कर सकते हैं।\n\n" +
-            "4. प्लेबैक, View, नेविगेशन और Rewind/Forward स्पीड:\n" +
-            "• Play 1 चुने हुए हिस्से को सुनाता है और Play 2 लगातार प्ले करता है; View में Follow Cursor व Time/Amplitude Zoom चुनें।\n" +
-            "• -5s / +5s बटन से सुनते हुए तेज़ी से पीछे या आगे जाएं (ऑडियो एडिटिंग में रिवाइंड/फॉरवर्ड स्पीड बदल सकते हैं)।\n\n" +
-            "5. फ़ाइल सेव नाम और एक्सपोर्ट सेटिंग्स:\n" +
-            "• सेव करते समय आपकी ओपन की गई फ़ाइल का वही मूल नाम सुरक्षित रहता है।\n" +
-            "• होम स्क्रीन पर Settings खोलकर Export Selection Format (WAV, MP3, FLAC, M4A), High Contrast और Haptics चुनें और Save All Settings दबाएं।\n\n" +
-            "6. वीडियो स्टूडियो और बैच प्रोसेसिंग:\n" +
-            "• Video Studio टैब से वीडियो ट्रिम, Adaptive Noise Reduction, ऑडियो रिप्लेस और MP4 एक्सपोर्ट करें।\n" +
-            "• Tools -> Batch Processing से कई फ़ाइलों को एक साथ प्रोसेस करें। सभी फ़ाइलें फ़ोन में Music/Audio Studio/ और Movies/Accessible Studio/ में सेव होती हैं।"
+        "1. होम, फ़ाइल खोलें, वॉइस रिकॉर्डर और ब्लैंक प्रोजेक्ट:\n" +
+            "• Home स्क्रीन से नया Audio या Video प्रोजेक्ट बनाएं, Recent Projects खोलें, Exported Files देखें या किसी भी टूल को सीधे खोलें।\n" +
+            "• File -> Open Audio File से फ़ोन से ऑडियो खोलें, या File -> New Blank Project से नया खाली प्रोजेक्ट बनाएं।\n" +
+            "• कई फ़ाइलें अलग-अलग टैब्स में खोलकर स्विच करें, या Record / Punch-In से माइक्रोफ़ोन रिकॉर्डिंग करें।\n" +
+            "• Settings -> Recording Settings में माइक सोर्स, सैंपल रेट और Pause/Resume विकल्प सेट करें।\n\n" +
+            "2. सटीक कटिंग, Cue Points, Silence Trimmer और एडिटिंग:\n" +
+            "• [ Start और ] End मार्कर (0ms से 60m स्टेप्स तक) से अपना रेंज चुनें।\n" +
+            "• Trim, Multi Trim, Delete Part, Multi Delete, Splitter, Auto Splitter, Join/Merge, Copy, Cut, Mute Selection, Paste, Ripple Delete, Undo और Redo का उपयोग करें।\n" +
+            "• Silence Trimmer में Edges Only (शुरुआत और अंत का सन्नाटा हटाएं) और Strip Pauses (बीच की लंबी चुप्पी छोटा करें) दोनों विकल्प मिलते हैं।\n" +
+            "• Cue Points & Bookmarks में Previous Cue, Next Cue और Drop Marker के साथ एक ही Play/Pause बटन है, ताकि आप सुनते हुए सटीक मार्कर लगा सकें।\n\n" +
+            "3. Smart Zoom, Preview और स्क्रबिंग:\n" +
+            "• Play 1 केवल चुनी हुई रेंज बजाता है और Play 2 लगातार प्ले करता है।\n" +
+            "• Smart Zoom बिना auto-play के TalkBack पर ज़ूम लेवल, विंडो समय और कर्सर पोज़िशन बताता है।\n" +
+            "• Preview बटन या -5s / +5s से ऑडिबल Rewind/Forward स्क्रबिंग करें (स्पीड Settings में बदलें)।\n\n" +
+            "4. Audio Mix, Voiceover, Repeat Loop और Auto-Ducking:\n" +
+            "• Mix Audio या Voice Over में क्लिपबोर्ड, खुले टैब या म्यूज़िक फ़ाइल को लाइव वॉल्यूम कंट्रोल के साथ मिलाएं।\n" +
+            "• Repeat Loop चालू करने पर छोटा म्यूज़िक पूरे वीडियो या ऑडियो के बराबर दोहराया जाता है और अंत में बिल्कुल साफ़ रुकता है।\n" +
+            "• Auto-Ducking (Smart Ducking) बोलने या नरेशन के समय बैकग्राउंड म्यूज़िक को अपने आप धीमा कर देता है।\n\n" +
+            "5. 20 प्रो मास्टरिंग व वोकल DSP इफ़ेक्ट्स और Noise Reduction:\n" +
+            "• सभी इफ़ेक्ट्स चुने हुए Start-End हिस्से पर (या रेंज न चुनने पर पूरे ट्रैक पर) लागू होते हैं।\n" +
+            "• Adaptive Noise Reduction में अलग Learn Noise Profile, Live Preview और A/B Compare के साथ Repair (DC Offset / De-Click) व Auto Gain शामिल हैं।\n" +
+            "• हर इफ़ेक्ट कार्ड (Parametric/Multiband/Dynamic/7-Band EQ, De-Esser, Compressor, Peak Limiter, Maximizer, Delay/Echo, Reverb, Pitch Correction/Shifter, Vocal Harmonizer/Doubler, Stereo Imager, Saturation/Distortion, Chorus, Flanger आदि) में Presets और स्लाइडर दिए गए हैं।\n\n" +
+            "6. Video Studio Unified Multi-Track Timeline Hub:\n" +
+            "• Multi-Track Timeline सीधे एक सेंट्रल हब के रूप में काम करता है जहाँ Video, Original Audio, Narration Voice, Background Music और Sound Effects की 5 विज़ुअल ट्रैक्स, प्लेहेड और Quick Jump बटन दिखते हैं।\n" +
+            "• Next Speech, Next Silence, -1s/+1s, Track Lock/Mute/Solo और Ripple Edit Mode (Mark Start / Mark End / Ripple Delete) का उपयोग करें।\n" +
+            "• हब से ही Cut/Trim/Split, Audio/Music/Voice, Bookmarks/Chapters और Visual/Effects/Queue टूल्स खोलें।\n" +
+            "• किसी टूल में Apply to Queue Edits दबाने पर एडिट पेंडिंग क्यू में जुड़ता है और ऐप अपने आप Timeline Hub पर लौट आता है — जहाँ से Apply to All और Quality Export करें।\n\n" +
+            "7. बैच प्रोसेसिंग, सेव और सेटिंग्स:\n" +
+            "• Tools -> Batch Processing से कई फ़ाइलें एक साथ नॉर्मलाइज़, डीनॉइज़ और कन्वर्ट करें।\n" +
+            "• फ़ाइलें मूल नाम के साथ Music/Audio Studio/ और Movies/Accessible Studio/ में 100% ऑफ़लाइन सेव होती हैं।"
 
     const val WELCOME_ENGLISH =
         "Welcome to Accessible Studio — a fast, 100% offline Audio & Video Editor built for everyone with full TalkBack support.\n\n" +
             "How to use:\n" +
             "• Open audio files, record voice, or start a Blank Project from the top File menu.\n" +
-            "• Use Edit & Selection to Cut, Copy, Delete, Paste, or Mix multiple audio tracks.\n" +
-            "• Open Effect to apply Compressor, EQ, Reverb, Noise Reduction, and Peak Limiter with built-in Presets & sliders.\n" +
-            "• Open Settings -> About Accessible Studio anytime to view User Guide and What's New.\n" +
-            "• Choose your export format (WAV, MP3, FLAC, M4A) inside Settings."
+            "• Use Edit & Selection to Cut, Copy, Delete, Paste, or Mix multiple audio tracks with Repeat Loop and Auto-Ducking.\n" +
+            "• Open Effect for Noise Reduction and 20 Pro DSP tools with built-in Presets & sliders.\n" +
+            "• Open Video Studio Multi-Track Timeline Hub to edit parallel tracks, queue edits, and export MP4 with Quality Selection.\n" +
+            "• Open Settings -> About Accessible Studio anytime for the full User Guide and What's New."
 
     const val WELCOME_HINDI =
         "Accessible Studio में आपका स्वागत है! यह एक 100% ऑफ़लाइन और TalkBack-फ्रेंडली ऑडियो-वीडियो एडिटिंग ऐप है।\n\n" +
             "कैसे इस्तेमाल करें:\n" +
             "• ऊपर File मेनू से ऑडियो फ़ाइल खोलें, आवाज़ रिकॉर्ड करें या New Blank Project बनाएं।\n" +
-            "• Edit और Selection से ऑडियो काटें (Cut/Delete), Paste करें या Mix Audio से ट्रैक मिक्स करें।\n" +
-            "• Effect मेनू में हर इफ़ेक्ट के Presets और स्लाइडर्स से आवाज़ को बेहतर बनाएं।\n" +
-            "• Settings में अपना Export Format (WAV, MP3, FLAC, M4A) सेव करें और Settings -> About में पूरी User Guide व What's New देखें।"
+            "• Edit और Selection से ऑडियो काटें, Paste करें या Repeat Loop व Auto-Ducking के साथ Mix Audio करें।\n" +
+            "• Effect मेनू में Noise Reduction और 20 प्रो DSP इफ़ेक्ट्स के Presets व स्लाइडर्स उपयोग करें।\n" +
+            "• Video Studio Multi-Track Timeline Hub से सभी ट्रैक्स एडिट करें, Queue Edits जोड़ें और Quality Export करें।\n" +
+            "• पूरी User Guide और What's New देखने के लिए Settings -> About खोलें।"
 
-    const val WHATS_NEW_ENGLISH =
-        "What's New in Version 5.4.0 — Performance, Live Previews & Precision Trim:\n\n" +
-            "1. Live Mixing & Instant Voiceover Preview:\n" +
-            "• Adjust Main & Second Track volume sliders live during Mix Preview without restarts or low-volume crashes.\n" +
-            "• Instant streaming Voiceover Auto-Ducking preview with smooth attack/release transitions.\n\n" +
-            "2. Auto Splitter & Precision Trim Upgrades:\n" +
-            "• Audio and Video Auto Splitter previews play the active slider/split range reliably.\n" +
-            "• Audio Trim supports 0ms–60m step presets, instant marker preview pulses, 10ms/20ms zoom preview slices, a Settings toggle for Trim Extra Controls, plus dedicated DC Offset and Pop/Click Repair buttons."
+    fun whatsNewEnglish(
+        versionName: String = BuildConfig.VERSION_NAME,
+        versionCode: Int = BuildConfig.VERSION_CODE
+    ): String =
+        "What's New in Version $versionName (Build $versionCode) — Unified Timeline Hub, Memory Stability & TalkBack Polish:\n\n" +
+            "1. Unified Multi-Track Timeline Hub & Sighted Visual Track Strip:\n" +
+            "• Multi-Track Timeline now acts directly as the central hub with high-contrast 5-track visual lanes (Video, Original Audio, Voice, Music, SFX), playhead cursor, markers, and grouped tool shortcuts.\n" +
+            "• Tapping Apply to Queue Edits inside any hub tool increments the queue cleanly and returns automatically to the Timeline Hub for Apply to All -> Quality Export.\n\n" +
+            "2. Cue Points Playback & Memory Footprint Hardening:\n" +
+            "• Added an integrated Play/Pause toggle inside Cue Points & Bookmarks alongside Previous/Next Cue and Drop Marker.\n" +
+            "• Eliminated large duplicate audio/video buffer allocations across mixing, DSP, Video Audio Extraction, Repeat Loop + Auto-Ducking, and Batch Processing.\n\n" +
+            "3. Header, Button & User Guide Upgrades:\n" +
+            "• Fixed clipped buttons and 1-line truncated titles, refined TalkBack focus bounds, and expanded the in-app English & Hindi User Guide to cover every tool."
 
-    const val WHATS_NEW_HINDI =
-        "Version 5.4.0 में नया क्या है — तेज़ परफ़ॉर्मेंस, लाइव प्रीव्यू और सटीक ट्रिमिंग:\n\n" +
-            "1. लाइव मिक्सिंग और तुरंत वॉइसओवर प्रीव्यू:\n" +
-            "• Mix Preview चलते समय Main व Second Track वॉल्यूम स्लाइडर्स को बिना रुके लाइव बदलें।\n" +
-            "• स्मूथ ऑटो-डकिंग के साथ तुरंत शुरू होने वाला Voiceover Audio Preview।\n\n" +
-            "2. Auto Splitter, सटीक ट्रिमिंग व रिपेयर इफ़ेक्ट्स:\n" +
-            "• Audio और Video Auto Splitter में स्लाइडर रेंज का सही प्रीव्यू और Play/Stop नियंत्रण।\n" +
-            "• Audio Trim में 0ms–60m स्टेप कंट्रोल, 10ms/20ms ज़ूम स्लाइस प्रीव्यू, Settings में Trim Extra Controls टॉगल और अलग DC Offset व Pop/Click बटन।"
+    fun whatsNewHindi(
+        versionName: String = BuildConfig.VERSION_NAME,
+        versionCode: Int = BuildConfig.VERSION_CODE
+    ): String =
+        "Version $versionName (Build $versionCode) में नया क्या है — Unified Timeline Hub, बेहतर मेमोरी और TalkBack सुधार:\n\n" +
+            "1. Unified Multi-Track Timeline Hub और 5-ट्रैक विज़ुअल स्ट्रिप:\n" +
+            "• Multi-Track Timeline अब सीधे सेंट्रल हब है, जिसमें 5 पैरेलल ट्रैक लेन्स (Video, Original Audio, Voice, Music, SFX), प्लेहेड कर्सर और ग्रुप्ड शॉर्टकट बटन मिलते हैं।\n" +
+            "• किसी टूल में Apply to Queue Edits दबाने पर पेंडिंग क्यू अपडेट होकर अपने आप Timeline Hub पर लौटता है, जहाँ से Apply to All और Quality Export करें।\n\n" +
+            "2. Cue Points Play/Pause और कम मेमोरी उपयोग:\n" +
+            "• Cue Points & Bookmarks में Previous/Next Cue और Drop Marker के साथ Play/Pause बटन जोड़ा गया है।\n" +
+            "• Audio Mix, Repeat Loop + Auto-Ducking, Video Audio Extraction और Batch Processing से बड़े डुप्लीकेट बफ़र्स और मेमोरी एरर्स हटाए गए हैं।\n\n" +
+            "3. बटन/हेडर लेआउट और संपूर्ण यूज़र गाइड:\n" +
+            "• कटे हुए बटन और 1-लाइन हेडर ट्रंकेशन ठीक किए गए, TalkBack फ़ोकस सुधारा गया, और English व हिंदी User Guide में हर टूल की पूरी जानकारी जोड़ी गई।"
+
+    val WHATS_NEW_ENGLISH: String
+        get() = whatsNewEnglish()
+
+    val WHATS_NEW_HINDI: String
+        get() = whatsNewHindi()
 }
 
 @Composable
@@ -314,7 +351,7 @@ fun StudioWhatsNewDialog(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "Accessible Studio v${com.example.BuildConfig.VERSION_NAME} • Recent Features & Bug Fixes",
+                        text = "Accessible Studio v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE}) • Recent Features & Bug Fixes",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
                         color = if (isHighContrast) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,

@@ -562,17 +562,21 @@ class ProDspAndBugFixesTest {
             apkUrl = "",
             versionName = "1.5.4.3"
         )
-        assertTrue(articleWithBlankUrl.contains("Download Accessible Studio v1.5.4.3 (GitHub APK): https://github.com/pv920840-cell/Accessible-studio/releases/download/v1.5.4.3/AccessibleStudio_V1.5.4.3.apk"))
-        assertTrue(articleWithBlankUrl.endsWith(com.example.update.AppUpdateChecker.WHATSAPP_INVITE_URL))
+        val expectedBlankApk = "https://github.com/pv920840-cell/Accessible-studio/releases/download/v1.5.4.3/AccessibleStudio_V1.5.4.3.apk"
+        assertTrue(articleWithBlankUrl.contains("Download Accessible Studio v1.5.4.3 (GitHub APK): $expectedBlankApk"))
+        assertFalse(articleWithBlankUrl.contains("whatsapp", ignoreCase = true))
+        assertTrue(articleWithBlankUrl.endsWith(expectedBlankApk))
 
         val articleFromTemplate = com.example.update.AppUpdateChecker.buildShareApkArticleText(
             apkUrl = "https://github.com/pv920840-cell/Accessible-studio/releases/latest",
             versionName = "v1.5.3",
-            customArticleTemplate = "Custom Article v{{VERSION}}\n• Direct Android APK Download: https://github.com/old/stale.apk"
+            customArticleTemplate = "Custom Article v{{VERSION}}\n• Direct Android APK Download: https://github.com/old/stale.apk\n• Join Our WhatsApp Group: https://chat.whatsapp.com/stale"
         )
-        assertTrue(articleFromTemplate.contains("Download Accessible Studio v1.5.3 (GitHub APK): https://github.com/pv920840-cell/Accessible-studio/releases/download/v1.5.3/AccessibleStudio_V1.5.3.apk"))
+        val expectedTemplateApk = "https://github.com/pv920840-cell/Accessible-studio/releases/download/v1.5.3/AccessibleStudio_V1.5.4.0.apk".replace("V1.5.4.0", "V1.5.3")
+        assertTrue(articleFromTemplate.contains("Download Accessible Studio v1.5.3 (GitHub APK): $expectedTemplateApk"))
         assertFalse(articleFromTemplate.contains("old/stale.apk"))
-        assertTrue(articleFromTemplate.endsWith(com.example.update.AppUpdateChecker.WHATSAPP_INVITE_URL))
+        assertFalse(articleFromTemplate.contains("whatsapp", ignoreCase = true))
+        assertTrue(articleFromTemplate.endsWith(expectedTemplateApk))
     }
 
     @Test

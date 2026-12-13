@@ -28,6 +28,7 @@ import com.example.ui.studio.VideoFeatureTool
 import com.example.ui.studio.VideoFeatureWorkspaceScreen
 import com.example.ui.studio.VideoProjectSessionState
 import com.example.ui.theme.AccessibleStudioTheme
+import com.example.ui.components.StudioUserGuideContent
 import com.example.video.VideoAudioMixer
 import com.example.video.VideoPlayerManager
 import com.example.video.VideoRenderEngine
@@ -35,6 +36,7 @@ import com.example.video.VideoStudioFeatureButton
 import com.example.video.VideoToolkitProcessor
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -110,7 +112,10 @@ class TimelineHubWorkflowTest {
             }
             composeRule.waitForIdle()
 
-            // Core timeline controls remain intact
+            // Visual 5-track lane strip + Quick-Jump buttons and core timeline controls remain intact
+            composeRule.onNodeWithTag("card_multitrack_visual_strip").performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithTag("btn_multitrack_jump_start").performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithTag("btn_multitrack_jump_end").performScrollTo().assertIsDisplayed()
             composeRule.onNodeWithTag("btn_multitrack_play_pause").performScrollTo().assertIsDisplayed()
             composeRule.onNodeWithTag("btn_jump_next_speech").performScrollTo().assertIsDisplayed()
             composeRule.onNodeWithTag("btn_jump_next_silence").performScrollTo().assertIsDisplayed()
@@ -304,5 +309,28 @@ class TimelineHubWorkflowTest {
         } finally {
             wavFile.delete()
         }
+    }
+
+    @Test
+    fun userGuideAndWhatsNew_dynamicallyTrackAppVersionAndCoverTimelineHub() {
+        val whatsNewEn = StudioUserGuideContent.WHATS_NEW_ENGLISH
+        val whatsNewHi = StudioUserGuideContent.WHATS_NEW_HINDI
+        assertTrue(whatsNewEn.contains(BuildConfig.VERSION_NAME))
+        assertTrue(whatsNewEn.contains(BuildConfig.VERSION_CODE.toString()))
+        assertTrue(whatsNewHi.contains(BuildConfig.VERSION_NAME))
+        assertFalse(whatsNewEn.contains("Version 5.4.0"))
+        assertFalse(whatsNewHi.contains("Version 5.4.0"))
+
+        val guideEn = StudioUserGuideContent.HELP_ENGLISH_GUIDE
+        val guideHi = StudioUserGuideContent.HELP_HINDI_GUIDE
+        assertTrue(guideEn.contains("Multi-Track Timeline"))
+        assertTrue(guideEn.contains("Apply to Queue Edits"))
+        assertTrue(guideEn.contains("Repeat Loop"))
+        assertTrue(guideEn.contains("Strip Pauses"))
+        assertTrue(guideEn.contains("20 Pro"))
+        assertTrue(guideEn.contains("Cue Points"))
+        assertTrue(guideHi.contains("Multi-Track Timeline"))
+        assertTrue(guideHi.contains("Apply to Queue Edits"))
+        assertTrue(guideHi.contains("Repeat Loop"))
     }
 }

@@ -877,7 +877,14 @@ object StudioAudioProcessor {
      */
     fun applyTruePeakLimiter(samples: ShortArray, ceilingDb: Float = -1.0f): ShortArray {
         if (samples.isEmpty()) return samples
-        val output = ShortArray(samples.size)
+        return applyTruePeakLimiterInPlace(samples.clone(), ceilingDb)
+    }
+
+    /**
+     * In-place True Peak Limiter for freshly allocated buffers to avoid 2x heap spikes.
+     */
+    fun applyTruePeakLimiterInPlace(samples: ShortArray, ceilingDb: Float = -1.0f): ShortArray {
+        if (samples.isEmpty()) return samples
         val maxAllowed = (32767f * 10.0.pow(ceilingDb / 20.0)).toFloat().coerceIn(1000f, 32767f)
         val kneeStart = maxAllowed * 0.90f
         val kneeRange = (maxAllowed - kneeStart).coerceAtLeast(1f)
@@ -893,9 +900,9 @@ object StudioAudioProcessor {
             } else {
                 s
             }
-            output[i] = limited.toInt().coerceIn(-32767, 32767).toShort()
+            samples[i] = limited.toInt().coerceIn(-32767, 32767).toShort()
         }
-        return output
+        return samples
     }
 
     /**
@@ -1029,12 +1036,24 @@ object StudioAudioProcessor {
      */
     fun reverseAudio(input: ShortArray): ShortArray {
         if (input.isEmpty()) return input
-        val output = ShortArray(input.size)
-        val lastIdx = input.size - 1
-        for (i in input.indices) {
-            output[i] = input[lastIdx - i]
+        return reverseAudioInPlace(input.clone())
+    }
+
+    /**
+     * In-place audio reversal for freshly allocated buffers to avoid duplicate heap allocation.
+     */
+    fun reverseAudioInPlace(samples: ShortArray): ShortArray {
+        if (samples.size < 2) return samples
+        var left = 0
+        var right = samples.size - 1
+        while (left < right) {
+            val tmp = samples[left]
+            samples[left] = samples[right]
+            samples[right] = tmp
+            left++
+            right--
         }
-        return output
+        return samples
     }
 
     /**
@@ -1057,7 +1076,7 @@ object StudioAudioProcessor {
             val scaled = (samples[i] * gain).toInt()
             output[i] = scaled.coerceIn(-32767, 32767).toShort()
         }
-        return applyTruePeakLimiter(output, -0.5f)
+        return applyTruePeakLimiterInPlace(output, -0.5f)
     }
 
     /**
@@ -1148,7 +1167,7 @@ object StudioAudioProcessor {
                 curGain += step
             }
         }
-        return applyTruePeakLimiter(output, -0.5f)
+        return applyTruePeakLimiterInPlace(output, -0.5f)
     }
 
     /**
@@ -1553,7 +1572,7 @@ object StudioAudioProcessor {
         val scaled = ShortArray(samples.size) { i ->
             (samples[i] * gain).toInt().coerceIn(-32767, 32767).toShort()
         }
-        return applyTruePeakLimiter(scaled, -1.0f)
+        return applyTruePeakLimiterInPlace(scaled, -1.0f)
     }
 
     /**

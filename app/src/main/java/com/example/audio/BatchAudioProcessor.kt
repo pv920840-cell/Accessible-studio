@@ -63,13 +63,16 @@ class BatchAudioProcessor(private val context: Context) {
         var durationMs = 0L
         var sizeBytes = 0L
 
+        var retriever: MediaMetadataRetriever? = null
         try {
-            val retriever = MediaMetadataRetriever()
+            retriever = MediaMetadataRetriever()
             retriever.setDataSource(context, uri)
             val durStr = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
             durationMs = durStr?.toLongOrNull() ?: 0L
-            retriever.release()
-        } catch (_: Throwable) {}
+        } catch (_: Throwable) {
+        } finally {
+            try { retriever?.release() } catch (_: Throwable) {}
+        }
 
         try {
             context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
@@ -114,8 +117,8 @@ class BatchAudioProcessor(private val context: Context) {
             onProgress(index + 1, total, 0.05f, "Decoding ${item.name}...")
 
             try {
-                // 1. Decode PCM audio
-                val originalPcm: ShortArray = if (item.isDemo && item.demoType != null) {
+                // 1. Decode PCM audio directly into mutable var so it releases on subsequent DSP passes
+                var pcm: ShortArray = if (item.isDemo && item.demoType != null) {
                     wavProcessor.generateDemoPcm(item.demoType, 10)
                 } else if (item.uri != null) {
                     wavProcessor.decodeUriToPcm(item.uri)
@@ -125,7 +128,7 @@ class BatchAudioProcessor(private val context: Context) {
                     ShortArray(0)
                 }
 
-                if (originalPcm.isEmpty()) {
+                if (pcm.isEmpty()) {
                     results.add(
                         item.copy(
                             status = BatchItemStatus.ERROR,
@@ -138,7 +141,6 @@ class BatchAudioProcessor(private val context: Context) {
                 onProgress(index + 1, total, 0.25f, "Applying effects chain on ${item.name}...")
 
                 // 2. Apply Effects Chain
-                var pcm = originalPcm
 
                 // Step A: Auto-Trim Silence or Trim Start / Max Duration
                 if (config.trimSilence) {

@@ -457,7 +457,15 @@ fun VideoFeatureWorkspaceScreen(
                     localExportProgress = 0f
                     showLocalQualityExportDialog = true
                 }
-            }
+            },
+            trimStartMs = draft.trimStartMs,
+            trimEndMs = draft.trimEndMs,
+            cutSegments = draft.cutSegments,
+            narrations = draft.narrations,
+            musicTracks = draft.musicTracks,
+            soundEffects = draft.soundEffects,
+            bookmarks = draft.bookmarks,
+            chapterMarkers = draft.chapterMarkers
         )
     }
 
@@ -650,7 +658,7 @@ fun VideoFeatureWorkspaceScreen(
                     },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp)
+                        .heightIn(min = 48.dp)
                         .testTag("btn_video_workspace_play")
                         .semantics(mergeDescendants = true) {
                             role = Role.Button
@@ -1707,7 +1715,7 @@ fun VideoFeatureWorkspaceScreen(
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(50.dp)
+                        .heightIn(min = 50.dp)
                         .testTag("btn_video_workspace_apply")
                         .semantics(mergeDescendants = true) {
                             role = Role.Button

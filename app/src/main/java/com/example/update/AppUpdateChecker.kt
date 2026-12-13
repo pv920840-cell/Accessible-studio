@@ -907,15 +907,14 @@ object AppUpdateChecker {
 
     private fun buildWhatsNewSection(cleanVersion: String): String = buildString {
         appendLine("What's New in Accessible Studio (v$cleanVersion) / नया क्या है:")
-        appendLine("• Smart Zoom & Dedicated Preview: Zoom In/Out now announces zoom level, window span, active step size, and cursor time via TalkBack without auto-playing, keeps exact cursor position, scales Rewind/Forward/Seek step size with zoom, and adds a dedicated Preview button around cursor/selection.")
-        appendLine("• Direct Feature Entry & Direct Voice Recorder: Open Trim, Mix, Voiceover, Peak & RMS, Multi Trim, Delete Part, Splitter, Auto Splitter, Join/Merge, Silence Trimmer, and Format Converter directly without a Create Project prompt; Voice Recorder opens straight to recording, with audible scrubbing integrated into Rewind/Forward on cutting workspaces.")
-        append("• Per-Effect Target Range & 20 Pro DSP Buttons: Effects process only the marked Start–End range (or full track when unselected) with separate Noise Profile learning, alongside 20 Pro Mastering & Vocal DSP buttons, Settings Speed/Recording/About controls, and Share APK with Download & WhatsApp links at the end.")
+        appendLine("• Unified Multi-Track Timeline Hub: Edit Video, Original Audio, Narration Voice, Background Music (with Repeat Loop & Auto-Ducking), and Sound Effects directly on the visual 5-track hub with grouped tool shortcuts and automatic hub return after Queue Edits -> Apply to All -> Quality Export.")
+        appendLine("• Smart Zoom, Cue Play/Pause & Direct Entry: Zoom In/Out announces zoom level, window span, active step size, and cursor time via TalkBack without auto-playing; Cue Points includes Play/Pause with Previous/Next Cue and Drop Marker; direct entry opens Trim, Mix, Voiceover, Splitter, Silence Trimmer, and Effects cleanly.")
+        append("• Per-Effect Target Range, Bounded Memory & 20 Pro DSP Buttons: Effects process the marked Start–End range or full track with Noise Profile learning and 20 Pro Mastering/Vocal DSP tools, alongside bounded-memory media mixing, responsive TalkBack buttons, and Share APK with a direct GitHub APK download link.")
     }
 
     private fun buildBottomLinksSection(cleanVersion: String, apkUrl: String): String = buildString {
-        appendLine("📥 Download & Community Links (Accessible Studio v$cleanVersion):")
-        appendLine("• Download Accessible Studio v$cleanVersion (GitHub APK): $apkUrl")
-        append("• Join Our WhatsApp Group (Feedback & Support): $WHATSAPP_INVITE_URL")
+        appendLine("📥 Download Link (Accessible Studio v$cleanVersion):")
+        append("• Download Accessible Studio v$cleanVersion (GitHub APK): $apkUrl")
     }
 
     fun buildShareApkArticleText(
@@ -942,7 +941,10 @@ object AppUpdateChecker {
                         line.contains("releases/latest", ignoreCase = true) ||
                         line.contains("/releases/download/", ignoreCase = true) ||
                         line.contains(WHATSAPP_INVITE_URL) ||
+                        line.contains("chat.whatsapp.com", ignoreCase = true) ||
+                        line.contains("whatsapp", ignoreCase = true) ||
                         line.contains("Download & Community Links", ignoreCase = true) ||
+                        line.contains("Download Link (Accessible Studio", ignoreCase = true) ||
                         line.contains("Direct Android APK Download", ignoreCase = true) ||
                         line.contains("Download Accessible Studio", ignoreCase = true) ||
                         line.contains("Join Our WhatsApp Group", ignoreCase = true)
@@ -975,18 +977,18 @@ object AppUpdateChecker {
             appendLine()
             appendLine("A Complete Multi-Track Audio Workstation in Your Pocket")
             appendLine("• Clean Capture & Multi-Tab Workflow: Anti-crackle voice recording with Recording Settings and multi-project tabs.")
-            appendLine("• Precision Editing & Mixing: Non-destructive Trim, Multi Trim, Delete Part, Splitter, Auto Splitter, Join/Merge, Silence Trimmer, Cut/Copy/Mute/Paste, Audio Mixer, Format Converter, and Voice Over with Auto-Ducking.")
+            appendLine("• Precision Editing & Mixing: Non-destructive Trim, Multi Trim, Delete Part, Splitter, Auto Splitter, Join/Merge, Silence Trimmer, Cut/Copy/Mute/Paste, Audio Mixer, Format Converter, and Voice Over with Repeat Loop & Auto-Ducking.")
             appendLine("• Custom Scrubbing & Playback: Configure Rewind/Forward Speed (0.25x–8.0x) and Playback Speed inside Settings while keeping Play Selection, Loop Selection, Start, and End outside.")
             appendLine("• 20 Pro Mastering & Vocal DSP Effects: Individual buttons for Parametric EQ, Multiband EQ, Dynamic EQ, De-Esser, Compressor, Noise Gate, Spectral Noise Reduction (with separate Noise Profile capture), Multiband Compressor, Mastering Limiter, Maximizer, Transient Shaper, Delay, Convolution Reverb, Pitch Correction, Pitch Shifter, Vocal Harmonizer, Vocal Doubler, Stereo Imager, Analog Saturation, and Harmonic Exciter, plus presets and effect chains.")
             appendLine()
             appendLine("Full-Featured Video Editing Made Accessible")
-            appendLine("Beyond audio, version $cleanVersion houses a dedicated Video Studio with single-purpose tools for Video Trimmer, Non-Destructive Cutter, Video Merger, Slideshow Creator, Color Filters & VFX, Snapshot & Glimpse, audio narration layering, and single-file MP4 export.")
+            appendLine("Beyond audio, version $cleanVersion houses a unified Multi-Track Timeline Hub with visual 5-track lanes, single-purpose tools for Video Trimmer, Non-Destructive Cutter, Video Merger, Slideshow Creator, Color Filters & VFX, Snapshot & Glimpse, Repeat Loop music + Auto-Ducking narration layering, queue edits, and single-file MP4 export.")
             appendLine()
             appendLine("100% Offline, Private, and Friction-Free")
             appendLine("100% free, ad-free, and tracker-free. All processing and exporting run locally on your Android device cleanly into Music/Audio Studio/ (WAV, MP3, FLAC, M4A) and Movies/Accessible Studio/ (MP4).")
             appendLine()
             appendLine("खास बात (Hindi Summary)")
-            appendLine("Accessible Studio बिना इंटरनेट 100% ऑफ़लाइन काम करता है और TalkBack व टच दोनों के लिए बना है — इसमें ऑडियो रिकॉर्डिंग, बिना auto-play के Zoom व Preview, Multi Trim/Split/Merge, 20 प्रो मास्टरिंग व वोकल DSP इफ़ेक्ट्स (Start–End या Full Track), Settings स्पीड बटन और पूरा Video Studio एक ही ऐप में मिलता है।")
+            appendLine("Accessible Studio बिना इंटरनेट 100% ऑफ़लाइन काम करता है और TalkBack व टच दोनों के लिए बना है — इसमें ऑडियो रिकॉर्डिंग, बिना auto-play के Zoom व Preview, Multi Trim/Split/Merge, 20 प्रो मास्टरिंग व वोकल DSP इफ़ेक्ट्स (Start–End या Full Track), Settings स्पीड बटन और पूरा Unified Multi-Track Video Studio एक ही ऐप में मिलता है।")
             appendLine()
             appendLine(buildWhatsNewSection(cleanVersion))
             appendLine()

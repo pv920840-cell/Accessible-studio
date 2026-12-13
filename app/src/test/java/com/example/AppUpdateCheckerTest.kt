@@ -683,8 +683,8 @@ class AppUpdateCheckerTest {
         assertTrue(sharedText.contains(directUrl))
         assertTrue(sharedText.contains("Inside Accessible Studio (v1.3.0)"))
         assertTrue(sharedText.contains("Accessible Studio (v1.3.0) changes that paradigm"))
-        assertTrue(sharedText.contains("Beyond audio, version 1.3.0 houses a dedicated Video Studio"))
-        assertTrue(sharedText.contains("📥 Download & Community Links (Accessible Studio v1.3.0):"))
+        assertTrue(sharedText.contains("Beyond audio, version 1.3.0 houses a unified Multi-Track Timeline Hub"))
+        assertTrue(sharedText.contains("📥 Download Link (Accessible Studio v1.3.0):"))
         assertTrue(sharedText.contains("Bridging the Accessibility Gap in Mobile Media Production"))
         assertTrue(sharedText.contains("Designed for Every Creator: Accessibility Without Compromise"))
         assertTrue(sharedText.contains("A Complete Multi-Track Audio Workstation in Your Pocket"))
@@ -699,28 +699,30 @@ class AppUpdateCheckerTest {
         assertTrue(sharedText.indexOf(directUrl) > sharedText.indexOf("100% Offline, Private, and Friction-Free"))
         assertFalse(sharedText.contains("releases/latest"))
         assertFalse(sharedText.contains("README", ignoreCase = true))
-        assertTrue(sharedText.contains("https://chat.whatsapp.com/LfeFkHZxHY42oliUY2NRBe?s=cl&p=a&iam=2"))
+        assertFalse(sharedText.contains("whatsapp", ignoreCase = true))
+        assertFalse(sharedText.contains(AppUpdateChecker.WHATSAPP_INVITE_URL))
         assertFalse(sharedText.contains("1.5.4.08"))
         assertFalse(sharedText.contains("Karaoke", ignoreCase = true))
         assertFalse(sharedText.contains("Vocal Remover", ignoreCase = true))
-        assertTrue(sharedText.contains("Smart Zoom & Dedicated Preview"))
-        assertTrue(sharedText.contains("Direct Feature Entry & Direct Voice Recorder"))
-        assertTrue(sharedText.contains("Per-Effect Target Range & 20 Pro DSP Buttons"))
-        assertTrue(sharedText.endsWith("https://chat.whatsapp.com/LfeFkHZxHY42oliUY2NRBe?s=cl&p=a&iam=2"))
+        assertTrue(sharedText.contains("Unified Multi-Track Timeline Hub"))
+        assertTrue(sharedText.contains("Smart Zoom, Cue Play/Pause & Direct Entry"))
+        assertTrue(sharedText.contains("Per-Effect Target Range, Bounded Memory & 20 Pro DSP Buttons"))
+        assertTrue(sharedText.endsWith(directUrl))
 
-        // Verify another future version updates all version occurrences dynamically and keeps links at the end
+        // Verify another future version updates all version occurrences dynamically and keeps APK link at the end
         val futureText = AppUpdateChecker.buildShareApkArticleText(
             apkUrl = "https://github.com/pv920840-cell/Accessible-studio/releases/download/v2.0.1/AccessibleStudio_V2.0.1.apk",
             versionName = "v2.0.1"
         )
         assertTrue(futureText.contains("Inside Accessible Studio (v2.0.1)"))
         assertTrue(futureText.contains("Accessible Studio (v2.0.1) changes that paradigm"))
-        assertTrue(futureText.contains("Beyond audio, version 2.0.1 houses a dedicated Video Studio"))
+        assertTrue(futureText.contains("Beyond audio, version 2.0.1 houses a unified Multi-Track Timeline Hub"))
         assertTrue(futureText.contains("What's New in Accessible Studio (v2.0.1)"))
-        assertTrue(futureText.contains("📥 Download & Community Links (Accessible Studio v2.0.1):"))
+        assertTrue(futureText.contains("📥 Download Link (Accessible Studio v2.0.1):"))
         val futureUrl = "https://github.com/pv920840-cell/Accessible-studio/releases/download/v2.0.1/AccessibleStudio_V2.0.1.apk"
         assertTrue(futureText.indexOf("What's New in Accessible Studio (v2.0.1)") in 1 until futureText.indexOf(futureUrl))
         assertFalse(futureText.contains("releases/latest"))
+        assertFalse(futureText.contains("whatsapp", ignoreCase = true))
         assertFalse(futureText.contains("1.5.4.08"))
     }
 
@@ -752,13 +754,13 @@ class AppUpdateCheckerTest {
         assertTrue(sharedText.contains("Inside Accessible Studio (v1.5.4.08) — Updated Offline Article!"))
         assertTrue(sharedText.contains("What's New in Accessible Studio (v1.5.4.08)"))
         assertTrue(sharedText.contains(apkUrl))
-        assertTrue(sharedText.contains("https://chat.whatsapp.com/LfeFkHZxHY42oliUY2NRBe?s=cl&p=a&iam=2"))
+        assertFalse(sharedText.contains("whatsapp", ignoreCase = true))
+        assertFalse(sharedText.contains(AppUpdateChecker.WHATSAPP_INVITE_URL))
         assertTrue(sharedText.indexOf("What's New in Accessible Studio (v1.5.4.08)") in 1 until sharedText.indexOf(apkUrl))
-        assertTrue(sharedText.indexOf(apkUrl) < sharedText.indexOf("https://chat.whatsapp.com/LfeFkHZxHY42oliUY2NRBe?s=cl&p=a&iam=2"))
-        assertTrue(sharedText.endsWith("https://chat.whatsapp.com/LfeFkHZxHY42oliUY2NRBe?s=cl&p=a&iam=2"))
+        assertTrue(sharedText.endsWith(apkUrl))
         assertFalse(sharedText.contains("releases/latest"))
 
-        // Custom template containing {{APK_URL}} but missing {{WHATSAPP_URL}} still puts both links at the very end
+        // Custom template containing {{APK_URL}} puts Download Link at the very end without WhatsApp
         val customNoWhatsAppText = AppUpdateChecker.buildShareApkArticleText(
             apkUrl = apkUrl,
             versionName = "1.5.4.08",
@@ -766,10 +768,10 @@ class AppUpdateCheckerTest {
         )
         assertTrue(customNoWhatsAppText.indexOf("Trailing line after inline URL.") in 1 until customNoWhatsAppText.indexOf("What's New in Accessible Studio (v1.5.4.08)"))
         assertTrue(customNoWhatsAppText.indexOf("What's New in Accessible Studio (v1.5.4.08)") in 1 until customNoWhatsAppText.indexOf(apkUrl))
-        assertTrue(customNoWhatsAppText.indexOf(apkUrl) < customNoWhatsAppText.indexOf("https://chat.whatsapp.com/LfeFkHZxHY42oliUY2NRBe?s=cl&p=a&iam=2"))
-        assertTrue(customNoWhatsAppText.endsWith("https://chat.whatsapp.com/LfeFkHZxHY42oliUY2NRBe?s=cl&p=a&iam=2"))
+        assertFalse(customNoWhatsAppText.contains("whatsapp", ignoreCase = true))
+        assertTrue(customNoWhatsAppText.endsWith(apkUrl))
 
-        // Also ensure legacy cached templates without {{APK_URL}} append What's New and Download & WhatsApp links at the end
+        // Legacy cached templates without {{APK_URL}} append What's New and Download Link only
         val legacyText = AppUpdateChecker.buildShareApkArticleText(
             apkUrl = apkUrl,
             versionName = "1.5.4.08",
@@ -777,7 +779,8 @@ class AppUpdateCheckerTest {
         )
         assertTrue(legacyText.indexOf("Long article body here.") in 1 until legacyText.indexOf("What's New in Accessible Studio (v1.5.4.08)"))
         assertTrue(legacyText.indexOf("What's New in Accessible Studio (v1.5.4.08)") in 1 until legacyText.indexOf(apkUrl))
-        assertTrue(legacyText.contains("https://chat.whatsapp.com/LfeFkHZxHY42oliUY2NRBe?s=cl&p=a&iam=2"))
+        assertFalse(legacyText.contains("whatsapp", ignoreCase = true))
+        assertTrue(legacyText.endsWith(apkUrl))
         assertFalse(legacyText.contains("releases/latest"))
         StudioPreferences.saveCachedShareArticleTemplate(context, null)
     }

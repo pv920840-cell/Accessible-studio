@@ -243,7 +243,7 @@ fun VideoTimelineToolsPanel(
                                             },
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .height(48.dp)
+                                                .heightIn(min = 48.dp)
                                                 .testTag("btn_trim_export_now")
                                                 .semantics(mergeDescendants = true) {
                                                     role = Role.Button
@@ -422,7 +422,7 @@ fun VideoTimelineToolsPanel(
                                         },
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .height(48.dp)
+                                            .heightIn(min = 48.dp)
                                             .testTag("btn_capture_glimpse")
                                             .semantics(mergeDescendants = true) {
                                                 role = Role.Button
@@ -473,7 +473,7 @@ fun VideoTimelineToolsPanel(
                                                 },
                                                 modifier = Modifier
                                                     .weight(1f)
-                                                    .height(48.dp)
+                                                    .heightIn(min = 48.dp)
                                                     .testTag("btn_extract_glimpses")
                                                     .semantics(mergeDescendants = true) {
                                                         role = Role.Button
@@ -489,7 +489,7 @@ fun VideoTimelineToolsPanel(
                                                 },
                                                 modifier = Modifier
                                                     .weight(1f)
-                                                    .height(48.dp)
+                                                    .heightIn(min = 48.dp)
                                                     .testTag("btn_prepend_glimpses")
                                                     .semantics(mergeDescendants = true) {
                                                         role = Role.Button
@@ -518,7 +518,7 @@ fun VideoTimelineToolsPanel(
                                         },
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .height(48.dp)
+                                            .heightIn(min = 48.dp)
                                             .testTag("btn_pick_merge_videos")
                                             .semantics(mergeDescendants = true) {
                                                 role = Role.Button
@@ -598,7 +598,7 @@ fun VideoTimelineToolsPanel(
                                             },
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .height(48.dp)
+                                                .heightIn(min = 48.dp)
                                                 .testTag("btn_execute_video_merge")
                                                 .semantics(mergeDescendants = true) {
                                                     role = Role.Button
@@ -629,7 +629,7 @@ fun VideoTimelineToolsPanel(
                                             },
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .height(48.dp)
+                                                .heightIn(min = 48.dp)
                                                 .testTag("btn_slideshow_pick_images")
                                                 .semantics(mergeDescendants = true) {
                                                     role = Role.Button
@@ -647,7 +647,7 @@ fun VideoTimelineToolsPanel(
                                             },
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .height(48.dp)
+                                                .heightIn(min = 48.dp)
                                                 .testTag("btn_slideshow_pick_music")
                                                 .semantics(mergeDescendants = true) {
                                                     role = Role.Button
@@ -678,7 +678,7 @@ fun VideoTimelineToolsPanel(
                                             enabled = slideshowImages.isNotEmpty(),
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .height(48.dp)
+                                                .heightIn(min = 48.dp)
                                                 .testTag("btn_build_slideshow")
                                                 .semantics(mergeDescendants = true) {
                                                     role = Role.Button
@@ -696,7 +696,7 @@ fun VideoTimelineToolsPanel(
                                             },
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .height(48.dp)
+                                                .heightIn(min = 48.dp)
                                                 .testTag("btn_generate_blank_clip")
                                                 .semantics(mergeDescendants = true) {
                                                     role = Role.Button
@@ -813,7 +813,7 @@ fun VideoTimelineToolsPanel(
                                     selectFeature(null)
                                 },
                                 modifier = Modifier
-                                    .height(48.dp)
+                                    .heightIn(min = 48.dp)
                                     .testTag("btn_done_timeline_feature_dialog")
                                     .semantics(mergeDescendants = true) {
                                         role = Role.Button

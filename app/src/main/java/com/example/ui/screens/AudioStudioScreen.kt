@@ -1584,7 +1584,7 @@ fun AudioStudioScreen(
                             text = mainTrackTitle,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Black,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             color = if (isHighContrast) Color.White else MaterialTheme.colorScheme.onSurface
                         )
@@ -2073,7 +2073,7 @@ fun AudioStudioScreen(
                                 },
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(48.dp)
+                                    .heightIn(min = 48.dp)
                                     .testTag("btn_stop_record")
                                     .semantics(mergeDescendants = true) {
                                         role = Role.Button
@@ -2120,7 +2120,7 @@ fun AudioStudioScreen(
                                     },
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(48.dp)
+                                        .heightIn(min = 48.dp)
                                         .testTag("btn_record_audio")
                                         .semantics(mergeDescendants = true) {
                                             role = Role.Button
@@ -2143,7 +2143,7 @@ fun AudioStudioScreen(
                                     },
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(48.dp)
+                                        .heightIn(min = 48.dp)
                                         .testTag("btn_record_selection")
                                         .semantics(mergeDescendants = true) {
                                             role = Role.Button
@@ -3132,7 +3132,7 @@ fun AudioStudioScreen(
                                 showMusicRebalanceDialog = false
                             },
                             modifier = Modifier
-                                .height(48.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("btn_done_music_rebalance")
                                 .semantics(mergeDescendants = true) {
                                     role = Role.Button

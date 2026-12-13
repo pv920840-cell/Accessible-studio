@@ -554,7 +554,7 @@ fun AudioFeatureWorkspaceScreen(
                     Text(
                         text = if (workingPcm.isEmpty()) "No audio loaded" else "$workingTitle • ${AccessibilityHelper.formatTimeVisual(initialDurationMs)}",
                         style = MaterialTheme.typography.bodySmall,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }

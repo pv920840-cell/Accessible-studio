@@ -1255,7 +1255,7 @@ fun CreateProjectScreen(
                                 },
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(54.dp)
+                                    .heightIn(min = 54.dp)
                                     .testTag("btn_create_browse_file")
                                     .semantics(mergeDescendants = true) {
                                         role = Role.Button
@@ -1284,7 +1284,7 @@ fun CreateProjectScreen(
                                 },
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(48.dp)
+                                    .heightIn(min = 48.dp)
                                     .testTag("btn_create_quick_start")
                                     .semantics(mergeDescendants = true) {
                                         role = Role.Button

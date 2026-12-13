@@ -246,7 +246,7 @@ fun EchoEffectCard(
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(48.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("btn_preview_single_effect_echo")
                                 .semantics(mergeDescendants = true) {
                                     role = Role.Button
@@ -265,7 +265,7 @@ fun EchoEffectCard(
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(48.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("btn_apply_single_effect_echo")
                                 .semantics(mergeDescendants = true) {
                                     role = Role.Button
@@ -396,7 +396,7 @@ fun ReverbEffectCard(
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(48.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("btn_preview_single_effect_reverb")
                                 .semantics(mergeDescendants = true) {
                                     role = Role.Button
@@ -415,7 +415,7 @@ fun ReverbEffectCard(
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(48.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("btn_apply_single_effect_reverb")
                                 .semantics(mergeDescendants = true) {
                                     role = Role.Button
@@ -556,7 +556,7 @@ fun CompressorEffectCard(
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(48.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("btn_preview_single_effect_compressor")
                                 .semantics(mergeDescendants = true) {
                                     role = Role.Button
@@ -574,7 +574,7 @@ fun CompressorEffectCard(
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(48.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("btn_apply_single_effect_compressor")
                                 .semantics(mergeDescendants = true) {
                                     role = Role.Button
@@ -681,7 +681,7 @@ fun PeakLimiterEffectCard(
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(48.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("btn_preview_single_effect_peak_limiter")
                                 .semantics(mergeDescendants = true) {
                                     role = Role.Button
@@ -699,7 +699,7 @@ fun PeakLimiterEffectCard(
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(48.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("btn_apply_single_effect_peak_limiter")
                                 .semantics(mergeDescendants = true) {
                                     role = Role.Button
@@ -853,7 +853,7 @@ fun FlangerEffectCard(
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(48.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("btn_preview_single_effect_flanger")
                                 .semantics(mergeDescendants = true) {
                                     role = Role.Button
@@ -871,7 +871,7 @@ fun FlangerEffectCard(
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(48.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("btn_apply_single_effect_flanger")
                                 .semantics(mergeDescendants = true) {
                                     role = Role.Button
@@ -1012,7 +1012,7 @@ fun ChorusEffectCard(
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(48.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("btn_preview_single_effect_chorus")
                                 .semantics(mergeDescendants = true) {
                                     role = Role.Button
@@ -1030,7 +1030,7 @@ fun ChorusEffectCard(
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(48.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("btn_apply_single_effect_chorus")
                                 .semantics(mergeDescendants = true) {
                                     role = Role.Button
@@ -1155,7 +1155,7 @@ fun DistortionEffectCard(
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(48.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("btn_preview_single_effect_distortion")
                                 .semantics(mergeDescendants = true) {
                                     role = Role.Button
@@ -1173,7 +1173,7 @@ fun DistortionEffectCard(
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(48.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("btn_apply_single_effect_distortion")
                                 .semantics(mergeDescendants = true) {
                                     role = Role.Button
@@ -1367,7 +1367,7 @@ fun Eq7BandEffectCard(
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(48.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("btn_preview_single_effect_eq7band")
                                 .semantics(mergeDescendants = true) {
                                     role = Role.Button
@@ -1385,7 +1385,7 @@ fun Eq7BandEffectCard(
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(48.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("btn_apply_single_effect_eq7band")
                                 .semantics(mergeDescendants = true) {
                                     role = Role.Button
@@ -1531,7 +1531,7 @@ fun PitchPolarityEffectCard(
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(48.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("btn_preview_single_effect_pitch_polarity")
                                 .semantics(mergeDescendants = true) {
                                     role = Role.Button
@@ -1549,7 +1549,7 @@ fun PitchPolarityEffectCard(
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(48.dp)
+                                .heightIn(min = 48.dp)
                                 .testTag("btn_apply_single_effect_pitch_polarity")
                                 .semantics(mergeDescendants = true) {
                                     role = Role.Button

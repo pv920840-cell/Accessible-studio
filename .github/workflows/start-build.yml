@@ -1,0 +1,11 @@
+name: start build
+on: push
+permissions:
+  actions: write
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run "Build & Publish Android APK Release" --repo "$GITHUB_REPOSITORY"

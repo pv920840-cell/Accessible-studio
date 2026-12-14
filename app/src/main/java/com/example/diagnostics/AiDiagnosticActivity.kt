@@ -37,36 +37,45 @@ class AiDiagnosticActivity : Activity() {
         if (st !is AiStemModelState.Ready) { w("MODEL NOT READY"); return sb.toString() }
         val p = ModelGraphPatch.patched(st.onnxFile)
         val env = OrtEnvironment.getEnvironment()
-        w(p.name + " ort " + env.version)
         val T = 1100
-        val tone = FloatArray(44100 * 11) { i -> (0.3 * sin(2 * Math.PI * 440.0 * i / 44100) + 0.2 * sin(2 * Math.PI * 1600.0 * i / 44100)).toFloat() }
-        val repr = FloatArray(2050 * T * 2)
-        RoformerOnnxSeparator.stftMonoToStereoRepr(tone, T, repr)
-        var n0 = 0
-        for (x in repr) if (x.isNaN()) n0++
-        w("input nan " + n0)
-        val fb = ByteBuffer.allocateDirect(repr.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
-        for (i in 0 until 3) {
-            val file = if (i < 2) p else st.onnxFile
-            val thr = if (i == 0) Runtime.getRuntime().availableProcessors().coerceIn(2, 4) else 2
-            val tag = (if (i < 2) "patched" else "orig") + " thr" + thr + " io" + (if (i == 0) 1 else 0)
+        val n = 44100 * 11
+        val tone = FloatArray(n) { i -> sin(2 * Math.PI * 440.0 * i / 44100).toFloat() }
+        val music = FloatArray(n) { i ->
+            val t = i / 44100.0
+            var v = 0.25 * sin(2 * Math.PI * 220 * t) + 0.2 * sin(2 * Math.PI * 330 * t) + 0.15 * sin(2 * Math.PI * 440 * t)
+            v += 0.12 * sin(2 * Math.PI * (600 + 30 * sin(2 * Math.PI * 5 * t)) * t)
+            val b = (t * 2) % 1
+            if (b < 0.08) v += 0.5 * sin(2 * Math.PI * 80 * t) * Math.exp(-b * 30)
+            v.toFloat()
+        }
+        for ((k, sg) in arrayOf(tone, music).withIndex()) {
+            val repr = FloatArray(2050 * T * 2)
+            RoformerOnnxSeparator.stftMonoToStereoRepr(sg, T, repr)
             var s: OrtSession? = null
             try {
                 val o = OrtSession.SessionOptions()
-                o.setIntraOpNumThreads(thr)
-                if (i == 0) o.setInterOpNumThreads(1)
-                o.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-                s = env.createSession(file.absolutePath, o)
-                fb.clear(); fb.put(repr); fb.rewind()
-                val t0 = System.currentTimeMillis()
+                o.setIntraOpNumThreads(4)
+                s = env.createSession(p.absolutePath, o)
+                val fb = ByteBuffer.allocateDirect(repr.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+                fb.put(repr); fb.rewind()
                 val r = OnnxTensor.createTensor(env, fb, longArrayOf(1L, 2050L, T.toLong(), 2L)).use { ti -> s.run(mapOf(s.inputNames.first() to ti)) }
-                val ms = System.currentTimeMillis() - t0
                 val out = r.get(s.outputNames.first()).orElse(null) as? OnnxTensor
-                var n = 0
-                if (out != null) { val ob = out.floatBuffer; while (ob.hasRemaining()) if (ob.get().isNaN()) n++ }
-                w(tag + " " + ms + "ms nan " + n + " of " + (2050 * T * 2))
-                r.close()
-            } catch (t: Throwable) { w(tag + " ERR " + (t.message ?: t.javaClass.simpleName)) }
+                if (out != null) {
+                    val mb = out.floatBuffer
+                    val arr = FloatArray(mb.remaining())
+                    mb.get(arr)
+                    val per = arr.size / 4
+                    var a = 0f
+                    var b = 0f
+                    for (i in 0 until per) {
+                        a += Math.abs(arr[i * 2]) + Math.abs(arr[i * 2 + 1])
+                        val j = (i + per) * 2
+                        b += Math.abs(arr[j]) + Math.abs(arr[j + 1])
+                    }
+                    w("s" + k + " " + String.format("%.1f", repr.maxOrNull() ?: 0f) + " m0 " + String.format("%.3f", a / per) + " m1 " + String.format("%.3f", b / per))
+                    r.close()
+                }
+            } catch (t: Throwable) { w("s" + k + " ERR " + t.message) }
             finally { try { s?.close() } catch (_: Throwable) { } }
         }
         w("DONE")

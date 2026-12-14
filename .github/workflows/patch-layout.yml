@@ -1,8 +1,7 @@
-name: fix pad
+name: one build
 on: push
 permissions:
   contents: write
-  actions: write
 jobs:
   fix:
     runs-on: ubuntu-latest
@@ -12,35 +11,18 @@ jobs:
         run: |
           python3 - <<'PY'
           import pathlib
-          def rep(s,a,b):
-              assert s.count(a)==1,a
-              return s.replace(a,b)
-          p=pathlib.Path("app/src/main/java/com/example/audio/RoformerOnnxSeparator.kt")
+          p=pathlib.Path(".github/workflows/release-apk.yml")
           s=p.read_text(encoding="utf-8")
-          s=rep(s,"    private const val STREAM_FLUSH_BYTES = 16384\n",
-                  "    private const val STREAM_FLUSH_BYTES = 16384\n    var lastChunkLabel = \"\"\n")
-          s=rep(s,"                stftMonoToStereoRepr(chunkMono44k, timeFrames, stftReprArray)\n",
-                  "                lastChunkLabel = \"\" + (posOrig / stepOrig) + \"/\" + ((totalOrig + stepOrig - 1) / stepOrig)\n                stftMonoToStereoRepr(chunkMono44k, timeFrames, stftReprArray)\n")
-          s=rep(s,"                if (valid44kLen < chunkSamples44k) {\n                    java.util.Arrays.fill(chunkMono44k, valid44kLen, chunkSamples44k, 0f)\n                }\n",
-                  "                if (valid44kLen < chunkSamples44k) {\n                    for (i in valid44kLen until chunkSamples44k) {\n                        val back = valid44kLen - 1 - ((i - valid44kLen) % valid44kLen)\n                        chunkMono44k[i] = chunkMono44k[back]\n                    }\n                }\n")
-          s=rep(s,'        if (nanMasks > 0) throw IllegalStateException("AI model returned " + nanMasks + " NaN mask values")\n',
-                  '        if (nanMasks > 0) {\n            var nanIn = 0\n            var zeroIn = 0\n            for (v in stftRepr) { if (v.isNaN()) nanIn++ else if (v == 0f) zeroIn++ }\n            throw IllegalStateException("masks NaN " + nanMasks + " inNaN " + nanIn + " zeroBins " + zeroIn + " chunk " + lastChunkLabel)\n        }\n')
+          old="on:\n  push:\n    branches:\n      - main\n      - master\n    tags:\n      - 'v*'\n  workflow_dispatch:\n"
+          assert s.count(old)==1,"on block"
+          s=s.replace(old,"on:\n  workflow_dispatch:\n")
           p.write_text(s,encoding="utf-8")
-          m=pathlib.Path("app/src/main/java/com/example/MainActivity.kt")
-          t=m.read_text(encoding="utf-8")
-          t=rep(t,"        super.onCreate(savedInstanceState)\n",
-                 "        super.onCreate(savedInstanceState)\n        val prevH = Thread.getDefaultUncaughtExceptionHandler()\n        Thread.setDefaultUncaughtExceptionHandler { th, e ->\n            try { com.example.audio.showAiErrorDialog(this, e) } catch (_: Throwable) { prevH?.uncaughtException(th, e) }\n        }\n")
-          m.write_text(t,encoding="utf-8")
           print("ok")
           PY
       - name: b
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           git config user.name github-actions; git config user.email actions@github.com
           git add -A
           git diff --cached --quiet && exit 0
-          git commit -m "reflect pad"
+          git commit -m "one build per push"
           git push
-          sleep 5
-          gh workflow run "Build & Publish Android APK Release" --repo "$GITHUB_REPOSITORY"

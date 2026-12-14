@@ -1,8 +1,7 @@
-name: file check
+name: thread test
 on: push
 permissions:
   contents: write
-  actions: write
 jobs:
   fix:
     runs-on: ubuntu-latest
@@ -15,55 +14,45 @@ jobs:
               private fun run(): String {
                   val st = RoformerModelManager.getInstalledState(this)
                   if (st !is AiStemModelState.Ready) { w("MODEL NOT READY"); return sb.toString() }
-                  val f = st.onnxFile
-                  w("dir " + f.parentFile?.absolutePath)
-                  for (x in arrayOf(f, File(f.absolutePath + ".data"), ModelGraphPatch.patched(f))) {
-                      if (!x.isFile) { w(x.name + " MISSING"); continue }
-                      val md = java.security.MessageDigest.getInstance("SHA-256")
-                      x.inputStream().use { ins ->
-                          val buf = ByteArray(1 shl 20)
-                          while (true) { val n = ins.read(buf); if (n <= 0) break; md.update(buf, 0, n) }
-                      }
-                      w(x.name + " " + x.length() + " " + md.digest().joinToString("") { String.format("%02x", it) })
+                  val env = OrtEnvironment.getEnvironment()
+                  val T = 1100
+                  val n = 44100 * 11
+                  val music = FloatArray(n) { i ->
+                      val t = i / 44100.0
+                      (0.25 * sin(2 * Math.PI * 220 * t) + 0.2 * sin(2 * Math.PI * 330 * t) + 0.15 * sin(2 * Math.PI * 440 * t)).toFloat()
                   }
-                  w("DONE")
-                  return sb.toString()
-              }
-          '''
-          p=pathlib.Path("app/src/main/java/com/example/diagnostics/AiDiagnosticActivity.kt")
-          s=p.read_text(encoding="utf-8")
-          m=re.search(r'    private fun run\(\): String \{(?:(?!\n    private fun pcm\(f: File\)).)*\n    \}\n',s,re.S)
-          assert m
-          p.write_text(s[:m.start()]+RUN.lstrip('\n')+s[m.end():],encoding="utf-8")
-          subprocess.run(["git","config","user.name","ga"])
+                  val repr = FloatArray(2050 * T * 2)
+                  RoformerOnnxSeparator.stftMonoToStereoRepr(music, T, repr)
+                  val thrs = intArrayOf(1, 4, 1, 4)
+                  for (c in 0 until 4) {
+                      val lbl = "t" + thrs[c] + (if (c < 2) "A" else "D")
+                      var s: OrtSession? = null
+                      try {
+                          val o = OrtSession.SessionOptions()
+                          o.setIntraOpNumThreads(thrs[c])
+                          if (c < 2) o.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT) else o.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.NO_OPT)
+                          s = env.createSession(st.onnxFile.absolutePath, o)
+                          val fb = ByteBuffer.allocateDirect(repr.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+                          fb.put(repr); fb.rewind()
+                          val r = OnnxTensor.createTensor(env, fb, longArrayOf(1L, 2050L, T.toLong(), 2L)).use { ti -> s.run(mapOf(s.inputNames.first() to ti)) }
+                          val out = r.get(s.outputNames.first()).orElse(null) as? OnnxTensor
 
-          name: file check
-on: push
-permissions:
-  contents: write
-  actions: write
-jobs:
-  fix:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - run: |
-          python3 - <<'PY'
-          import pathlib,re,subprocess,os
-          RUN='''
-              private fun run(): String {
-                  val st = RoformerModelManager.getInstalledState(this)
-                  if (st !is AiStemModelState.Ready) { w("MODEL NOT READY"); return sb.toString() }
-                  val f = st.onnxFile
-                  w("dir " + f.parentFile?.absolutePath)
-                  for (x in arrayOf(f, File(f.absolutePath + ".data"), ModelGraphPatch.patched(f))) {
-                      if (!x.isFile) { w(x.name + " MISSING"); continue }
-                      val md = java.security.MessageDigest.getInstance("SHA-256")
-                      x.inputStream().use { ins ->
-                          val buf = ByteArray(1 shl 20)
-                          while (true) { val n = ins.read(buf); if (n <= 0) break; md.update(buf, 0, n) }
-                      }
-                      w(x.name + " " + x.length() + " " + md.digest().joinToString("") { String.format("%02x", it) })
+                                                        val mb = out.floatBuffer
+                              val arr = FloatArray(mb.remaining())
+                              mb.get(arr)
+                              val per = arr.size / 4
+                              var a = 0f
+                              var b = 0f
+                              for (i in 0 until per) {
+                                  a += Math.abs(arr[i * 2]) + Math.abs(arr[i * 2 + 1])
+                                  val j = (i + per) * 2
+                                  b += Math.abs(arr[j]) + Math.abs(arr[j + 1])
+                              }
+                              w(lbl + " m0 " + String.format("%.3f", a / per) + " m1 " + String.format("%.3f", b / per))
+                              r.close()
+                          }
+                      } catch (t: Throwable) { w(lbl + " ERR " + t.message) }
+                      finally { try { s?.close() } catch (_: Throwable) { } }
                   }
                   w("DONE")
                   return sb.toString()
@@ -77,13 +66,6 @@ jobs:
           subprocess.run(["git","config","user.name","ga"])
           subprocess.run(["git","config","user.email","a@b"])
           subprocess.run(["git","add","-A"])
-          subprocess.run(["git","commit","-m","file check"])
+          subprocess.run(["git","commit","-m","thread test"])
           subprocess.run(["git","push"])
-          e=dict(os.environ); e["GH_TOKEN"]=e.get("GITHUB_TOKEN","")
-          subprocess.run(["gh","workflow","run","Build & Publish Android APK Release","--repo",e.get("GITHUB_REPOSITORY","")],env=e)
-          PY          subprocess.run(["git","add","-A"])
-          subprocess.run(["git","commit","-m","file check"])
-          subprocess.run(["git","push"])
-          e=dict(os.environ); e["GH_TOKEN"]=e.get("GITHUB_TOKEN","")
-          subprocess.run(["gh","workflow","run","Build & Publish Android APK Release","--repo",e.get("GITHUB_REPOSITORY","")],env=e)
           PY

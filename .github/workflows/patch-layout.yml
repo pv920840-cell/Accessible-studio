@@ -1,7 +1,8 @@
-name: fix line
+name: opt off
 on: push
 permissions:
   contents: write
+  actions: write
 jobs:
   fix:
     runs-on: ubuntu-latest
@@ -9,15 +10,18 @@ jobs:
       - uses: actions/checkout@v4
       - run: |
           python3 - <<'PY'
-          import pathlib,re,subprocess
-          p=pathlib.Path("app/src/main/java/com/example/diagnostics/AiDiagnosticActivity.kt")
+          import pathlib,subprocess
+          p=pathlib.Path("app/src/main/java/com/example/audio/RoformerOnnxSeparator.kt")
           s=p.read_text(encoding="utf-8")
-          s2=re.sub(r'(as\? OnnxTensor)\n[ \t]*\n([ \t]*)val mb', r'\1\n                if (out != null) {\n\2val mb', s, count=1)
-          if s2==s: print("NO MATCH")
-          p.write_text(s2,encoding="utf-8")
+          t=s.replace("OptLevel.ALL_OPT","OptLevel.NO_OPT").replace("ModelGraphPatch.patched(onnxFile).absolutePath","onnxFile.absolutePath")
+          print("changed", t!=s)
+          p.write_text(t,encoding="utf-8")
           subprocess.run(["git","config","user.name","ga"])
           subprocess.run(["git","config","user.email","a@b"])
           subprocess.run(["git","add","-A"])
-          subprocess.run(["git","commit","-m","fix line"])
+          subprocess.run(["git","commit","-m","opt off"])
           subprocess.run(["git","push"])
           PY
+      - run: gh workflow run release-apk.yml --ref main || echo DISPATCH_FAILED
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

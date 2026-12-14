@@ -3169,15 +3169,8 @@ fun AudioStudioScreen(
                                                     } catch (ce: CancellationException) {
                                                         throw ce
                                                     } catch (t: Throwable) {
-                                                        aiFallbackNotice = t.localizedMessage ?: "Low RAM for AI model"
-                                                        MusicRebalanceProcessor.separateStemsStreamingToFiles(
-                                                            samples = basePcm,
-                                                            sampleRate = workingSampleRate,
-                                                            mode = mode,
-                                                            outputDir = stemsDir,
-                                                            baseName = base,
-                                                            isCancelled = { !isActive }
-                                                        ) { stemProgress = it }
+                                                        com.example.util.AiErrorReport.show(context, com.example.util.AiErrorReport.describe(t))
+                                                        throw IllegalStateException("AI separation failed", t)
                                                     }
                                                 } else {
                                                     MusicRebalanceProcessor.separateStemsStreamingToFiles(

@@ -1,4 +1,4 @@
-name: opt off
+name: freq order
 on: push
 permissions:
   contents: write
@@ -13,15 +13,16 @@ jobs:
           import pathlib,subprocess
           p=pathlib.Path("app/src/main/java/com/example/audio/RoformerOnnxSeparator.kt")
           s=p.read_text(encoding="utf-8")
-          t=s.replace("OptLevel.ALL_OPT","OptLevel.NO_OPT").replace("ModelGraphPatch.patched(onnxFile).absolutePath","onnxFile.absolutePath")
+          t=s.replace("((2 * b) * timeFrames + t) * 2","(b * timeFrames + t) * 2").replace("((2 * b + 1) * timeFrames + t) * 2","((FREQ_BINS + b) * timeFrames + t) * 2")
           print("changed", t!=s)
           p.write_text(t,encoding="utf-8")
           subprocess.run(["git","config","user.name","ga"])
           subprocess.run(["git","config","user.email","a@b"])
           subprocess.run(["git","add","-A"])
-          subprocess.run(["git","commit","-m","opt off"])
+          subprocess.run(["git","commit","-m","freq order"])
           subprocess.run(["git","push"])
           PY
       - run: gh workflow run release-apk.yml --ref main || echo DISPATCH_FAILED
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+          

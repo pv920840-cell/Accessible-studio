@@ -439,13 +439,14 @@ object RoformerOnnxSeparator {
             }
             fftRadix2(real, imag, inverse = false)
             for (b in 0 until FREQ_BINS) {
-                val offset = (b * timeFrames + t) * 2
+                val offL = ((2 * b) * timeFrames + t) * 2
+                val offR = ((2 * b + 1) * timeFrames + t) * 2
                 val r = real[b]
                 val im = imag[b]
-                outRepr[offset] = r
-                outRepr[offset + 1] = im
-                outRepr[ch1Offset + offset] = r
-                outRepr[ch1Offset + offset + 1] = im
+                outRepr[offL] = r
+                outRepr[offL + 1] = im
+                outRepr[offR] = r
+                outRepr[offR + 1] = im
             }
         }
     }
@@ -497,7 +498,7 @@ object RoformerOnnxSeparator {
             java.util.Arrays.fill(synVocIm, 0f)
 
             for (b in 0 until FREQ_BINS) {
-                val cellOffset = (b * timeFrames + t) * 2
+                val cellOffset = ((2 * b) * timeFrames + t) * 2
                 val sRe = stftRepr[cellOffset]
                 val sIm = stftRepr[cellOffset + 1]
 

@@ -3152,6 +3152,25 @@ fun AudioStudioScreen(
                                             val base = openedFileBaseName?.takeIf { it.isNotBlank() } ?: "Track"
                                             val readyState = aiModelState as? AiStemModelState.Ready
                                             var aiFallbackNotice: String? = null
+                                            val srcUri = currentTrackSourceUri
+                                            val stereoRight = if (srcUri == null) null else withContext(Dispatchers.IO) {
+                                                val st = try {
+                                                    audioProcessor.decodeUriToStereoPcm(srcUri, workingSampleRate)
+                                                } catch (_: Throwable) {
+                                                    null
+                                                }
+                                                if (st != null && st.first.size == basePcm.size) {
+                                                    var bad = 0
+                                                    val step = (st.first.size / 512).coerceAtLeast(1)
+                                                    var i = 0
+                                                    while (i < st.first.size) {
+                                                        val mid = ((st.first[i].toInt() + st.second[i].toInt()) / 2).toShort()
+                                                        if (mid != basePcm[i]) bad++
+                                                        i += step
+                                                    }
+                                                    if (bad <= 5) st.second else null
+                                                } else null
+                                            }
                                             val stems = withContext(Dispatchers.Default) {
                                                 stemsDir.listFiles()?.forEach { try { it.delete() } catch (_: Throwable) {} }
                                                 if (useAiStemModel && readyState != null) {
@@ -3160,6 +3179,7 @@ fun AudioStudioScreen(
                                                             context = context,
                                                             onnxFile = readyState.onnxFile,
                                                             samples = basePcm,
+                                                            right = stereoRight,
                                                             sampleRate = workingSampleRate,
                                                             mode = mode,
                                                             outputDir = stemsDir,

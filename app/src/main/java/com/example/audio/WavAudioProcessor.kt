@@ -135,6 +135,38 @@ class WavAudioProcessor(val context: Context? = null) {
             }
         }
 
+        fun deinterleaveStereo(pcmBytes: ByteArray, byteCount: Int, channelCount: Int, pcmEncoding: Int): Pair<ShortArray, ShortArray>? {
+            if (channelCount < 2) return null
+            val safeBytes = byteCount.coerceIn(0, pcmBytes.size)
+            if (pcmEncoding == AudioFormat.ENCODING_PCM_FLOAT) {
+                val bpf = 4 * channelCount
+                val frames = safeBytes / bpf
+                if (frames <= 0) return null
+                val bb = ByteBuffer.wrap(pcmBytes, 0, frames * bpf).order(ByteOrder.LITTLE_ENDIAN)
+                val l = ShortArray(frames)
+                val r = ShortArray(frames)
+                for (i in 0 until frames) {
+                    l[i] = (bb.float.coerceIn(-1f, 1f) * 32767f).toInt().toShort()
+                    r[i] = (bb.float.coerceIn(-1f, 1f) * 32767f).toInt().toShort()
+                    for (c in 2 until channelCount) bb.float
+                }
+                l to r
+            } else {
+                val bpf = 2 * channelCount
+                val frames = safeBytes / bpf
+                if (frames <= 0) return null
+                val bb = ByteBuffer.wrap(pcmBytes, 0, frames * bpf).order(ByteOrder.LITTLE_ENDIAN)
+                val l = ShortArray(frames)
+                val r = ShortArray(frames)
+                for (i in 0 until frames) {
+                    l[i] = bb.short
+                    r[i] = bb.short
+                    for (c in 2 until channelCount) bb.short
+                }
+                l to r
+            }
+        }
+
         fun tryDecodeRiffWavDirect(file: File, targetSampleRate: Int = 44100): ShortArray? {
             return try {
                 val fileLen = file.length()
@@ -344,6 +376,28 @@ class WavAudioProcessor(val context: Context? = null) {
         }
 
         ShortArray(0)
+    }
+
+    /**
+     * Decodes [uri] keeping left and right apart. Returns null for mono sources or any failure,
+     * so callers fall back to the mono path.
+     */
+    suspend fun decodeUriToStereoPcm(
+        uri: Uri,
+        targetSampleRate: Int = StudioAudioProcessor.SAMPLE_RATE
+    ): Pair<ShortArray, ShortArray>? = withContext(Dispatchers.IO) {
+        val ctx = context ?: return@withContext null
+        val rightChunks = ArrayList<ShortArray>()
+        val rateOut = IntArray(1)
+        val left = try {
+            tryDecodeWithMediaExtractor(ctx, uri, null, targetSampleRate, rightChunks, rateOut)
+        } catch (_: Throwable) {
+            null
+        } ?: return@withContext null
+        if (rightChunks.isEmpty()) return@withContext null
+        val srcRate = if (rateOut[0] >= 8000) rateOut[0] else targetSampleRate
+        val right = assembleAndResampleMonoChunks(rightChunks, srcRate, targetSampleRate)
+        if (left.isEmpty() || right.isEmpty() || left.size != right.size) null else left to right
     }
 
     /**
@@ -708,7 +762,9 @@ class WavAudioProcessor(val context: Context? = null) {
         ctx: Context,
         uri: Uri?,
         filePath: String?,
-        targetSampleRate: Int
+        targetSampleRate: Int,
+        rightChunks: MutableList<ShortArray>? = null,
+        sourceRateOut: IntArray? = null
     ): ShortArray? {
         var extractor: MediaExtractor? = null
         var codec: MediaCodec? = null
@@ -814,6 +870,10 @@ class WavAudioProcessor(val context: Context? = null) {
                             if (monoChunk.isNotEmpty()) {
                                 chunks.add(monoChunk)
                             }
+                            if (rightChunks != null && channelCount >= 2) {
+                                val pair = deinterleaveStereo(scratchBytes, info.size, channelCount, pcmEncoding)
+                                if (pair != null) rightChunks.add(pair.second)
+                            }
                         }
                         codec.releaseOutputBuffer(outIdx, false)
                         if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
@@ -826,6 +886,7 @@ class WavAudioProcessor(val context: Context? = null) {
                 }
             }
 
+            if (sourceRateOut != null && sourceRateOut.isNotEmpty()) sourceRateOut[0] = sourceSampleRate
             val assembled = assembleAndResampleMonoChunks(chunks, sourceSampleRate, targetSampleRate)
             if (assembled.isNotEmpty()) assembled else null
         } catch (_: Throwable) {

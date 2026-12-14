@@ -95,6 +95,7 @@ object RoformerOnnxSeparator {
         context: Context,
         onnxFile: File,
         samples: ShortArray,
+        right: ShortArray? = null,
         sampleRate: Int,
         mode: StemSeparationMode,
         outputDir: File,
@@ -183,6 +184,8 @@ object RoformerOnnxSeparator {
             val stftReprArray = FloatArray(inputFloatsCount)
 
             val chunkMono44k = FloatArray(chunkSamples44k)
+            val rightSafe = if (right != null && right.size == samples.size) right else null
+            val chunkRight44k = if (rightSafe != null) FloatArray(chunkSamples44k) else null
             val vocalsBuf44k = FloatArray(chunkSamples44k)
             val backingBuf44k = FloatArray(chunkSamples44k)
             val instBuf44k = FloatArray(chunkSamples44k)
@@ -213,10 +216,18 @@ object RoformerOnnxSeparator {
                         chunkMono44k[i] = chunkMono44k[back]
                     }
                 }
+                if (rightSafe != null && chunkRight44k != null) {
+                    resampleShortToFloat(rightSafe, posOrig, validOrigLen, safeSr, chunkRight44k, MODEL_SAMPLE_RATE)
+                    if (valid44kLen < chunkSamples44k) {
+                        for (i in valid44kLen until chunkSamples44k) {
+                            chunkRight44k[i] = chunkRight44k[valid44kLen - 1 - ((i - valid44kLen) % valid44kLen)]
+                        }
+                    }
+                }
 
                 // Compute stereo STFT tensor [1, 2050, timeFrames, 2] (mono mirrored to L & R)
                 lastChunkLabel = "" + (posOrig / stepOrig) + "/" + ((totalOrig + stepOrig - 1) / stepOrig)
-                stftMonoToStereoRepr(chunkMono44k, timeFrames, stftReprArray)
+                stftStereoRepr(chunkMono44k, chunkRight44k ?: chunkMono44k, timeFrames, stftReprArray)
                 inputFloatBuf.clear()
                 inputFloatBuf.put(stftReprArray)
                 inputFloatBuf.rewind()
@@ -233,6 +244,27 @@ object RoformerOnnxSeparator {
                     val maskInfo = maskTensor.info as? TensorInfo
                     val maskShape = maskInfo?.shape ?: longArrayOf(2L, (CHANNELS * FREQ_BINS).toLong(), timeFrames.toLong(), 2L)
                     val maskBuffer = maskTensor.floatBuffer
+
+                    if (posOrig == 0 && mode == StemSeparationMode.THREE_STEMS) {
+                        val planeFloats = CHANNELS * FREQ_BINS * timeFrames * 2
+                        if (maskBuffer.remaining() >= 2 * planeFloats) {
+                            var acc = 0.0
+                            var cnt = 0
+                            var k = planeFloats
+                            while (k < 2 * planeFloats) {
+                                acc += kotlin.math.abs(maskBuffer.get(k)).toDouble()
+                                cnt++
+                                k += 2
+                            }
+                            val meanBack = acc / cnt.coerceAtLeast(1)
+                            if (kotlin.math.abs(meanBack - 0.5) < 0.01) {
+                                throw IllegalStateException(
+                                    "AI backing mask is flat at " + meanBack +
+                                        ": the model is not splitting lead from backing, so Vocals and Backing Vocals would be identical. Run 2 stems instead."
+                                )
+                            }
+                        }
+                    }
 
                     decodeRoformerMasksToTimeDomain(
                         stftRepr = stftReprArray,
@@ -438,31 +470,37 @@ object RoformerOnnxSeparator {
         monoAudio: FloatArray,
         timeFrames: Int,
         outRepr: FloatArray
+    ) = stftStereoRepr(monoAudio, monoAudio, timeFrames, outRepr)
+
+    /**
+     * True two-channel STFT into the model's [1, 2050, T, 2] layout: axis 1 is
+     * 2 * freq + channel, axis 3 is re/im, exactly as the reference host packs it.
+     */
+    fun stftStereoRepr(
+        leftAudio: FloatArray,
+        rightAudio: FloatArray,
+        timeFrames: Int,
+        outRepr: FloatArray
     ) {
         val window = hannWindow
         val halfN = N_FFT / 2
         val real = FloatArray(N_FFT)
         val imag = FloatArray(N_FFT)
-        val ch1Offset = FREQ_BINS * timeFrames * 2
 
         for (t in 0 until timeFrames) {
             val center = t * HOP_LENGTH
-            for (n in 0 until N_FFT) {
-                val rawIdx = center + n - halfN
-                val sampleIdx = reflectIndex(rawIdx, monoAudio.size)
-                real[n] = monoAudio[sampleIdx] * window[n]
-                imag[n] = 0f
-            }
-            fftRadix2(real, imag, inverse = false)
-            for (b in 0 until FREQ_BINS) {
-                val offL = ((2 * b) * timeFrames + t) * 2
-                val offR = ((2 * b + 1) * timeFrames + t) * 2
-                val r = real[b]
-                val im = imag[b]
-                outRepr[offL] = r
-                outRepr[offL + 1] = im
-                outRepr[offR] = r
-                outRepr[offR + 1] = im
+            for (ch in 0 until 2) {
+                val src = if (ch == 0) leftAudio else rightAudio
+                for (n in 0 until N_FFT) {
+                    real[n] = src[reflectIndex(center + n - halfN, src.size)] * window[n]
+                    imag[n] = 0f
+                }
+                fftRadix2(real, imag, inverse = false)
+                for (b in 0 until FREQ_BINS) {
+                    val off = ((2 * b + ch) * timeFrames + t) * 2
+                    outRepr[off] = real[b]
+                    outRepr[off + 1] = imag[b]
+                }
             }
         }
     }

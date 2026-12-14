@@ -159,6 +159,10 @@ object RoformerOnnxSeparator {
 
             val inputName = ortSession.inputNames.firstOrNull() ?: "stft_repr"
             val outputName = ortSession.outputNames.firstOrNull() ?: "masks"
+            val maskPlanes = resolveMaskPlaneCount(ortSession, outputName)
+            if (maskPlanes < 2 && mode == StemSeparationMode.THREE_STEMS) {
+                throw IllegalStateException("This model cannot split lead and backing vocals. Pick 2 stems, or install the karaoke model.")
+            }
             val timeFrames = resolveExpectedTimeFrames(ortSession, inputName)
             val chunkSamples44k = timeFrames * HOP_LENGTH // e.g., 1100 * 441 = 485,100 samples
             val overlapSamples44k = 44100 // 1 second crossfade overlap
@@ -404,6 +408,14 @@ object RoformerOnnxSeparator {
         } finally {
             tempDir.deleteRecursively()
         }
+    }
+
+    private fun resolveMaskPlaneCount(session: OrtSession, outputName: String): Int {
+        val info = session.outputInfo[outputName]?.info as? TensorInfo
+        val shape = info?.shape
+        if (shape == null || shape.isEmpty()) return 2
+        val first = if (shape.size >= 5) shape[1] else shape[0]
+        return if (first in 1L..4L) first.toInt() else 2
     }
 
     private fun resolveExpectedTimeFrames(session: OrtSession, inputName: String): Int {

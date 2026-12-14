@@ -150,7 +150,7 @@ class WavAudioProcessor(val context: Context? = null) {
                     r[i] = (bb.float.coerceIn(-1f, 1f) * 32767f).toInt().toShort()
                     for (c in 2 until channelCount) bb.float
                 }
-                l to r
+                return l to r
             } else {
                 val bpf = 2 * channelCount
                 val frames = safeBytes / bpf
@@ -163,7 +163,7 @@ class WavAudioProcessor(val context: Context? = null) {
                     r[i] = bb.short
                     for (c in 2 until channelCount) bb.short
                 }
-                l to r
+                return l to r
             }
         }
 

@@ -57,8 +57,8 @@ class AiDiagnosticActivity : Activity() {
                 o.setIntraOpNumThreads(4)
                 s = env.createSession(p.absolutePath, o)
                 val fb = ByteBuffer.allocateDirect(repr.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
-                fb.put(repr); fb.rewind()
-                val r = OnnxTensor.createTensor(env, fb, longArrayOf(1L, 2050L, T.toLong(), 2L)).use { ti -> s.run(mapOf(s.inputNames.first() to ti)) }
+
+                                          val r = OnnxTensor.createTensor(env, fb, longArrayOf(1L, 2050L, T.toLong(), 2L)).use { ti -> s.run(mapOf(s.inputNames.first() to ti)) }
                 val out = r.get(s.outputNames.first()).orElse(null) as? OnnxTensor
                 if (out != null) {
                     val mb = out.floatBuffer

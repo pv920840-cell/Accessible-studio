@@ -4,13 +4,13 @@ import android.app.Activity
 import android.os.Bundle
 import android.widget.ScrollView
 import android.widget.TextView
-import ai.onnxruntime.OnnxTensor
-import ai.onnxruntime.OrtEnvironment
-import ai.onnxruntime.OrtSession
-import ai.onnxruntime.TensorInfo
+import com.example.audio.AiStemModelState
+import com.example.audio.RoformerModelManager
+import com.example.audio.RoformerOnnxSeparator
+import com.example.audio.StemSeparationMode
 import java.io.File
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 class AiDiagnosticActivity : Activity() {
     private val sb = StringBuilder()
@@ -20,73 +20,76 @@ class AiDiagnosticActivity : Activity() {
         super.onCreate(b)
         val tv = TextView(this)
         tv.textSize = 15f
-        tv.text = "Running AI diagnostic..."
+        tv.text = "Running AI pipeline test..."
         setContentView(ScrollView(this).apply { addView(tv) })
         Thread {
-            val r = try { checks() } catch (t: Throwable) { "FATAL " + t.stackTraceToString() }
+            val r = try { run() } catch (t: Throwable) { "FATAL " + t.stackTraceToString().take(1500) }
             runOnUiThread { tv.text = r }
         }.start()
     }
 
-    private fun checks(): String {
-        w("heapMB " + Runtime.getRuntime().maxMemory() / 1048576)
-        val dir = File(filesDir, "ai_models/roformer_duality_kara2")
-        val files = dir.listFiles() ?: emptyArray()
-        w("files " + files.size)
-        files.forEach { w(" " + it.name + " " + it.length()) }
-        val onnx = files.filter { it.isFile && it.extension.equals("onnx", true) && it.length() > 0L }.maxByOrNull { it.length() }
-        if (onnx == null) { w("NO ONNX"); return sb.toString() }
-        try {
-            val env = OrtEnvironment.getEnvironment()
-            w("ORT " + env.version)
-            val opts = OrtSession.SessionOptions().apply {
-                setIntraOpNumThreads(2)
-                setInterOpNumThreads(1)
-            }
-            val s = env.createSession(onnx.absolutePath, opts)
-            w("LOAD OK " + onnx.name)
-            val inName = s.inputNames.firstOrNull() ?: "stft_repr"
-            val outName = s.outputNames.firstOrNull()
-            val ii = s.inputInfo[inName]?.info as? TensorInfo
-            val oi = if (outName != null) s.outputInfo[outName]?.info as? TensorInfo else null
-            w("in " + s.inputNames.joinToString() + " " + (ii?.shape?.joinToString() ?: "null"))
-            w("out " + s.outputNames.joinToString() + " " + (oi?.shape?.joinToString() ?: "null"))
-            val dimT = ii?.shape?.getOrNull(2) ?: -1L
-            val tf = if (dimT > 0L && dimT <= 8192L) dimT.toInt() else 1100
-            val n = 2050 * tf * 2
-            val arr = FloatArray(n) { 0.01f * kotlin.math.sin(it * 0.01).toFloat() }
-            val buf = ByteBuffer.allocateDirect(n * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
-            buf.put(arr)
-            buf.rewind()
-            val shape = longArrayOf(1L, 2050L, tf.toLong(), 2L)
-            val t = OnnxTensor.createTensor(env, buf, shape)
-            try {
-                val t0 = System.currentTimeMillis()
-                val res = s.run(mapOf(inName to t))
-                w("INFER OK " + (System.currentTimeMillis() - t0) + "ms")
-                val ot = (res[outName ?: ""].orElse(null) as? OnnxTensor) ?: (res.firstOrNull()?.value as? OnnxTensor)
-                if (ot == null) {
-                    w("OUT NULL")
-                } else {
-                    val fb = ot.floatBuffer
-                    val c = fb.remaining()
-                    var lo = Float.MAX_VALUE
-                    var hi = -Float.MAX_VALUE
-                    var sum = 0.0
-                    var nan = 0
-                    for (i in 0 until c) {
-                        val v = fb.get(i)
-                        if (v.isNaN()) nan++ else { if (v < lo) lo = v; if (v > hi) hi = v; sum += v }
-                    }
-                    w("VALUES " + c + " min " + lo + " max " + hi + " mean " + (sum / c) + " nan " + nan)
-                }
-                res.close()
-            } finally {
-                t.close()
-            }
-        } catch (e: Throwable) {
-            w("ERROR " + e.stackTraceToString().take(2000))
+    private fun run(): String {
+        val st = RoformerModelManager.getInstalledState(this)
+        if (st !is AiStemModelState.Ready) { w("MODEL NOT READY"); return sb.toString() }
+        val sr = 44100
+        val n = sr * 11
+        val pcm = ShortArray(n) { i ->
+            ((0.3 * sin(2 * Math.PI * 440.0 * i / sr) + 0.2 * sin(2 * Math.PI * 1600.0 * i / sr)) * 32767).toInt().toShort()
+        }
+        val dir = File(cacheDir, "diagstems")
+        dir.mkdirs()
+        dir.listFiles()?.forEach { it.delete() }
+        val t0 = System.currentTimeMillis()
+        val stems = try {
+            RoformerOnnxSeparator.separateToFiles(
+                this, st.onnxFile, pcm, sr, StemSeparationMode.THREE_STEMS, dir, "diag"
+            ) { }
+        } catch (t: Throwable) {
+            w("SEPARATE FAILED " + t.stackTraceToString().take(1600))
+            return sb.toString()
+        }
+        w("SEPARATE OK " + (System.currentTimeMillis() - t0) + "ms")
+        val data = stems.map { (k, f) -> k to pcm(f) }
+        data.forEach { w(it.first + " rms " + rms(it.second)) }
+        for (i in data.indices) for (j in i + 1 until data.size) {
+            w("corr " + data[i].first + "/" + data[j].first + " " + corr(data[i].second, data[j].second))
         }
         return sb.toString()
+    }
+
+    private fun pcm(f: File): ShortArray {
+        val bytes = f.readBytes()
+        if (bytes.size <= 44) return ShortArray(0)
+        val out = ShortArray((bytes.size - 44) / 2)
+        for (i in out.indices) {
+            val lo = bytes[44 + i * 2].toInt() and 255
+            val hi = bytes[45 + i * 2].toInt()
+            out[i] = ((hi shl 8) or lo).toShort()
+        }
+        return out
+    }
+
+    private fun rms(s: ShortArray): Double {
+        if (s.isEmpty()) return 0.0
+        var sum = 0.0
+        for (v in s) sum += v.toDouble() * v
+        return sqrt(sum / s.size)
+    }
+
+    private fun corr(a: ShortArray, b: ShortArray): Double {
+        val n = minOf(a.size, b.size)
+        if (n == 0) return 0.0
+        var sa = 0.0
+        var sb2 = 0.0
+        var sab = 0.0
+        for (i in 0 until n) {
+            val x = a[i].toDouble()
+            val y = b[i].toDouble()
+            sa += x * x
+            sb2 += y * y
+            sab += x * y
+        }
+        if (sa <= 0.0 || sb2 <= 0.0) return 0.0
+        return sab / sqrt(sa * sb2)
     }
 }

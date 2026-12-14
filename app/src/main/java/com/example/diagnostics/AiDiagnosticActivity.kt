@@ -56,9 +56,8 @@ class AiDiagnosticActivity : Activity() {
             for (i in base.indices) repr[i] = base[i] * scales[k]
             var s: OrtSession? = null
             try {
-                val o = OrtSession.SessionOptions()
-
-                                          o.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+                val o = OrtSession.SessionOptions( 
+                o.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
                 s = env.createSession(p.absolutePath, o)
                 val fb = ByteBuffer.allocateDirect(repr.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
                 fb.put(repr); fb.rewind()

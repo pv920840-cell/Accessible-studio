@@ -39,7 +39,6 @@ class AiDiagnosticActivity : Activity() {
         val env = OrtEnvironment.getEnvironment()
         val T = 1100
         val n = 44100 * 11
-        val tone = FloatArray(n) { i -> sin(2 * Math.PI * 440.0 * i / 44100).toFloat() }
         val music = FloatArray(n) { i ->
             val t = i / 44100.0
             var v = 0.25 * sin(2 * Math.PI * 220 * t) + 0.2 * sin(2 * Math.PI * 330 * t) + 0.15 * sin(2 * Math.PI * 440 * t)
@@ -48,17 +47,22 @@ class AiDiagnosticActivity : Activity() {
             if (b < 0.08) v += 0.5 * sin(2 * Math.PI * 80 * t) * Math.exp(-b * 30)
             v.toFloat()
         }
-        for ((k, sg) in arrayOf(tone, music).withIndex()) {
-            val repr = FloatArray(2050 * T * 2)
-            RoformerOnnxSeparator.stftMonoToStereoRepr(sg, T, repr)
+        val base = FloatArray(2050 * T * 2)
+        RoformerOnnxSeparator.stftMonoToStereoRepr(music, T, base)
+        w("in " + String.format("%.1f", base.maxOrNull() ?: 0f))
+        val scales = floatArrayOf(1f, 0.25f, 0.0625f, 0.015625f)
+        for (k in scales.indices) {
+            val repr = FloatArray(base.size)
+            for (i in base.indices) repr[i] = base[i] * scales[k]
             var s: OrtSession? = null
             try {
                 val o = OrtSession.SessionOptions()
-                o.setIntraOpNumThreads(4)
+
+                                          o.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
                 s = env.createSession(p.absolutePath, o)
                 val fb = ByteBuffer.allocateDirect(repr.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
-
-                                          val r = OnnxTensor.createTensor(env, fb, longArrayOf(1L, 2050L, T.toLong(), 2L)).use { ti -> s.run(mapOf(s.inputNames.first() to ti)) }
+                fb.put(repr); fb.rewind()
+                val r = OnnxTensor.createTensor(env, fb, longArrayOf(1L, 2050L, T.toLong(), 2L)).use { ti -> s.run(mapOf(s.inputNames.first() to ti)) }
                 val out = r.get(s.outputNames.first()).orElse(null) as? OnnxTensor
                 if (out != null) {
                     val mb = out.floatBuffer
@@ -72,10 +76,10 @@ class AiDiagnosticActivity : Activity() {
                         val j = (i + per) * 2
                         b += Math.abs(arr[j]) + Math.abs(arr[j + 1])
                     }
-                    w("s" + k + " " + String.format("%.1f", repr.maxOrNull() ?: 0f) + " m0 " + String.format("%.3f", a / per) + " m1 " + String.format("%.3f", b / per))
+                    w("k" + k + " m0 " + String.format("%.3f", a / per) + " m1 " + String.format("%.3f", b / per))
                     r.close()
                 }
-            } catch (t: Throwable) { w("s" + k + " ERR " + t.message) }
+            } catch (t: Throwable) { w("k" + k + " ERR " + t.message) }
             finally { try { s?.close() } catch (_: Throwable) { } }
         }
         w("DONE")

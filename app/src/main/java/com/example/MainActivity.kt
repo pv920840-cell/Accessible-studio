@@ -122,6 +122,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val prevH = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { th, e ->
+            try { com.example.audio.showAiErrorDialog(this, e) } catch (_: Throwable) { prevH?.uncaughtException(th, e) }
+        }
         mediaRepository = MediaRepository(applicationContext)
         enableEdgeToEdge()
 

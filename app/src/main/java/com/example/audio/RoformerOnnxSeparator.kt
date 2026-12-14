@@ -39,6 +39,7 @@ object RoformerOnnxSeparator {
     private const val CHANNELS = 2
     private const val MIN_RECOMMENDED_RAM_MB = 350L
     private const val STREAM_FLUSH_BYTES = 16384
+    var lastChunkLabel = ""
 
     private val hannWindow: FloatArray by lazy {
         FloatArray(N_FFT) { n ->
@@ -203,10 +204,14 @@ object RoformerOnnxSeparator {
                 // Zero out tail if shorter than full model chunk
                 val valid44kLen = (validOrigLen * ratioTo44k).roundToInt().coerceIn(1, chunkSamples44k)
                 if (valid44kLen < chunkSamples44k) {
-                    java.util.Arrays.fill(chunkMono44k, valid44kLen, chunkSamples44k, 0f)
+                    for (i in valid44kLen until chunkSamples44k) {
+                        val back = valid44kLen - 1 - ((i - valid44kLen) % valid44kLen)
+                        chunkMono44k[i] = chunkMono44k[back]
+                    }
                 }
 
                 // Compute stereo STFT tensor [1, 2050, timeFrames, 2] (mono mirrored to L & R)
+                lastChunkLabel = "" + (posOrig / stepOrig) + "/" + ((totalOrig + stepOrig - 1) / stepOrig)
                 stftMonoToStereoRepr(chunkMono44k, timeFrames, stftReprArray)
                 inputFloatBuf.clear()
                 inputFloatBuf.put(stftReprArray)
@@ -475,7 +480,12 @@ object RoformerOnnxSeparator {
         maskBuffer.get(masksArray)
         var nanMasks = 0
         for (v in masksArray) if (v.isNaN()) nanMasks++
-        if (nanMasks > 0) throw IllegalStateException("AI model returned " + nanMasks + " NaN mask values")
+        if (nanMasks > 0) {
+            var nanIn = 0
+            var zeroIn = 0
+            for (v in stftRepr) { if (v.isNaN()) nanIn++ else if (v == 0f) zeroIn++ }
+            throw IllegalStateException("masks NaN " + nanMasks + " inNaN " + nanIn + " zeroBins " + zeroIn + " chunk " + lastChunkLabel)
+        }
 
         val normRing = FloatArray(chunkMono44k.size)
         val leadAccum = FloatArray(chunkMono44k.size)

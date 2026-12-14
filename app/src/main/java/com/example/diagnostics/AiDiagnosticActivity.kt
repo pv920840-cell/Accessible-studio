@@ -4,7 +4,11 @@ import android.app.Activity
 import android.os.Bundle
 import android.widget.ScrollView
 import android.widget.TextView
+import ai.onnxruntime.*
 import com.example.audio.AiStemModelState
+import com.example.audio.ModelGraphPatch
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import com.example.audio.RoformerModelManager
 import com.example.audio.RoformerOnnxSeparator
 import com.example.audio.StemSeparationMode
@@ -31,29 +35,41 @@ class AiDiagnosticActivity : Activity() {
     private fun run(): String {
         val st = RoformerModelManager.getInstalledState(this)
         if (st !is AiStemModelState.Ready) { w("MODEL NOT READY"); return sb.toString() }
-        val sr = 44100
-        val n = sr * 11
-        val pcm = ShortArray(n) { i ->
-            ((0.3 * sin(2 * Math.PI * 440.0 * i / sr) + 0.2 * sin(2 * Math.PI * 1600.0 * i / sr)) * 32767).toInt().toShort()
+        val p = ModelGraphPatch.patched(st.onnxFile)
+        val env = OrtEnvironment.getEnvironment()
+        w(p.name + " ort " + env.version)
+        val T = 1100
+        val tone = FloatArray(44100 * 11) { i -> (0.3 * sin(2 * Math.PI * 440.0 * i / 44100) + 0.2 * sin(2 * Math.PI * 1600.0 * i / 44100)).toFloat() }
+        val repr = FloatArray(2050 * T * 2)
+        RoformerOnnxSeparator.stftMonoToStereoRepr(tone, T, repr)
+        var n0 = 0
+        for (x in repr) if (x.isNaN()) n0++
+        w("input nan " + n0)
+        val fb = ByteBuffer.allocateDirect(repr.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+        for (i in 0 until 3) {
+            val file = if (i < 2) p else st.onnxFile
+            val thr = if (i == 0) Runtime.getRuntime().availableProcessors().coerceIn(2, 4) else 2
+            val tag = (if (i < 2) "patched" else "orig") + " thr" + thr + " io" + (if (i == 0) 1 else 0)
+            var s: OrtSession? = null
+            try {
+                val o = OrtSession.SessionOptions()
+                o.setIntraOpNumThreads(thr)
+                if (i == 0) o.setInterOpNumThreads(1)
+                o.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+                s = env.createSession(file.absolutePath, o)
+                fb.clear(); fb.put(repr); fb.rewind()
+                val t0 = System.currentTimeMillis()
+                val r = OnnxTensor.createTensor(env, fb, longArrayOf(1L, 2050L, T.toLong(), 2L)).use { ti -> s.run(mapOf(s.inputNames.first() to ti)) }
+                val ms = System.currentTimeMillis() - t0
+                val out = r.get(s.outputNames.first()).orElse(null) as? OnnxTensor
+                var n = 0
+                if (out != null) { val ob = out.floatBuffer; while (ob.hasRemaining()) if (ob.get().isNaN()) n++ }
+                w(tag + " " + ms + "ms nan " + n + " of " + (2050 * T * 2))
+                r.close()
+            } catch (t: Throwable) { w(tag + " ERR " + (t.message ?: t.javaClass.simpleName)) }
+            finally { try { s?.close() } catch (_: Throwable) { } }
         }
-        val dir = File(cacheDir, "diagstems")
-        dir.mkdirs()
-        dir.listFiles()?.forEach { it.delete() }
-        val t0 = System.currentTimeMillis()
-        val stems = try {
-            RoformerOnnxSeparator.separateToFiles(
-                this, st.onnxFile, pcm, sr, StemSeparationMode.THREE_STEMS, dir, "diag"
-            ) { }
-        } catch (t: Throwable) {
-            w("SEPARATE FAILED " + t.stackTraceToString().take(1600))
-            return sb.toString()
-        }
-        w("SEPARATE OK " + (System.currentTimeMillis() - t0) + "ms")
-        val data = stems.map { (k, f) -> k to pcm(f) }
-        data.forEach { w(it.first + " rms " + rms(it.second)) }
-        for (i in data.indices) for (j in i + 1 until data.size) {
-            w("corr " + data[i].first + "/" + data[j].first + " " + corr(data[i].second, data[j].second))
-        }
+        w("DONE")
         return sb.toString()
     }
 

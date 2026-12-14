@@ -154,7 +154,7 @@ object RoformerOnnxSeparator {
                 setMemoryPatternOptimization(true)
             }
             sessionOptions = opts
-            val ortSession = env.createSession(onnxFile.absolutePath, opts)
+            val ortSession = env.createSession(ModelGraphPatch.patched(onnxFile).absolutePath, opts)
             session = ortSession
 
             val inputName = ortSession.inputNames.firstOrNull() ?: "stft_repr"

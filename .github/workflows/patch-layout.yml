@@ -1,4 +1,4 @@
-name: diag matrix
+name: fix pad
 on: push
 permissions:
   contents: write
@@ -11,58 +11,27 @@ jobs:
       - name: p
         run: |
           python3 - <<'PY'
-          import pathlib,re
-          RUN='''
-              private fun run(): String {
-                  val st = RoformerModelManager.getInstalledState(this)
-                  if (st !is AiStemModelState.Ready) { w("MODEL NOT READY"); return sb.toString() }
-                  val p = ModelGraphPatch.patched(st.onnxFile)
-                  val env = OrtEnvironment.getEnvironment()
-                  w(p.name + " ort " + env.version)
-                  val T = 1100
-                  val tone = FloatArray(44100 * 11) { i -> (0.3 * sin(2 * Math.PI * 440.0 * i / 44100) + 0.2 * sin(2 * Math.PI * 1600.0 * i / 44100)).toFloat() }
-                  val repr = FloatArray(2050 * T * 2)
-                  RoformerOnnxSeparator.stftMonoToStereoRepr(tone, T, repr)
-                  var n0 = 0
-                  for (x in repr) if (x.isNaN()) n0++
-                  w("input nan " + n0)
-                  val fb = ByteBuffer.allocateDirect(repr.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
-                  for (i in 0 until 3) {
-                      val file = if (i < 2) p else st.onnxFile
-                      val thr = if (i == 0) Runtime.getRuntime().availableProcessors().coerceIn(2, 4) else 2
-                      val tag = (if (i < 2) "patched" else "orig") + " thr" + thr + " io" + (if (i == 0) 1 else 0)
-                      var s: OrtSession? = null
-                      try {
-                          val o = OrtSession.SessionOptions()
-                          o.setIntraOpNumThreads(thr)
-                          if (i == 0) o.setInterOpNumThreads(1)
-                          o.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-                          s = env.createSession(file.absolutePath, o)
-                          fb.clear(); fb.put(repr); fb.rewind()
-                          val t0 = System.currentTimeMillis()
-                          val r = OnnxTensor.createTensor(env, fb, longArrayOf(1L, 2050L, T.toLong(), 2L)).use { ti -> s.run(mapOf(s.inputNames.first() to ti)) }
-                          val ms = System.currentTimeMillis() - t0
-                          val out = r.get(s.outputNames.first()).orElse(null) as? OnnxTensor
-                          var n = 0
-                          if (out != null) { val ob = out.floatBuffer; while (ob.hasRemaining()) if (ob.get().isNaN()) n++ }
-                          w(tag + " " + ms + "ms nan " + n + " of " + (2050 * T * 2))
-                          r.close()
-                      } catch (t: Throwable) { w(tag + " ERR " + (t.message ?: t.javaClass.simpleName)) }
-                      finally { try { s?.close() } catch (_: Throwable) { } }
-                  }
-                  w("DONE")
-                  return sb.toString()
-              }
-          '''
-          p=pathlib.Path("app/src/main/java/com/example/diagnostics/AiDiagnosticActivity.kt")
+          import pathlib
+          def rep(s,a,b):
+              assert s.count(a)==1,a
+              return s.replace(a,b)
+          p=pathlib.Path("app/src/main/java/com/example/audio/RoformerOnnxSeparator.kt")
           s=p.read_text(encoding="utf-8")
-          old="import com.example.audio.AiStemModelState\n"
-          assert s.count(old)==1
-          s=s.replace(old,"import ai.onnxruntime.*\nimport com.example.audio.AiStemModelState\nimport com.example.audio.ModelGraphPatch\nimport java.nio.ByteBuffer\nimport java.nio.ByteOrder\n")
-          m=re.search(r'    private fun run\(\): String \{(?:(?!\n    private fun pcm\(f: File\)).)*\n    \}\n',s,re.S)
-          assert m
-          s=s[:m.start()]+RUN.lstrip('\n')+s[m.end():]
+          s=rep(s,"    private const val STREAM_FLUSH_BYTES = 16384\n",
+                  "    private const val STREAM_FLUSH_BYTES = 16384\n    var lastChunkLabel = \"\"\n")
+          s=rep(s,"                stftMonoToStereoRepr(chunkMono44k, timeFrames, stftReprArray)\n",
+                  "                lastChunkLabel = \"\" + (posOrig / stepOrig) + \"/\" + ((totalOrig + stepOrig - 1) / stepOrig)\n                stftMonoToStereoRepr(chunkMono44k, timeFrames, stftReprArray)\n")
+          s=rep(s,"                if (valid44kLen < chunkSamples44k) {\n                    java.util.Arrays.fill(chunkMono44k, valid44kLen, chunkSamples44k, 0f)\n                }\n",
+                  "                if (valid44kLen < chunkSamples44k) {\n                    for (i in valid44kLen until chunkSamples44k) {\n                        val back = valid44kLen - 1 - ((i - valid44kLen) % valid44kLen)\n                        chunkMono44k[i] = chunkMono44k[back]\n                    }\n                }\n")
+          s=rep(s,'        if (nanMasks > 0) throw IllegalStateException("AI model returned " + nanMasks + " NaN mask values")\n',
+                  '        if (nanMasks > 0) {\n            var nanIn = 0\n            var zeroIn = 0\n            for (v in stftRepr) { if (v.isNaN()) nanIn++ else if (v == 0f) zeroIn++ }\n            throw IllegalStateException("masks NaN " + nanMasks + " inNaN " + nanIn + " zeroBins " + zeroIn + " chunk " + lastChunkLabel)\n        }\n')
           p.write_text(s,encoding="utf-8")
+          m=pathlib.Path("app/src/main/java/com/example/MainActivity.kt")
+          t=m.read_text(encoding="utf-8")
+          t=rep(t,"        super.onCreate(savedInstanceState)\n",
+                 "        super.onCreate(savedInstanceState)\n        val prevH = Thread.getDefaultUncaughtExceptionHandler()\n        Thread.setDefaultUncaughtExceptionHandler { th, e ->\n            try { com.example.audio.showAiErrorDialog(this, e) } catch (_: Throwable) { prevH?.uncaughtException(th, e) }\n        }\n")
+          m.write_text(t,encoding="utf-8")
+          print("ok")
           PY
       - name: b
         env:
@@ -71,7 +40,7 @@ jobs:
           git config user.name github-actions; git config user.email actions@github.com
           git add -A
           git diff --cached --quiet && exit 0
-          git commit -m "diag matrix"
+          git commit -m "reflect pad"
           git push
           sleep 5
           gh workflow run "Build & Publish Android APK Release" --repo "$GITHUB_REPOSITORY"

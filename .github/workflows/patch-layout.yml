@@ -2,27 +2,51 @@ name: full model
 on: push
 permissions:
   contents: write
+  actions: write
 jobs:
   fix:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: |
+      - name: Apply patch
+        run: |
           python3 - <<'PY'
-          import pathlib,subprocess
+          import pathlib
           a=pathlib.Path("app/src/main/java/com/example/audio/RoformerModelManager.kt")
           s=a.read_text(encoding="utf-8")
-          s=s.replace('private const val MODEL_DIR_NAME = "ai_models/roformer_duality_kara2"','private const val MODEL_DIR_NAME = "ai_models/roformer_duality_full"')
-          s=s.replace('"musetric/mel-band-roformer-duality-kara2-student-onnx",\n        "Acapellas/mel-band-roformer-duality-kara2-student-onnx"','"musetric/aname-mel-band-roformer-duality-onnx"')
-          s=s.replace('const val DEFAULT_ESTIMATED_MODEL_BYTES = 465_000_000L','const val DEFAULT_ESTIMATED_MODEL_BYTES = 463_581_143L')
+          hits=[]
+          o1='private const val MODEL_DIR_NAME = "ai_models/roformer_duality_kara2"'
+          o2='"musetric/mel-band-roformer-duality-kara2-student-onnx",\n        "Acapellas/mel-band-roformer-duality-kara2-student-onnx"'
+          o3='const val DEFAULT_ESTIMATED_MODEL_BYTES = 465_000_000L'
+          hits.append(s.count(o1)); hits.append(s.count(o2)); hits.append(s.count(o3))
+          s=s.replace(o1,'private const val MODEL_DIR_NAME = "ai_models/roformer_duality_full"')
+          s=s.replace(o2,'"musetric/aname-mel-band-roformer-duality-onnx"')
+          s=s.replace(o3,'const val DEFAULT_ESTIMATED_MODEL_BYTES = 463_581_143L')
           a.write_text(s,encoding="utf-8")
           b=pathlib.Path("app/src/main/java/com/example/audio/RoformerOnnxSeparator.kt")
           t=b.read_text(encoding="utf-8")
           old='            val outputName = ortSession.outputNames.firstOrNull() ?: "masks"\n'
+          o4='    private fun resolveExpectedTimeFrames(session: OrtSession, inputName: String): Int {'
+          hits.append(t.count(old)); hits.append(t.count(o4))
           new=old+'            val maskPlanes = resolveMaskPlaneCount(ortSession, outputName)\n            if (maskPlanes < 2 && mode == StemSeparationMode.THREE_STEMS) {\n                throw IllegalStateException("This model cannot split lead and backing vocals. Pick 2 stems, or install the karaoke model.")\n            }\n'
           t=t.replace(old,new)
-          t=t.replace('    private fun resolveExpectedTimeFrames(session: OrtSession, inputName: String): Int {','    private fun resolveMaskPlaneCount(session: OrtSession, outputName: String): Int {\n        val info = session.outputInfo[outputName]?.info as? TensorInfo\n        val shape = info?.shape\n        if (shape == null || shape.isEmpty()) return 2\n        val first = if (shape.size >= 5) shape[1] else shape[0]\n        return if (first in 1L..4L) first.toInt() else 2\n    }\n\n    private fun resolveExpectedTimeFrames(session: OrtSession, inputName: String): Int {')
+          t=t.replace(o4,'    private fun resolveMaskPlaneCount(session: OrtSession, outputName: String): Int {\n        val info = session.outputInfo[outputName]?.info as? TensorInfo\n        val shape = info?.shape\n        if (shape == null || shape.isEmpty()) return 2\n        val first = if (shape.size >= 5) shape[1] else shape[0]\n        return if (first in 1L..4L) first.toInt() else 2\n    }\n\n'+o4)
           b.write_text(t,encoding="utf-8")
-          print("done")
+          print("matches", hits)
           PY
-
+      - name: Commit and start the build
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git config user.name ga
+          git config user.email a@b
+          git add -A
+          if git diff --cached --quiet; then
+            echo "nothing to commit"
+            exit 0
+          fi
+          git commit -m "full model"
+          git pull --rebase origin main
+          git push
+          sleep 5
+          gh workflow run "Build & Publish Android APK Release" --repo "$GITHUB_REPOSITORY"

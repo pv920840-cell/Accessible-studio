@@ -1,4 +1,4 @@
-name: fix model epsilon
+name: surface ai errors
 on: push
 permissions:
   contents: write
@@ -8,71 +8,73 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Write the patcher
+      - name: Write the error reporter
         run: |
-          cat > app/src/main/java/com/example/audio/ModelGraphPatch.kt <<'KT'
-          package com.example.audio
-
-          import java.io.File
-          import java.nio.ByteBuffer
-          import java.nio.ByteOrder
-
-          object ModelGraphPatch {
-              fun patched(src: File): File {
-                  val out = File(src.parentFile, "eps_" + src.name)
-                  if (out.isFile && out.length() == src.length() &&
-                      out.lastModified() >= src.lastModified()) return out
-                  val bytes = src.readBytes()
-                  var hits = 0
-                  for (pair in arrayOf(floatArrayOf(1e-9f, 1e-6f), floatArrayOf(1e-12f, 1e-6f))) {
-                      val a = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putFloat(pair[0]).array()
-                      val b = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putFloat(pair[1]).array()
-                      var i = 0
-                      while (i <= bytes.size - 4) {
-                          if (bytes[i] == a[0] && bytes[i + 1] == a[1] &&
-                              bytes[i + 2] == a[2] && bytes[i + 3] == a[3]) {
-                              for (k in 0..3) bytes[i + k] = b[k]
-                              i += 4
-                              hits++
-                          } else {
-                              i++
+          mkdir -p app/src/main/java/com/example/util
+          cat > app/src/main/java/com/example/util/AiErrorReport.kt <<'KT'
+          package com.example.util
+          import android.content.ClipData
+          import android.content.ClipboardManager
+          import android.content.Context
+          import android.os.Handler
+          import android.os.Looper
+          import android.widget.Toast
+          object AiErrorReport {
+              fun describe(t: Throwable): String {
+                  val sb = StringBuilder()
+                  sb.append("AI separation failed.\n\n")
+                  sb.append(t.javaClass.name).append('\n')
+                  sb.append(t.message ?: "(no message)").append('\n')
+                  val c = t.cause
+                  if (c != null) {
+                      sb.append("caused by ").append(c.javaClass.name)
+                      sb.append(": ").append(c.message ?: "")
+                  }
+                  return sb.toString().trim()
+              }
+              fun show(ctx: Context, text: String) {
+                  Handler(Looper.getMainLooper()).post {
+                      try {
+                          val d = android.app.AlertDialog.Builder(ctx)
+                          d.setTitle("AI separation failed")
+                          d.setMessage(text)
+                          d.setPositiveButton("Copy error") { _, _ ->
+                              try {
+                                  val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                  cm.setPrimaryClip(ClipData.newPlainText("AI error", text))
+                                  Toast.makeText(ctx, "Error copied", Toast.LENGTH_SHORT).show()
+                              } catch (_: Throwable) { }
                           }
+                          d.setNegativeButton("Close", null)
+                          d.show()
+                      } catch (_: Throwable) {
+                          Toast.makeText(ctx, text, Toast.LENGTH_LONG).show()
                       }
                   }
-                  if (hits == 0) return src
-                  out.writeBytes(bytes)
-                  return out
               }
           }
           KT
-      - name: Wire it in and stabilise the session
+      - name: Stop the silent DSP fallback
         run: |
           python3 - <<'PY'
-          import pathlib, sys
-          p = pathlib.Path("app/src/main/java/com/example/audio/RoformerOnnxSeparator.kt")
-          s = p.read_text(encoding="utf-8")
-          changed = False
-          old = "env.createSession(onnxFile.absolutePath, opts)"
-          if old in s:
-              if s.count(old) != 1:
-                  sys.exit("abort createSession count")
-              s = s.replace(old, "env.createSession(ModelGraphPatch.patched(onnxFile).absolutePath, opts)")
-              changed = True
-          old2 = "setMemoryPatternOptimization(true)"
-          if old2 in s:
-              if s.count(old2) != 1:
-                  sys.exit("abort mempattern count")
-              s = s.replace(old2, "setMemoryPatternOptimization(false)\n                setCPUArenaAllocator(false)")
-              changed = True
-          elif "setCPUArenaAllocator" not in s:
-              sys.exit("mempattern line missing")
-          if changed:
-              p.write_text(s, encoding="utf-8")
-              print("patched")
-          else:
-              print("already patched")
+          import pathlib, re
+          n = 0
+          for rel in ("app/src/main/java/com/example/ui/studio/AudioWorkspaceToolsSection.kt",
+                      "app/src/main/java/com/example/ui/screens/AudioStudioScreen.kt"):
+              p = pathlib.Path(rel)
+              s = p.read_text(encoding="utf-8")
+              m = re.search(r'\n(\s*)aiFallbackNotice = t\.localizedMessage \?: "Low RAM for AI model"\n(?:.*\n)*?\s*\) \{ [^}]*\}\n', s)
+              if not m:
+                  print("no match", rel)
+                  continue
+              i = m.group(1)
+              r = ("\n" + i + 'com.example.util.AiErrorReport.show(context, com.example.util.AiErrorReport.describe(t))\n'
+                   + i + 'throw IllegalStateException("AI separation failed", t)\n')
+              p.write_text(s[:m.start()] + r + s[m.end():], encoding="utf-8")
+              n += 1
+          print("patched", n)
           PY
-      - name: Commit and start build
+      - name: Commit and build
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -80,7 +82,7 @@ jobs:
           git config user.email actions@github.com
           git add -A
           if git diff --cached --quiet; then echo "nothing to commit"; exit 0; fi
-          git commit -m "Stabilise model session and patch epsilons for float16"
+          git commit -m "Show AI separation errors instead of silent DSP fallback"
           git push
           sleep 5
           gh workflow run "Build & Publish Android APK Release" --repo "$GITHUB_REPOSITORY"

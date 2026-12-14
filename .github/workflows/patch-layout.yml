@@ -1,38 +1,66 @@
-name: patch roformer layout
+name: fix model epsilon
 on: push
 permissions:
   contents: write
   actions: write
 jobs:
-  patch:
+  fix:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Patch separator layout
+      - name: Write the patcher
+        run: |
+          cat > app/src/main/java/com/example/audio/ModelGraphPatch.kt <<'KT'
+          package com.example.audio
+
+          import java.io.File
+          import java.nio.ByteBuffer
+          import java.nio.ByteOrder
+
+          object ModelGraphPatch {
+              fun patched(src: File): File {
+                  val out = File(src.parentFile, "eps_" + src.name)
+                  if (out.isFile && out.length() == src.length() &&
+                      out.lastModified() >= src.lastModified()) return out
+                  val bytes = src.readBytes()
+                  var hits = 0
+                  for (pair in arrayOf(floatArrayOf(1e-9f, 1e-6f), floatArrayOf(1e-12f, 1e-6f))) {
+                      val a = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putFloat(pair[0]).array()
+                      val b = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putFloat(pair[1]).array()
+                      var i = 0
+                      while (i <= bytes.size - 4) {
+                          if (bytes[i] == a[0] && bytes[i + 1] == a[1] &&
+                              bytes[i + 2] == a[2] && bytes[i + 3] == a[3]) {
+                              for (k in 0..3) bytes[i + k] = b[k]
+                              i += 4
+                              hits++
+                          } else {
+                              i++
+                          }
+                      }
+                  }
+                  if (hits == 0) return src
+                  out.writeBytes(bytes)
+                  return out
+              }
+          }
+          KT
+      - name: Wire it into the separator
         run: |
           python3 - <<'PY'
           import pathlib, sys
           p = pathlib.Path("app/src/main/java/com/example/audio/RoformerOnnxSeparator.kt")
           s = p.read_text(encoding="utf-8")
-          if "offL" in s:
-              print("already patched")
+          if "ModelGraphPatch.patched" in s:
+              print("already wired")
               sys.exit(0)
-          reps = [
-              ("outRepr[ch1Offset + offset + 1] = im", "outRepr[offR + 1] = im"),
-              ("outRepr[ch1Offset + offset] = r", "outRepr[offR] = r"),
-              ("outRepr[offset + 1] = im", "outRepr[offL + 1] = im"),
-              ("outRepr[offset] = r", "outRepr[offL] = r"),
-              ("val cellOffset = (b * timeFrames + t) * 2", "val cellOffset = ((2 * b) * timeFrames + t) * 2"),
-              ("val offset = (b * timeFrames + t) * 2", "val offL = ((2 * b) * timeFrames + t) * 2\n                val offR = ((2 * b + 1) * timeFrames + t) * 2"),
-          ]
-          for old, new in reps:
-              n = s.count(old)
-              if n != 1:
-                  print("ABORT count %d for %s" % (n, old))
-                  sys.exit(1)
-              s = s.replace(old, new)
+          old = "env.createSession(onnxFile.absolutePath, opts)"
+          if s.count(old) != 1:
+              print("ABORT count %d" % s.count(old))
+              sys.exit(1)
+          s = s.replace(old, "env.createSession(ModelGraphPatch.patched(onnxFile).absolutePath, opts)")
           p.write_text(s, encoding="utf-8")
-          print("patched ok")
+          print("wired")
           PY
       - name: Commit and start build
         env:
@@ -42,7 +70,7 @@ jobs:
           git config user.email actions@github.com
           git add -A
           if git diff --cached --quiet; then echo "nothing to commit"; exit 0; fi
-          git commit -m "Fix RoFormer STFT layout to interleaved bin-major rows"
+          git commit -m "Patch model epsilons so float16 inference does not return NaN"
           git push
           sleep 5
           gh workflow run "Build & Publish Android APK Release" --repo "$GITHUB_REPOSITORY"

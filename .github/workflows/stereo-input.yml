@@ -5,7 +5,7 @@ permissions:
   actions: write
   issues: read
 env:
-  ISSUE: "2"
+  ISSUE: "3"
 jobs:
   apply:
     runs-on: ubuntu-latest

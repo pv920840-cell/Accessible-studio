@@ -36,8 +36,52 @@ jobs:
           assert m
           p.write_text(s[:m.start()]+RUN.lstrip('\n')+s[m.end():],encoding="utf-8")
           subprocess.run(["git","config","user.name","ga"])
+
+          name: file check
+on: push
+permissions:
+  contents: write
+  actions: write
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          python3 - <<'PY'
+          import pathlib,re,subprocess,os
+          RUN='''
+              private fun run(): String {
+                  val st = RoformerModelManager.getInstalledState(this)
+                  if (st !is AiStemModelState.Ready) { w("MODEL NOT READY"); return sb.toString() }
+                  val f = st.onnxFile
+                  w("dir " + f.parentFile?.absolutePath)
+                  for (x in arrayOf(f, File(f.absolutePath + ".data"), ModelGraphPatch.patched(f))) {
+                      if (!x.isFile) { w(x.name + " MISSING"); continue }
+                      val md = java.security.MessageDigest.getInstance("SHA-256")
+                      x.inputStream().use { ins ->
+                          val buf = ByteArray(1 shl 20)
+                          while (true) { val n = ins.read(buf); if (n <= 0) break; md.update(buf, 0, n) }
+                      }
+                      w(x.name + " " + x.length() + " " + md.digest().joinToString("") { String.format("%02x", it) })
+                  }
+                  w("DONE")
+                  return sb.toString()
+              }
+          '''
+          p=pathlib.Path("app/src/main/java/com/example/diagnostics/AiDiagnosticActivity.kt")
+          s=p.read_text(encoding="utf-8")
+          m=re.search(r'    private fun run\(\): String \{(?:(?!\n    private fun pcm\(f: File\)).)*\n    \}\n',s,re.S)
+          assert m
+          p.write_text(s[:m.start()]+RUN.lstrip('\n')+s[m.end():],encoding="utf-8")
+          subprocess.run(["git","config","user.name","ga"])
           subprocess.run(["git","config","user.email","a@b"])
           subprocess.run(["git","add","-A"])
+          subprocess.run(["git","commit","-m","file check"])
+          subprocess.run(["git","push"])
+          e=dict(os.environ); e["GH_TOKEN"]=e.get("GITHUB_TOKEN","")
+          subprocess.run(["gh","workflow","run","Build & Publish Android APK Release","--repo",e.get("GITHUB_REPOSITORY","")],env=e)
+          PY          subprocess.run(["git","add","-A"])
           subprocess.run(["git","commit","-m","file check"])
           subprocess.run(["git","push"])
           e=dict(os.environ); e["GH_TOKEN"]=e.get("GITHUB_TOKEN","")

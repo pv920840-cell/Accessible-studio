@@ -45,22 +45,32 @@ jobs:
               }
           }
           KT
-      - name: Wire it into the separator
+      - name: Wire it in and stabilise the session
         run: |
           python3 - <<'PY'
           import pathlib, sys
           p = pathlib.Path("app/src/main/java/com/example/audio/RoformerOnnxSeparator.kt")
           s = p.read_text(encoding="utf-8")
-          if "ModelGraphPatch.patched" in s:
-              print("already wired")
-              sys.exit(0)
+          changed = False
           old = "env.createSession(onnxFile.absolutePath, opts)"
-          if s.count(old) != 1:
-              print("ABORT count %d" % s.count(old))
-              sys.exit(1)
-          s = s.replace(old, "env.createSession(ModelGraphPatch.patched(onnxFile).absolutePath, opts)")
-          p.write_text(s, encoding="utf-8")
-          print("wired")
+          if old in s:
+              if s.count(old) != 1:
+                  sys.exit("abort createSession count")
+              s = s.replace(old, "env.createSession(ModelGraphPatch.patched(onnxFile).absolutePath, opts)")
+              changed = True
+          old2 = "setMemoryPatternOptimization(true)"
+          if old2 in s:
+              if s.count(old2) != 1:
+                  sys.exit("abort mempattern count")
+              s = s.replace(old2, "setMemoryPatternOptimization(false)\n                setCPUArenaAllocator(false)")
+              changed = True
+          elif "setCPUArenaAllocator" not in s:
+              sys.exit("mempattern line missing")
+          if changed:
+              p.write_text(s, encoding="utf-8")
+              print("patched")
+          else:
+              print("already patched")
           PY
       - name: Commit and start build
         env:
@@ -70,7 +80,7 @@ jobs:
           git config user.email actions@github.com
           git add -A
           if git diff --cached --quiet; then echo "nothing to commit"; exit 0; fi
-          git commit -m "Patch model epsilons so float16 inference does not return NaN"
+          git commit -m "Stabilise model session and patch epsilons for float16"
           git push
           sleep 5
           gh workflow run "Build & Publish Android APK Release" --repo "$GITHUB_REPOSITORY"

@@ -3169,7 +3169,7 @@ fun AudioStudioScreen(
                                                     } catch (ce: CancellationException) {
                                                         throw ce
                                                     } catch (t: Throwable) {
-                                                        com.example.util.AiErrorReport.show(context, com.example.util.AiErrorReport.describe(t))
+                                                        com.example.audio.showAiErrorDialog(context, t)
                                                         throw IllegalStateException("AI separation failed", t)
                                                     }
                                                 } else {

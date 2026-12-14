@@ -151,8 +151,6 @@ object RoformerOnnxSeparator {
                 setIntraOpNumThreads(Runtime.getRuntime().availableProcessors().coerceIn(2, 4))
                 setInterOpNumThreads(1)
                 setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-                setMemoryPatternOptimization(false)
-                setCPUArenaAllocator(false)
             }
             sessionOptions = opts
             val ortSession = env.createSession(ModelGraphPatch.patched(onnxFile).absolutePath, opts)
@@ -475,6 +473,9 @@ object RoformerOnnxSeparator {
 
         val masksArray = FloatArray(totalMaskFloats)
         maskBuffer.get(masksArray)
+        var nanMasks = 0
+        for (v in masksArray) if (v.isNaN()) nanMasks++
+        if (nanMasks > 0) throw IllegalStateException("AI model returned " + nanMasks + " NaN mask values")
 
         val normRing = FloatArray(chunkMono44k.size)
         val leadAccum = FloatArray(chunkMono44k.size)
@@ -772,7 +773,9 @@ object RoformerOnnxSeparator {
             scaled < -1f -> -1f + exp(-(-scaled - 1f)) * 0.1f
             else -> scaled
         }
-        return (clipped * 32767f).roundToInt().coerceIn(-32767, 32767).toShort()
+        val outF = clipped * 32767f
+        if (outF.isNaN()) return 0
+        return outF.roundToInt().coerceIn(-32767, 32767).toShort()
     }
 
     private fun buildWavHeader(totalAudioBytes: Long, sampleRate: Int, channels: Int): ByteArray {
@@ -871,5 +874,23 @@ object RoformerOnnxSeparator {
                 imag[i] *= invN
             }
         }
+    }
+}
+
+fun showAiErrorDialog(ctx: android.content.Context, t: Throwable) {
+    var msg = "AI separation failed. " + t.javaClass.name + ": " + (t.message ?: "?")
+    if (t.cause != null) msg = msg + " / " + t.cause!!.javaClass.name + ": " + (t.cause!!.message ?: "")
+    android.os.Handler(android.os.Looper.getMainLooper()).post {
+        try {
+            val d = android.app.AlertDialog.Builder(ctx)
+            d.setTitle("AI separation failed")
+            d.setMessage(msg)
+            d.setPositiveButton("Copy error") { _, _ ->
+                val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("AI error", msg))
+            }
+            d.setNegativeButton("Close", null)
+            d.show()
+        } catch (_: Throwable) { }
     }
 }

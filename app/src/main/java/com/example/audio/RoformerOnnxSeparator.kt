@@ -151,7 +151,8 @@ object RoformerOnnxSeparator {
                 setIntraOpNumThreads(Runtime.getRuntime().availableProcessors().coerceIn(2, 4))
                 setInterOpNumThreads(1)
                 setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-                setMemoryPatternOptimization(true)
+                setMemoryPatternOptimization(false)
+                setCPUArenaAllocator(false)
             }
             sessionOptions = opts
             val ortSession = env.createSession(ModelGraphPatch.patched(onnxFile).absolutePath, opts)

@@ -62,7 +62,7 @@ sealed interface AiStemModelState {
     ) : AiStemModelState
 
     companion object {
-        const val DEFAULT_ESTIMATED_MODEL_BYTES = 463_581_143L
+        const val DEFAULT_ESTIMATED_MODEL_BYTES = 465_000_000L
     }
 }
 
@@ -79,10 +79,11 @@ object RoformerModelManager {
     const val SOURCE_PYTORCH_REPO = "musetric/mel-band-roformer-duality-kara2-student"
 
     val ONNX_REPO_CANDIDATES = listOf(
-        "musetric/aname-mel-band-roformer-duality-onnx"
+        "musetric/mel-band-roformer-duality-kara2-student-onnx",
+        "Acapellas/mel-band-roformer-duality-kara2-student-onnx"
     )
 
-    private const val MODEL_DIR_NAME = "ai_models/roformer_duality_full"
+    private const val MODEL_DIR_NAME = "ai_models/roformer_duality_kara2"
     private const val MANIFEST_FILE_NAME = "model_ready.json"
     private const val DOWNLOAD_BUFFER_BYTES = 64 * 1024
     private const val PROGRESS_EMIT_INTERVAL_MS = 120L

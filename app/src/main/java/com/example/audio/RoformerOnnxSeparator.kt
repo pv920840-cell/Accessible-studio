@@ -151,10 +151,10 @@ object RoformerOnnxSeparator {
             val opts = OrtSession.SessionOptions().apply {
                 setIntraOpNumThreads(Runtime.getRuntime().availableProcessors().coerceIn(2, 4))
                 setInterOpNumThreads(1)
-                setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+                setOptimizationLevel(OrtSession.SessionOptions.OptLevel.NO_OPT)
             }
             sessionOptions = opts
-            val ortSession = env.createSession(ModelGraphPatch.patched(onnxFile).absolutePath, opts)
+            val ortSession = env.createSession(onnxFile.absolutePath, opts)
             session = ortSession
 
             val inputName = ortSession.inputNames.firstOrNull() ?: "stft_repr"

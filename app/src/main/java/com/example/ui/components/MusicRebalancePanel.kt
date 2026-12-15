@@ -576,7 +576,7 @@ private fun AiStemModelDownloadCard(
                 is AiStemModelState.Ready -> {
                     val sizeLabel = RoformerModelManager.formatBytes(aiModelState.totalSizeBytes)
                     Text(
-                        text = "Status: Downloaded & Ready offline ($sizeLabel)",
+                        text = "Status: Downloaded & Ready offline ($sizeLabel, ${RoformerModelManager.PINNED_MODEL_LABEL})",
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.primary,

@@ -1049,6 +1049,7 @@ fun AudioWorkspaceToolsSection(
                             val stemsDir = File(context.cacheDir, "stems/hub_active")
                             val readyState = aiModelState as? AiStemModelState.Ready
                             var aiFallbackNotice: String? = null
+                            var firstMaskMeans: Pair<Float, Float>? = null
                             val stems = withContext(Dispatchers.Default) {
                                 stemsDir.listFiles()?.forEach { try { it.delete() } catch (_: Throwable) {} }
                                 if (useAiStemModel && readyState != null) {
@@ -1061,7 +1062,8 @@ fun AudioWorkspaceToolsSection(
                                             mode = mode,
                                             outputDir = stemsDir,
                                             baseName = sessionTitle,
-                                            isCancelled = { !isActive }
+                                            isCancelled = { !isActive },
+                                            onFirstChunkMasks = { m0, m1 -> firstMaskMeans = m0 to m1 }
                                         ) { pct -> progress = pct }
                                     } catch (ce: CancellationException) {
                                         throw ce
@@ -1082,13 +1084,56 @@ fun AudioWorkspaceToolsSection(
                             }
                             progress = 1f
                             stemFiles = stems
-                            if (aiFallbackNotice != null) {
-                                AccessibilityHelper.announceAction(view, context, "Used fast separator fallback. Separated ${stems.size} stems")
-                                Toast.makeText(context, "Used fast DSP separator: $aiFallbackNotice", Toast.LENGTH_LONG).show()
-                            } else {
-                                AccessibilityHelper.announceAction(view, context, "Separated ${stems.size} stems")
-                                Toast.makeText(context, "Separated ${stems.size} stems", Toast.LENGTH_SHORT).show()
+                            val usedAi = useAiStemModel && readyState != null
+                            val report = StringBuilder()
+                            report.append("Separated ").append(stems.size).append(" stems with ")
+                                .append(if (usedAi) "the AI model" else "the fast DSP separator").append(".")
+                            val maskMeans = firstMaskMeans
+                            if (usedAi && maskMeans != null) {
+                                report.append(" Vocal mask mean ")
+                                    .append(String.format(Locale.US, "%.2f", maskMeans.first))
+                                    .append(", backing mask mean ")
+                                    .append(String.format(Locale.US, "%.2f", maskMeans.second))
+                                    .append(".")
                             }
+                            val vocalsFile = stems["Vocals"] ?: stems["Vocal"]
+                            val instFile = stems["Instruments"] ?: stems["Other"]
+                            if (vocalsFile != null && instFile != null) {
+                                val vPcm = RoformerOnnxSeparator.readWavPcm16(vocalsFile, pcm.size)
+                                val iPcm = RoformerOnnxSeparator.readWavPcm16(instFile, pcm.size)
+                                val rmsDb: (ShortArray) -> Double = { s ->
+                                    if (s.isEmpty()) -120.0 else {
+                                        var acc = 0.0
+                                        for (v in s) {
+                                            val d = v / 32768.0
+                                            acc += d * d
+                                        }
+                                        val r = kotlin.math.sqrt(acc / s.size)
+                                        if (r <= 0.0) -120.0 else 20.0 * kotlin.math.log10(r)
+                                    }
+                                }
+                                val spokenDb: (Double) -> String = { db ->
+                                    if (db <= -119.0) "silent" else String.format(Locale.US, "%.1f dBFS", db)
+                                }
+                                val n = minOf(vPcm.size, iPcm.size, pcm.size)
+                                var sumVv = 0.0
+                                var sumMm = 0.0
+                                var sumVm = 0.0
+                                for (i in 0 until n) {
+                                    val v = vPcm[i].toDouble() + iPcm[i].toDouble()
+                                    val m = pcm[i].toDouble()
+                                    sumVv += v * v
+                                    sumMm += m * m
+                                    sumVm += v * m
+                                }
+                                val corr = if (sumVv > 0.0 && sumMm > 0.0) sumVm / kotlin.math.sqrt(sumVv * sumMm) else 0.0
+                                report.append(" Vocals RMS ").append(spokenDb(rmsDb(vPcm)))
+                                    .append(", instruments RMS ").append(spokenDb(rmsDb(iPcm)))
+                                    .append(", correlation with the mix ")
+                                    .append(String.format(Locale.US, "%.2f", corr))
+                                    .append(".")
+                            }
+                            AccessibilityHelper.announceAction(view, context, report.toString())
                         } catch (t: Throwable) {
                             if (t is CancellationException) throw t
                             Toast.makeText(context, "Stem separation failed: ${t.localizedMessage ?: "Audio processing error"}", Toast.LENGTH_LONG).show()

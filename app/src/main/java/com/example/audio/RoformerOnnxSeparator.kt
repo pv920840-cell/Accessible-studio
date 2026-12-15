@@ -101,6 +101,7 @@ object RoformerOnnxSeparator {
         outputDir: File,
         baseName: String,
         isCancelled: () -> Boolean = { false },
+        onFirstChunkMasks: ((Float, Float) -> Unit)? = null,
         onProgress: (Float) -> Unit = {}
     ): Map<String, File> {
         if (!onnxFile.isFile || onnxFile.length() <= 0L) {
@@ -191,6 +192,7 @@ object RoformerOnnxSeparator {
             val instBuf44k = FloatArray(chunkSamples44k)
 
             var prevOverlapTails: Array<FloatArray>? = null
+            val stemPeak = DoubleArray(stemCount)
             var posOrig = 0
             val totalOrig = samples.size
 
@@ -244,6 +246,31 @@ object RoformerOnnxSeparator {
                     val maskInfo = maskTensor.info as? TensorInfo
                     val maskShape = maskInfo?.shape ?: longArrayOf(2L, (CHANNELS * FREQ_BINS).toLong(), timeFrames.toLong(), 2L)
                     val maskBuffer = maskTensor.floatBuffer
+
+                    if (posOrig == 0 && onFirstChunkMasks != null) {
+                        val planeFloats = CHANNELS * FREQ_BINS * timeFrames * 2
+                        val maskFloats = maskBuffer.remaining()
+                        var sum0 = 0.0
+                        var count0 = 0
+                        var k0 = 0
+                        while (k0 < planeFloats && k0 < maskFloats) {
+                            sum0 += kotlin.math.abs(maskBuffer.get(k0)).toDouble()
+                            count0++
+                            k0 += 2
+                        }
+                        var sum1 = 0.0
+                        var count1 = 0
+                        var k1 = planeFloats
+                        while (k1 < 2 * planeFloats && k1 < maskFloats) {
+                            sum1 += kotlin.math.abs(maskBuffer.get(k1)).toDouble()
+                            count1++
+                            k1 += 2
+                        }
+                        onFirstChunkMasks(
+                            (sum0 / count0.coerceAtLeast(1)).toFloat(),
+                            (sum1 / count1.coerceAtLeast(1)).toFloat()
+                        )
+                    }
 
                     if (posOrig == 0 && mode == StemSeparationMode.THREE_STEMS) {
                         val planeFloats = CHANNELS * FREQ_BINS * timeFrames * 2
@@ -322,6 +349,12 @@ object RoformerOnnxSeparator {
                     }
                     writeFloatSamplesAsPcm16(streams[sIdx], stemArr, 0, writeCountForChunk)
                     writtenSamplesCount[sIdx] += writeCountForChunk.toLong()
+                    var chunkPeak = 0.0
+                    for (pi in 0 until writeCountForChunk) {
+                        val av = kotlin.math.abs(stemArr[pi]).toDouble()
+                        if (av > chunkPeak) chunkPeak = av
+                    }
+                    if (chunkPeak > stemPeak[sIdx]) stemPeak[sIdx] = chunkPeak
                 }
 
                 if (!isLastChunk && overlapOrig > 0) {
@@ -336,6 +369,15 @@ object RoformerOnnxSeparator {
                 posOrig += stepOrig
                 val pct = (posOrig.toFloat() / totalOrig.toFloat()).coerceIn(0.02f, 0.99f)
                 onProgress(pct)
+            }
+
+            var loudestStem = 0.0
+            for (pk in stemPeak) if (pk > loudestStem) loudestStem = pk
+            if (loudestStem <= 1e-4) {
+                throw IllegalStateException(
+                    "AI separation produced silence: every stem came out empty, so nothing was written. " +
+                        "No substitute separator was used."
+                )
             }
 
             for (sIdx in 0 until stemCount) {
@@ -679,7 +721,7 @@ object RoformerOnnxSeparator {
         val fullVocals = FloatArray(len) { i -> leadOrFullVocals[i] + backingVocals[i] }
         return when (mode) {
             StemSeparationMode.TWO_STEMS -> arrayOf(fullVocals, instrumental)
-            StemSeparationMode.THREE_STEMS -> arrayOf(leadOrFullVocals, backingVocals, instrumental)
+            StemSeparationMode.THREE_STEMS -> arrayOf(fullVocals, backingVocals, instrumental)
             StemSeparationMode.FOUR_STEMS,
             StemSeparationMode.FIVE_STEMS,
             StemSeparationMode.SIX_STEMS -> {
@@ -804,7 +846,7 @@ object RoformerOnnxSeparator {
         }
     }
 
-    private fun readWavPcm16(file: File, expectedSamples: Int): ShortArray {
+    internal fun readWavPcm16(file: File, expectedSamples: Int): ShortArray {
         val bytes = file.readBytes()
         val headerOffset = 44.coerceAtMost(bytes.size)
         val count = ((bytes.size - headerOffset) / 2).coerceAtMost(expectedSamples)

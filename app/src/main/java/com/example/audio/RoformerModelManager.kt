@@ -83,6 +83,18 @@ object RoformerModelManager {
         "Acapellas/mel-band-roformer-duality-kara2-student-onnx"
     )
 
+    const val GITHUB_REPO_SLUG = "pv920840-cell/Accessible-studio"
+    const val PINNED_MODEL_TAG = "model-kara2-fp32norms"
+    const val PINNED_MODEL_LABEL = "kara2 student, fp32 norms"
+    const val PINNED_MODEL_TOTAL_BYTES = 241705218L
+    private val PINNED_MODEL_FILES = listOf(
+        "duality_kara2_student_core_t1100_fp32norms.onnx" to 5588902L,
+        "duality_kara2_student_core_t1100_fp32norms.onnx.data" to 236116316L
+    )
+    private val PINNED_MODEL_NAMES = PINNED_MODEL_FILES.map { it.first }.toSet()
+
+    fun isPinnedModelFile(name: String): Boolean = PINNED_MODEL_NAMES.contains(name)
+
     private const val MODEL_DIR_NAME = "ai_models/roformer_duality_kara2"
     private const val MANIFEST_FILE_NAME = "model_ready.json"
     private const val DOWNLOAD_BUFFER_BYTES = 64 * 1024
@@ -105,6 +117,9 @@ object RoformerModelManager {
             try {
                 val json = JSONObject(manifestFile.readText())
                 val onnxName = json.optString("onnxFile", "")
+                if (onnxName.isNotBlank() && !isPinnedModelFile(onnxName)) {
+                    return AiStemModelState.NotDownloaded(PINNED_MODEL_TOTAL_BYTES)
+                }
                 val repoId = json.optString("repoId", ONNX_REPO_CANDIDATES.first())
                 val filesArray = json.optJSONArray("files")
                 val onnxFile = if (onnxName.isNotBlank()) File(dir, onnxName) else null
@@ -143,7 +158,7 @@ object RoformerModelManager {
         }
 
         val directOnnx = dir.listFiles()
-            ?.filter { it.isFile && it.extension.equals("onnx", ignoreCase = true) && it.length() > 0L }
+            ?.filter { it.isFile && it.extension.equals("onnx", ignoreCase = true) && it.length() > 0L && isPinnedModelFile(it.name) }
             ?.maxByOrNull { it.length() }
         if (directOnnx != null) {
             val total = dir.listFiles()
@@ -230,25 +245,19 @@ object RoformerModelManager {
     suspend fun discoverRemoteModel(
         repoCandidates: List<String> = ONNX_REPO_CANDIDATES
     ): AiStemRemoteCatalog = withContext(Dispatchers.IO) {
-        var lastError: Throwable? = null
-        for (repoId in repoCandidates) {
-            currentCoroutineContext().ensureActive()
-            val apiUrl = "https://huggingface.co/api/models/$repoId/tree/main"
-            try {
-                val jsonText = fetchTextUrl(apiUrl)
-                val catalog = parseHuggingFaceTreeJson(repoId, jsonText)
-                if (catalog != null) {
-                    return@withContext catalog
-                }
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (t: Throwable) {
-                lastError = t
-            }
+        val files = PINNED_MODEL_FILES.map { spec ->
+            AiStemModelFileSpec(
+                relativePath = spec.first,
+                downloadUrl = "https://github.com/" + GITHUB_REPO_SLUG + "/releases/download/" +
+                    PINNED_MODEL_TAG + "/" + spec.first,
+                sizeBytes = spec.second
+            )
         }
-        throw IOException(
-            "Unable to locate ONNX model files on Hugging Face" +
-                (lastError?.localizedMessage?.let { ": $it" } ?: ".")
+        AiStemRemoteCatalog(
+            repoId = PINNED_MODEL_LABEL,
+            sourceRepoUrl = "https://github.com/" + GITHUB_REPO_SLUG + "/releases/tag/" + PINNED_MODEL_TAG,
+            files = files,
+            totalSizeBytes = PINNED_MODEL_FILES.sumOf { it.second }
         )
     }
 

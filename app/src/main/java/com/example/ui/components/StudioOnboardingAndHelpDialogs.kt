@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -35,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -48,6 +50,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.BuildConfig
 import com.example.accessibility.AccessibilityHelper
 import com.example.ui.theme.LocalHighContrast
+import org.json.JSONObject
 
 object StudioUserGuideContent {
     const val HELP_ENGLISH_OVERVIEW =
@@ -304,10 +307,50 @@ fun StudioHelpUserGuideDialog(
     )
 }
 
+/**
+ * The What's New list. It lives in assets/whats_new.json and every change that ships adds its
+ * own two lines to the top of it, in English and Hindi, so the dialog says what actually
+ * changed instead of one hand-written block that never moved. When the asset is missing or
+ * unreadable the hand-written text above is used instead, so the dialog always says something.
+ */
+private fun loadGeneratedWhatsNew(context: Context): Pair<List<String>, List<String>>? {
+    val text = try {
+        context.assets.open("whats_new.json").bufferedReader().use { it.readText() }
+    } catch (missing: Exception) {
+        return null
+    }
+    return try {
+        val json = JSONObject(text)
+        val english = generatedBullets(json, "en")
+        val hindi = generatedBullets(json, "hi")
+        if (english.isEmpty()) null else english to hindi.ifEmpty { english }
+    } catch (broken: Exception) {
+        null
+    }
+}
+
+private fun generatedBullets(json: JSONObject, key: String): List<String> {
+    val array = json.optJSONArray(key) ?: return emptyList()
+    val lines = mutableListOf<String>()
+    for (index in 0 until array.length()) {
+        val line = array.optString(index).trim()
+        if (line.isNotEmpty()) lines.add(line)
+    }
+    return lines
+}
+
+private fun whatsNewEnglishText(generated: Pair<List<String>, List<String>>?): String =
+    generated?.first?.joinToString("\n") { "• $it" } ?: StudioUserGuideContent.WHATS_NEW_ENGLISH
+
+private fun whatsNewHindiText(generated: Pair<List<String>, List<String>>?): String =
+    generated?.second?.joinToString("\n") { "• $it" } ?: StudioUserGuideContent.WHATS_NEW_HINDI
+
 @Composable
 fun StudioWhatsNewDialog(
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
+    val generated = remember { loadGeneratedWhatsNew(context) }
     val view = LocalView.current
     val isHighContrast = LocalHighContrast.current
     val cardBorder = if (isHighContrast) BorderStroke(1.5.dp, Color.White) else null
@@ -379,7 +422,7 @@ fun StudioWhatsNewDialog(
                             modifier = Modifier.semantics { heading() }
                         )
                         Text(
-                            text = StudioUserGuideContent.WHATS_NEW_ENGLISH,
+                            text = whatsNewEnglishText(generated),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.testTag("whats_new_english")
@@ -404,7 +447,7 @@ fun StudioWhatsNewDialog(
                             modifier = Modifier.semantics { heading() }
                         )
                         Text(
-                            text = StudioUserGuideContent.WHATS_NEW_HINDI,
+                            text = whatsNewHindiText(generated),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
                             modifier = Modifier.testTag("whats_new_hindi")

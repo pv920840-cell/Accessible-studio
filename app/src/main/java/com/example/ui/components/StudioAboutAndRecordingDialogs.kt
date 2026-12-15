@@ -199,6 +199,7 @@ fun AboutAccessibleStudioDialog(
     onShareApkLink: () -> Unit,
     onOpenUserGuide: () -> Unit,
     onOpenWhatsNew: () -> Unit,
+    onOpenCredits: () -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -518,6 +519,26 @@ fun AboutAccessibleStudioDialog(
                             Text("Join Our WhatsApp Group", fontWeight = FontWeight.Black)
                         }
                     }
+                }
+
+                OutlinedButton(
+                    onClick = {
+                        AccessibilityHelper.announceAction(view, "Opening credits and licenses")
+                        onOpenCredits()
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("btn_about_dialog_credits")
+                        .semantics {
+                            role = Role.Button
+                            contentDescription = "Credits and licenses: the AI models, their developers and their licenses"
+                        },
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Icon(Icons.Default.Info, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Credits & Licenses", fontWeight = FontWeight.Black)
                 }
 
                 HorizontalDivider()

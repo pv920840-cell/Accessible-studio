@@ -95,6 +95,7 @@ import com.example.ui.components.AboutAccessibleStudioDialog
 import com.example.ui.components.AccessibilitySettingsSheet
 import com.example.ui.components.AppUpdateAvailableDialog
 import com.example.ui.components.AudioStudioCommand
+import com.example.ui.components.CreditsAndLicensesDialog
 import com.example.ui.components.InAppUpdateFlowState
 import com.example.ui.components.RecordingSettingsDialog
 import com.example.ui.components.StorageAccessPromptDialog
@@ -152,6 +153,7 @@ class MainActivity : ComponentActivity() {
             var showSettingsSheet by remember { mutableStateOf(false) }
             var showRecordingSettingsDialog by remember { mutableStateOf(false) }
             var showAboutDialog by remember { mutableStateOf(false) }
+            var showCreditsDialog by remember { mutableStateOf(false) }
             var showStorageAccessDialog by remember { mutableStateOf(false) }
             var hasPersistedFolderAccess by remember {
                 mutableStateOf(
@@ -651,7 +653,21 @@ class MainActivity : ComponentActivity() {
                         },
                         onOpenUserGuide = { showHelpMenuDialog = true },
                         onOpenWhatsNew = { showWhatsNewDialog = true },
+                        onOpenCredits = {
+                            showAboutDialog = false
+                            showCreditsDialog = true
+                        },
                         onDismiss = { showAboutDialog = false }
+                    )
+                }
+
+                if (showCreditsDialog) {
+                    CreditsAndLicensesDialog(
+                        isHighContrast = isHighContrast,
+                        onDismiss = {
+                            showCreditsDialog = false
+                            showAboutDialog = true
+                        }
                     )
                 }
 

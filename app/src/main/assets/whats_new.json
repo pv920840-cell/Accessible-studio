@@ -1,8 +1,10 @@
 {
   "en": [
+    "Every AI model in the app now has its developer, its license and a link, on a Credits and licenses screen in About.",
     "What's New now comes from a list that each change adds its own line to, in English and Hindi."
   ],
   "hi": [
+    "ऐप के हर AI मॉडल का डेवलपर, उसका लाइसेंस और लिंक अब About में नई Credits and licenses स्क्रीन पर मिलता है।",
     "नया क्या है अब हर बदलाव अपनी पंक्ति जोड़ता है, अंग्रेज़ी और हिंदी में।"
   ]
 }

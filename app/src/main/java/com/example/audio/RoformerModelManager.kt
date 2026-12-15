@@ -84,16 +84,17 @@ object RoformerModelManager {
     )
 
     const val GITHUB_REPO_SLUG = "pv920840-cell/Accessible-studio"
-    // AI-MODEL-KARAOKE-V1
-    const val PINNED_MODEL_TAG = "mel_roformer_karaoke_aufr33_viperx"
-    const val PINNED_MODEL_LABEL = "Mel-Roformer karaoke by aufr33 and viperx"
-    const val PINNED_MODEL_TOTAL_BYTES = 460112278L
+    // AI-MODEL-STUDENT-V1
+    const val PINNED_MODEL_TAG = "model-kara2-fp32norms"
+    const val PINNED_MODEL_LABEL = "kara2 student, fp32 norms"
+    const val PINNED_MODEL_TOTAL_BYTES = 241705218L
     const val PINNED_MODEL_BASE_URL =
-        "https://huggingface.co/TheDailyOWO/splitwave-models/resolve/main/"
+        "https://github.com/pv920840-cell/Accessible-studio/releases/download/model-kara2-fp32norms/"
     const val PINNED_MODEL_SOURCE_URL =
-        "https://huggingface.co/TheDailyOWO/splitwave-models"
+        "https://github.com/pv920840-cell/Accessible-studio/releases/tag/model-kara2-fp32norms"
     private val PINNED_MODEL_FILES = listOf(
-        "mel_roformer_karaoke_fp16.onnx" to 460112278L
+        "duality_kara2_student_core_t1100_fp32norms.onnx" to 5588902L,
+        "duality_kara2_student_core_t1100_fp32norms.onnx.data" to 236116316L
     )
     private val PINNED_MODEL_NAMES = PINNED_MODEL_FILES.map { it.first }.toSet()
 

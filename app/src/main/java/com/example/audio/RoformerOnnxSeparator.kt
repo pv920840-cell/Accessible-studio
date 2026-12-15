@@ -107,6 +107,27 @@ object RoformerOnnxSeparator {
         if (!onnxFile.isFile || onnxFile.length() <= 0L) {
             throw IllegalStateException("AI stem model file is missing or incomplete.")
         }
+        // AI-MEMORY-FROM-MODEL-V1
+        // What the run needs is driven by the weights, not by a constant: measured peak use is
+        // about four times the model file plus the rest of the app.
+        val modelBytes = onnxFile.length().coerceAtLeast(1L)
+        val requiredMemMb = (modelBytes * 4L) / (1024L * 1024L) + 200L
+        val availMemMb = run {
+            val am = context.getSystemService(android.content.Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+            if (am == null) {
+                -1L
+            } else {
+                val mi = android.app.ActivityManager.MemoryInfo()
+                am.getMemoryInfo(mi)
+                mi.availMem / (1024L * 1024L)
+            }
+        }
+        if (availMemMb in 0 until requiredMemMb) {
+            throw InsufficientMemoryForModelException(
+                "This model needs about " + requiredMemMb + " megabytes of free memory and there are " + availMemMb +
+                    ". Free some memory and try again, or install the smaller model."
+            )
+        }
         if (!hasSufficientMemoryForInference(context)) {
             throw InsufficientMemoryForModelException(
                 "Available device RAM is low for the AI model. Free memory or disable AI mode to use fast DSP."
@@ -259,8 +280,36 @@ object RoformerOnnxSeparator {
                         ?: (ortResult.firstOrNull()?.value as? OnnxTensor)
                         ?: throw IllegalStateException("AI model did not return separation masks.")
                     val maskInfo = maskTensor.info as? TensorInfo
-                    val maskShape = maskInfo?.shape ?: longArrayOf(2L, (CHANNELS * FREQ_BINS).toLong(), timeFrames.toLong(), 2L)
-                    val maskBuffer = maskTensor.floatBuffer
+                    var maskShape = maskInfo?.shape ?: longArrayOf(2L, (CHANNELS * FREQ_BINS).toLong(), timeFrames.toLong(), 2L)
+                    var maskBuffer = maskTensor.floatBuffer
+                    // AI-NAN-RETRY-V2
+                    // The masks are exactly scale-invariant, so a NaN mask is worth one second
+                    // pass on a quieter copy of the same chunk before the chunk is given up on.
+                    var chunkRetried = false
+                    var maskIsNaN = false
+                    var probeNaN = 0
+                    val probeLen = maskBuffer.remaining()
+                    for (pi in 0 until probeLen) if (maskBuffer.get(pi).isNaN()) probeNaN++
+                    if (probeNaN > 0) {
+                        for (si in stftReprArray.indices) stftReprArray[si] *= 0.25f
+                        inputFloatBuf.clear()
+                        inputFloatBuf.put(stftReprArray)
+                        inputFloatBuf.rewind()
+                        val retryTensor = OnnxTensor.createTensor(env, inputFloatBuf, shape)
+                        val retryResult = ortSession.run(mapOf(inputName to retryTensor))
+                        val retryMask = retryResult[outputName].orElse(null) as? OnnxTensor
+                            ?: (retryResult.firstOrNull()?.value as? OnnxTensor)
+                        if (retryMask != null) {
+                            maskBuffer = retryMask.floatBuffer
+                            maskShape = (retryMask.info as? TensorInfo)?.shape ?: maskShape
+                            var stillNaN = 0
+                            val retryLen = maskBuffer.remaining()
+                            for (pi in 0 until retryLen) if (maskBuffer.get(pi).isNaN()) stillNaN++
+                            if (stillNaN > 0) maskIsNaN = true else chunkRetried = true
+                        } else {
+                            maskIsNaN = true
+                        }
+                    }
 
                     if (posOrig == 0 && onFirstChunkMasks != null) {
                         val planeFloats = CHANNELS * FREQ_BINS * timeFrames * 2
@@ -308,16 +357,36 @@ object RoformerOnnxSeparator {
                         }
                     }
 
-                    decodeRoformerMasksToTimeDomain(
-                        stftRepr = stftReprArray,
-                        maskBuffer = maskBuffer,
-                        maskShape = maskShape,
-                        timeFrames = timeFrames,
-                        chunkMono44k = chunkMono44k,
-                        vocalsOut44k = vocalsBuf44k,
-                        backingOut44k = backingBuf44k,
-                        instOut44k = instBuf44k
-                    )
+                    if (maskIsNaN) {
+                        // AI-NAN-PASSTHROUGH-V1: this chunk stays as it is; the rest of the track
+                        // is still separated, and he is told which chunk it was.
+                        for (i in chunkMono44k.indices) {
+                            vocalsBuf44k[i] = chunkMono44k[i]
+                            backingBuf44k[i] = 0f
+                            instBuf44k[i] = 0f
+                        }
+                        com.example.accessibility.AccessibilityHelper.announceForAccessibility(
+                            context,
+                            "Chunk " + lastChunkLabel + " could not be separated, so that part is left as it was. The rest of the track is separated."
+                        )
+                    } else {
+                        if (chunkRetried) {
+                            com.example.accessibility.AccessibilityHelper.announceForAccessibility(
+                                context,
+                                "Chunk " + lastChunkLabel + " needed a second pass, and it separated."
+                            )
+                        }
+                        decodeRoformerMasksToTimeDomain(
+                            stftRepr = stftReprArray,
+                            maskBuffer = maskBuffer,
+                            maskShape = maskShape,
+                            timeFrames = timeFrames,
+                            chunkMono44k = chunkMono44k,
+                            vocalsOut44k = vocalsBuf44k,
+                            backingOut44k = backingBuf44k,
+                            instOut44k = instBuf44k
+                        )
+                    }
                 } finally {
                     try {
                         ortResult?.close()

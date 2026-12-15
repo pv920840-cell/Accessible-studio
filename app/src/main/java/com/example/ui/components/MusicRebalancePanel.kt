@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
@@ -93,6 +94,8 @@ fun MusicRebalancePanel(
     onDownloadAiModel: () -> Unit = {},
     onCancelAiModelDownload: () -> Unit = {},
     onDeleteAiModel: () -> Unit = {},
+    onImportLocalAiModel: (() -> Unit)? = null,
+    aiStatusNotice: String? = null,
     modifier: Modifier = Modifier
 ) {
     val isHighContrast = LocalHighContrast.current
@@ -165,6 +168,13 @@ fun MusicRebalancePanel(
                         .fillMaxWidth()
                         .height(8.dp)
                 )
+                val pct = (progress * 100f).roundToInt().coerceIn(0, 100)
+                Text(
+                    text = if (!aiStatusNotice.isNullOrBlank()) "$aiStatusNotice ($pct%)" else "Processing audio ($pct%)...",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.testTag("txt_music_rebalance_progress")
+                )
             }
 
             // Optional Hugging Face AI Stem Model Downloader Card
@@ -173,10 +183,12 @@ fun MusicRebalancePanel(
                 useAiStemModel = useAiStemModel,
                 isProcessing = isProcessing,
                 isHighContrast = isHighContrast,
+                aiStatusNotice = if (!isProcessing) aiStatusNotice else null,
                 onToggleUseAiStemModel = onToggleUseAiStemModel,
                 onDownloadAiModel = onDownloadAiModel,
                 onCancelAiModelDownload = onCancelAiModelDownload,
-                onDeleteAiModel = onDeleteAiModel
+                onDeleteAiModel = onDeleteAiModel,
+                onImportLocalAiModel = onImportLocalAiModel
             )
 
             // Rebalance Sliders (0% .. 200%)
@@ -418,10 +430,12 @@ private fun AiStemModelDownloadCard(
     useAiStemModel: Boolean,
     isProcessing: Boolean,
     isHighContrast: Boolean,
+    aiStatusNotice: String?,
     onToggleUseAiStemModel: (Boolean) -> Unit,
     onDownloadAiModel: () -> Unit,
     onCancelAiModelDownload: () -> Unit,
-    onDeleteAiModel: () -> Unit
+    onDeleteAiModel: () -> Unit,
+    onImportLocalAiModel: (() -> Unit)?
 ) {
     val view = LocalView.current
 
@@ -472,6 +486,16 @@ private fun AiStemModelDownloadCard(
                 }
             }
 
+            if (!aiStatusNotice.isNullOrBlank()) {
+                Text(
+                    text = aiStatusNotice,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.testTag("txt_ai_model_notice")
+                )
+            }
+
             when (aiModelState) {
                 is AiStemModelState.NotDownloaded -> {
                     val estLabel = RoformerModelManager.formatBytes(aiModelState.estimatedSizeBytes)
@@ -498,6 +522,27 @@ private fun AiStemModelDownloadCard(
                         Icon(Icons.Default.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Download AI Model (~$estLabel)")
+                    }
+                    if (onImportLocalAiModel != null) {
+                        OutlinedButton(
+                            onClick = {
+                                AccessibilityHelper.announceAction(view, message = "Choose local .onnx and .onnx.data model files")
+                                onImportLocalAiModel()
+                            },
+                            enabled = !isProcessing,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("btn_import_local_ai_model")
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    contentDescription = "Import local ONNX model files from phone storage"
+                                }
+                        ) {
+                            Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Import Local Model (.onnx + .data)")
+                        }
                     }
                 }
 
@@ -668,6 +713,27 @@ private fun AiStemModelDownloadCard(
                         Icon(Icons.Default.CloudDownload, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Retry Download")
+                    }
+                    if (onImportLocalAiModel != null) {
+                        OutlinedButton(
+                            onClick = {
+                                AccessibilityHelper.announceAction(view, message = "Choose local .onnx and .onnx.data model files")
+                                onImportLocalAiModel()
+                            },
+                            enabled = !isProcessing,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("btn_import_local_ai_model")
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    contentDescription = "Import local ONNX model files from phone storage"
+                                }
+                        ) {
+                            Icon(Icons.Default.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Import Local Model (.onnx + .data)")
+                        }
                     }
                 }
             }

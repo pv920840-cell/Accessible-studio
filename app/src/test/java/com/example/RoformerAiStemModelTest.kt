@@ -142,6 +142,38 @@ class RoformerAiStemModelTest {
     }
 
     @Test
+    fun parseHuggingFaceTreeJson_selectsPrimaryVariantInSubdirectory() {
+        val nestedJson = """
+            [
+              {"type":"file","path":"onnx/model_fp16.onnx","size":500000,"lfs":{"size":500000}},
+              {"type":"file","path":"onnx/duality_kara2_student_core_t1100.onnx","size":6230015,"lfs":{"size":6230015}},
+              {"type":"file","path":"onnx/duality_kara2_student_core_t1100.onnx.data","size":130,"lfs":{"size":235400588}},
+              {"type":"file","path":"config.yaml","size":842}
+            ]
+        """.trimIndent()
+
+        val catalog = RoformerModelManager.parseHuggingFaceTreeJson(
+            repoId = "musetric/mel-band-roformer-duality-kara2-student-onnx",
+            jsonPayload = nestedJson
+        )
+        assertNotNull(catalog)
+        requireNotNull(catalog)
+        assertTrue(catalog.files.any { it.fileName == "duality_kara2_student_core_t1100.onnx" })
+        assertTrue(catalog.files.any { it.fileName == "duality_kara2_student_core_t1100.onnx.data" })
+        assertFalse(catalog.files.any { it.fileName == "model_fp16.onnx" })
+    }
+
+    @Test
+    fun getInstalledState_rejectsSmallOnnxMissingCompanionDataFile() {
+        val dir = RoformerModelManager.getModelDirectory(context)
+        dir.mkdirs()
+        // Small .onnx (<20 MB) without companion .onnx.data must fail validation cleanly
+        File(dir, "duality_kara2_student_core_t1100.onnx").writeBytes(ByteArray(128) { 7 })
+        val state = RoformerModelManager.getInstalledState(context)
+        assertTrue("Expected Error when .onnx.data missing, got $state", state is AiStemModelState.Error)
+    }
+
+    @Test
     fun stftIstftRoundTrip_andComplexMaskMath_reconstructSignalAccurately() {
         val frames = 20
         val sampleCount = frames * RoformerOnnxSeparator.HOP_LENGTH
@@ -159,18 +191,21 @@ class RoformerAiStemModelTest {
         }
         assertTrue("STFT->iSTFT interior max error too high: $maxErr", maxErr < 0.02f)
 
-        // Verify complex mask decomposition: mask0 = 0.75 + 0i (vocals), mask1 = 0.25 + 0i (backing ratio)
+        // Verify complex mask decomposition with (2 * bin + ch) packing:
+        // mask0 = 0.75 + 0i (vocals), mask1 = 0.25 + 0i (backing ratio)
         val repr = FloatArray(2 * RoformerOnnxSeparator.FREQ_BINS * frames * 2)
         RoformerOnnxSeparator.stftMonoToStereoRepr(input, frames, repr)
         val maskStride = 2 * RoformerOnnxSeparator.FREQ_BINS * frames * 2
         val masks = FloatArray(maskStride * 2)
         for (b in 0 until RoformerOnnxSeparator.FREQ_BINS) {
-            for (t in 0 until frames) {
-                val cell = (b * frames + t) * 2
-                masks[cell] = 0.75f
-                masks[cell + 1] = 0f
-                masks[maskStride + cell] = 0.25f
-                masks[maskStride + cell + 1] = 0f
+            for (ch in 0 until 2) {
+                for (t in 0 until frames) {
+                    val cell = ((2 * b + ch) * frames + t) * 2
+                    masks[cell] = 0.75f
+                    masks[cell + 1] = 0f
+                    masks[maskStride + cell] = 0.25f
+                    masks[maskStride + cell + 1] = 0f
+                }
             }
         }
         val leadOut = FloatArray(sampleCount)
@@ -194,11 +229,31 @@ class RoformerAiStemModelTest {
         assertTrue("Stem conservation residual too large: $sumErr", sumErr < 1e-4f)
     }
 
+    @Test(expected = RoformerOnnxSeparator.ModelLoadException::class)
+    fun decodeRoformerMasksToTimeDomain_throwsOnAllNaNMasks() {
+        val frames = 10
+        val sampleCount = frames * RoformerOnnxSeparator.HOP_LENGTH
+        val input = FloatArray(sampleCount) { 0.1f }
+        val repr = FloatArray(2 * RoformerOnnxSeparator.FREQ_BINS * frames * 2)
+        val nanMasks = FloatArray(2 * 2 * RoformerOnnxSeparator.FREQ_BINS * frames * 2) { Float.NaN }
+        RoformerOnnxSeparator.decodeRoformerMasksToTimeDomain(
+            stftRepr = repr,
+            maskBuffer = FloatBuffer.wrap(nanMasks),
+            maskShape = longArrayOf(2L, 2050L, frames.toLong(), 2L),
+            timeFrames = frames,
+            chunkMono44k = input,
+            vocalsOut44k = FloatArray(sampleCount),
+            backingOut44k = FloatArray(sampleCount),
+            instOut44k = FloatArray(sampleCount)
+        )
+    }
+
     @Test
     fun musicRebalancePanel_showsDownloadCancelReadyDeleteAndErrorStates() {
         var downloadClicks = 0
         var cancelClicks = 0
         var deleteClicks = 0
+        var importClicks = 0
         var toggledAi = false
 
         composeRule.setContent {
@@ -239,6 +294,8 @@ class RoformerAiStemModelTest {
                             useAi = false
                             modelState = AiStemModelState.NotDownloaded()
                         },
+                        onImportLocalAiModel = { importClicks++ },
+                        aiStatusNotice = "Completed built-in DSP fallback.",
                         onPreviewRebalance = { _, _, _, _ -> },
                         onApplyRebalance = { _, _, _, _ -> },
                         onSeparateStems = { }
@@ -247,20 +304,45 @@ class RoformerAiStemModelTest {
             }
         }
 
-        // 1. NotDownloaded -> click Download transitions to Downloading
+        // 1. NotDownloaded -> shows local import & persistent notice, click Download transitions to Downloading
         composeRule.onNodeWithTag("card_ai_stem_model").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("txt_ai_model_notice").performScrollTo().assertTextContains("Completed built-in DSP fallback", substring = true)
+        composeRule.onNodeWithTag("btn_import_local_ai_model").performScrollTo().performClick()
+        assertEquals(1, importClicks)
         composeRule.onNodeWithTag("btn_download_ai_model").performScrollTo().performClick()
         composeRule.waitForIdle()
         assertEquals(1, downloadClicks)
         composeRule.onNodeWithTag("progress_ai_model_download").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("txt_ai_model_status").assertTextContains("Downloading", substring = true)
 
-        // 2. Cancel transitions cleanly to Error state with Retry button
+        // 2. Cancel transitions cleanly to Error state with Retry and Import Local Model buttons
         composeRule.onNodeWithTag("btn_cancel_ai_model_download").performScrollTo().performClick()
         composeRule.waitForIdle()
         assertEquals(1, cancelClicks)
         composeRule.onNodeWithTag("txt_ai_model_status").assertTextContains("Cancelled by user", substring = true)
         composeRule.onNodeWithTag("btn_download_ai_model").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("btn_import_local_ai_model").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun musicRebalancePanel_showsProgressDuringProcessing() {
+        composeRule.setContent {
+            AccessibleStudioTheme(isHighContrast = false) {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    MusicRebalancePanel(
+                        hasAudioLoaded = true,
+                        isProcessing = true,
+                        progress = 0.42f,
+                        aiStatusNotice = "AI separating part 3 of 7",
+                        onPreviewRebalance = { _, _, _, _ -> },
+                        onApplyRebalance = { _, _, _, _ -> },
+                        onSeparateStems = { }
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithTag("txt_music_rebalance_progress").performScrollTo().assertTextContains("AI separating part 3 of 7 (42%)", substring = true)
     }
 
     @Test

@@ -322,6 +322,10 @@ object MdxOnnxSeparator {
         outputDir: File,
         baseName: String,
         isCancelled: () -> Boolean = { false },
+        // Kept because both call sites still pass it. The MDX engine returns a spectrum, not
+        // masks, so nothing here reports a mask mean; the parameter is accepted and passed on to
+        // the RoFormer path so every caller keeps the named arguments it already had.
+        onFirstChunkMasks: ((Float, Float) -> Unit)? = null,
         onProgress: (Float) -> Unit = {}
     ): Map<String, File> {
         val spec = selectedModel(context)
@@ -339,6 +343,7 @@ object MdxOnnxSeparator {
                 outputDir = outputDir,
                 baseName = baseName,
                 isCancelled = isCancelled,
+                onFirstChunkMasks = onFirstChunkMasks,
                 onProgress = onProgress
             )
         }

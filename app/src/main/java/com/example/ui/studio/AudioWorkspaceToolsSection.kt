@@ -1054,7 +1054,7 @@ fun AudioWorkspaceToolsSection(
                                 stemsDir.listFiles()?.forEach { try { it.delete() } catch (_: Throwable) {} }
                                 if (useAiStemModel && readyState != null) {
                                     try {
-                                        RoformerOnnxSeparator.separateToFiles(
+                                        com.example.audio.MdxOnnxSeparator.separateToFiles(
                                             context = context,
                                             onnxFile = readyState.onnxFile,
                                             samples = pcm,

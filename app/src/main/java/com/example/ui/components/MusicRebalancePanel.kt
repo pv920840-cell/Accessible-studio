@@ -177,6 +177,12 @@ fun MusicRebalancePanel(
                 )
             }
 
+            // Small MDX-Net models: their own card, their own model, their own switch. Turning one
+            // on puts the stem mode on 2 stems, because that is what the small models produce.
+            MdxStemModelCard(
+                onEngineEnabled = { onSelectStemMode(StemSeparationMode.TWO_STEMS) }
+            )
+
             // Optional Hugging Face AI Stem Model Downloader Card
             AiStemModelDownloadCard(
                 aiModelState = aiModelState,

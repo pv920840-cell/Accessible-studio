@@ -20,6 +20,12 @@ android {
     versionName = "1.5.4.0.29"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+    // Two ARM ABIs only. A phone is one of these two; the x86 and x86_64 builds were only
+    // ever useful for emulators, and together they were 46 MB of the download.
+    ndk {
+      abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+    }
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
@@ -62,6 +68,14 @@ android {
   buildFeatures {
     compose = true
     buildConfig = true
+  }
+
+  // Compress the native libraries inside the APK. They are 80% of the download and are
+  // stored uncompressed today; the system extracts them at install time instead.
+  packaging {
+    jniLibs {
+      useLegacyPackaging = true
+    }
   }
   testOptions {
     unitTests {

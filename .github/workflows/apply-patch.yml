@@ -1,0 +1,28 @@
+name: apply-patch
+on: workflow_dispatch
+permissions:
+  contents: write
+  issues: write
+  actions: write
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          NUM=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 100 --json number,title -q '[.[] | select(.title | startswith("PATCH"))] | sort_by(.number) | last | .number')
+          test -n "$NUM"
+          echo "applying patch from issue $NUM"
+          gh issue view "$NUM" --repo "$GITHUB_REPOSITORY" --json body -q .body > /tmp/i.md
+          awk '/^```python$/{f=1;next} f&&/^```$/{exit} f' /tmp/i.md > /tmp/p.py
+          test -s /tmp/p.py
+          python3 /tmp/p.py .
+          git config user.name patch-bot
+          git config user.email patch-bot@users.noreply.github.com
+          git add -A
+          if git diff --cached --quiet; then echo "nothing changed"; else git commit -m "Apply patch from issue $NUM"; git push; fi
+          sleep 5
+          gh workflow run "Build & Publish Android APK Release" --repo "$GITHUB_REPOSITORY"

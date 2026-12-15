@@ -230,6 +230,21 @@ object RoformerOnnxSeparator {
                 // Compute stereo STFT tensor [1, 2050, timeFrames, 2] (mono mirrored to L & R)
                 lastChunkLabel = "" + (posOrig / stepOrig) + "/" + ((totalOrig + stepOrig - 1) / stepOrig)
                 stftStereoRepr(chunkMono44k, chunkRight44k ?: chunkMono44k, timeFrames, stftReprArray)
+                // AI-SANITISE-V1
+                // A non-finite value, or a band whose energy is exactly zero, can turn the
+                // whole mask into NaN. Replace both with a value far below audibility.
+                var repairedBins = 0
+                for (si in stftReprArray.indices) {
+                    val sv = stftReprArray[si]
+                    if (!sv.isFinite()) {
+                        stftReprArray[si] = 0f
+                        repairedBins++
+                    } else if (sv == 0f) {
+                        stftReprArray[si] = 1e-9f
+                        repairedBins++
+                    }
+                }
+                if (repairedBins > 0) lastRepairedBins = repairedBins
                 inputFloatBuf.clear()
                 inputFloatBuf.put(stftReprArray)
                 inputFloatBuf.rewind()
@@ -551,6 +566,9 @@ object RoformerOnnxSeparator {
      * Applies Mel-Band RoFormer 2-mask decomposition on complex STFT frames and reconstructs
      * Full/Lead Vocals, Backing Vocals, and Instruments waveforms via Hann OLA iSTFT.
      */
+    @Volatile
+    private var lastRepairedBins: Int = 0
+
     fun decodeRoformerMasksToTimeDomain(
         stftRepr: FloatArray,
         maskBuffer: FloatBuffer,
@@ -573,10 +591,26 @@ object RoformerOnnxSeparator {
         var nanMasks = 0
         for (v in masksArray) if (v.isNaN()) nanMasks++
         if (nanMasks > 0) {
-            var nanIn = 0
+            var nonFiniteIn = 0
             var zeroIn = 0
-            for (v in stftRepr) { if (v.isNaN()) nanIn++ else if (v == 0f) zeroIn++ }
-            throw IllegalStateException("masks NaN " + nanMasks + " inNaN " + nanIn + " zeroBins " + zeroIn + " chunk " + lastChunkLabel)
+            var minIn = Float.MAX_VALUE
+            var maxIn = -Float.MAX_VALUE
+            for (v in stftRepr) {
+                if (!v.isFinite()) nonFiniteIn++ else if (v == 0f) zeroIn++
+                if (v.isFinite()) {
+                    if (v < minIn) minIn = v
+                    if (v > maxIn) maxIn = v
+                }
+            }
+            throw IllegalStateException(
+                "masks NaN " + nanMasks +
+                    " inNonFinite " + nonFiniteIn +
+                    " zeroBins " + zeroIn +
+                    " repairedBins " + lastRepairedBins +
+                    " inMin " + minIn +
+                    " inMax " + maxIn +
+                    " chunk " + lastChunkLabel
+            )
         }
 
         val normRing = FloatArray(chunkMono44k.size)

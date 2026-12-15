@@ -83,10 +83,9 @@ class MusicRebalanceAndExportOptionsTest {
     }
 
     @Test
-    fun musicRebalancePanel_dropdownShowsExactFiveOptions_andTriggersSeparate() {
+    fun musicRebalancePanel_separatesTwoStemsOnly() {
         var separatedMode: StemSeparationMode? = null
         composeRule.setContent {
-            var mode by remember { mutableStateOf(StemSeparationMode.FOUR_STEMS) }
             var stems by remember { mutableStateOf<List<String>>(emptyList()) }
             AccessibleStudioTheme(isHighContrast = false) {
                 androidx.compose.foundation.layout.Column(
@@ -95,11 +94,7 @@ class MusicRebalanceAndExportOptionsTest {
                     MusicRebalancePanel(
                         hasAudioLoaded = true,
                         isProcessing = false,
-                        selectedStemMode = mode,
-                        onSelectStemMode = { mode = it },
                         separatedStemNames = stems,
-                        onPreviewRebalance = { _, _, _, _ -> },
-                        onApplyRebalance = { _, _, _, _ -> },
                         onSeparateStems = {
                             separatedMode = it
                             stems = it.stemNames
@@ -110,33 +105,15 @@ class MusicRebalanceAndExportOptionsTest {
         }
 
         composeRule.onNodeWithTag("card_music_rebalance").assertIsDisplayed()
-        composeRule.onNodeWithTag("slider_rebalance_vocals").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("slider_rebalance_bass").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("slider_rebalance_percussion").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("slider_rebalance_other").performScrollTo().assertIsDisplayed()
-
-        // Open dropdown and check all 5 exact modes
-        composeRule.onNodeWithTag("dropdown_stem_selection").performScrollTo().performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("dropdown_stem_option_2").assertIsDisplayed()
-        composeRule.onNodeWithTag("dropdown_stem_option_3").assertIsDisplayed()
-        composeRule.onNodeWithTag("dropdown_stem_option_4").assertIsDisplayed()
-        composeRule.onNodeWithTag("dropdown_stem_option_5").assertIsDisplayed()
-        composeRule.onNodeWithTag("dropdown_stem_option_6").assertIsDisplayed()
-
-        composeRule.onNodeWithText("2 Stems").assertIsDisplayed()
-        composeRule.onNodeWithText("3 Stems (Vocals, Backing Vocals, Instruments)").assertIsDisplayed()
-        composeRule.onAllNodesWithText("4 Stems (Vocal, Other, Bass, Piano)")[1].assertIsDisplayed()
-        composeRule.onNodeWithText("5 Stems (Guitar and other elements)").assertIsDisplayed()
-        composeRule.onNodeWithText("6 Stems (Drums and other elements)").assertIsDisplayed()
-
-        composeRule.onNodeWithTag("dropdown_stem_option_5").performClick()
-        composeRule.waitForIdle()
+        // Separation only: the rebalance sliders and the stem selector are gone.
+        composeRule.onNodeWithTag("txt_stem_mode").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Separates two files: Vocals and Instruments. Save Stem Files writes both.").assertIsDisplayed()
+        composeRule.onNodeWithText("Separate Vocals and Instruments").performScrollTo().assertIsDisplayed()
 
         composeRule.onNodeWithTag("btn_separate_stems").performScrollTo().performClick()
         composeRule.waitForIdle()
 
-        assertEquals(StemSeparationMode.FIVE_STEMS, separatedMode)
+        assertEquals(StemSeparationMode.TWO_STEMS, separatedMode)
         composeRule.onNodeWithTag("card_separated_stem_0").performScrollTo().assertIsDisplayed()
     }
 

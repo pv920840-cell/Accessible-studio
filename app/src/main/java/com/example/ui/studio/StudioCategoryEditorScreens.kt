@@ -406,7 +406,7 @@ fun AudioEditorScreen(
 
                 item(key = "audio_tool_rebalance") {
                     CategoryFeatureButton(
-                        title = "Music Rebalance & Stems",
+                        title = "Stem Extractor",
                         subtitle = AudioFeatureTool.MUSIC_REBALANCE.subtitle,
                         icon = Icons.Default.Tune,
                         isHighContrast = isHighContrast,

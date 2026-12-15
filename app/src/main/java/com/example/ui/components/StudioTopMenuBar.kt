@@ -644,7 +644,7 @@ fun StudioDawTopBar(
                             openMenu = TopDropdownMenuKey.NONE
                             onAudioCommand(AudioStudioCommand.OpenEffectsTab(4))
                         }
-                        StudioMenuItem("Music Rebalance & Stem Separation", Icons.Default.GraphicEq, "menu_tools_music_rebalance") {
+                        StudioMenuItem("Stem Extractor", Icons.Default.GraphicEq, "menu_tools_music_rebalance") {
                             openMenu = TopDropdownMenuKey.NONE
                             onAudioCommand(AudioStudioCommand.OpenMusicRebalance)
                         }

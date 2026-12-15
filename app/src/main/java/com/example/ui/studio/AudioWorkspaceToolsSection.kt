@@ -73,14 +73,11 @@ import androidx.compose.ui.unit.sp
 import com.example.accessibility.AccessibilityHelper
 import com.example.accessibility.accessibleChipSemantics
 import com.example.accessibility.accessibleToggleRow
-import com.example.audio.AiStemModelState
 import com.example.audio.AudioEffectsProEngine
 import com.example.audio.AudioExportOptions
 import com.example.audio.AudioPlayerManager
 import com.example.audio.AudioRecorderManager
 import com.example.audio.CuePoint
-import com.example.audio.MusicRebalanceProcessor
-import com.example.audio.RoformerModelManager
 import com.example.audio.RoformerOnnxSeparator
 import com.example.audio.StemSeparationMode
 import com.example.audio.StudioAudioProcessor
@@ -873,227 +870,66 @@ fun AudioWorkspaceToolsSection(
         AudioFeatureTool.MUSIC_REBALANCE -> {
             var isProcessing by remember { mutableStateOf(false) }
             var progress by remember { mutableFloatStateOf(0f) }
-            var stemMode by remember { mutableStateOf(StemSeparationMode.FOUR_STEMS) }
             var stemFiles by remember { mutableStateOf<Map<String, File>>(emptyMap()) }
-            var aiModelState by remember { mutableStateOf(RoformerModelManager.getInstalledState(context)) }
-            var useAiStemModel by remember { mutableStateOf(aiModelState is AiStemModelState.Ready) }
-            var aiDownloadJob by remember { mutableStateOf<Job?>(null) }
-
-            DisposableEffect(Unit) {
-                onDispose {
-                    aiDownloadJob?.cancel()
-                }
-            }
 
             MusicRebalancePanel(
                 hasAudioLoaded = pcm.isNotEmpty(),
                 isProcessing = isProcessing,
                 progress = progress,
-                selectedStemMode = stemMode,
-                onSelectStemMode = { stemMode = it },
                 separatedStemNames = stemFiles.keys.toList(),
-                aiModelState = aiModelState,
-                useAiStemModel = useAiStemModel,
-                onToggleUseAiStemModel = { useAiStemModel = it },
-                onDownloadAiModel = {
-                    if (aiDownloadJob?.isActive != true) {
-                        aiDownloadJob = scope.launch {
-                            val resultState = RoformerModelManager.downloadModel(context) { updated ->
-                                aiModelState = updated
-                            }
-                            if (resultState is AiStemModelState.Ready) {
-                                useAiStemModel = true
-                                AccessibilityHelper.announceAction(view, context, "AI stem model downloaded and ready")
-                                Toast.makeText(
-                                    context,
-                                    "AI Stem Model downloaded (${RoformerModelManager.formatBytes(resultState.totalSizeBytes)})",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            } else if (resultState is AiStemModelState.Error) {
-                                AccessibilityHelper.announceAction(view, context, "AI model download failed: ${resultState.message}")
-                            }
-                        }
-                    }
-                },
-                onCancelAiModelDownload = {
-                    aiDownloadJob?.cancel()
-                    aiDownloadJob = null
-                    aiModelState = RoformerModelManager.getInstalledState(context)
-                },
-                onDeleteAiModel = {
-                    aiDownloadJob?.cancel()
-                    aiDownloadJob = null
-                    useAiStemModel = false
-                    aiModelState = RoformerModelManager.deleteModel(context)
-                    Toast.makeText(context, "Deleted downloaded AI model", Toast.LENGTH_SHORT).show()
-                },
-                onPreviewRebalance = { v, b, p, o ->
-                    isProcessing = true
-                    progress = 0.05f
-                    scope.launch {
-                        try {
-                            val readyState = aiModelState as? AiStemModelState.Ready
-                            var fallbackReason: String? = null
-                            val rebalanced = withContext(Dispatchers.Default) {
-                                if (useAiStemModel && readyState != null) {
-                                    try {
-                                        RoformerOnnxSeparator.rebalanceWithAiModel(
-                                            context = context,
-                                            onnxFile = readyState.onnxFile,
-                                            samples = pcm,
-                                            sampleRate = sampleRate,
-                                            vocalsGain = v,
-                                            bassGain = b,
-                                            percussionGain = p,
-                                            otherGain = o,
-                                            isCancelled = { !isActive }
-                                        ) { pct -> progress = pct }
-                                    } catch (ce: CancellationException) {
-                                        throw ce
-                                    } catch (t: Throwable) {
-                                        fallbackReason = t.localizedMessage ?: "Low RAM for AI"
-                                        MusicRebalanceProcessor.rebalanceMix(
-                                            samples = pcm,
-                                            sampleRate = sampleRate,
-                                            vocalsGain = v,
-                                            bassGain = b,
-                                            percussionGain = p,
-                                            otherGain = o,
-                                            isCancelled = { !isActive }
-                                        ) { pct -> progress = pct }
-                                    }
-                                } else {
-                                    MusicRebalanceProcessor.rebalanceMix(
-                                        samples = pcm,
-                                        sampleRate = sampleRate,
-                                        vocalsGain = v,
-                                        bassGain = b,
-                                        percussionGain = p,
-                                        otherGain = o,
-                                        isCancelled = { !isActive }
-                                    ) { pct -> progress = pct }
-                                }
-                            }
-                            if (fallbackReason != null) {
-                                Toast.makeText(context, "Used fast DSP preview: $fallbackReason", Toast.LENGTH_LONG).show()
-                            }
-                            onAuditionPreviewBuffer(rebalanced, "Previewing Music Rebalance")
-                        } catch (t: Throwable) {
-                            if (t is CancellationException) throw t
-                            Toast.makeText(context, "Preview failed: ${t.localizedMessage ?: "Audio processing error"}", Toast.LENGTH_LONG).show()
-                        } finally {
-                            isProcessing = false
-                        }
-                    }
-                },
-                onApplyRebalance = { v, b, p, o ->
-                    isProcessing = true
-                    progress = 0.05f
-                    val readyState = aiModelState as? AiStemModelState.Ready
-                    val runAi = useAiStemModel && readyState != null
-                    scope.launch {
-                        try {
-                            val rebalanced = withContext(Dispatchers.Default) {
-                                if (runAi && readyState != null) {
-                                    try {
-                                        RoformerOnnxSeparator.rebalanceWithAiModel(
-                                            context = context,
-                                            onnxFile = readyState.onnxFile,
-                                            samples = pcm,
-                                            sampleRate = sampleRate,
-                                            vocalsGain = v,
-                                            bassGain = b,
-                                            percussionGain = p,
-                                            otherGain = o,
-                                            isCancelled = { !isActive }
-                                        ) { pct -> progress = pct }
-                                    } catch (ce: CancellationException) {
-                                        throw ce
-                                    } catch (_: Throwable) {
-                                        MusicRebalanceProcessor.rebalanceMix(
-                                            samples = pcm,
-                                            sampleRate = sampleRate,
-                                            vocalsGain = v,
-                                            bassGain = b,
-                                            percussionGain = p,
-                                            otherGain = o,
-                                            isCancelled = { !isActive }
-                                        ) { pct -> progress = pct }
-                                    }
-                                } else {
-                                    MusicRebalanceProcessor.rebalanceMix(
-                                        samples = pcm,
-                                        sampleRate = sampleRate,
-                                        vocalsGain = v,
-                                        bassGain = b,
-                                        percussionGain = p,
-                                        otherGain = o,
-                                        isCancelled = { !isActive }
-                                    ) { pct -> progress = pct }
-                                }
-                            }
-                            onApplyPcmTransform("Applied Music Rebalance") { rebalanced }
-                        } catch (t: Throwable) {
-                            if (t is CancellationException) throw t
-                            Toast.makeText(context, "Rebalance failed: ${t.localizedMessage ?: "Audio processing error"}", Toast.LENGTH_LONG).show()
-                        } finally {
-                            isProcessing = false
-                        }
-                    }
-                },
                 onSeparateStems = { mode ->
                     isProcessing = true
                     progress = 0.05f
                     scope.launch {
                         try {
                             val stemsDir = File(context.cacheDir, "stems/hub_active")
-                            val readyState = aiModelState as? AiStemModelState.Ready
-                            var aiFallbackNotice: String? = null
+                            // No DSP fallback on this screen: when the small model cannot run, say why
+                            // and stop, rather than quietly writing different stems.
+                            val blockedReason = com.example.audio.MdxOnnxSeparator
+                                .modelProblem(context, com.example.audio.MdxOnnxSeparator.selectedModel(context))
+                                ?: if (!com.example.audio.MdxOnnxSeparator.isEngineEnabled(context)) {
+                                    "The small model is switched off. Turn it on in the small model card, then tap Separate Vocals and Instruments again."
+                                } else {
+                                    null
+                                }
+                            if (blockedReason != null) {
+                                AccessibilityHelper.announceAction(view, context, blockedReason)
+                                Toast.makeText(context, blockedReason, Toast.LENGTH_LONG).show()
+                                return@launch
+                            }
                             var firstMaskMeans: Pair<Float, Float>? = null
-                            // The small model stands on its own: its own file, its own switch, two stems. It does
-                            // not wait for the RoFormer's model to be installed or for the RoFormer switch to be on.
-                            val useEngine = com.example.audio.MdxOnnxSeparator.willUseSmallModel(context, mode) ||
-                                (useAiStemModel && readyState != null)
                             val stems = withContext(Dispatchers.Default) {
                                 stemsDir.listFiles()?.forEach { try { it.delete() } catch (_: Throwable) {} }
-                                if (useEngine) {
-                                    try {
-                                        com.example.audio.MdxOnnxSeparator.separateToFiles(
-                                            context = context,
-                                            onnxFile = readyState?.onnxFile ?: com.example.audio.MdxOnnxSeparator.modelFile(context),
-                                            samples = pcm,
-                                            sampleRate = sampleRate,
-                                            mode = mode,
-                                            outputDir = stemsDir,
-                                            baseName = sessionTitle,
-                                            isCancelled = { !isActive },
-                                            onFirstChunkMasks = { m0, m1 -> firstMaskMeans = m0 to m1 }
-                                        ) { pct -> progress = pct }
-                                    } catch (ce: CancellationException) {
-                                        throw ce
-                                    } catch (t: Throwable) {
-                                        com.example.audio.showAiErrorDialog(context, t)
-                                        throw IllegalStateException("AI separation failed", t)
-                                    }
-                                } else {
-                                    MusicRebalanceProcessor.separateStemsStreamingToFiles(
+                                try {
+                                    com.example.audio.MdxOnnxSeparator.separateToFiles(
+                                        context = context,
+                                        onnxFile = com.example.audio.MdxOnnxSeparator.modelFile(context),
                                         samples = pcm,
                                         sampleRate = sampleRate,
                                         mode = mode,
                                         outputDir = stemsDir,
                                         baseName = sessionTitle,
-                                        isCancelled = { !isActive }
+                                        isCancelled = { !isActive },
+                                        onFirstChunkMasks = { m0, m1 -> firstMaskMeans = m0 to m1 }
                                     ) { pct -> progress = pct }
+                                } catch (ce: CancellationException) {
+                                    throw ce
+                                } catch (t: Throwable) {
+                                    com.example.audio.showAiErrorDialog(context, t)
+                                    throw IllegalStateException("AI separation failed", t)
                                 }
                             }
                             progress = 1f
                             stemFiles = stems
-                            val usedAi = useEngine
+                            val savedNames = stems.keys.map {
+                                "${sessionTitle}_${it.replace(" ", "_")}_${mode.stemCount}stems.wav"
+                            }
                             val report = StringBuilder()
                             report.append("Separated ").append(stems.size).append(" stems with ")
-                                .append(if (usedAi) com.example.audio.MdxOnnxSeparator.lastEngineSpoken else "the fast DSP separator").append(".")
+                                .append(com.example.audio.MdxOnnxSeparator.lastEngineSpoken).append(": ")
+                                .append(savedNames.joinToString(" and ")).append(".")
                             val maskMeans = firstMaskMeans
-                            if (usedAi && maskMeans != null) {
+                            if (maskMeans != null) {
                                 report.append(" Vocal mask mean ")
                                     .append(String.format(Locale.US, "%.2f", maskMeans.first))
                                     .append(", backing mask mean ")

@@ -64,10 +64,10 @@ private val STUDIO_FEATURE_GUIDE_ENTRIES = listOf(
         studioTip = "Use Preview Playback Slider to locate each transition before tapping Add clip, Add part, or Add split point."
     ),
     FeatureGuideEntry(
-        title = "Music Rebalance & Stem Separation",
-        description = "Balance Vocals, Bass, Percussion/Drums, and Instruments/Other independently, or separate songs into 2, 3, 4, 5, or 6 stems for soloing and stem export.",
-        recommendedRanges = "Vocals/Bass/Drums/Other: 0% (mute) to 200% (+6 dB). Natural vocal lift: 115%–135%.",
-        studioTip = "Start with small ±15%–25% adjustments before muting a stem completely to avoid spectral artifacts."
+        title = "Stem Extractor",
+        description = "Separates a track into two stems, Vocals and Instruments, with the small model, and saves both as WAV files.",
+        recommendedRanges = "Two files per run: Vocals and Instruments, each the full length of the track.",
+        studioTip = "Listen to the Vocals file first: if the voice still has instruments in it, try another small model row before saving."
     ),
     FeatureGuideEntry(
         title = "Studio Pro Effects & Long-Press Removal",
@@ -794,16 +794,15 @@ object FeatureGuideCatalog {
         )
 
         FeatureGuideTopic.AUDIO_MUSIC_REBALANCE -> SingleFeatureGuideContent(
-            title = "Music Rebalance & Stems",
-            overview = "Independently boosts or attenuates Vocals, Bass, Percussion, and Instruments, or separates songs into 2 to 6 individual stem WAV files—with an optional downloadable Mel-Band RoFormer AI model for neural Lead Vocals, Backing Vocals & Instrumental separation.",
+            title = "Stem Extractor",
+            overview = "Separates a track into two stems, Vocals and Instruments, with the small on-phone model, and saves both as WAV files.",
             steps = listOf(
-                "1. Optional AI Model: Inside the AI Stem Model card, tap \"Download AI Model (~465 MB)\" to fetch offline ONNX weights from Hugging Face. Once ready, toggle \"Use Downloaded AI Model\" on/off or tap \"Delete Model\" anytime to free storage.",
-                "2. Drag Vocals, Bass, Percussion, and Instruments sliders from 0% (mute) to 200% (+6 dB), then tap Preview or Apply Mix.",
-                "3. Choose a Stem Mode in the Stem Selection dropdown (2, 3, 4, 5, or 6 stems) — 3 Stems isolates Lead Vocals, Backing Vocals, and Instruments.",
-                "4. Tap \"Separate\" to process stems safely in bounded streaming chunks, audition individual stems, or tap \"Save Stem Files\" to export WAV stems."
+                "1. Small model: in the small model card, tap the download button once. The screen separates only when the model is downloaded and switched on, and it says plainly when it is not.",
+                "2. Tap \"Separate Vocals and Instruments\" and wait for the run to finish. The announcement names the model that ran and the two files it made.",
+                "3. Use Play Stem to listen to either file, then tap \"Save Stem Files\" to write both WAV files to your exports folder."
             ),
-            keyControls = "AI Stem Model card (Download / Cancel / Use AI Toggle / Delete), Vocals/Bass/Percussion/Instruments sliders, Stem Mode dropdown (2–6 stems), Preview Mix, Apply Rebalance, Separate Stems & Save Stem Files.",
-            studioTip = "Use the built-in fast DSP separator anytime offline without downloading, or enable the downloaded Mel-Band RoFormer AI model when you want cleaner Lead vs Backing Vocal separation."
+            keyControls = "Small model card (Download / Delete / Use the small model), Separate Vocals and Instruments, Play Stem, Save Stem Files.",
+            studioTip = "Listen to the Vocals file before saving: if the voice still carries instruments, try another small model row and separate again."
         )
 
         FeatureGuideTopic.AUDIO_VOICE_RECORDER -> SingleFeatureGuideContent(

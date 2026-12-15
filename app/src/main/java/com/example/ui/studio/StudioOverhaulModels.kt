@@ -118,8 +118,8 @@ enum class AudioFeatureTool(
         tag = "hub_feature_audio_effects"
     ),
     MUSIC_REBALANCE(
-        title = "Music Rebalance & Stems",
-        subtitle = "Balance vocals, bass, percussion & instruments or separate 2–6 stems",
+        title = "Stem Extractor",
+        subtitle = "Separate vocals from instruments with the small model, then save both files",
         tag = "hub_feature_audio_music_rebalance"
     ),
     RECORD_VOICE(

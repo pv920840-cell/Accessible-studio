@@ -83,7 +83,7 @@ fun MdxStemModelCard(
             text = when {
                 problem != null -> problem!!
                 enabled -> "Downloaded. Two-stem runs use this small model."
-                else -> "Downloaded, but switched off. Two-stem runs use the large model."
+                else -> "Downloaded, but switched off. Tap the switch below to use it for two-stem runs."
             },
             style = MaterialTheme.typography.bodySmall
         )
@@ -190,7 +190,7 @@ fun MdxStemModelCard(
                     } else {
                         Toast.makeText(
                             context,
-                            "Small model off. Two-stem runs will use the large model.",
+                            "Small model off. Two-stem runs will not separate until it is on.",
                             Toast.LENGTH_LONG
                         ).show()
                     }
@@ -209,7 +209,7 @@ fun MdxStemModelCard(
         }
 
         Text(
-            text = "Small models make two stems. Three or more stems still use the large model.",
+            text = "Small models make two stems. The Stem Extractor screen separates two stems only.",
             style = MaterialTheme.typography.bodySmall
         )
     }

@@ -345,8 +345,6 @@ class StudioWorkflowAndPerFeatureGuideTest {
                     MusicRebalancePanel(
                         hasAudioLoaded = true,
                         isProcessing = false,
-                        onPreviewRebalance = { _, _, _, _ -> },
-                        onApplyRebalance = { _, _, _, _ -> },
                         onSeparateStems = {},
                         onOpenGuide = { selectedTopic = FeatureGuideTopic.AUDIO_MUSIC_REBALANCE }
                     )
@@ -420,11 +418,11 @@ class StudioWorkflowAndPerFeatureGuideTest {
         composeRule.onNodeWithTag("btn_close_single_feature_guide").performClick()
         composeRule.waitForIdle()
 
-        // 5. Music Rebalance guide opens ONLY Music Rebalance & Stems guide
+        // 5. Stem Extractor guide opens ONLY the Stem Extractor guide
         composeRule.onNodeWithTag("btn_music_rebalance_guide").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("dialog_single_feature_guide").assertIsDisplayed()
-        composeRule.onNodeWithText("Music Rebalance & Stems Guide").assertIsDisplayed()
+        composeRule.onNodeWithText("Stem Extractor Guide").assertIsDisplayed()
         assertNotInOpenGuideDialog("Video Trimmer Guide")
         composeRule.onNodeWithTag("btn_close_single_feature_guide").performClick()
         composeRule.waitForIdle()

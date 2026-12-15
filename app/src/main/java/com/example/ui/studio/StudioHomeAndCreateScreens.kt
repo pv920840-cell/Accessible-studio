@@ -249,7 +249,7 @@ fun StudioHomeScreen(
                         icon = Icons.Default.Audiotrack,
                         tag = "btn_home_audio_editor",
                         isHighContrast = isHighContrast,
-                        spokenDescription = "Audio Editor. Open accessible buttons for Trim, Mix, Effects, Batch Processing, Music Rebalance, and Voice Recorder.",
+                        spokenDescription = "Audio Editor. Open accessible buttons for Trim, Mix, Effects, Batch Processing, Stem Extractor, and Voice Recorder.",
                         onClick = onOpenAudioEditor,
                         modifier = Modifier.weight(1f)
                     )

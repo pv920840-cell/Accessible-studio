@@ -28,10 +28,11 @@ import kotlinx.coroutines.withContext
  * The small MDX-Net models, for two-stem runs.
  *
  * Every model in MdxOnnxSeparator.MODELS is one full-width button in a plain vertical list, in
- * list order. Tapping a button selects that model. The sentence above the list always says which
- * model is selected now and what the next Separate run will do with it. A missing model also gets
- * a Download button, a downloaded one gets a Delete button, and the on/off switch for the whole
- * engine sits once above the list because it is one setting, not one per model.
+ * list order. Tapping a button selects that model and reports it through [onSelectionChanged], so
+ * the screen can name its two output files the way that model does. The sentence above the list
+ * always says which model is selected now and what the next Separate run will do with it. A
+ * missing model also gets a Download button, a downloaded one gets a Delete button, and the on/off
+ * switch for the whole engine sits once above the list because it is one setting, not one per model.
  *
  * The card never says "downloaded" for a file that is the wrong size: MdxOnnxSeparator.modelProblem
  * owns that judgement, and whatever it returns is shown as-is, so the card and the engine cannot
@@ -42,7 +43,8 @@ import kotlinx.coroutines.withContext
  */
 @Composable
 fun MdxStemModelCard(
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onSelectionChanged: (MdxOnnxSeparator.ModelSpec) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -126,6 +128,7 @@ fun MdxStemModelCard(
                         if (busyId.isNotEmpty()) return@Button
                         MdxOnnxSeparator.setSelectedModel(context, spec)
                         selected = spec
+                        onSelectionChanged(spec)
                         Toast.makeText(
                             context,
                             "Model " + (index + 1) + " of " + count + " selected: " +

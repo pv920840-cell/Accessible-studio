@@ -421,6 +421,20 @@ object MdxOnnxSeparator {
             spokenName = "Instrumental model, high quality 3",
             spokenResult = "Instruments is the instrumental. Vocals is everything else, the whole vocal."
         ),
+        ModelSpec(
+            id = "uvr-reverb-hq-foxjoy",
+            fileName = "Reverb_HQ_By_FoxJoy.onnx",
+            downloadUrl = UVR_RELEASE_PREFIX + "Reverb_HQ_By_FoxJoy.onnx",
+            sizeBytes = 66_780_123L,
+            nFft = 6144,
+            dimF = 3072,
+            dimT = 512,
+            compensate = 1.035f,
+            primaryStem = "Reverb",
+            secondaryStem = "Dry",
+            spokenName = "Reverb model",
+            spokenResult = "Reverb is the reverb only. Dry is the same track with the reverb taken out."
+        ),
     )
 
     /** The picker walks this list. Adding a model is a row here, not a change in the card. */

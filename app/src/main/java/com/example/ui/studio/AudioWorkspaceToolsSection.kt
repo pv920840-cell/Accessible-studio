@@ -888,7 +888,7 @@ fun AudioWorkspaceToolsSection(
                             val blockedReason = com.example.audio.MdxOnnxSeparator
                                 .modelProblem(context, com.example.audio.MdxOnnxSeparator.selectedModel(context))
                                 ?: if (!com.example.audio.MdxOnnxSeparator.isEngineEnabled(context)) {
-                                    "The small model is switched off. Turn it on in the small model card, then tap Separate Vocals and Instruments again."
+                                    "The small model is switched off. Turn it on in the small model card, then tap Separate two files again."
                                 } else {
                                     null
                                 }

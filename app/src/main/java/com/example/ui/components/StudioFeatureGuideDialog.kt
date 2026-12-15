@@ -65,8 +65,8 @@ private val STUDIO_FEATURE_GUIDE_ENTRIES = listOf(
     ),
     FeatureGuideEntry(
         title = "Stem Extractor",
-        description = "Separates a track into two stems, Vocals and Instruments, with the small model, and saves both as WAV files.",
-        recommendedRanges = "Two files per run: Vocals and Instruments, each the full length of the track.",
+        description = "Separates a track into two files with the small model and saves both as WAV files; the two names come from the model you select.",
+        recommendedRanges = "Two files per run, each the full length of the track; the names come from the model.",
         studioTip = "Listen to the Vocals file first: if the voice still has instruments in it, try another small model row before saving."
     ),
     FeatureGuideEntry(
@@ -795,13 +795,13 @@ object FeatureGuideCatalog {
 
         FeatureGuideTopic.AUDIO_MUSIC_REBALANCE -> SingleFeatureGuideContent(
             title = "Stem Extractor",
-            overview = "Separates a track into two stems, Vocals and Instruments, with the small on-phone model, and saves both as WAV files.",
+            overview = "Separates a track into two files with the small on-phone model and saves both as WAV files; the two names come from the model you select.",
             steps = listOf(
                 "1. Small model: in the small model card, tap the download button once. The screen separates only when the model is downloaded and switched on, and it says plainly when it is not.",
-                "2. Tap \"Separate Vocals and Instruments\" and wait for the run to finish. The announcement names the model that ran and the two files it made.",
+                "2. Tap \"Separate two files\" and wait for the run to finish. The line above the button says which two names the selected model produces, and the announcement names the model that ran and the two files it made.",
                 "3. Use Play Stem to listen to either file, then tap \"Save Stem Files\" to write both WAV files to your exports folder."
             ),
-            keyControls = "Small model card (Download / Delete / Use the small model), Separate Vocals and Instruments, Play Stem, Save Stem Files.",
+            keyControls = "Small model card (Download / Delete / Use the small model), Separate two files, Play Stem, Save Stem Files.",
             studioTip = "Listen to the Vocals file before saving: if the voice still carries instruments, try another small model row and separate again."
         )
 

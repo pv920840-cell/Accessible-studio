@@ -108,7 +108,7 @@ class MusicRebalanceAndExportOptionsTest {
         // Separation only: the rebalance sliders and the stem selector are gone.
         composeRule.onNodeWithTag("txt_stem_mode").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Separates two files: Vocals and Instruments. Save Stem Files writes both.").assertIsDisplayed()
-        composeRule.onNodeWithText("Separate Vocals and Instruments").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Separate two files").performScrollTo().assertIsDisplayed()
 
         composeRule.onNodeWithTag("btn_separate_stems").performScrollTo().performClick()
         composeRule.waitForIdle()

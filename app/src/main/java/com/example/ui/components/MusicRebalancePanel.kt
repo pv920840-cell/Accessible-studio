@@ -49,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -60,12 +61,13 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.accessibility.AccessibilityHelper
+import com.example.audio.MdxOnnxSeparator
 import com.example.audio.StemSeparationMode
 import com.example.ui.theme.LocalHighContrast
 import kotlin.math.roundToInt
 
 /**
- * Stem Extractor: two stems from the small MDX model, Vocals and Instruments.
+ * Stem Extractor: two files from the small MDX model the user picks, named by that model.
  * Separation only: the small model card, Separate Stems, Play Stem and Save Stem Files.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -81,8 +83,14 @@ fun MusicRebalancePanel(
     onOpenGuide: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val isHighContrast = LocalHighContrast.current
     val view = LocalView.current
+    // The two output names belong to the model, not to the screen: most rows return Vocals and
+    // Instruments, and the reverb row returns Reverb and Dry. The card reports the selection.
+    var selectedModel by remember { mutableStateOf(MdxOnnxSeparator.selectedModel(context)) }
+    val firstStem = selectedModel.primaryStem
+    val secondStem = selectedModel.secondaryStem
 
     Card(
         modifier = modifier
@@ -125,7 +133,7 @@ fun MusicRebalancePanel(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Splits the track into Vocals and Instruments with the small model",
+                            text = "Splits the track into two files with the small model you pick below",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -156,12 +164,13 @@ fun MusicRebalancePanel(
             }
 
             // The small MDX-Net models: their own card, their own model, their own switch.
-            MdxStemModelCard()
+            MdxStemModelCard(onSelectionChanged = { selectedModel = it })
 
-            // Two stems only. The small models return Vocals and Instruments, and no model on
-            // this screen makes three or more, so there is nothing to choose.
+            // Two files only, and their names come from the model: no model on this screen makes
+            // three or more, and the reverb row does not return vocals at all.
             Text(
-                text = "Separates two files: Vocals and Instruments. Save Stem Files writes both.",
+                text = "Separates two files: " + firstStem + " and " + secondStem +
+                    ". Save Stem Files writes both.",
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.testTag("txt_stem_mode")
@@ -173,7 +182,10 @@ fun MusicRebalancePanel(
             ) {
                 Button(
                     onClick = {
-                        AccessibilityHelper.announceAction(view, message = "Separating Vocals and Instruments")
+                        AccessibilityHelper.announceAction(
+                            view,
+                            message = "Separating " + firstStem + " and " + secondStem
+                        )
                         onSeparateStems(StemSeparationMode.TWO_STEMS)
                     },
                     enabled = hasAudioLoaded && !isProcessing,
@@ -183,12 +195,13 @@ fun MusicRebalancePanel(
                         .testTag("btn_separate_stems")
                         .semantics(mergeDescendants = true) {
                             role = Role.Button
-                            contentDescription = "Separate two files, Vocals and Instruments, with the small model"
+                            contentDescription = "Separate two files, " + firstStem + " and " +
+                                secondStem + ", with the small model"
                         }
                 ) {
                     Icon(Icons.Default.CallSplit, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("Separate Vocals and Instruments")
+                    Text("Separate two files")
                 }
 
                 if (separatedStemNames.isNotEmpty()) {

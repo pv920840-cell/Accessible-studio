@@ -3171,13 +3171,17 @@ fun AudioStudioScreen(
                                                     if (bad <= 5) st.second else null
                                                 } else null
                                             }
+                                            // The small model stands on its own: its own file, its own switch, two stems. It does
+                                            // not wait for the RoFormer's model to be installed or for the RoFormer switch to be on.
+                                            val useEngine = com.example.audio.MdxOnnxSeparator.willUseSmallModel(context, mode) ||
+                                                (useAiStemModel && readyState != null)
                                             val stems = withContext(Dispatchers.Default) {
                                                 stemsDir.listFiles()?.forEach { try { it.delete() } catch (_: Throwable) {} }
-                                                if (useAiStemModel && readyState != null) {
+                                                if (useEngine) {
                                                     try {
                                                         com.example.audio.MdxOnnxSeparator.separateToFiles(
                                                             context = context,
-                                                            onnxFile = readyState.onnxFile,
+                                                            onnxFile = readyState?.onnxFile ?: com.example.audio.MdxOnnxSeparator.modelFile(context),
                                                             samples = basePcm,
                                                             right = stereoRight,
                                                             sampleRate = workingSampleRate,
@@ -3208,8 +3212,9 @@ fun AudioStudioScreen(
                                                 AccessibilityHelper.announceForAccessibility(context, "Used built-in separator due to device memory limit. Separated ${stems.size} stems")
                                                 Toast.makeText(context, "Used fast DSP separator: $aiFallbackNotice", Toast.LENGTH_LONG).show()
                                             } else {
-                                                AccessibilityHelper.announceForAccessibility(context, "Separated ${stems.size} stems")
-                                                Toast.makeText(context, "Separated ${stems.size} stems ready to audition or save", Toast.LENGTH_SHORT).show()
+                                                val engineName = if (useEngine) com.example.audio.MdxOnnxSeparator.lastEngineSpoken else "the fast DSP separator"
+                                                AccessibilityHelper.announceForAccessibility(context, "Separated ${stems.size} stems with $engineName")
+                                                Toast.makeText(context, "Separated ${stems.size} stems with $engineName. Ready to audition or save", Toast.LENGTH_LONG).show()
                                             }
                                         } catch (t: Throwable) {
                                             if (t is CancellationException) throw t

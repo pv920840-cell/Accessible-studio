@@ -51,7 +51,6 @@ object MdxOnnxSeparator {
 
     const val MODEL_SAMPLE_RATE = 44100
     const val HOP_LENGTH = 1024
-    private const val MIN_RECOMMENDED_RAM_MB = 500L
     private const val STREAM_FLUSH_BYTES = 16384
     private const val PREFS_NAME = "mdx_engine"
     private const val PREF_USE_MDX = "use_mdx_engine"
@@ -83,13 +82,13 @@ object MdxOnnxSeparator {
      * [1,4,2048,256] float32, opset 13. Its own model card gives the host contract: 44100 Hz
      * stereo, n_fft 5120, hop 1024, periodic Hann, frames centred with n_fft/2 of reflect
      * padding, the first 2048 of 2561 bins with bins 0-2 zeroed, planes
-     * [left real, left imaginary, right real, right imaginary], 256 frames = 261,120 samples
-     * per chunk, and UVR's compensation factor 1.065 on the residual.
+     * [left real, left imaginary, right real, right imaginary], 256 frames per chunk, and UVR's
+     * compensation factor 1.065.
      *
-     * What it returns is "everything except the lead vocal", so the file called Instruments is
-     * the model output and the file called Vocals is the mixture minus it. The card states that
-     * it expects a vocal stem rather than a full mix; on a full mix it still removes the lead,
-     * which is the split this app needs, but the Instruments file keeps the backing vocals.
+     * It returns everything except the lead vocal, so the file called Instruments is the model
+     * output and Vocals is the mixture minus it. Its card says it expects a vocal stem; on a full
+     * mix it still removes the lead, which is the split this app needs, but the Instruments file
+     * keeps the backing vocals.
      */
     val KARAOKE_MODEL = ModelSpec(
         id = "uvr-mdxnet-kara2",
@@ -106,11 +105,23 @@ object MdxOnnxSeparator {
         spokenResult = "Vocals is the lead vocal only. Instruments keeps the backing vocals."
     )
 
-    /**
-     * UVR_MDXNET_9482 (29,704,436 B): n_fft 6144, dim_f 2048, dim_t 256, compensate 1.035,
-     * primary stem Vocals. Settings from UVR's own model table, keyed by the md5 of the file's
-     * last 10,000 KiB (uvr6/models/registry.py:36, uvr6/data/mdx_model_data.json).
-     */
+    /** UVR-MDX-NET-Voc_FT (66,762,490 B): n_fft 7680, dim_f 3072, dim_t 256, compensate 1.021. Returns the vocal. */
+    val VOC_FT_MODEL = ModelSpec(
+        id = "uvr-mdxnet-voc-ft",
+        fileName = "UVR-MDX-NET-Voc_FT.onnx",
+        downloadUrl = "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Voc_FT.onnx",
+        sizeBytes = 66_762_490L,
+        nFft = 7680,
+        dimF = 3072,
+        dimT = 256,
+        compensate = 1.021f,
+        primaryStem = "Vocals",
+        secondaryStem = "Instruments",
+        spokenName = "Vocals model, large",
+        spokenResult = "Vocals is the full vocal. Instruments is everything else."
+    )
+
+    /** UVR_MDXNET_9482 (29,704,436 B): n_fft 6144, dim_f 2048, dim_t 256, compensate 1.035. Returns the vocal. */
     val VOCALS_MODEL = ModelSpec(
         id = "uvr-mdxnet-9482",
         fileName = "UVR_MDXNET_9482.onnx",
@@ -122,11 +133,50 @@ object MdxOnnxSeparator {
         compensate = 1.035f,
         primaryStem = "Vocals",
         secondaryStem = "Instruments",
-        spokenName = "Vocals model",
+        spokenName = "Vocals model, small",
         spokenResult = "Vocals is the full vocal. Instruments is everything else."
     )
 
-    val MODELS: List<ModelSpec> = listOf(KARAOKE_MODEL, VOCALS_MODEL)
+    /** UVR-MDX-NET-Inst_Main (52,786,726 B): n_fft 5120, dim_f 2048, dim_t 256, compensate 1.025. Returns the instrumental. */
+    val INST_MAIN_MODEL = ModelSpec(
+        id = "uvr-mdxnet-inst-main",
+        fileName = "UVR-MDX-NET-Inst_Main.onnx",
+        downloadUrl = "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Inst_Main.onnx",
+        sizeBytes = 52_786_726L,
+        nFft = 5120,
+        dimF = 2048,
+        dimT = 256,
+        compensate = 1.025f,
+        primaryStem = "Instruments",
+        secondaryStem = "Vocals",
+        spokenName = "Instrumental model",
+        spokenResult = "Instruments is the instrumental. Vocals is everything else, the whole vocal."
+    )
+
+    /** UVR-MDX-NET-Inst_HQ_4 (59,074,342 B): n_fft 5120, dim_f 2560, dim_t 256, compensate 1.019. Returns the instrumental. */
+    val INST_HQ_4_MODEL = ModelSpec(
+        id = "uvr-mdxnet-inst-hq-4",
+        fileName = "UVR-MDX-NET-Inst_HQ_4.onnx",
+        downloadUrl = "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/UVR-MDX-NET-Inst_HQ_4.onnx",
+        sizeBytes = 59_074_342L,
+        nFft = 5120,
+        dimF = 2560,
+        dimT = 256,
+        compensate = 1.019f,
+        primaryStem = "Instruments",
+        secondaryStem = "Vocals",
+        spokenName = "Instrumental model, high quality",
+        spokenResult = "Instruments is the instrumental. Vocals is everything else, the whole vocal."
+    )
+
+    /** The picker walks this list. Adding a model is a row here, not a change in the card. */
+    val MODELS: List<ModelSpec> = listOf(
+        KARAOKE_MODEL,
+        VOC_FT_MODEL,
+        VOCALS_MODEL,
+        INST_MAIN_MODEL,
+        INST_HQ_4_MODEL
+    )
 
     /** The 52 MB karaoke model is the default for two-stem runs. */
     val DEFAULT_MODEL: ModelSpec = KARAOKE_MODEL
@@ -147,6 +197,33 @@ object MdxOnnxSeparator {
         }
     }
 
+    fun indexOf(spec: ModelSpec): Int = MODELS.indexOfFirst { it.id == spec.id }.coerceAtLeast(0)
+
+    fun nextModel(current: ModelSpec): ModelSpec = MODELS[(indexOf(current) + 1) % MODELS.size]
+
+    /**
+     * Peak memory for one chunk, from the graph's activation shape rather than the file size.
+     *
+     * Measured whole-process peaks on ONNX Runtime 1.23.2, CPU, one chunk: dim_f 2048 x dim_t 256
+     * came in at 655, 955 and 973 MB; 2560 x 256 at 1180 MB; 3072 x 256 at 1389 and 1425 MB;
+     * 2048 x 128 at 368 MB. The file size does not order those at all, the activation area does,
+     * so the line below is fitted to the area and sits above every measurement: it predicts
+     * 1138 MB for the 2048 x 256 shape (worst measured 973), 1348 for 2560 x 256 (1180), 1558 for
+     * 3072 x 256 (1425) and 719 for 2048 x 128 (368). Over-predicting the small shapes is the
+     * safe direction: it refuses a run that would have fitted, never one that would not.
+     */
+    fun estimatedPeakMb(spec: ModelSpec): Long =
+        300L + (spec.dimF.toLong() * spec.dimT.toLong() * 160L) / 100_000L
+
+    /**
+     * The engine the last run actually used, in words a person hears: "the small MDX model, karaoke
+     * model" or "the large AI model". The call sites announce this, so the message cannot claim an
+     * engine that did not run.
+     */
+    @Volatile
+    var lastEngineSpoken: String = "no engine"
+        private set
+
     /** Plain-language note about the last run, for the diagnostic screen. */
     @Volatile
     var lastRunNote: String = ""
@@ -163,10 +240,45 @@ object MdxOnnxSeparator {
     fun modelFile(context: Context, spec: ModelSpec = DEFAULT_MODEL): File =
         File(modelDirectory(context), spec.fileName)
 
-    fun isModelInstalled(context: Context, spec: ModelSpec = DEFAULT_MODEL): Boolean {
+    fun isModelInstalled(context: Context, spec: ModelSpec = DEFAULT_MODEL): Boolean =
+        modelProblem(context, spec) == null
+
+    /**
+     * Plain sentence about the model file on disk, or null when the whole file is there.
+     *
+     * The byte count has to match the row exactly. A download that stopped a byte short, or a row
+     * whose size changed between builds, is a different file, and the only honest thing to do with
+     * it is say so: the caller turns this into the message the user hears, and nothing falls
+     * through to another separator without saying why.
+     */
+    fun modelProblem(context: Context, spec: ModelSpec = DEFAULT_MODEL): String? {
         val f = modelFile(context, spec)
-        return f.isFile && f.length() == spec.sizeBytes
+        if (!f.isFile) {
+            return "The " + spec.spokenName.lowercase() +
+                " is not downloaded. Open the small model card and download it."
+        }
+        val got = f.length()
+        if (got != spec.sizeBytes) {
+            return "The " + spec.spokenName.lowercase() + " file is incomplete: " + got + " of " +
+                spec.sizeBytes + " bytes. Download it again in the small model card."
+        }
+        return null
     }
+
+    /**
+     * True when the user has asked for the small model on a run of this shape: switched on, and
+     * two stems. It says nothing about the file; [willUseSmallModel] adds the file check.
+     */
+    fun smallModelRequested(context: Context, mode: StemSeparationMode): Boolean =
+        isEngineEnabled(context) && mode == StemSeparationMode.TWO_STEMS
+
+    /**
+     * True when the small model is what will really run: requested, and the whole file is there.
+     * The call sites ask this so they do not depend on the RoFormer's model or switch, and so the
+     * announcement can name the engine that actually ran.
+     */
+    fun willUseSmallModel(context: Context, mode: StemSeparationMode): Boolean =
+        smallModelRequested(context, mode) && modelProblem(context, selectedModel(context)) == null
 
     fun installedModelFileOrNull(context: Context, spec: ModelSpec = DEFAULT_MODEL): File? =
         if (isModelInstalled(context, spec)) modelFile(context, spec) else null
@@ -322,16 +434,16 @@ object MdxOnnxSeparator {
         outputDir: File,
         baseName: String,
         isCancelled: () -> Boolean = { false },
-        // Kept because both call sites still pass it. The MDX engine returns a spectrum, not
-        // masks, so nothing here reports a mask mean; the parameter is accepted and passed on to
-        // the RoFormer path so every caller keeps the named arguments it already had.
+        // Both call sites still pass this. The MDX models return a spectrum, not masks, so there is
+        // no mask mean to report here; it is accepted and passed to the RoFormer path unchanged.
         onFirstChunkMasks: ((Float, Float) -> Unit)? = null,
         onProgress: (Float) -> Unit = {}
     ): Map<String, File> {
         val spec = selectedModel(context)
-        val mdxReady = isModelInstalled(context, spec)
-        val useMdx = isEngineEnabled(context) && mdxReady && mode == StemSeparationMode.TWO_STEMS
-        if (!useMdx) {
+        // The small model stands on its own: its own file, its own switch, two stems. It no longer
+        // waits for the RoFormer's model to be installed or for the RoFormer switch to be on.
+        if (!smallModelRequested(context, mode)) {
+            lastEngineSpoken = "the large AI model"
             lastRunNote = "Large model (RoFormer) engine"
             return RoformerOnnxSeparator.separateToFiles(
                 context = context,
@@ -347,6 +459,14 @@ object MdxOnnxSeparator {
                 onProgress = onProgress
             )
         }
+        // Asked for, but the file is not whole. Say so instead of quietly producing other stems:
+        // a blind user cannot see a switch that lied to him.
+        val problem = modelProblem(context, spec)
+        if (problem != null) {
+            lastEngineSpoken = "no engine"
+            throw IllegalStateException(problem)
+        }
+        lastEngineSpoken = "the small MDX model, " + spec.spokenName.lowercase()
         val mdxFile = modelFile(context, spec)
         return separateWithMdx(
             context = context,
@@ -385,9 +505,13 @@ object MdxOnnxSeparator {
         if (!onnxFile.isFile || onnxFile.length() <= 0L) {
             throw IllegalStateException("The small model file is missing or incomplete.")
         }
-        if (!hasSufficientMemoryForInference(context)) {
+        val needMb = estimatedPeakMb(spec)
+        val availMb = availableMemoryMb(context)
+        if (availMb in 0 until needMb) {
             throw IllegalStateException(
-                "Available device memory is low for the small model. Free some memory and try again."
+                "Not enough memory for the " + spec.spokenName + ". It needs about " + needMb +
+                    " megabytes and the phone reports " + availMb + " megabytes free. " +
+                    "Free some memory, or pick a smaller model in the small model card."
             )
         }
         if (!outputDir.exists()) outputDir.mkdirs()
@@ -669,15 +793,15 @@ object MdxOnnxSeparator {
         val specIm = FloatArray(dimF)
     }
 
-    private fun hasSufficientMemoryForInference(context: Context): Boolean {
+    /** Free memory in megabytes, 0 when the system reports low memory, -1 when it cannot be read. */
+    private fun availableMemoryMb(context: Context): Long {
         return try {
-            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return true
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return -1L
             val info = ActivityManager.MemoryInfo()
             am.getMemoryInfo(info)
-            val availMb = info.availMem / (1024L * 1024L)
-            !info.lowMemory && availMb >= MIN_RECOMMENDED_RAM_MB
+            if (info.lowMemory) 0L else info.availMem / (1024L * 1024L)
         } catch (_: Throwable) {
-            true
+            -1L
         }
     }
 

@@ -25,13 +25,16 @@ import kotlinx.coroutines.withContext
 /**
  * The small MDX-Net models, for two-stem runs.
  *
- * Everything it needs it owns: which model is selected, whether it is downloaded, the switch, and
- * the download itself. The separation code reads the same preferences through
- * MdxOnnxSeparator.separateToFiles, so the card and the engine cannot disagree.
+ * The card walks MdxOnnxSeparator.MODELS and shows one row at a time: a spoken position, the row's
+ * spoken name, what it returns, how much memory it needs, whether the whole file is on disk, and
+ * three buttons. Adding a model is a row in that list, not a change here.
  *
- * TalkBack: three full-width buttons with sentence labels, a spoken status line above them and a
- * Toast for every outcome. No dropdown, no switch whose position has to be seen, no long press,
- * no swipe, nothing that depends on colour.
+ * The card never says "downloaded" for a file that is the wrong size: MdxOnnxSeparator.modelProblem
+ * owns that judgement, and whatever it returns is shown as-is, so the card and the engine cannot
+ * disagree about whether the small model can run.
+ *
+ * TalkBack: every control is a full-width button with a sentence for a label, every state change
+ * ends in a Toast, and nothing depends on colour, position or a gesture.
  */
 @Composable
 fun MdxStemModelCard(
@@ -41,18 +44,17 @@ fun MdxStemModelCard(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var spec by remember { mutableStateOf(MdxOnnxSeparator.selectedModel(context)) }
-    var installed by remember { mutableStateOf(MdxOnnxSeparator.isModelInstalled(context, spec)) }
+    var problem by remember { mutableStateOf(MdxOnnxSeparator.modelProblem(context, spec)) }
     var enabled by remember { mutableStateOf(MdxOnnxSeparator.isEngineEnabled(context)) }
     var busy by remember { mutableStateOf(false) }
     var progress by remember { mutableStateOf(0f) }
 
-    val other = if (spec.id == MdxOnnxSeparator.KARAOKE_MODEL.id) {
-        MdxOnnxSeparator.VOCALS_MODEL
-    } else {
-        MdxOnnxSeparator.KARAOKE_MODEL
-    }
+    val next = MdxOnnxSeparator.nextModel(spec)
+    val count = MdxOnnxSeparator.MODELS.size
+    val position = MdxOnnxSeparator.indexOf(spec) + 1
     val megabytes = (spec.sizeBytes / (1024L * 1024L)).toString()
-    val otherMegabytes = (other.sizeBytes / (1024L * 1024L)).toString()
+    val nextMegabytes = (next.sizeBytes / (1024L * 1024L)).toString()
+    val needMb = MdxOnnxSeparator.estimatedPeakMb(spec).toString()
 
     Column(
         modifier = modifier
@@ -65,8 +67,8 @@ fun MdxStemModelCard(
             style = MaterialTheme.typography.titleSmall
         )
         Text(
-            text = spec.spokenName + ", " + megabytes + " megabytes. " +
-                if (installed) "Downloaded." else "Not downloaded.",
+            text = "Model " + position + " of " + count + ": " + spec.spokenName + ", " +
+                megabytes + " megabytes.",
             style = MaterialTheme.typography.bodySmall
         )
         Text(
@@ -74,12 +76,14 @@ fun MdxStemModelCard(
             style = MaterialTheme.typography.bodySmall
         )
         Text(
-            text = if (enabled && installed) {
-                "Two-stem runs use this small model."
-            } else if (installed) {
-                "Switched off. Two-stem runs use the large model."
-            } else {
-                "Download it to use it for two-stem runs."
+            text = "Needs about " + needMb + " megabytes of free memory.",
+            style = MaterialTheme.typography.bodySmall
+        )
+        Text(
+            text = when {
+                problem != null -> problem!!
+                enabled -> "Downloaded. Two-stem runs use this small model."
+                else -> "Downloaded, but switched off. Two-stem runs use the large model."
             },
             style = MaterialTheme.typography.bodySmall
         )
@@ -87,23 +91,24 @@ fun MdxStemModelCard(
         Button(
             onClick = {
                 if (busy) return@Button
-                spec = other
-                MdxOnnxSeparator.setSelectedModel(context, other)
-                installed = MdxOnnxSeparator.isModelInstalled(context, other)
+                spec = next
+                MdxOnnxSeparator.setSelectedModel(context, next)
+                problem = MdxOnnxSeparator.modelProblem(context, next)
                 enabled = MdxOnnxSeparator.isEngineEnabled(context)
                 Toast.makeText(
                     context,
-                    "Selected the " + other.spokenName.lowercase() + ". " + other.spokenResult,
+                    "Model " + (MdxOnnxSeparator.indexOf(next) + 1) + " of " + count + ": " +
+                        next.spokenName + ". " + next.spokenResult,
                     Toast.LENGTH_LONG
                 ).show()
             },
             enabled = !busy,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text("Switch to the " + other.spokenName.lowercase() + ", " + otherMegabytes + " megabytes")
+            Text("Next model: " + next.spokenName.lowercase() + ", " + nextMegabytes + " megabytes")
         }
 
-        if (!installed) {
+        if (problem != null) {
             Button(
                 onClick = {
                     if (busy) return@Button
@@ -112,16 +117,20 @@ fun MdxStemModelCard(
                     val target = spec
                     scope.launch {
                         try {
-                            val file = withContext(Dispatchers.IO) {
+                            withContext(Dispatchers.IO) {
                                 MdxOnnxSeparator.downloadModel(context, target) { p -> progress = p }
                             }
-                            installed = file.isFile && file.length() > 0L
+                            problem = MdxOnnxSeparator.modelProblem(context, target)
                             enabled = MdxOnnxSeparator.isEngineEnabled(context)
-                            if (enabled) onEngineEnabled()
+                            if (problem == null && enabled) onEngineEnabled()
                             Toast.makeText(
                                 context,
-                                "Downloaded the " + target.spokenName.lowercase() +
-                                    ". Two-stem runs will use it.",
+                                if (problem == null) {
+                                    "Downloaded the " + target.spokenName.lowercase() +
+                                        ". Two-stem runs will use it."
+                                } else {
+                                    "The download did not finish. " + problem
+                                },
                                 Toast.LENGTH_LONG
                             ).show()
                         } catch (t: Throwable) {
@@ -152,7 +161,7 @@ fun MdxStemModelCard(
                     if (busy) return@Button
                     MdxOnnxSeparator.setEngineEnabled(context, false)
                     val gone = MdxOnnxSeparator.deleteModel(context, spec)
-                    installed = !gone
+                    problem = MdxOnnxSeparator.modelProblem(context, spec)
                     enabled = MdxOnnxSeparator.isEngineEnabled(context)
                     Toast.makeText(
                         context,
@@ -168,10 +177,10 @@ fun MdxStemModelCard(
 
             Button(
                 onClick = {
-                    val next = !enabled
-                    MdxOnnxSeparator.setEngineEnabled(context, next)
-                    enabled = next
-                    if (next) {
+                    val wanted = !enabled
+                    MdxOnnxSeparator.setEngineEnabled(context, wanted)
+                    enabled = wanted
+                    if (wanted) {
                         onEngineEnabled()
                         Toast.makeText(
                             context,

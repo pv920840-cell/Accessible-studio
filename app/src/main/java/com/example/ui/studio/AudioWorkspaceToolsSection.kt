@@ -1050,13 +1050,17 @@ fun AudioWorkspaceToolsSection(
                             val readyState = aiModelState as? AiStemModelState.Ready
                             var aiFallbackNotice: String? = null
                             var firstMaskMeans: Pair<Float, Float>? = null
+                            // The small model stands on its own: its own file, its own switch, two stems. It does
+                            // not wait for the RoFormer's model to be installed or for the RoFormer switch to be on.
+                            val useEngine = com.example.audio.MdxOnnxSeparator.willUseSmallModel(context, mode) ||
+                                (useAiStemModel && readyState != null)
                             val stems = withContext(Dispatchers.Default) {
                                 stemsDir.listFiles()?.forEach { try { it.delete() } catch (_: Throwable) {} }
-                                if (useAiStemModel && readyState != null) {
+                                if (useEngine) {
                                     try {
                                         com.example.audio.MdxOnnxSeparator.separateToFiles(
                                             context = context,
-                                            onnxFile = readyState.onnxFile,
+                                            onnxFile = readyState?.onnxFile ?: com.example.audio.MdxOnnxSeparator.modelFile(context),
                                             samples = pcm,
                                             sampleRate = sampleRate,
                                             mode = mode,
@@ -1084,10 +1088,10 @@ fun AudioWorkspaceToolsSection(
                             }
                             progress = 1f
                             stemFiles = stems
-                            val usedAi = useAiStemModel && readyState != null
+                            val usedAi = useEngine
                             val report = StringBuilder()
                             report.append("Separated ").append(stems.size).append(" stems with ")
-                                .append(if (usedAi) "the AI model" else "the fast DSP separator").append(".")
+                                .append(if (usedAi) com.example.audio.MdxOnnxSeparator.lastEngineSpoken else "the fast DSP separator").append(".")
                             val maskMeans = firstMaskMeans
                             if (usedAi && maskMeans != null) {
                                 report.append(" Vocal mask mean ")

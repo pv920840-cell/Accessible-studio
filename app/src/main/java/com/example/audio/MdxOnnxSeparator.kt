@@ -56,6 +56,10 @@ object MdxOnnxSeparator {
     private const val PREF_USE_MDX = "use_mdx_engine"
     private const val PREF_SELECTED_MODEL = "selected_model_id"
 
+    /** Every extra row downloads from the same UVR release; only the file name changes. */
+    private const val UVR_RELEASE_PREFIX =
+        "https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/"
+
     /** One row per model file. Nothing here may be shared between models: n_fft is per file. */
     data class ModelSpec(
         val id: String,
@@ -169,6 +173,256 @@ object MdxOnnxSeparator {
         spokenResult = "Instruments is the instrumental. Vocals is everything else, the whole vocal."
     )
 
+    /**
+     * The rest of the two-stem models, one row per file from TRvlvr/model_repo, release
+     * all_public_uvr_models. n_fft, dim_f, dim_t and compensate belong to the file, so a row is
+     * only correct with its own numbers; the engine checks the graph against the row it is given.
+     *
+     * Only models that return a vocal or the instrumental are here. The drums, bass and other
+     * models would be handed to the user as Vocals, and the crowd and reverb models are not stem
+     * separators, so all of them are left out.
+     */
+    private val UVR_EXTRA_MODELS: List<ModelSpec> = listOf(
+        ModelSpec(
+            id = "uvr-kuielab-a-vocals",
+            fileName = "kuielab_a_vocals.onnx",
+            downloadUrl = UVR_RELEASE_PREFIX + "kuielab_a_vocals.onnx",
+            sizeBytes = 29_703_204L,
+            nFft = 6144,
+            dimF = 2048,
+            dimT = 512,
+            compensate = 1.035f,
+            primaryStem = "Vocals",
+            secondaryStem = "Instruments",
+            spokenName = "Kuielab A vocals",
+            spokenResult = "Vocals is the full vocal. Instruments is everything else."
+        ),
+        ModelSpec(
+            id = "uvr-kuielab-b-vocals",
+            fileName = "kuielab_b_vocals.onnx",
+            downloadUrl = UVR_RELEASE_PREFIX + "kuielab_b_vocals.onnx",
+            sizeBytes = 29_703_204L,
+            nFft = 6144,
+            dimF = 2048,
+            dimT = 256,
+            compensate = 1.035f,
+            primaryStem = "Vocals",
+            secondaryStem = "Instruments",
+            spokenName = "Kuielab B vocals",
+            spokenResult = "Vocals is the full vocal. Instruments is everything else."
+        ),
+        ModelSpec(
+            id = "uvr-mdxnet-1-9703",
+            fileName = "UVR_MDXNET_1_9703.onnx",
+            downloadUrl = UVR_RELEASE_PREFIX + "UVR_MDXNET_1_9703.onnx",
+            sizeBytes = 29_704_436L,
+            nFft = 6144,
+            dimF = 2048,
+            dimT = 256,
+            compensate = 1.03f,
+            primaryStem = "Vocals",
+            secondaryStem = "Instruments",
+            spokenName = "UVR MDX-Net 1 vocals",
+            spokenResult = "Vocals is the full vocal. Instruments is everything else."
+        ),
+        ModelSpec(
+            id = "uvr-mdxnet-2-9682",
+            fileName = "UVR_MDXNET_2_9682.onnx",
+            downloadUrl = UVR_RELEASE_PREFIX + "UVR_MDXNET_2_9682.onnx",
+            sizeBytes = 29_704_436L,
+            nFft = 6144,
+            dimF = 2048,
+            dimT = 256,
+            compensate = 1.035f,
+            primaryStem = "Vocals",
+            secondaryStem = "Instruments",
+            spokenName = "UVR MDX-Net 2 vocals",
+            spokenResult = "Vocals is the full vocal. Instruments is everything else."
+        ),
+        ModelSpec(
+            id = "uvr-mdxnet-3-9662",
+            fileName = "UVR_MDXNET_3_9662.onnx",
+            downloadUrl = UVR_RELEASE_PREFIX + "UVR_MDXNET_3_9662.onnx",
+            sizeBytes = 29_704_436L,
+            nFft = 6144,
+            dimF = 2048,
+            dimT = 256,
+            compensate = 1.035f,
+            primaryStem = "Vocals",
+            secondaryStem = "Instruments",
+            spokenName = "UVR MDX-Net 3 vocals",
+            spokenResult = "Vocals is the full vocal. Instruments is everything else."
+        ),
+        ModelSpec(
+            id = "uvr-mdxnet-kara",
+            fileName = "UVR_MDXNET_KARA.onnx",
+            downloadUrl = UVR_RELEASE_PREFIX + "UVR_MDXNET_KARA.onnx",
+            sizeBytes = 29_704_436L,
+            nFft = 6144,
+            dimF = 2048,
+            dimT = 256,
+            compensate = 1.035f,
+            primaryStem = "Instruments",
+            secondaryStem = "Vocals",
+            spokenName = "UVR MDX-Net karaoke",
+            spokenResult = "Instruments is the instrumental. Vocals is everything else, the whole vocal."
+        ),
+        ModelSpec(
+            id = "uvr-kim-vocal-1",
+            fileName = "Kim_Vocal_1.onnx",
+            downloadUrl = UVR_RELEASE_PREFIX + "Kim_Vocal_1.onnx",
+            sizeBytes = 66_759_214L,
+            nFft = 7680,
+            dimF = 3072,
+            dimT = 256,
+            compensate = 1.043f,
+            primaryStem = "Vocals",
+            secondaryStem = "Instruments",
+            spokenName = "Kim vocal 1",
+            spokenResult = "Vocals is the full vocal. Instruments is everything else."
+        ),
+        ModelSpec(
+            id = "uvr-kim-vocal-2",
+            fileName = "Kim_Vocal_2.onnx",
+            downloadUrl = UVR_RELEASE_PREFIX + "Kim_Vocal_2.onnx",
+            sizeBytes = 66_759_214L,
+            nFft = 7680,
+            dimF = 3072,
+            dimT = 256,
+            compensate = 1.009f,
+            primaryStem = "Vocals",
+            secondaryStem = "Instruments",
+            spokenName = "Kim vocal 2",
+            spokenResult = "Vocals is the full vocal. Instruments is everything else."
+        ),
+        ModelSpec(
+            id = "uvr-mdxnet-main",
+            fileName = "UVR_MDXNET_Main.onnx",
+            downloadUrl = UVR_RELEASE_PREFIX + "UVR_MDXNET_Main.onnx",
+            sizeBytes = 66_759_214L,
+            nFft = 7680,
+            dimF = 3072,
+            dimT = 256,
+            compensate = 1.043f,
+            primaryStem = "Vocals",
+            secondaryStem = "Instruments",
+            spokenName = "UVR MDX-Net main vocals",
+            spokenResult = "Vocals is the full vocal. Instruments is everything else."
+        ),
+        ModelSpec(
+            id = "uvr-mdxnet-inst-hq-5",
+            fileName = "UVR-MDX-NET-Inst_HQ_5.onnx",
+            downloadUrl = UVR_RELEASE_PREFIX + "UVR-MDX-NET-Inst_HQ_5.onnx",
+            sizeBytes = 59_074_342L,
+            nFft = 5120,
+            dimF = 2560,
+            dimT = 256,
+            compensate = 1.01f,
+            primaryStem = "Instruments",
+            secondaryStem = "Vocals",
+            spokenName = "Instrumental model, high quality 5",
+            spokenResult = "Instruments is the instrumental. Vocals is everything else, the whole vocal."
+        ),
+        ModelSpec(
+            id = "uvr-kim-inst",
+            fileName = "Kim_Inst.onnx",
+            downloadUrl = UVR_RELEASE_PREFIX + "Kim_Inst.onnx",
+            sizeBytes = 66_759_214L,
+            nFft = 7680,
+            dimF = 3072,
+            dimT = 256,
+            compensate = 1.02f,
+            primaryStem = "Instruments",
+            secondaryStem = "Vocals",
+            spokenName = "Kim instrumental",
+            spokenResult = "Instruments is the instrumental. Vocals is everything else, the whole vocal."
+        ),
+        ModelSpec(
+            id = "uvr-mdxnet-inst-1",
+            fileName = "UVR-MDX-NET-Inst_1.onnx",
+            downloadUrl = UVR_RELEASE_PREFIX + "UVR-MDX-NET-Inst_1.onnx",
+            sizeBytes = 66_759_214L,
+            nFft = 7680,
+            dimF = 3072,
+            dimT = 256,
+            compensate = 1.045f,
+            primaryStem = "Instruments",
+            secondaryStem = "Vocals",
+            spokenName = "Instrumental model 1",
+            spokenResult = "Instruments is the instrumental. Vocals is everything else, the whole vocal."
+        ),
+        ModelSpec(
+            id = "uvr-mdxnet-inst-2",
+            fileName = "UVR-MDX-NET-Inst_2.onnx",
+            downloadUrl = UVR_RELEASE_PREFIX + "UVR-MDX-NET-Inst_2.onnx",
+            sizeBytes = 66_759_214L,
+            nFft = 7680,
+            dimF = 3072,
+            dimT = 256,
+            compensate = 1.035f,
+            primaryStem = "Instruments",
+            secondaryStem = "Vocals",
+            spokenName = "Instrumental model 2",
+            spokenResult = "Instruments is the instrumental. Vocals is everything else, the whole vocal."
+        ),
+        ModelSpec(
+            id = "uvr-mdxnet-inst-3",
+            fileName = "UVR-MDX-NET-Inst_3.onnx",
+            downloadUrl = UVR_RELEASE_PREFIX + "UVR-MDX-NET-Inst_3.onnx",
+            sizeBytes = 66_759_214L,
+            nFft = 7680,
+            dimF = 3072,
+            dimT = 256,
+            compensate = 1.028f,
+            primaryStem = "Instruments",
+            secondaryStem = "Vocals",
+            spokenName = "Instrumental model 3",
+            spokenResult = "Instruments is the instrumental. Vocals is everything else, the whole vocal."
+        ),
+        ModelSpec(
+            id = "uvr-mdxnet-inst-hq-1",
+            fileName = "UVR-MDX-NET-Inst_HQ_1.onnx",
+            downloadUrl = UVR_RELEASE_PREFIX + "UVR-MDX-NET-Inst_HQ_1.onnx",
+            sizeBytes = 66_759_214L,
+            nFft = 6144,
+            dimF = 3072,
+            dimT = 256,
+            compensate = 1.035f,
+            primaryStem = "Instruments",
+            secondaryStem = "Vocals",
+            spokenName = "Instrumental model, high quality 1",
+            spokenResult = "Instruments is the instrumental. Vocals is everything else, the whole vocal."
+        ),
+        ModelSpec(
+            id = "uvr-mdxnet-inst-hq-2",
+            fileName = "UVR-MDX-NET-Inst_HQ_2.onnx",
+            downloadUrl = UVR_RELEASE_PREFIX + "UVR-MDX-NET-Inst_HQ_2.onnx",
+            sizeBytes = 66_759_214L,
+            nFft = 6144,
+            dimF = 3072,
+            dimT = 256,
+            compensate = 1.033f,
+            primaryStem = "Instruments",
+            secondaryStem = "Vocals",
+            spokenName = "Instrumental model, high quality 2",
+            spokenResult = "Instruments is the instrumental. Vocals is everything else, the whole vocal."
+        ),
+        ModelSpec(
+            id = "uvr-mdxnet-inst-hq-3",
+            fileName = "UVR-MDX-NET-Inst_HQ_3.onnx",
+            downloadUrl = UVR_RELEASE_PREFIX + "UVR-MDX-NET-Inst_HQ_3.onnx",
+            sizeBytes = 66_759_214L,
+            nFft = 6144,
+            dimF = 3072,
+            dimT = 256,
+            compensate = 1.022f,
+            primaryStem = "Instruments",
+            secondaryStem = "Vocals",
+            spokenName = "Instrumental model, high quality 3",
+            spokenResult = "Instruments is the instrumental. Vocals is everything else, the whole vocal."
+        ),
+    )
+
     /** The picker walks this list. Adding a model is a row here, not a change in the card. */
     val MODELS: List<ModelSpec> = listOf(
         KARAOKE_MODEL,
@@ -176,7 +430,7 @@ object MdxOnnxSeparator {
         VOCALS_MODEL,
         INST_MAIN_MODEL,
         INST_HQ_4_MODEL
-    )
+    ) + UVR_EXTRA_MODELS
 
     /** The 52 MB karaoke model is the default for two-stem runs. */
     val DEFAULT_MODEL: ModelSpec = KARAOKE_MODEL

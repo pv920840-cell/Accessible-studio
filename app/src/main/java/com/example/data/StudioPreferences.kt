@@ -175,6 +175,14 @@ object StudioPreferences {
     fun isAutoCheckUpdatesEnabled(context: Context): Boolean =
         prefs(context).getBoolean(KEY_AUTO_CHECK_UPDATES, true)
 
+    /** True when whole-track effects should wait for Apply to All Edits instead of applying at once. */
+    fun setQueueEffectsEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean("pref_queue_effects", enabled).apply()
+    }
+
+    fun isQueueEffectsEnabled(context: Context): Boolean =
+        prefs(context).getBoolean("pref_queue_effects", false)
+
     fun saveGitHubUpdateSource(
         context: Context,
         provider: String,

@@ -2629,6 +2629,10 @@ fun AudioWorkspaceToolsSection(
                         onClick = { onApplyPcmTransform("Normalized track loudness to -16 LUFS") { StudioAudioProcessor.normalizeLufs(it, -16f, sampleRate) } },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_stats_auto_normalize")
                     ) { Text("Quick Normalize (-16 LUFS)", fontWeight = FontWeight.Bold) }
+                    Button(
+                        onClick = { onApplyPcmTransform("Normalized track loudness to -14 LUFS, the YouTube and Reels level") { StudioAudioProcessor.normalizeLufs(it, -14f, sampleRate) } },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_stats_auto_normalize_14")
+                    ) { Text("Quick Normalize (-14 LUFS, YouTube and Reels)", fontWeight = FontWeight.Bold) }
                 }
             }
         }

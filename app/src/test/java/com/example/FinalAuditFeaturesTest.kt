@@ -311,10 +311,12 @@ class FinalAuditFeaturesTest {
             }
             composeRule.waitForIdle()
 
-            // Verify Effects Scope card is read-only (no Start/End marker buttons inside FX!)
+            // The Effects Scope card now carries the whole flow: play, mark, scope, apply all
             composeRule.onNodeWithTag("card_effects_target_scope").performScrollTo().assertIsDisplayed()
-            composeRule.onNodeWithTag("btn_effects_set_start").assertDoesNotExist()
-            composeRule.onNodeWithTag("btn_effects_set_end").assertDoesNotExist()
+            composeRule.onNodeWithTag("btn_effects_play").assertExists()
+            composeRule.onNodeWithTag("btn_effects_set_start").assertExists()
+            composeRule.onNodeWithTag("btn_effects_set_end").assertExists()
+            composeRule.onNodeWithTag("btn_effects_apply_all").assertExists()
             composeRule.onNodeWithTag("btn_effects_full_track").assertIsDisplayed()
 
             // Open Adaptive Spectral De-Noise single-effect panel, test Noise Profile learning, then go back

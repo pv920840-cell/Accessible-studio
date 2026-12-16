@@ -428,6 +428,24 @@ fun AudioFeatureWorkspaceScreen(
         }
     }
 
+    // The one transport toggle the Effects Scope card reuses, so play there behaves exactly like
+    // play in the transport bar.
+    fun toggleTransportPlayback() {
+        ensureMainBufferLoadedForTransport()
+        if (isPlaying && !isMarkerStepAuditioning) {
+            playerManager.pause()
+        } else {
+            val startMs = if (playFromMovedStartMarker) {
+                trimStartMs.coerceIn(0L, initialDurationMs)
+            } else {
+                currentPosMs
+            }
+            playFromMovedStartMarker = false
+            isMarkerStepAuditioning = false
+            playerManager.play(startFromMs = startMs, endLimitMs = initialDurationMs, loopSegment = false)
+        }
+    }
+
     fun triggerPreviewAroundCursorOrSelection() {
         if (workingPcm.isEmpty()) return
         ensureMainBufferLoadedForTransport()
@@ -756,21 +774,7 @@ fun AudioFeatureWorkspaceScreen(
 
                 AccessibleTransportControls(
                     isPlaying = isPlaying,
-                    onPlayPause = {
-                        ensureMainBufferLoadedForTransport()
-                        if (isPlaying && !isMarkerStepAuditioning) {
-                            playerManager.pause()
-                        } else {
-                            val startMs = if (playFromMovedStartMarker) {
-                                trimStartMs.coerceIn(0L, initialDurationMs)
-                            } else {
-                                currentPosMs
-                            }
-                            playFromMovedStartMarker = false
-                            isMarkerStepAuditioning = false
-                            playerManager.play(startFromMs = startMs, endLimitMs = initialDurationMs, loopSegment = false)
-                        }
-                    },
+                    onPlayPause = { toggleTransportPlayback() },
                     onStop = {
                         playFromMovedStartMarker = false
                         isMarkerStepAuditioning = false
@@ -1138,6 +1142,7 @@ fun AudioFeatureWorkspaceScreen(
                             },
                             isPlayingAudio = isPlaying,
                             isAuditioningPreview = isAuditioningPreview,
+                            onTogglePlayback = { toggleTransportPlayback() },
                             onStopPreview = {
                                 playerManager.stop()
                                 ensureMainBufferLoadedForTransport()

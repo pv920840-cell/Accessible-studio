@@ -24,6 +24,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -185,6 +186,7 @@ fun AudioWorkspaceEffectsSection(
     isPlayingAudio: Boolean = false,
     isAuditioningPreview: Boolean = false,
     onStopPreview: (() -> Unit)? = null,
+    onTogglePlayback: (() -> Unit)? = null,
     onUpdatePendingQueueEdit: ((QueuedAudioEdit?) -> Unit)? = null
 ) {
     val context = LocalContext.current
@@ -324,7 +326,48 @@ fun AudioWorkspaceEffectsSection(
         }
     }
 
+    // Off by default. When on, a whole-track effect is queued instead of applied, and the queue
+    // runs it at Apply to All Edits in the order he made it. Range changes are never queued: the
+    // queue carries positions captured now, and an earlier trim would move the audio under them.
+    var queueEffects by remember {
+        mutableStateOf(com.example.data.StudioPreferences.isQueueEffectsEnabled(context))
+    }
+    var queuedEffectEdits by remember {
+        mutableStateOf<List<Pair<String, (ShortArray) -> ShortArray>>>(emptyList())
+    }
+
+    // The last marked range, kept so "Selection" can bring it back after "Full Track" clears it.
+    var lastSelectionStart by remember { mutableStateOf(-1L) }
+    var lastSelectionEnd by remember { mutableStateOf(-1L) }
+    LaunchedEffect(isSubRange, trimStartMs, trimEndMs) {
+        if (isSubRange) {
+            lastSelectionStart = trimStartMs
+            lastSelectionEnd = trimEndMs
+        }
+    }
+
+    fun queueWholeTrackChange(label: String, fn: (ShortArray) -> ShortArray) {
+        val next = queuedEffectEdits + (label to fn)
+        queuedEffectEdits = next
+        onUpdatePendingQueueEdit?.invoke(
+            QueuedAudioEdit(
+                toolTitle = AudioFeatureTool.EFFECTS_CLEANING.title,
+                summary = next.joinToString("; ") { it.first },
+                transform = { src, _ -> next.fold(src) { acc, item -> item.second(acc) } }
+            )
+        )
+        AccessibilityHelper.announceAction(
+            view,
+            context,
+            label + ". Queued, " + next.size + " waiting for Apply to All Edits."
+        )
+    }
+
     fun scopedTransform(label: String, fn: (ShortArray) -> ShortArray) {
+        if (queueEffects && !isSubRange) {
+            queueWholeTrackChange(label, fn)
+            return
+        }
         onApplyPcmTransform(label) { source ->
             if (StudioAudioProcessor.isSubRangeSelection(source.size, trimStartMs, trimEndMs, sampleRate)) {
                 StudioAudioProcessor.applyToSelectionRange(source, trimStartMs, trimEndMs, sampleRate, fadeMs = 8) { region ->
@@ -360,7 +403,8 @@ fun AudioWorkspaceEffectsSection(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Shared Read-Only Target Range Indicator (never places Start/End marker buttons inside FX!)
+        // The Effects Scope card carries the whole flow at his request: play, mark start and end,
+        // pick the scope, and run the queue.
         Card(
             modifier = Modifier
                 .fillMaxWidth()
@@ -386,12 +430,148 @@ fun AudioWorkspaceEffectsSection(
                         modifier = Modifier.testTag("txt_effects_scope_summary")
                     )
                 }
+            }
+
+            Button(
+                onClick = {
+                    val toggle = onTogglePlayback
+                    if (isAuditioningPreview) {
+                        onStopPreview?.invoke()
+                        AccessibilityHelper.announceAction(view, context, "Preview stopped")
+                    } else if (toggle == null) {
+                        AccessibilityHelper.announceAction(
+                            view,
+                            context,
+                            "Playback is not available on this screen"
+                        )
+                    } else if (isPlayingAudio) {
+                        toggle()
+                        AccessibilityHelper.announceAction(
+                            view,
+                            context,
+                            "Stopped at " + AccessibilityHelper.formatTimeSpoken(currentPosMs)
+                        )
+                    } else {
+                        AccessibilityHelper.announceAction(
+                            view,
+                            context,
+                            "Playing from " + AccessibilityHelper.formatTimeSpoken(currentPosMs)
+                        )
+                        toggle()
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                    .heightIn(min = 48.dp)
+                    .testTag("btn_effects_play")
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        contentDescription = if (isPlayingAudio) {
+                            "Stop playback and keep the playhead where it is"
+                        } else {
+                            "Play the track from the playhead"
+                        }
+                    }
+            ) {
+                Text(
+                    text = if (isPlayingAudio) "Stop" else "Play",
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        val newStart = currentPosMs.coerceIn(0L, durationMs)
+                        val keepEnd = if (trimEndMs > newStart) trimEndMs else durationMs
+                        onSetTrimRange(newStart, keepEnd)
+                        AccessibilityHelper.announceAction(
+                            view,
+                            context,
+                            "Start marker set at " + AccessibilityHelper.formatTimeSpoken(newStart)
+                        )
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("btn_effects_set_start")
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            contentDescription = "Set start marker at the playhead"
+                        }
+                ) { Text("Set start here", fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+                OutlinedButton(
+                    onClick = {
+                        val newEnd = currentPosMs.coerceIn(0L, durationMs)
+                        val keepStart = if (trimStartMs < newEnd) trimStartMs else 0L
+                        onSetTrimRange(keepStart, newEnd)
+                        AccessibilityHelper.announceAction(
+                            view,
+                            context,
+                            "End marker set at " + AccessibilityHelper.formatTimeSpoken(newEnd)
+                        )
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("btn_effects_set_end")
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            contentDescription = "Set end marker at the playhead"
+                        }
+                ) { Text("Set end here", fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        if (lastSelectionStart >= 0L && lastSelectionEnd > lastSelectionStart) {
+                            onSetTrimRange(lastSelectionStart, lastSelectionEnd)
+                            AccessibilityHelper.announceAction(
+                                view,
+                                context,
+                                "Effects scope set to the marked selection, " +
+                                    AccessibilityHelper.formatTimeSpoken(lastSelectionStart) + " to " +
+                                    AccessibilityHelper.formatTimeSpoken(lastSelectionEnd)
+                            )
+                        } else {
+                            AccessibilityHelper.announceAction(
+                                view,
+                                context,
+                                "No marked range yet. Play to a point and press Set start here, " +
+                                    "then Set end here."
+                            )
+                        }
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("btn_effects_selection_scope")
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            contentDescription = "Set the effects target scope back to the marked selection"
+                        }
+                ) { Text("Selection", fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
                 OutlinedButton(
                     onClick = {
                         onSetTrimRange(0L, durationMs)
                         AccessibilityHelper.announceAction(view, context, "Effects scope set to Full Track")
                     },
                     modifier = Modifier
+                        .weight(1f)
                         .heightIn(min = 48.dp)
                         .testTag("btn_effects_full_track")
                         .semantics(mergeDescendants = true) {
@@ -399,6 +579,94 @@ fun AudioWorkspaceEffectsSection(
                             contentDescription = "Set effects target scope to full track"
                         }
                 ) { Text("Full Track", fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+            }
+
+            Button(
+                onClick = {
+                    val pending = queuedEffectEdits
+                    if (pending.isEmpty()) {
+                        AccessibilityHelper.announceAction(
+                            view,
+                            context,
+                            "Nothing is waiting for Apply to All Edits. Turn on Queue effects, " +
+                                "then press a whole-track effect."
+                        )
+                    } else {
+                        queuedEffectEdits = emptyList()
+                        val noun = if (pending.size == 1) " queued effect" else " queued effects"
+                        onApplyPcmTransform(
+                            "Applied " + pending.size + noun + " in the order you made them"
+                        ) { source ->
+                            pending.fold(source) { acc, item -> item.second(acc) }
+                        }
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                    .heightIn(min = 48.dp)
+                    .testTag("btn_effects_apply_all")
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        contentDescription = "Apply to All Edits, " + queuedEffectEdits.size + " waiting"
+                    }
+            ) {
+                Text(
+                    text = "Apply to All Edits (" + queuedEffectEdits.size + ")",
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        "Queue effects instead of applying them",
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    Text(
+                        "Off, every effect changes the audio as you press it. On, whole-track " +
+                            "effects wait for Apply to All Edits and run in the order you made them. " +
+                            "Effects on a marked part always apply at once, and anything still " +
+                            "waiting is dropped if you leave Effects.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                Switch(
+                    checked = queueEffects,
+                    onCheckedChange = { wanted ->
+                        queueEffects = wanted
+                        com.example.data.StudioPreferences.setQueueEffectsEnabled(context, wanted)
+                        AccessibilityHelper.announceAction(
+                            view,
+                            context,
+                            if (wanted) {
+                                "Queue effects on. Whole-track effects wait for Apply to All Edits."
+                            } else {
+                                "Queue effects off. Effects change the audio as you press them."
+                            }
+                        )
+                    },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("switch_queue_effects")
+                        .semantics {
+                            contentDescription = if (queueEffects) {
+                                "Queue effects instead of applying them, on"
+                            } else {
+                                "Queue effects instead of applying them, off"
+                            }
+                        }
+                )
             }
         }
 
@@ -1135,6 +1403,49 @@ fun AudioWorkspaceEffectsSection(
                                     }
                             ) {
                                 Text("Podcast Voice", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
+
+                            OutlinedButton(
+                                onClick = {
+                                    val analysisScope = if (isSubRange) {
+                                        StudioAudioProcessor.cropToSelection(
+                                            pcm,
+                                            trimStartMs,
+                                            trimEndMs,
+                                            sampleRate
+                                        )
+                                    } else {
+                                        pcm
+                                    }
+                                    val analysis = StudioAudioProcessor.proToneAnalysis(
+                                        analysisScope,
+                                        sampleRate
+                                    )
+                                    if (analysis.nothingToDo) {
+                                        AccessibilityHelper.announceAction(
+                                            view,
+                                            context,
+                                            analysis.summary
+                                        )
+                                    } else {
+                                        scopedTransform(analysis.summary) { source ->
+                                            StudioAudioProcessor.applyProTone(
+                                                source,
+                                                analysis.gainsDb
+                                            )
+                                        }
+                                    }
+                                },
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("btn_fx_tab_pro_tone")
+                                    .semantics(mergeDescendants = true) {
+                                        role = Role.Button
+                                        contentDescription =
+                                            "Pro Tone, one tap: analyses the balance of the sound and corrects it"
+                                    }
+                            ) {
+                                Text("Pro Tone", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             }
                         }
 

@@ -27,6 +27,14 @@ enum class EqPreset(val displayName: String) {
     PODCAST_MASTER("Podcast Master")
 }
 
+/** The four whoosh characters. Each one is the same noise sweep, shaped differently. */
+enum class WhooshStyle(val label: String) {
+    DRAMATIC("Dramatic"),
+    TELEPHONE("Telephone"),
+    PITCH_DROP("Pitch drop"),
+    TAPE("Tape")
+}
+
 data class StudioFxSettings(
     // Flanger / Sweeping filter
     val flangerEnabled: Boolean = false,
@@ -334,6 +342,172 @@ object StudioAudioProcessor {
         sampleRate: Int = SAMPLE_RATE
     ): ShortArray = apply7BandEq(input, db60, db150, db400, db1k, db2k5, db6k, db15k)
 
+    /**
+     * Pro Tone: looks at the balance of the take and works out what to do about it. It returns the
+     * correction it decided on and a plain sentence saying what that is, so the caller can say it
+     * out loud before anything is applied. Nothing is written into either EQ card: the correction
+     * is applied straight away by [applyProTone], which is the same seven band equalizer the rest
+     * of the app uses, so it cannot disagree with what the EQ cards show.
+     */
+    data class ProToneAnalysis(
+        val gainsDb: List<Float>,
+        val summary: String,
+        val nothingToDo: Boolean = false
+    )
+
+    fun proToneAnalysis(pcm: ShortArray, sampleRate: Int, strength: Float = 0.75f): ProToneAnalysis {
+        val nothing = listOf(0f, 0f, 0f, 0f, 0f, 0f, 0f)
+        if (pcm.size < 64) {
+            return ProToneAnalysis(
+                nothing,
+                "Pro Tone: there is not enough audio here to analyse.",
+                true
+            )
+        }
+        // The same band split the seven band equalizer uses, so what is measured here is exactly
+        // what the correction will move.
+        var sLow = 0f
+        var sMidLow = 0f
+        var sMid = 0f
+        var sMidHigh = 0f
+        var sHigh = 0f
+        var eSub = 0.0
+        var eLow = 0.0
+        var eMid = 0.0
+        var eHighMid = 0.0
+        var eHigh = 0.0
+        var eAir = 0.0
+        var eAll = 0.0
+        for (i in pcm.indices) {
+            val x = pcm[i].toFloat()
+            sLow += 0.015f * (x - sLow)
+            sMidLow += 0.06f * (x - sMidLow)
+            sMid += 0.15f * (x - sMid)
+            sMidHigh += 0.35f * (x - sMidHigh)
+            sHigh += 0.65f * (x - sHigh)
+            val bSub = sLow.toDouble()
+            val bLow = (sMidLow - sLow).toDouble()
+            val bMid = (sMid - sMidLow).toDouble()
+            val bHighMid = (sMidHigh - sMid).toDouble()
+            val bHigh = (sHigh - sMidHigh).toDouble()
+            val bAir = (x - sHigh).toDouble()
+            eSub += bSub * bSub
+            eLow += bLow * bLow
+            eMid += bMid * bMid
+            eHighMid += bHighMid * bHighMid
+            eHigh += bHigh * bHigh
+            eAir += bAir * bAir
+            eAll += x.toDouble() * x.toDouble()
+        }
+        val n = pcm.size.toDouble()
+        val fullScale = 32767.0 * 32767.0
+        val rmsDbfs = 10.0 * kotlin.math.log10(eAll / n / fullScale + 1e-12)
+        if (rmsDbfs < -60.0) {
+            return ProToneAnalysis(
+                nothing,
+                "Pro Tone: this part is too quiet to analyse, so nothing was changed.",
+                true
+            )
+        }
+        val bandDb = { energy: Double ->
+            10.0 * kotlin.math.log10(energy / n / fullScale + 1e-12)
+        }
+        val subDb = bandDb(eSub)
+        val lowDb = bandDb(eLow)
+        val midDb = bandDb(eMid)
+        val highMidDb = bandDb(eHighMid)
+        val highDb = bandDb(eHigh)
+        val airDb = bandDb(eAir)
+        // Each band is compared with the bands either side of it, so this corrects what sticks out
+        // of this take instead of forcing every voice towards one fixed curve. The two ends can
+        // only ever be cut: rumble and hiss are never added.
+        val raw = FloatArray(6)
+        raw[0] = -(subDb - lowDb - 1.5)
+        raw[1] = -(lowDb - (subDb + midDb) / 2.0)
+        raw[2] = -(midDb - (lowDb + highMidDb) / 2.0)
+        raw[3] = -(highMidDb - (midDb + highDb) / 2.0)
+        raw[4] = -(highDb - (highMidDb + airDb) / 2.0)
+        raw[5] = -(airDb - highDb - 1.5)
+        val names = arrayOf(
+            "the rumble below 100 hertz",
+            "the body around 400 hertz",
+            "the middle around 1 kilohertz",
+            "presence at 3 kilohertz",
+            "the top end at 8 kilohertz",
+            "the air above 8 kilohertz"
+        )
+        val wanted = FloatArray(6)
+        var i = 0
+        while (i < 6) {
+            val ceiling = if (i == 0 || i == 5) 6.0 else 4.0
+            // Nothing smaller than a decibel and a half is worth touching.
+            var value = raw[i].toDouble()
+            if (kotlin.math.abs(value) < 1.5) value = 0.0
+            value = (value * strength).coerceIn(-ceiling, ceiling)
+            if (i == 0 || i == 5) value = value.coerceAtMost(0.0)
+            // Half a decibel is the smallest move worth making.
+            val rounded = kotlin.math.round(value * 2.0) / 2.0
+            wanted[i] = if (kotlin.math.abs(rounded) < 0.5) 0f else rounded.toFloat()
+            i++
+        }
+        val moves = ArrayList<String>()
+        i = 0
+        while (i < 6) {
+            val db = wanted[i]
+            if (db != 0f) {
+                val size = if (db == kotlin.math.round(db)) {
+                    kotlin.math.abs(db).toInt().toString()
+                } else {
+                    kotlin.math.abs(db).toString()
+                }
+                moves.add(
+                    if (db > 0f) {
+                        "added " + size + " decibels of " + names[i]
+                    } else {
+                        "took " + size + " decibels off " + names[i]
+                    }
+                )
+            }
+            i++
+        }
+        val gains = listOf(
+            wanted[0],
+            wanted[0],
+            wanted[1],
+            wanted[2],
+            wanted[3],
+            wanted[4],
+            wanted[5]
+        )
+        val summary = if (moves.isEmpty()) {
+            "Pro Tone: the balance was already close, so nothing was changed."
+        } else {
+            "Pro Tone: " + moves.joinToString(", ") + "."
+        }
+        return ProToneAnalysis(gains, summary, moves.isEmpty())
+    }
+
+    /** Applies what [proToneAnalysis] decided, with the same -1 dB ceiling the rest of the app uses. */
+    fun applyProTone(pcm: ShortArray, gainsDb: List<Float>): ShortArray {
+        if (pcm.isEmpty() || gainsDb.size < 7) return pcm
+        val eq = apply7BandEq(
+            pcm,
+            gainsDb[0],
+            gainsDb[1],
+            gainsDb[2],
+            gainsDb[3],
+            gainsDb[4],
+            gainsDb[5],
+            gainsDb[6]
+        )
+        var peak = 0
+        for (s in eq) {
+            val v = if (s < 0) -s.toInt() else s.toInt()
+            if (v > peak) peak = v
+        }
+        return if (peak > 29491) applyTruePeakLimiter(eq, -1.0f) else eq
+    }
+
     fun shiftPitchSemitones(input: ShortArray, semitones: Int): ShortArray = applyPitchShift(input, semitones)
 
     /**
@@ -595,7 +769,13 @@ object StudioAudioProcessor {
      * each end so the joins do not click. This is the audio version of cutting a sound out and
      * leaving the room it was recorded in.
      */
-    fun repairRange(pcm: ShortArray, sampleRate: Int, startMs: Long, endMs: Long): ShortArray {
+    fun repairRange(
+        pcm: ShortArray,
+        sampleRate: Int,
+        startMs: Long,
+        endMs: Long,
+        roomToneLevel: Float = 1f
+    ): ShortArray {
         if (pcm.isEmpty()) return pcm
         val perMs = (sampleRate / 1000).coerceAtLeast(1)
         val from = (startMs * perMs).toInt().coerceIn(0, pcm.size)
@@ -622,7 +802,9 @@ object StudioAudioProcessor {
             val edge = min(i - from, to - 1 - i).toDouble() / fade.toDouble()
             val gain = if (edge >= 1.0) 1.0 else edge.coerceIn(0.0, 1.0)
             val original = out[i].toDouble()
-            out[i] = (original * (1.0 - gain) + base * gain).toInt().coerceIn(-32767, 32767).toShort()
+            val level = roomToneLevel.toDouble().coerceIn(0.0, 1.0)
+            val target = original * (1.0 - level) + base * level
+            out[i] = (original * (1.0 - gain) + target * gain).toInt().coerceIn(-32767, 32767).toShort()
             i++
         }
         return out
@@ -661,6 +843,79 @@ object StudioAudioProcessor {
             val add = (lowPass * envelope * gain * 32767f).toInt()
             out[i] = (out[i].toInt() + add).coerceIn(-32767, 32767).toShort()
             i++
+        }
+        return out
+    }
+
+    /**
+     * A whoosh with a character, a length, a number of repeats, a volume and a brightness. Same
+     * idea as [whooshBefore]: filtered noise mixed into what is already there, ending exactly at
+     * [endMs], so nothing moves. Repeats lay extra sweeps end to end before the last one, so the
+     * last sweep still lands on the playhead.
+     */
+    fun whooshBeforeStyled(
+        pcm: ShortArray,
+        sampleRate: Int,
+        endMs: Long,
+        style: WhooshStyle = WhooshStyle.DRAMATIC,
+        lengthMs: Long = 350L,
+        repeats: Int = 1,
+        gain: Float = 0.30f,
+        tone: Float = 0.5f
+    ): ShortArray {
+        if (pcm.isEmpty()) return pcm
+        val perMs = (sampleRate / 1000).coerceAtLeast(1)
+        val end = (endMs * perMs).toInt().coerceIn(0, pcm.size)
+        val oneLen = (lengthMs * perMs).coerceAtLeast(perMs.toLong()).toInt()
+        val count = repeats.coerceIn(1, 4)
+        val bright = tone.coerceIn(0f, 1f)
+        val out = pcm.copyOf()
+        var pass = 0
+        while (pass < count) {
+            val passEnd = end - pass * oneLen
+            val from = (passEnd - oneLen).coerceAtLeast(0)
+            if (passEnd - from >= 8) {
+                var seed = 12345 + pass * 7919
+                var low = 0f
+                var low2 = 0f
+                val span = (passEnd - from).toFloat()
+                var i = from
+                while (i < passEnd) {
+                    val t = (i - from) / span
+                    seed = seed * 1103515245 + 12345
+                    val noise = (((seed ushr 16) and 0x7FFF) / 16384f) - 1f
+                    val opening = 0.02f + (0.06f + 0.30f * bright) * t
+                    val cut = when (style) {
+                        WhooshStyle.DRAMATIC -> opening
+                        WhooshStyle.TELEPHONE -> 0.10f + 0.06f * t
+                        WhooshStyle.PITCH_DROP ->
+                            (0.34f - 0.30f * t + 0.06f * bright).coerceIn(0.02f, 0.40f)
+                        WhooshStyle.TAPE -> (opening * 0.55f).coerceAtLeast(0.02f)
+                    }
+                    low += (noise - low) * cut
+                    var sample = low
+                    if (style == WhooshStyle.TELEPHONE) {
+                        // Take the bottom off, which is what makes it sound like a small speaker.
+                        low2 += (low - low2) * 0.02f
+                        sample = (low - low2) * 1.6f
+                    }
+                    if (style == WhooshStyle.TAPE) {
+                        // Wow on the speed and a soft drive, the two things tape does to a sweep.
+                        val flutter = 1f + 0.09f * kotlin.math.sin(i * 0.0017f)
+                        val driven = sample * 1.7f
+                        sample = (driven / (1f + kotlin.math.abs(driven))) * flutter
+                    }
+                    val envelope = when (style) {
+                        WhooshStyle.TELEPHONE -> 0.25f * t + 0.75f * t * t
+                        WhooshStyle.PITCH_DROP -> 0.5f * t + 0.5f * t * t
+                        else -> t * t
+                    }
+                    val add = (sample * envelope * gain * 32767f).toInt()
+                    out[i] = (out[i].toInt() + add).coerceIn(-32767, 32767).toShort()
+                    i++
+                }
+            }
+            pass++
         }
         return out
     }

@@ -316,11 +316,18 @@ object EffectPanelPresetsCatalog {
     )
 
     val reverbDefault = PanelPresetOption("default_reset", "Default / Reset", "Room 65% • Damp 40% • Mix 35%", ReverbParams(0.65f, 0.40f, 0.35f))
+    // Nine named spaces, in the order he asked for them. Each one is the same reverb engine with
+    // its own room size, damping and mix, so nothing new has to be computed to get them.
     val reverbPresets = listOf(
-        PanelPresetOption("small_room", "Small Room", "Room 25% • Damp 65% • Mix 20%", ReverbParams(0.25f, 0.65f, 0.20f)),
-        PanelPresetOption("plate", "Plate", "Room 55% • Damp 40% • Mix 30%", ReverbParams(0.55f, 0.40f, 0.30f)),
-        PanelPresetOption("concert_hall", "Concert Hall", "Room 85% • Damp 30% • Mix 45%", ReverbParams(0.85f, 0.30f, 0.45f)),
-        PanelPresetOption("vocal_booth", "Vocal Booth", "Room 20% • Damp 70% • Mix 15%", ReverbParams(0.20f, 0.70f, 0.15f))
+        PanelPresetOption("space_booth", "Booth", "Room 18% • Damp 72% • Mix 14%", ReverbParams(0.18f, 0.72f, 0.14f)),
+        PanelPresetOption("space_room", "Room", "Room 32% • Damp 62% • Mix 20%", ReverbParams(0.32f, 0.62f, 0.20f)),
+        PanelPresetOption("space_plate", "Plate", "Room 55% • Damp 40% • Mix 30%", ReverbParams(0.55f, 0.40f, 0.30f)),
+        PanelPresetOption("space_hall", "Hall", "Room 78% • Damp 34% • Mix 40%", ReverbParams(0.78f, 0.34f, 0.40f)),
+        PanelPresetOption("space_chamber", "Chamber", "Room 45% • Damp 55% • Mix 26%", ReverbParams(0.45f, 0.55f, 0.26f)),
+        PanelPresetOption("space_dome", "Dome", "Room 90% • Damp 22% • Mix 42%", ReverbParams(0.90f, 0.22f, 0.42f)),
+        PanelPresetOption("space_stone_hall", "Stone Hall", "Room 88% • Damp 18% • Mix 38%", ReverbParams(0.88f, 0.18f, 0.38f)),
+        PanelPresetOption("space_cathedral", "Cathedral", "Room 95% • Damp 15% • Mix 50%", ReverbParams(0.95f, 0.15f, 0.50f)),
+        PanelPresetOption("space_cave", "Cave", "Room 92% • Damp 48% • Mix 45%", ReverbParams(0.92f, 0.48f, 0.45f))
     )
 
     val noiseReductionDefault = PanelPresetOption("default_reset", "Default / Reset", "Suppression 60%", 0.60f)

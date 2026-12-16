@@ -101,9 +101,9 @@ class V52EffectsAndPrecisionTimelineTest {
             }
             composeRule.waitForIdle()
 
-            // No Start/End marker buttons inside FX screen
-            composeRule.onNodeWithTag("btn_effects_set_start").assertDoesNotExist()
-            composeRule.onNodeWithTag("btn_effects_set_end").assertDoesNotExist()
+            // Start and end marker buttons now sit in the Effects Scope card
+            composeRule.onNodeWithTag("btn_effects_set_start").assertExists()
+            composeRule.onNodeWithTag("btn_effects_set_end").assertExists()
             composeRule.onNodeWithTag("card_effects_category_list").assertIsDisplayed()
 
             // Open single Pro DSP effect (Parametric EQ) and confirm isolated panel has presets + sliders + preview + apply + cancel/back

@@ -511,6 +511,401 @@ object StudioAudioProcessor {
     /**
      * Returns true when [startMs, endMs] selects a strict subset of [sampleCount] at [sampleRate].
      */
+    /**
+     * The next click at or after [fromMs], or -1 when the next [windowMs] holds nothing sharper
+     * than the room around it.
+     *
+     * A click is what a mouth click, a tap, a cough or a phone buzz looks like in samples: one or
+     * two milliseconds far above the level of the sixty around them, then back down. This is a
+     * heuristic, not a classifier, and it says so: a hard consonant can look the same, which is why
+     * the answer is a position the person can hear and undo, never an automatic repair.
+     */
+    fun findNextClick(
+        pcm: ShortArray,
+        sampleRate: Int,
+        fromMs: Long,
+        windowMs: Long = 4000L
+    ): Long {
+        if (pcm.isEmpty()) return -1L
+        val perMs = (sampleRate / 1000).coerceAtLeast(1)
+        val startSample = (fromMs * perMs).coerceIn(0L, (pcm.size - 1).toLong()).toInt()
+        val endSample = ((fromMs + windowMs) * perMs).coerceIn(0L, pcm.size.toLong()).toInt()
+        if (endSample <= startSample) return -1L
+        val prefix = LongArray(pcm.size + 1)
+        var i = 0
+        while (i < pcm.size) {
+            prefix[i + 1] = prefix[i] + abs(pcm[i].toInt())
+            i++
+        }
+        val local = (60 * perMs).coerceAtLeast(1)
+        val step = (perMs / 2).coerceAtLeast(1)
+        var s = startSample
+        while (s < endSample) {
+            val lo = (s - local).coerceAtLeast(0)
+            val hi = (s + local).coerceAtMost(pcm.size)
+            val span = (hi - lo).coerceAtLeast(1)
+            val mean = (prefix[hi] - prefix[lo]).toDouble() / span.toDouble()
+            val here = abs(pcm[s].toInt()).toDouble()
+            if (here > 1200.0 && here > mean * 6.0) {
+                // It has to come back down: a loud vowel stays loud, a click does not.
+                val backEnd = (s + 3 * perMs).coerceAtMost(pcm.size)
+                var loud = 0
+                var k = s
+                while (k < backEnd) {
+                    if (abs(pcm[k].toInt()).toDouble() > mean * 3.0) loud++
+                    k++
+                }
+                if (backEnd > s && loud * 2 <= (backEnd - s)) {
+                    return (s / perMs).toLong()
+                }
+            }
+            s += step
+        }
+        return -1L
+    }
+
+    /**
+     * The few milliseconds around [atMs] replaced with a straight line between the samples either
+     * side of them. That is what a de-clicker does: the click is gone and the room around it is
+     * untouched, so nothing else in the take changes.
+     */
+    fun repairSpot(pcm: ShortArray, sampleRate: Int, atMs: Long, widthMs: Long = 12L): ShortArray {
+        if (pcm.isEmpty()) return pcm
+        val perMs = (sampleRate / 1000).coerceAtLeast(1)
+        val center = (atMs * perMs).toInt()
+        val half = ((widthMs / 2L) * perMs).coerceAtLeast(2L).toInt()
+        val from = (center - half).coerceAtLeast(0)
+        val to = (center + half).coerceAtMost(pcm.size - 1)
+        if (to <= from + 1) return pcm
+        val out = pcm.copyOf()
+        val a = out[from].toDouble()
+        val b = out[to].toDouble()
+        val span = (to - from).toDouble()
+        var i = from + 1
+        while (i < to) {
+            val t = (i - from).toDouble() / span
+            out[i] = (a + (b - a) * t).toInt().coerceIn(-32767, 32767).toShort()
+            i++
+        }
+        return out
+    }
+
+    /**
+     * The marked range filled with the room tone taken from just before it, with a short fade at
+     * each end so the joins do not click. This is the audio version of cutting a sound out and
+     * leaving the room it was recorded in.
+     */
+    fun repairRange(pcm: ShortArray, sampleRate: Int, startMs: Long, endMs: Long): ShortArray {
+        if (pcm.isEmpty()) return pcm
+        val perMs = (sampleRate / 1000).coerceAtLeast(1)
+        val from = (startMs * perMs).toInt().coerceIn(0, pcm.size)
+        val to = (endMs * perMs).toInt().coerceIn(from, pcm.size)
+        if (to - from < 8) return pcm
+        val out = pcm.copyOf()
+        // The room is the 150 milliseconds before the selection, or after it when it starts at zero.
+        val roomLen = (150 * perMs).coerceAtLeast(8)
+        val roomFrom = (from - roomLen).coerceAtLeast(0)
+        val roomTo = if (roomFrom < from) from else (to + roomLen).coerceAtMost(pcm.size)
+        if (roomTo - roomFrom < 8) {
+            // No room to copy: fall back to the straight line, which is still better than the click.
+            return repairSpot(pcm, sampleRate, (startMs + endMs) / 2L, (endMs - startMs).coerceAtLeast(12L))
+        }
+        val roomSize = roomTo - roomFrom
+        var seed = 7919
+        val fade = (10 * perMs).coerceAtLeast(4)
+        var i = from
+        while (i < to) {
+            val source = roomFrom + ((i - from) % roomSize)
+            seed = seed * 1103515245 + 12345
+            val dither = (((seed ushr 16) and 0xFF) - 128) / 512.0
+            val base = out[source].toDouble() + dither
+            val edge = min(i - from, to - 1 - i).toDouble() / fade.toDouble()
+            val gain = if (edge >= 1.0) 1.0 else edge.coerceIn(0.0, 1.0)
+            val original = out[i].toDouble()
+            out[i] = (original * (1.0 - gain) + base * gain).toInt().coerceIn(-32767, 32767).toShort()
+            i++
+        }
+        return out
+    }
+
+    /**
+     * A rising sweep of filtered noise that ends exactly at [endMs] and is mixed into what is
+     * already there, so nothing moves: the take keeps its length and every marker stays where it is.
+     */
+    fun whooshBefore(
+        pcm: ShortArray,
+        sampleRate: Int,
+        endMs: Long,
+        lengthMs: Long = 350L,
+        gain: Float = 0.30f
+    ): ShortArray {
+        if (pcm.isEmpty()) return pcm
+        val perMs = (sampleRate / 1000).coerceAtLeast(1)
+        val end = (endMs * perMs).toInt().coerceIn(0, pcm.size)
+        val len = (lengthMs * perMs).coerceAtLeast(perMs.toLong()).toInt()
+        val from = (end - len).coerceAtLeast(0)
+        if (end - from < 8) return pcm
+        val out = pcm.copyOf()
+        var seed = 12345
+        var lowPass = 0f
+        val span = (end - from).toFloat()
+        var i = from
+        while (i < end) {
+            val t = (i - from) / span
+            seed = seed * 1103515245 + 12345
+            val noise = (((seed ushr 16) and 0x7FFF) / 16384f) - 1f
+            // The filter opens as the sweep rises, which is what makes it read as a whoosh.
+            val cut = 0.02f + 0.30f * t
+            lowPass += (noise - lowPass) * cut
+            val envelope = t * t
+            val add = (lowPass * envelope * gain * 32767f).toInt()
+            out[i] = (out[i].toInt() + add).coerceIn(-32767, 32767).toShort()
+            i++
+        }
+        return out
+    }
+
+    /**
+     * The existing stereo delay at a higher mix, on the marked range only, with its tail allowed to
+     * spill past the end of the range so the throw decays instead of stopping dead. Nothing outside
+     * the range changes except that tail.
+     */
+    fun echoThrow(
+        pcm: ShortArray,
+        sampleRate: Int,
+        startMs: Long,
+        endMs: Long,
+        mix: Float = 0.55f
+    ): ShortArray {
+        if (pcm.isEmpty()) return pcm
+        val perMs = (sampleRate / 1000).coerceAtLeast(1)
+        val from = (startMs * perMs).toInt().coerceIn(0, pcm.size)
+        val to = (endMs * perMs).toInt().coerceIn(from, pcm.size)
+        if (to - from < 8) return pcm
+        val wet = StudioMasteringDspEngine.applySingleEffect(
+            samples = pcm.copyOfRange(from, to),
+            sampleRate = sampleRate,
+            effect = StudioDspEffectType.STEREO_DELAY,
+            config = StudioDspConfig(delayMs = 240L, delayFeedback = 0.32f, delayMix = mix)
+        )
+        val out = pcm.copyOf()
+        var i = 0
+        while (i < wet.size && from + i < out.size) {
+            out[from + i] = wet[i]
+            i++
+        }
+        return out
+    }
+
+    /** What [reduceBreaths] did, so the caller can say it out loud. */
+    data class BreathReduction(val pcm: ShortArray, val count: Int, val attenuationDb: Int)
+
+    /**
+     * True when the frame at [start] repeats itself at a speech rate, which means a voice is
+     * sounding and nothing may be touched there.
+     */
+    private fun hasStablePitch(pcm: ShortArray, start: Int, length: Int, perMs: Int): Boolean {
+        val n = min(length, pcm.size - start).coerceAtLeast(1)
+        val minLag = (2 * perMs).coerceAtLeast(2)
+        val maxLag = (12 * perMs).coerceAtMost(n / 2)
+        if (maxLag <= minLag) return false
+        var energy = 0.0
+        var i = 0
+        while (i < n) {
+            val v = pcm[start + i].toDouble()
+            energy += v * v
+            i++
+        }
+        if (energy < 1.0) return false
+        var best = 0.0
+        var lag = minLag
+        while (lag <= maxLag) {
+            var sum = 0.0
+            i = 0
+            while (i + lag < n) {
+                sum += pcm[start + i].toDouble() * pcm[start + i + lag].toDouble()
+                i++
+            }
+            if (sum > best) best = sum
+            lag++
+        }
+        return best / energy > 0.45
+    }
+
+    /**
+     * Lowers breaths between voiced stretches, and nothing else.
+     *
+     * A breath is a frame with no stable pitch, a high zero-crossing rate and a lot of difference
+     * energy, sitting next to a quiet frame, and long enough to be a breath rather than a consonant.
+     * Every frame that shows a stable pitch is left alone, which is what protects the aspirated
+     * consonants of Hindi and Urdu: kh, gh, bh, ph, th and dh carry a real burst of aspiration right
+     * after the consonant, and a greedy detector eats them until the words stop being clear. This
+     * errs the other way on purpose: it would rather miss a breath than soften a word. It lowers,
+     * it never mutes, and the caller can undo it because it is one ordinary edit.
+     */
+    fun reduceBreaths(
+        pcm: ShortArray,
+        sampleRate: Int,
+        startMs: Long = 0L,
+        endMs: Long = -1L,
+        attenuationDb: Int = 14
+    ): BreathReduction {
+        if (pcm.isEmpty()) return BreathReduction(pcm, 0, attenuationDb)
+        val perMs = (sampleRate / 1000).coerceAtLeast(1)
+        val from = (startMs * perMs).toInt().coerceIn(0, pcm.size)
+        val to = (if (endMs > startMs) (endMs * perMs).toInt() else pcm.size).coerceIn(from, pcm.size)
+        if (to - from < sampleRate / 5) return BreathReduction(pcm, 0, attenuationDb)
+
+        val frame = (20 * perMs).coerceAtLeast(64)
+        val hop = (10 * perMs).coerceAtLeast(32)
+        val frames = ((to - from - frame) / hop).coerceAtLeast(0) + 1
+        val rms = DoubleArray(frames)
+        val zcr = DoubleArray(frames)
+        val diffRatio = DoubleArray(frames)
+
+        var i = 0
+        while (i < frames) {
+            val base = from + i * hop
+            var sumAbs = 0.0
+            var sumDiff = 0.0
+            var crossings = 0
+            var previous = pcm[base].toInt()
+            var k = 0
+            while (k < frame && base + k < pcm.size) {
+                val v = pcm[base + k].toInt()
+                sumAbs += abs(v)
+                if (k > 0) {
+                    sumDiff += abs(v - previous)
+                    if ((v >= 0) != (previous >= 0)) crossings++
+                }
+                previous = v
+                k++
+            }
+            val n = k.coerceAtLeast(1)
+            rms[i] = sumAbs / n
+            zcr[i] = crossings.toDouble() / n.toDouble()
+            diffRatio[i] = if (sumAbs > 1.0) sumDiff / sumAbs else 0.0
+            i++
+        }
+
+        // The level of the voiced part, so a breath can be told from a quiet sentence.
+        var voicedSum = 0.0
+        var voicedFrames = 0
+        i = 0
+        while (i < frames) {
+            if (rms[i] > 1500.0 && zcr[i] < 0.12) {
+                voicedSum += rms[i]
+                voicedFrames++
+            }
+            i++
+        }
+        val voiced = if (voicedFrames > 0) voicedSum / voicedFrames else 3000.0
+
+        val candidate = BooleanArray(frames)
+        i = 0
+        while (i < frames) {
+            candidate[i] = zcr[i] > 0.14 &&
+                diffRatio[i] > 0.45 &&
+                rms[i] > 60.0 &&
+                rms[i] < voiced * 0.75
+            i++
+        }
+        // Never touch a frame that carries a pitch, whatever else it looks like.
+        i = 0
+        while (i < frames) {
+            if (candidate[i] && hasStablePitch(pcm, from + i * hop, frame, perMs)) candidate[i] = false
+            i++
+        }
+
+        val keep = BooleanArray(frames)
+        var found = 0
+        var start = 0
+        while (start < frames) {
+            if (!candidate[start]) {
+                start++
+                continue
+            }
+            var end = start
+            while (end + 1 < frames && candidate[end + 1]) end++
+            val lengthMs = ((end - start + 1) * hop) / perMs
+            val beforeQuiet = start == 0 || rms[(start - 1).coerceAtLeast(0)] < voiced * 0.5
+            val afterQuiet = end + 1 >= frames || rms[(end + 1).coerceAtMost(frames - 1)] < voiced * 0.5
+            if (lengthMs >= 80 && (beforeQuiet || afterQuiet)) {
+                var k = start
+                while (k <= end) {
+                    keep[k] = true
+                    k++
+                }
+                found++
+            }
+            start = end + 1
+        }
+        if (found == 0) return BreathReduction(pcm, 0, attenuationDb)
+
+        val out = pcm.copyOf()
+        val gain = Math.pow(10.0, -attenuationDb / 20.0).toFloat()
+        val fadeSamples = (10 * perMs).coerceAtLeast(8)
+        var run = 0
+        while (run < frames) {
+            if (!keep[run]) {
+                run++
+                continue
+            }
+            var last = run
+            while (last + 1 < frames && keep[last + 1]) last++
+            val a = from + run * hop
+            val b = min(from + last * hop + hop, out.size)
+            var pos = a
+            while (pos < b) {
+                val edge = min(pos - a, b - 1 - pos)
+                val ramp = if (edge >= fadeSamples) 1f else edge.toFloat() / fadeSamples.toFloat()
+                val g = 1f - (1f - gain) * ramp
+                out[pos] = (out[pos] * g).toInt().coerceIn(-32767, 32767).toShort()
+                pos++
+            }
+            run = last + 1
+        }
+        return BreathReduction(out, found, attenuationDb)
+    }
+
+    /**
+     * One tap for a spoken take: rumble out, a gentle squeeze, the sibilance held back, a little
+     * presence, then the whole thing set to -16 LUFS. Every stage is one the app already has, and
+     * the chain says so in the announcement.
+     */
+    fun applyPodcastVoicePreset(pcm: ShortArray, sampleRate: Int): ShortArray {
+        if (pcm.isEmpty()) return pcm
+        var out = applyHighPassFilter(pcm, 85f, sampleRate)
+        out = StudioMasteringDspEngine.applySingleEffect(
+            samples = out,
+            sampleRate = sampleRate,
+            effect = StudioDspEffectType.COMPRESSOR,
+            config = StudioDspConfig(compThresholdDb = -18f, compRatio = 2.5f, compMakeupDb = 3f)
+        )
+        out = StudioMasteringDspEngine.applySingleEffect(
+            samples = out,
+            sampleRate = sampleRate,
+            effect = StudioDspEffectType.DE_ESSER,
+            config = StudioDspConfig(
+                deEsserFreqHz = 6500f,
+                deEsserThresholdDb = -28f,
+                deEsserReductionDb = 4f
+            )
+        )
+        out = StudioMasteringDspEngine.applySingleEffect(
+            samples = out,
+            sampleRate = sampleRate,
+            effect = StudioDspEffectType.PARAMETRIC_EQ,
+            config = StudioDspConfig(
+                paramLowShelfDb = 0f,
+                paramLowMidDb = -1f,
+                paramHighMidDb = 3f,
+                paramHighShelfDb = 1.5f
+            )
+        )
+        return normalizeLufs(out, -16f, sampleRate)
+    }
+
     fun isSubRangeSelection(
         sampleCount: Int,
         startMs: Long,

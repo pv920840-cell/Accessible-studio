@@ -79,7 +79,7 @@ object StudioUserGuideContent {
             "5. 20 Pro Mastering & Vocal DSP Effects + Noise Reduction:\n" +
             "• Effect tools process your marked Start-End selection or the full track if unselected.\n" +
             "• Run Adaptive Noise Reduction with separate Learn Noise Profile, Live Preview, and A/B Compare, plus Repair (DC Offset / De-Click) and Auto Gain.\n" +
-            "• Individual cards and Presets cover Parametric EQ, Multiband EQ, Dynamic EQ, 7-Band Graphic EQ, De-Esser, Compressor, Noise Gate, Multiband Compressor, Peak Limiter, Maximizer, Transient Shaper, Delay/Echo, Reverb, Pitch Correction, Pitch Shifter & Polarity, Vocal Harmonizer, Vocal Doubler, Stereo Imager, Distortion/Saturation, Harmonic Exciter, Flanger, and Chorus.\n" +
+            "• Individual cards and Presets cover Parametric EQ, Multiband EQ, Dynamic EQ, 7-Band Graphic EQ, De-Esser, Compressor, Noise Gate, Multiband Compressor, Peak Limiter, Maximizer, Transient Shaper, Delay/Echo, Reverb, Fine Pitch Shift, Pitch Shifter & Polarity, Vocal Harmonizer, Vocal Doubler, Stereo Imager, Distortion/Saturation, Harmonic Exciter, Flanger, and Chorus.\n" +
             "• Stem Extractor splits a track into two stems, Vocals and Instruments, with the small on-phone model, and saves both as WAV files.\n\n" +
             "6. Video Studio Unified Multi-Track Timeline Hub:\n" +
             "• Open Multi-Track Timeline to work from a single central hub with visual 5-track lanes (Video, Original Audio, Narration Voice, Background Music, Sound Effects), active playhead cursor, and Quick Jump controls.\n" +
@@ -116,7 +116,7 @@ object StudioUserGuideContent {
             "5. 20 प्रो मास्टरिंग व वोकल DSP इफ़ेक्ट्स और Noise Reduction:\n" +
             "• सभी इफ़ेक्ट्स चुने हुए Start-End हिस्से पर (या रेंज न चुनने पर पूरे ट्रैक पर) लागू होते हैं।\n" +
             "• Adaptive Noise Reduction में अलग Learn Noise Profile, Live Preview और A/B Compare के साथ Repair (DC Offset / De-Click) व Auto Gain शामिल हैं।\n" +
-            "• हर इफ़ेक्ट कार्ड (Parametric/Multiband/Dynamic/7-Band EQ, De-Esser, Compressor, Peak Limiter, Maximizer, Delay/Echo, Reverb, Pitch Correction/Shifter, Vocal Harmonizer/Doubler, Stereo Imager, Saturation/Distortion, Chorus, Flanger आदि) में Presets और स्लाइडर दिए गए हैं।\n" +
+            "• हर इफ़ेक्ट कार्ड (Parametric/Multiband/Dynamic/7-Band EQ, De-Esser, Compressor, Peak Limiter, Maximizer, Delay/Echo, Reverb, Fine Pitch Shift/Shifter, Vocal Harmonizer/Doubler, Stereo Imager, Saturation/Distortion, Chorus, Flanger आदि) में Presets और स्लाइडर दिए गए हैं।\n" +
             "• Stem Extractor छोटे ऑन-फ़ोन मॉडल से ट्रैक को दो स्टेम, Vocals और Instruments, में बाँटता है और दोनों को WAV फ़ाइलों के रूप में सेव करता है।\n\n" +
             "6. Video Studio Unified Multi-Track Timeline Hub:\n" +
             "• Multi-Track Timeline सीधे एक सेंट्रल हब के रूप में काम करता है जहाँ Video, Original Audio, Narration Voice, Background Music और Sound Effects की 5 विज़ुअल ट्रैक्स, प्लेहेड और Quick Jump बटन दिखते हैं।\n" +

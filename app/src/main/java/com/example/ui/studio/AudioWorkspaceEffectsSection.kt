@@ -1064,6 +1064,77 @@ fun AudioWorkspaceEffectsSection(
                             ) {
                                 Text("Adaptive Spectral De-Noise", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             }
+
+                            OutlinedButton(
+                                onClick = {
+                                    previewScope.launch {
+                                        val result = withContext(Dispatchers.Default) {
+                                            StudioAudioProcessor.reduceBreaths(
+                                                pcm,
+                                                sampleRate,
+                                                trimStartMs,
+                                                trimEndMs
+                                            )
+                                        }
+                                        if (result.count == 0) {
+                                            AccessibilityHelper.announceAction(
+                                                view,
+                                                context,
+                                                "No breaths found. Nothing was changed."
+                                            )
+                                        } else {
+                                            val breaths = if (result.count == 1) {
+                                                "1 breath"
+                                            } else {
+                                                result.count.toString() + " breaths"
+                                            }
+                                            onApplyPcmTransform(
+                                                "Lowered " + breaths + " by " +
+                                                    result.attenuationDb +
+                                                    " decibels. Undo puts them back."
+                                            ) { source ->
+                                                StudioAudioProcessor.reduceBreaths(
+                                                    source,
+                                                    sampleRate,
+                                                    trimStartMs,
+                                                    trimEndMs
+                                                ).pcm
+                                            }
+                                        }
+                                    }
+                                },
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("btn_fx_tab_reduce_breaths")
+                                    .semantics(mergeDescendants = true) {
+                                        role = Role.Button
+                                        contentDescription =
+                                            "Reduce Breaths, lowers breaths between words and never touches a voiced sound"
+                                    }
+                            ) {
+                                Text("Reduce Breaths", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
+
+                            OutlinedButton(
+                                onClick = {
+                                    onApplyPcmTransform(
+                                        "Podcast Voice applied: rumble out, gentle compression, de-essed, " +
+                                            "presence added, set to minus 16 LUFS."
+                                    ) { source ->
+                                        StudioAudioProcessor.applyPodcastVoicePreset(source, sampleRate)
+                                    }
+                                },
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("btn_fx_tab_podcast_voice")
+                                    .semantics(mergeDescendants = true) {
+                                        role = Role.Button
+                                        contentDescription =
+                                            "Podcast Voice, one tap: high pass, gentle compression, de-ess, presence, minus 16 LUFS"
+                                    }
+                            ) {
+                                Text("Podcast Voice", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
                         }
 
                         utilityEffects.forEach { uKey ->

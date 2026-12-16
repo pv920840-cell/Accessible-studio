@@ -88,6 +88,7 @@ import com.example.ui.components.AccessibleEffectSlider
 import com.example.ui.components.MusicRebalancePanel
 import com.example.ui.components.PrecisionStepSelector
 import com.example.ui.components.PrecisionTimeReadoutButton
+import com.example.ui.components.RepairAndPlacementCard
 import com.example.ui.components.formatTimelineStepShort
 import com.example.ui.components.formatTimelineStepSpoken
 import com.example.ui.components.rememberThrottledScrubCallback
@@ -2558,6 +2559,17 @@ fun AudioWorkspaceToolsSection(
                                 }
                         ) { Text("Next Cue") }
                     }
+                    RepairAndPlacementCard(
+                        pcm = pcm,
+                        sampleRate = sampleRate,
+                        currentPosMs = currentPosMs,
+                        trimStartMs = trimStartMs,
+                        trimEndMs = trimEndMs,
+                        cuePoints = cuePoints,
+                        onSeekTo = onSeekTo,
+                        onApplyPcmTransform = onApplyPcmTransform
+                    )
+
                     cuePoints.forEach { cue ->
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             OutlinedButton(

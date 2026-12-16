@@ -84,8 +84,8 @@ enum class StudioDspEffectType(
     ),
     PITCH_CORRECTION(
         id = "pitch_correction",
-        titleEn = "Scale Pitch Correction",
-        subtitleEn = "Smooth vocal intonation stabilization by scale",
+        titleEn = "Fine Pitch Shift",
+        subtitleEn = "A small steady shift of the whole take, not per-note correction",
         category = StudioDspCategory.PITCH_VOCAL
     ),
     PITCH_SHIFTER(

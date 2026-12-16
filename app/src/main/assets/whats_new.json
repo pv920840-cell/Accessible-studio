@@ -1,10 +1,30 @@
 {
   "en": [
+    "A ten-band graphic equalizer sits beside the seven-band equalizer, covering 31 hertz to 16 kilohertz.",
+    "Its preset list holds nine named tone curves, from Natural and Warm to Phone Call and Remove Boom.",
+    "You can save your own curve by name, step through saved curves with Previous and Next, and delete any curve.",
+    "Bypass plays the untouched original audio. Before and After switches between the original and processed audio at the same moment.",
+    "The Scope card in Effects holds Play, Set start here, Set end here, Selection, Full Track and Apply to All Edits. Its Queue effects switch, off by default, runs whole-track effects together in order at Apply to All Edits.",
+    "Pro Tone checks the take's balance in one tap, corrects rumble, mud, honk and harshness, and tells you what changed.",
+    "Whoosh now offers four styles: Dramatic, Telephone, Pitch drop and Tape, each with speed, repeats, volume and tone.",
+    "Repair can fill a marked part with the amount of room tone you choose, from none to all.",
+    "Reverb includes nine spaces: Booth, Room, Plate, Hall, Chamber, Dome, Stone Hall, Cathedral and Cave.",
+    "Loudness adds minus 14 LUFS for YouTube and Reels beside minus 16 in manual normalize.",
     "Music in vocals: move the music left in the vocal into the instrumental file, with a preview.",
     "Every AI model in the app now has its developer, its license and a link, on a Credits and licenses screen in About.",
     "What's New now comes from a list that each change adds its own line to, in English and Hindi."
   ],
   "hi": [
+    "सात-बैंड इक्वलाइज़र के साथ अब एक अलग दस-बैंड ग्राफ़िक इक्वलाइज़र भी है, जो 31 हर्ट्ज़ से 16 किलोहर्ट्ज़ तक काम करता है।",
+    "इसकी प्रीसेट सूची में Natural और Warm से लेकर Phone Call और Remove Boom तक नौ टोन कर्व हैं।",
+    "आप अपना कर्व नाम देकर सहेज सकते हैं, Previous और Next से सहेजे गए कर्व देख सकते हैं, और किसी को भी हटा सकते हैं।",
+    "Bypass मूल अनबदला ऑडियो चलाता है। Before and After एक ही समय पर मूल और बदले हुए ऑडियो के बीच स्विच करता है।",
+    "Effects के नए Scope कार्ड में Play, Set start here, Set end here, Selection, Full Track और Apply to All Edits मिलते हैं। इसका Queue effects स्विच डिफ़ॉल्ट रूप से बंद रहता है और पूरे ट्रैक के इफ़ेक्ट्स को Apply to All Edits पर क्रम से एक साथ चलाता है।",
+    "Pro Tone एक टैप में टेक का संतुलन जाँचता है, रंबल, मड, हॉन्क और तीखापन ठीक करता है, और बताता है कि क्या बदला।",
+    "Whoosh में अब चार स्टाइल हैं: Dramatic, Telephone, Pitch drop और Tape, हर एक में गति, दोहराव, वॉल्यूम और टोन के साथ।",
+    "Repair निशान लगाए गए हिस्से को आपकी चुनी हुई रूम टोन की मात्रा से भर सकता है, बिल्कुल शून्य से पूरी तक।",
+    "Reverb में नौ स्थान मिलते हैं: Booth, Room, Plate, Hall, Chamber, Dome, Stone Hall, Cathedral और Cave।",
+    "Loudness में मैनुअल नॉर्मलाइज़ के अंदर माइनस 16 के साथ YouTube और Reels के लिए माइनस 14 LUFS भी मिलता है।",
     "म्यूजिक इन वोकल्स: वोकल में बचा म्यूजिक इंस्ट्रूमेंटल में भेजें, प्रीव्यू के साथ।",
     "ऐप के हर AI मॉडल का डेवलपर, उसका लाइसेंस और लिंक अब About में नई Credits and licenses स्क्रीन पर मिलता है।",
     "नया क्या है अब हर बदलाव अपनी पंक्ति जोड़ता है, अंग्रेज़ी और हिंदी में।"

@@ -113,7 +113,8 @@ fun AccessibleExportDialog(
     onConfirmAudioExportExtended: ((chosenName: String, format: String, options: AudioExportOptions) -> Unit)? = null,
     onConfirmVideoExport: ((chosenName: String, format: VideoFormatOption, resolution: VideoResolutionPreset, quality: CompressorQuality) -> Unit)? = null,
     onPlayExported: (File) -> Unit,
-    onShareExported: (File) -> Unit
+    onShareExported: (File) -> Unit,
+    onExportOriginal: (() -> Unit)? = null
 ) {
     val view = LocalView.current
     val isHighContrast = LocalHighContrast.current
@@ -226,6 +227,25 @@ fun AccessibleExportDialog(
                                     Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(4.dp))
                                     Text("Share", fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            if (onExportOriginal != null) {
+                                OutlinedButton(
+                                    onClick = { onExportOriginal() },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .testTag("btn_export_original")
+                                        .semantics(mergeDescendants = true) {
+                                            role = Role.Button
+                                            contentDescription =
+                                                "Save the original file too, the one you opened, untouched"
+                                        }
+                                ) {
+                                    Text(
+                                        "Save the original file too",
+                                        fontWeight = FontWeight.Bold
+                                    )
                                 }
                             }
                         }

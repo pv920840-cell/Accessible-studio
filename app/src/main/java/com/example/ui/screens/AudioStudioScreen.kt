@@ -137,6 +137,7 @@ import com.example.ui.components.StudioVoiceOverDialog
 import com.example.ui.components.VoiceOverSourceChoice
 import com.example.ui.components.WaveformViewportMath
 import com.example.ui.components.WaveformViewportSnapshot
+import com.example.data.FxDefaultsStore
 import com.example.storage.StorageExportManager
 import com.example.ui.theme.LocalHighContrast
 import kotlinx.coroutines.CancellationException
@@ -334,7 +335,7 @@ fun AudioStudioScreen(
     var masterVolume by remember { mutableFloatStateOf(1.0f) }
     var fadeInMs by remember { mutableLongStateOf(500L) }
     var fadeOutMs by remember { mutableLongStateOf(1000L) }
-    var selectedEq by remember { mutableStateOf(EqPreset.NORMAL) }
+    var selectedEq by remember { mutableStateOf(FxDefaultsStore.loadEq(context)) }
     var echoEnabled by remember { mutableStateOf(false) }
     var echoDelayMs by remember { mutableLongStateOf(280L) }
     var echoFeedback by remember { mutableFloatStateOf(0.45f) }
@@ -354,7 +355,13 @@ fun AudioStudioScreen(
     var trebleBoost by remember { mutableFloatStateOf(0.0f) }
     var speedMultiplier by remember { mutableFloatStateOf(1.0f) }
     var isReversed by remember { mutableStateOf(false) }
-    var studioFxSettings by remember { mutableStateOf(StudioFxSettings()) }
+    var studioFxSettings by remember {
+        mutableStateOf(FxDefaultsStore.loadFx(context) ?: StudioFxSettings())
+    }
+    // Saved as he changes it, so a restart opens the rack he left rather than the factory one.
+    LaunchedEffect(studioFxSettings, selectedEq) {
+        FxDefaultsStore.save(context, studioFxSettings, selectedEq)
+    }
 
     // Cue Points & Clipboard
     var cuePoints by remember { mutableStateOf(listOf<CuePoint>()) }
@@ -490,6 +497,58 @@ fun AudioStudioScreen(
             playerManager.loadPcmData(pcm, expectedSr)
         }
         return playerManager.durationMs.value > 0L
+    }
+
+    fun saveOriginalCopy() {
+        val uri = currentTrackSourceUri
+        val exported = exportedFileResult
+        if (uri == null) {
+            Toast.makeText(
+                context,
+                "This track was not opened from a file, so there is no original to save.",
+                Toast.LENGTH_LONG
+            ).show()
+            AccessibilityHelper.announceForAccessibility(
+                context,
+                "This track was not opened from a file, so there is no original to save."
+            )
+            return
+        }
+        scope.launch {
+            try {
+                val dir = exported?.parentFile ?: StorageExportManager.getAudioExportDirectory(context)
+                if (!dir.exists()) dir.mkdirs()
+                val base = (exported?.nameWithoutExtension ?: "Track") + " (original)"
+                val sourceName = uri.lastPathSegment ?: ""
+                val extension = sourceName.substringAfterLast('.', "").lowercase()
+                val suffix = if (extension.isNotEmpty() && extension.length <= 5) "." + extension else ".wav"
+                var target = File(dir, base + suffix)
+                var counter = 2
+                while (target.exists()) {
+                    target = File(dir, base + " " + counter + suffix)
+                    counter++
+                }
+                val made = target
+                withContext(Dispatchers.IO) {
+                    val input = context.contentResolver.openInputStream(uri)
+                        ?: throw IllegalStateException("The original file could not be opened.")
+                    input.use { source ->
+                        made.outputStream().use { output ->
+                            source.copyTo(output)
+                        }
+                    }
+                }
+                AccessibilityHelper.announceForAccessibility(
+                    context,
+                    "Saved the original as " + made.name
+                )
+                Toast.makeText(context, "Saved the original as " + made.name, Toast.LENGTH_LONG).show()
+            } catch (t: Throwable) {
+                val message = "The original could not be saved: " + (t.localizedMessage ?: "unknown error")
+                AccessibilityHelper.announceForAccessibility(context, message)
+                Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     fun openExportFlow(targetFormat: String) {
@@ -2377,7 +2436,8 @@ fun AudioStudioScreen(
                 } catch (t: Throwable) {
                     Toast.makeText(context, "Could not share file: ${t.localizedMessage ?: "File location restricted"}", Toast.LENGTH_LONG).show()
                 }
-            }
+            },
+            onExportOriginal = { saveOriginalCopy() }
         )
     }
 

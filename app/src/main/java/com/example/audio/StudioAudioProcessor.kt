@@ -875,7 +875,11 @@ object StudioAudioProcessor {
      */
     fun applyPodcastVoicePreset(pcm: ShortArray, sampleRate: Int): ShortArray {
         if (pcm.isEmpty()) return pcm
-        var out = applyHighPassFilter(pcm, 85f, sampleRate)
+        // Mains hum first, at both frequencies: 50 hertz where the supply is 50, 60 where it is 60.
+        // A notch at the wrong one costs nothing, so the chain never has to ask which country.
+        var out = applyNotchFilter(pcm, 50f, 24f, sampleRate)
+        out = applyNotchFilter(out, 60f, 24f, sampleRate)
+        out = applyHighPassFilter(out, 85f, sampleRate)
         out = StudioMasteringDspEngine.applySingleEffect(
             samples = out,
             sampleRate = sampleRate,

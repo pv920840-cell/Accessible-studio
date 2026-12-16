@@ -234,7 +234,7 @@ fun StudioDawTopBar(
                             openMenu = TopDropdownMenuKey.NONE
                             onAudioCommand(AudioStudioCommand.SaveAsMp3)
                         }
-                        StudioMenuItem("Export ($defaultExportFormat)", Icons.Default.Download, "menu_file_export") {
+                        StudioMenuItem("Export with effects ($defaultExportFormat)", Icons.Default.Download, "menu_file_export") {
                             openMenu = TopDropdownMenuKey.NONE
                             onAudioCommand(AudioStudioCommand.ExportFile)
                         }

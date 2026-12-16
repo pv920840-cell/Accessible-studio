@@ -1118,8 +1118,9 @@ fun AudioWorkspaceEffectsSection(
                             OutlinedButton(
                                 onClick = {
                                     onApplyPcmTransform(
-                                        "Podcast Voice applied: rumble out, gentle compression, de-essed, " +
-                                            "presence added, set to minus 16 LUFS."
+                                        "Podcast Voice applied: hum notched at 50 and 60 hertz, " +
+                                            "rumble out, gentle compression, de-essed, presence added, " +
+                                            "set to minus 16 LUFS."
                                     ) { source ->
                                         StudioAudioProcessor.applyPodcastVoicePreset(source, sampleRate)
                                     }

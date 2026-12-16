@@ -82,6 +82,78 @@ object AudioEffectPresetsCatalog {
                         val bp = StudioAudioProcessor.applyBandPassFilter(pcm, 1350f, 1800f)
                         StudioAudioProcessor.apply7BandEq(bp, -12f, -12f, -2f, 5f, 4f, -10f, -12f)
                     }
+                ),
+                AudioEffectPresetItem(
+                    id = "fx_walkie_talkie",
+                    name = "Walkie-Talkie",
+                    targetCategory = "Character Voice",
+                    intensityTier = "Aggressive",
+                    parameterSummary = "Bandpass 400Hz-2.6kHz • 6:1 squeeze • grit",
+                    accessibilityDescription = "Walkie-Talkie. Cuts everything below 400 hertz and above 2.6 kilohertz, squeezes the level hard and adds a little grit, like a handheld radio.",
+                    applyTransform = { pcm, _, _, _ ->
+                        val bp = StudioAudioProcessor.applyBandPassFilter(pcm, 1500f, 2200f)
+                        val squashed = StudioAudioProcessor.applyCompressor(bp, -20f, 6f, 4f, true)
+                        StudioAudioProcessor.applyDistortion(squashed, 2.2f, 0.35f)
+                    }
+                ),
+                AudioEffectPresetItem(
+                    id = "fx_vinyl_record",
+                    name = "Vinyl Record",
+                    targetCategory = "Character Voice",
+                    intensityTier = "Medium",
+                    parameterSummary = "HPF 70Hz • LPF 7kHz • soft top roll-off • light saturation",
+                    accessibilityDescription = "Vinyl Record. Removes deep rumble and the very top, tilts the tone warm and adds light saturation, like a voice cut to an old record.",
+                    applyTransform = { pcm, _, _, _ ->
+                        val hp = StudioAudioProcessor.applyHighPassFilter(pcm, 70f)
+                        val lp = StudioAudioProcessor.applyLowPassFilter(hp, 7000f)
+                        val eq = StudioAudioProcessor.apply7BandEq(lp, -2f, 1f, 1.5f, 0f, 1f, -3f, -9f)
+                        StudioAudioProcessor.applyDistortion(eq, 1.3f, 0.45f)
+                    }
+                ),
+                AudioEffectPresetItem(
+                    id = "fx_underwater",
+                    name = "Underwater",
+                    targetCategory = "Character Voice",
+                    intensityTier = "Aggressive",
+                    parameterSummary = "LPF 500Hz • slow 0.5Hz wobble",
+                    accessibilityDescription = "Underwater. Removes everything above 500 hertz and adds a slow wobble, so the voice sounds submerged.",
+                    applyTransform = { pcm, _, _, _ ->
+                        val lp = StudioAudioProcessor.applyLowPassFilter(pcm, 500f)
+                        StudioAudioProcessor.applyChorus(lp, 0.5f, 8f, 0.5f)
+                    }
+                ),
+                AudioEffectPresetItem(
+                    id = "fx_next_room",
+                    name = "Next Room",
+                    targetCategory = "Character Voice",
+                    intensityTier = "Medium",
+                    parameterSummary = "LPF 1.2kHz • room reflection 45 percent",
+                    accessibilityDescription = "Next Room. Dulls the voice as a wall does and adds room reflection, so it sounds like someone speaking in the next room.",
+                    applyTransform = { pcm, _, _, _ ->
+                        val lp = StudioAudioProcessor.applyLowPassFilter(pcm, 1200f)
+                        StudioMasteringDspEngine.applySingleEffect(
+                            samples = lp,
+                            effect = StudioDspEffectType.CONVOLUTION_REVERB,
+                            config = StudioDspConfig(reverbMix = 0.45f)
+                        )
+                    }
+                ),
+                AudioEffectPresetItem(
+                    id = "fx_far_away",
+                    name = "Far Away",
+                    targetCategory = "Character Voice",
+                    intensityTier = "Aggressive",
+                    parameterSummary = "LPF 900Hz • reflection 60 percent • level squeezed",
+                    accessibilityDescription = "Far Away. Cuts the voice down to 900 hertz, adds a lot of reflection and squeezes the level, so it sounds distant and small.",
+                    applyTransform = { pcm, _, _, _ ->
+                        val lp = StudioAudioProcessor.applyLowPassFilter(pcm, 900f)
+                        val wet = StudioMasteringDspEngine.applySingleEffect(
+                            samples = lp,
+                            effect = StudioDspEffectType.CONVOLUTION_REVERB,
+                            config = StudioDspConfig(reverbMix = 0.6f)
+                        )
+                        StudioAudioProcessor.applyCompressor(wet, -24f, 4f, 2f, true)
+                    }
                 )
             )
         ),

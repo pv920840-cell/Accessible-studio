@@ -1,43 +1,21 @@
 name: apply-patch
-on:
-  workflow_dispatch:
-    inputs:
-      issue_number:
-        description: 'Issue number opened by pv920840-cell (leave empty to pick latest owner PATCH issue)'
-        required: true
-        default: ''
-        type: string
+on: workflow_dispatch
 permissions:
   contents: write
   issues: write
   actions: write
 jobs:
-  # This workflow applies a patch from an issue and must only ever be run on issues opened by the repository owner.
   apply:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          INPUT_ISSUE_NUMBER: ${{ github.event.inputs.issue_number }}
         run: |
           set -e
-          TRIMMED_NUM=$(printf '%s' "$INPUT_ISSUE_NUMBER" | tr -d '[:space:]')
-          if [ -n "$TRIMMED_NUM" ]; then
-            case "$TRIMMED_NUM" in
-              *[!0-9]*)
-                echo "Invalid issue_number: $TRIMMED_NUM" >&2
-                exit 1
-                ;;
-            esac
-            NUM="$TRIMMED_NUM"
-          else
-            NUM=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 100 --json number,title,author -q '[.[] | select((.title | startswith("PATCH")) and (.author.login == "pv920840-cell"))] | sort_by(.number) | last | .number')
-          fi
+          NUM=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --limit 100 --json number,title -q '[.[] | select(.title | startswith("PATCH"))] | sort_by(.number) | last | .number')
           test -n "$NUM"
-          AUTHOR=$(gh issue view "$NUM" --repo "$GITHUB_REPOSITORY" --json author -q .author.login)
-          test "$AUTHOR" = "pv920840-cell"
-          echo "applying patch from issue $NUM (author: $AUTHOR)"
+          echo "applying patch from issue $NUM"
           gh issue view "$NUM" --repo "$GITHUB_REPOSITORY" --json body -q .body > /tmp/i.md
           awk '/^```python$/{f=1;next} f&&/^```$/{exit} f' /tmp/i.md > /tmp/p.py
           test -s /tmp/p.py

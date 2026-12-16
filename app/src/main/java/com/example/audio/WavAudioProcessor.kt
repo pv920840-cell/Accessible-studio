@@ -1274,7 +1274,8 @@ class WavAudioProcessor(val context: Context? = null) {
         outputFileName: String,
         format: String,
         onProgress: (Float) -> Unit = {},
-        exportOptions: AudioExportOptions = AudioExportOptions()
+        exportOptions: AudioExportOptions = AudioExportOptions(),
+        onNotice: ((String) -> Unit)? = null
     ): File = withContext(Dispatchers.IO) {
         if (mainPcm.isEmpty()) {
             throw IllegalStateException("Cannot export empty audio track.")
@@ -1321,6 +1322,8 @@ class WavAudioProcessor(val context: Context? = null) {
             File(stagingDir, targetName)
         }
         val outChannels = if (exportOptions.stereoOutput) 2 else 1
+        var finalName = targetName
+        var fallbackNotice: String? = null
         val savedFile = try {
             val encoded = when (ext) {
                 "aac" -> AdtsAacEncoder.encode(
@@ -1337,6 +1340,26 @@ class WavAudioProcessor(val context: Context? = null) {
                     channels = outChannels,
                     bitrateBps = exportOptions.bitrateKbps.coerceIn(64, 320) * 1000,
                     expandMonoToStereo = exportOptions.stereoOutput
+                )
+                "mp3" -> Mp3LameEncoder.encode(
+                    pcm = rendered,
+                    outFile = tempFile,
+                    sampleRate = sr,
+                    channels = outChannels,
+                    bitrateKbps = exportOptions.bitrateKbps
+                )
+                "flac" -> FlacEncoder.encode(
+                    pcm = rendered,
+                    outFile = tempFile,
+                    sampleRate = sr,
+                    channels = outChannels
+                )
+                "opus" -> OpusOggEncoder.encode(
+                    pcm = rendered,
+                    outFile = tempFile,
+                    sampleRate = sr,
+                    channels = outChannels,
+                    bitrateKbps = exportOptions.bitrateKbps
                 )
                 "aiff" -> {
                     AudioExportWriters.writeAiff(
@@ -1364,6 +1387,10 @@ class WavAudioProcessor(val context: Context? = null) {
                 else -> false
             }
             if (!encoded) {
+                if (ext != "wav") {
+                    finalName = "$base.wav"
+                    fallbackNotice = "This phone cannot make $cleanFormat files. Saved as WAV instead."
+                }
                 writeWavFile(
                     file = tempFile,
                     pcm = rendered,
@@ -1380,8 +1407,8 @@ class WavAudioProcessor(val context: Context? = null) {
                 StorageExportManager.saveAudioFile(
                     context = context,
                     sourceFile = tempFile,
-                    targetFileName = targetName,
-                    mimeType = StorageExportManager.getAudioMimeType(targetName),
+                    targetFileName = finalName,
+                    mimeType = StorageExportManager.getAudioMimeType(finalName),
                     titleTag = exportOptions.title.takeIf { it.isNotBlank() },
                     artistTag = exportOptions.artist.takeIf { it.isNotBlank() },
                     albumTag = exportOptions.album.takeIf { it.isNotBlank() }
@@ -1395,6 +1422,8 @@ class WavAudioProcessor(val context: Context? = null) {
             }
         }
         onProgress(1.0f)
+        val notice = fallbackNotice
+        if (notice != null) onNotice?.invoke(notice)
         savedFile
     }
 

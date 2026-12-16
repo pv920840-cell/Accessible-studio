@@ -1,5 +1,8 @@
 {
   "en": [
+    "Exporting as MP3, FLAC or OPUS now makes a real file of that type, not a WAV with a different name.",
+    "MP3 is made with the LAME encoder. If a phone cannot make one, the app saves a WAV file and says so out loud.",
+    "Credits and licenses now name the LAME MP3 encoder and its license.",
     "Settings keeps its Save button on screen now, in a fixed bar at the bottom, so it can be reached without scrolling on any phone.",
     "Closing Settings without saving now says out loud that your export format is unchanged.",
     "Exporting as 32-bit float WAV, AIFF or AAC now writes a real file of that type instead of a renamed WAV.",

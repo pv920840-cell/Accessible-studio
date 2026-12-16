@@ -2279,8 +2279,12 @@ fun AudioWorkspaceToolsSection(
                                         mainPcm = pcm,
                                         outputFileName = "${sessionTitle}_converted",
                                         format = format,
-                                        exportOptions = AudioExportOptions(sampleRate = outSr, stereoOutput = stereo),
-                                        onProgress = {}
+                                        exportOptions = AudioExportOptions(
+                                            sampleRate = if (format == "OPUS") 48000 else outSr,
+                                            stereoOutput = stereo
+                                        ),
+                                        onProgress = {},
+                                        onNotice = { message -> AccessibilityHelper.announceAction(view, context, message) }
                                     )
                                     mediaRepository.refreshExports()
                                     status = "Converted & saved: ${file.name}"

@@ -346,3 +346,24 @@ Apache License
 Twenty-two MDX models in [CREDITS.md](CREDITS.md) are published in a collection that states no
 license. There is therefore no text to reproduce for them. The app does not bundle or re-host
 those files; it downloads each one from the publisher's own page.
+
+---
+
+## 5. GNU Lesser General Public License 3.0: LAME MP3 encoder
+
+Source: https://gitlab.com/axet/android-lame (LAME 3.100, packaged for Android by axet)
+
+Covers the MP3 encoder used when you export as MP3, through
+`com.github.axet:lame:1.0.9` and `com.github.axet:liblame:3.100`.
+
+This library is free software; you can redistribute it and/or modify it under the terms of the
+GNU Lesser General Public License as published by the Free Software Foundation; either version 3
+of the License, or (at your option) any later version.
+
+This library is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
+without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See
+the GNU Lesser General Public License for more details.
+
+The full text of the GNU Lesser General Public License 3.0 is published at
+https://www.gnu.org/licenses/lgpl-3.0.txt and is reproduced in the app's repository under
+`app/src/main/assets/lgpl-3.0.txt`.

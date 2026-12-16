@@ -124,6 +124,8 @@ dependencies {
   implementation(libs.androidx.compose.ui.graphics)
   implementation(libs.androidx.compose.ui.tooling.preview)
   implementation(libs.androidx.core.ktx)
+  // Real MP3 encoding: LAME 3.100 for Android, LGPL 3.0. See THIRD_PARTY_LICENSES.md.
+  implementation("com.github.axet:lame:1.0.9")
   // implementation(libs.androidx.datastore.preferences)
   implementation(libs.androidx.lifecycle.runtime.compose)
   implementation(libs.androidx.lifecycle.runtime.ktx)

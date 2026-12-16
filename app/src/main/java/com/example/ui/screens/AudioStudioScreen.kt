@@ -2540,7 +2540,8 @@ fun AudioStudioScreen(
                             settings = currentSettings(),
                             outputFileName = chosenName,
                             format = format,
-                            onProgress = { p -> exportProgress = p }
+                            onProgress = { p -> exportProgress = p },
+                            onNotice = { message -> AccessibilityHelper.announceForAccessibility(context, message) }
                         )
                         exportedFileResult = file
                         openedFileBaseName = StudioPreferences.extractBaseFileName(file.name).takeIf { it.isNotBlank() }

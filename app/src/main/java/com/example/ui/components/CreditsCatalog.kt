@@ -185,6 +185,13 @@ object CreditsCatalog {
             license = "Apache 2.0",
             sourceUrl = "https://github.com/JetBrains/kotlin",
             note = "The language the app is written in, and the library that keeps long work off the screen."
+        ),
+        CreditEntry(
+            title = "LAME MP3 encoder",
+            developer = "The LAME developers, packaged for Android by axet",
+            license = "GNU Lesser General Public License 3.0",
+            sourceUrl = "https://gitlab.com/axet/android-lame",
+            note = "Makes the MP3 file when you export as MP3."
         )
     )
 

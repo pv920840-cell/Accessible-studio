@@ -353,6 +353,14 @@ fun AccessibleExportDialog(
                         }
                     }
 
+                    if (selectedAudioFormat == "OPUS") {
+                        Text(
+                            text = "Opus files are always 48000 hertz.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
                     if (onConfirmAudioExportExtended != null) {
                         Text("Sample Rate & Channels:", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                         FlowRow(
@@ -439,7 +447,7 @@ fun AccessibleExportDialog(
                                         cleanName,
                                         selectedAudioFormat,
                                         AudioExportOptions(
-                                            sampleRate = selectedSampleRate,
+                                            sampleRate = if (selectedAudioFormat == "OPUS") 48000 else selectedSampleRate,
                                             bitDepth = selectedBitDepth,
                                             stereoOutput = stereoOutput
                                         )

@@ -187,6 +187,13 @@ object CreditsCatalog {
             note = "The language the app is written in, and the library that keeps long work off the screen."
         ),
         CreditEntry(
+            title = "Opus encoder (libopus)",
+            developer = "Xiph.Org, Skype Limited and the Opus contributors, packaged for Android by axet",
+            license = "BSD 3-Clause for libopus, LGPL 3.0 for the Android wrapper",
+            sourceUrl = "https://opus-codec.org",
+            note = "Makes the Opus file when you export as Opus, on phones old and new."
+        ),
+        CreditEntry(
             title = "LAME MP3 encoder",
             developer = "The LAME developers, packaged for Android by axet",
             license = "GNU Lesser General Public License 3.0",

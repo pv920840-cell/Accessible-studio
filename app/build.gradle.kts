@@ -126,6 +126,9 @@ dependencies {
   implementation(libs.androidx.core.ktx)
   // Real MP3 encoding: LAME 3.100 for Android, LGPL 3.0. See THIRD_PARTY_LICENSES.md.
   implementation("com.github.axet:lame:1.0.9")
+  // Opus encoding that does not depend on Android 10. libopus is BSD 3-Clause, the
+  // Android wrapper is LGPL 3.0. See THIRD_PARTY_LICENSES.md.
+  implementation("com.github.axet:opus:1.0.6")
   // implementation(libs.androidx.datastore.preferences)
   implementation(libs.androidx.lifecycle.runtime.compose)
   implementation(libs.androidx.lifecycle.runtime.ktx)

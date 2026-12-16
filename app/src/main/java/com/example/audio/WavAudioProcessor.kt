@@ -1354,13 +1354,26 @@ class WavAudioProcessor(val context: Context? = null) {
                     sampleRate = sr,
                     channels = outChannels
                 )
-                "opus" -> OpusOggEncoder.encode(
-                    pcm = rendered,
-                    outFile = tempFile,
-                    sampleRate = sr,
-                    channels = outChannels,
-                    bitrateKbps = exportOptions.bitrateKbps
-                )
+                "opus" -> {
+                    val viaBundledLibrary = sr == OpusLibraryEncoder.REQUIRED_SAMPLE_RATE &&
+                        OpusLibraryEncoder.encode(
+                            pcm = rendered,
+                            outFile = tempFile,
+                            channels = outChannels,
+                            bitrateKbps = exportOptions.bitrateKbps
+                        )
+                    if (viaBundledLibrary) {
+                        true
+                    } else {
+                        OpusOggEncoder.encode(
+                            pcm = rendered,
+                            outFile = tempFile,
+                            sampleRate = sr,
+                            channels = outChannels,
+                            bitrateKbps = exportOptions.bitrateKbps
+                        )
+                    }
+                }
                 "aiff" -> {
                     AudioExportWriters.writeAiff(
                         file = tempFile,

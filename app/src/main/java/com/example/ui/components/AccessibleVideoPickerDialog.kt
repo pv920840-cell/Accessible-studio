@@ -130,6 +130,59 @@ fun AccessibleVideoPickerDialog(
 
     var treeGrantRevision by remember { mutableStateOf(0) }
 
+    // The same permission story as the audio picker: READ_MEDIA_VIDEO from Android 13 on, and
+    // READ_EXTERNAL_STORAGE before that, or the MediaStore query only answers with this app's own
+    // files.
+    val videoPermission = if (Build.VERSION.SDK_INT >= 33) {
+        android.Manifest.permission.READ_MEDIA_VIDEO
+    } else {
+        android.Manifest.permission.READ_EXTERNAL_STORAGE
+    }
+    var videoPermissionGranted by remember {
+        mutableStateOf(
+            androidx.core.content.ContextCompat.checkSelfPermission(context, videoPermission) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+        )
+    }
+    var videoPermissionAsked by androidx.compose.runtime.saveable.rememberSaveable {
+        mutableStateOf(false)
+    }
+    var videoPermissionRevision by remember { mutableStateOf(0) }
+
+    val videoPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        videoPermissionGranted = granted
+        if (granted) {
+            videoPermissionRevision++
+            AccessibilityHelper.announceAction(
+                view,
+                "Permission granted. Showing every video on the phone."
+            )
+        } else {
+            AccessibilityHelper.announceAction(
+                view,
+                "Permission was not given, so this list shows only videos Accessible Studio made. " +
+                    "Open file manager still reaches every video on the phone."
+            )
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        if (!videoPermissionGranted && !videoPermissionAsked) {
+            videoPermissionAsked = true
+            AccessibilityHelper.announceAction(
+                view,
+                "Accessible Studio needs permission to see the videos on this phone. " +
+                    "Without it, this list shows only files this app made."
+            )
+            try {
+                videoPermissionLauncher.launch(videoPermission)
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
     val openDocumentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -171,8 +224,10 @@ fun AccessibleVideoPickerDialog(
         }
     }
 
-    LaunchedEffect(preloadedVideos, exportedVideos, treeGrantRevision) {
-        if (preloadedVideos != null) {
+    LaunchedEffect(preloadedVideos, exportedVideos, treeGrantRevision, videoPermissionRevision) {
+        // A granted permission has to be read from the phone again, even when the screen handed
+        // over a list it scanned before the permission existed.
+        if (preloadedVideos != null && videoPermissionRevision == 0) {
             discoveredVideos = preloadedVideos
             isScanning = false
         } else {
@@ -301,6 +356,18 @@ fun AccessibleVideoPickerDialog(
                         .fillMaxWidth()
                         .testTag("input_video_picker_search")
                 )
+
+                // The permission was declined: say plainly what the list can and cannot show.
+                if (videoPermissionAsked && !videoPermissionGranted) {
+                    Text(
+                        text = "Without permission this list shows only the videos Accessible " +
+                            "Studio made. Open file manager still reaches every video on the phone.",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("txt_video_picker_permission_note")
+                    )
+                }
 
                 // All files / Folders tabs + Sort dropdown
                 Row(

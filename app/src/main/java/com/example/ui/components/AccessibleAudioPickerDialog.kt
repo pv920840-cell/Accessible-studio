@@ -129,6 +129,59 @@ fun AccessibleAudioPickerDialog(
 
     var treeGrantRevision by remember { mutableStateOf(0) }
 
+    // Seeing the phone's own audio needs a permission: READ_MEDIA_AUDIO from Android 13 on, and
+    // READ_EXTERNAL_STORAGE before that. Without it the MediaStore query below answers with only
+    // the files this app made, which is why the list used to hold nothing but exports.
+    val audioPermission = if (Build.VERSION.SDK_INT >= 33) {
+        android.Manifest.permission.READ_MEDIA_AUDIO
+    } else {
+        android.Manifest.permission.READ_EXTERNAL_STORAGE
+    }
+    var audioPermissionGranted by remember {
+        mutableStateOf(
+            androidx.core.content.ContextCompat.checkSelfPermission(context, audioPermission) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+        )
+    }
+    var audioPermissionAsked by androidx.compose.runtime.saveable.rememberSaveable {
+        mutableStateOf(false)
+    }
+    var audioPermissionRevision by remember { mutableStateOf(0) }
+
+    val audioPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        audioPermissionGranted = granted
+        if (granted) {
+            audioPermissionRevision++
+            AccessibilityHelper.announceAction(
+                view,
+                "Permission granted. Showing every audio file on the phone."
+            )
+        } else {
+            AccessibilityHelper.announceAction(
+                view,
+                "Permission was not given, so this list shows only audio files Accessible Studio " +
+                    "made. Open file manager still reaches every audio file on the phone."
+            )
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        if (!audioPermissionGranted && !audioPermissionAsked) {
+            audioPermissionAsked = true
+            AccessibilityHelper.announceAction(
+                view,
+                "Accessible Studio needs permission to see the audio files on this phone. " +
+                    "Without it, this list shows only files this app made."
+            )
+            try {
+                audioPermissionLauncher.launch(audioPermission)
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
     val openDocumentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -164,8 +217,10 @@ fun AccessibleAudioPickerDialog(
         }
     }
 
-    LaunchedEffect(preloadedAudios, exportedAudios, treeGrantRevision) {
-        if (preloadedAudios != null) {
+    LaunchedEffect(preloadedAudios, exportedAudios, treeGrantRevision, audioPermissionRevision) {
+        // A granted permission has to be read from the phone again, even when the screen handed
+        // over a list it scanned before the permission existed.
+        if (preloadedAudios != null && audioPermissionRevision == 0) {
             discoveredAudios = preloadedAudios
             isScanning = false
         } else {
@@ -294,6 +349,19 @@ fun AccessibleAudioPickerDialog(
                         .fillMaxWidth()
                         .testTag("input_audio_picker_search")
                 )
+
+                // The permission was declined: say plainly what the list can and cannot show.
+                if (audioPermissionAsked && !audioPermissionGranted) {
+                    Text(
+                        text = "Without permission this list shows only the audio files " +
+                            "Accessible Studio made. Open file manager still reaches every audio " +
+                            "file on the phone.",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("txt_audio_picker_permission_note")
+                    )
+                }
 
                 // All files / Folders tabs + Sort dropdown
                 Row(

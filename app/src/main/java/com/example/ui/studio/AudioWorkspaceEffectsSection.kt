@@ -153,7 +153,8 @@ private fun EffectsWorkspaceCategory.matchesRackKey(key: StudioSingleEffectKey):
     EffectsWorkspaceCategory.REPAIR -> false
     EffectsWorkspaceCategory.VOLUME -> key == StudioSingleEffectKey.COMPRESSOR || key == StudioSingleEffectKey.PEAK_LIMITER
     EffectsWorkspaceCategory.SPACE -> key == StudioSingleEffectKey.ECHO || key == StudioSingleEffectKey.REVERB
-    EffectsWorkspaceCategory.EQ -> key == StudioSingleEffectKey.EQ_7_BAND
+    EffectsWorkspaceCategory.EQ -> key == StudioSingleEffectKey.EQ_7_BAND ||
+        key == StudioSingleEffectKey.EQ_10_BAND
     EffectsWorkspaceCategory.VOICE -> key == StudioSingleEffectKey.PITCH_POLARITY
     EffectsWorkspaceCategory.CREATIVE -> key == StudioSingleEffectKey.FLANGER ||
         key == StudioSingleEffectKey.CHORUS ||
@@ -1180,6 +1181,74 @@ fun AudioWorkspaceEffectsSection(
                                         fxSettings.eqBand2_5kHz,
                                         fxSettings.eqBand6kHz,
                                         fxSettings.eqBand15kHz
+                                    )
+                                }
+                                closeSingleEffectPanel(announceBack = false)
+                            }
+                        )
+                        StudioSingleEffectKey.EQ_10_BAND -> Eq10BandEffectCard(
+                            settings = fxSettings,
+                            onSettingsChanged = { next ->
+                                onUpdateFxSettings(next)
+                                onUpdateEditSettings(editSettings.copy(studioFx = next))
+                                queueScopedEffect("Apply 10-Band Graphic EQ") { src, _ ->
+                                    StudioAudioProcessor.apply10BandEq(
+                                        src,
+                                        listOf(
+                                            next.eq10Band31Hz,
+                                            next.eq10Band62Hz,
+                                            next.eq10Band125Hz,
+                                            next.eq10Band250Hz,
+                                            next.eq10Band500Hz,
+                                            next.eq10Band1kHz,
+                                            next.eq10Band2kHz,
+                                            next.eq10Band4kHz,
+                                            next.eq10Band8kHz,
+                                            next.eq10Band16kHz
+                                        ),
+                                        next.eq10BandLowCut
+                                    )
+                                }
+                            },
+                            alwaysExpanded = true,
+                            onPreviewSingleEffect = {
+                                toggleEffectPreview("rack_eq10band", "10-Band EQ") { src ->
+                                    StudioAudioProcessor.apply10BandEq(
+                                        src,
+                                        listOf(
+                                            fxSettings.eq10Band31Hz,
+                                            fxSettings.eq10Band62Hz,
+                                            fxSettings.eq10Band125Hz,
+                                            fxSettings.eq10Band250Hz,
+                                            fxSettings.eq10Band500Hz,
+                                            fxSettings.eq10Band1kHz,
+                                            fxSettings.eq10Band2kHz,
+                                            fxSettings.eq10Band4kHz,
+                                            fxSettings.eq10Band8kHz,
+                                            fxSettings.eq10Band16kHz
+                                        ),
+                                        fxSettings.eq10BandLowCut
+                                    )
+                                }
+                            },
+                            isPreviewPlaying = activePreviewKey == "rack_eq10band" && isPlayingAudio && isAuditioningPreview,
+                            onApplySingleEffect = {
+                                scopedTransform("Applied 10-Band Graphic EQ") { src ->
+                                    StudioAudioProcessor.apply10BandEq(
+                                        src,
+                                        listOf(
+                                            fxSettings.eq10Band31Hz,
+                                            fxSettings.eq10Band62Hz,
+                                            fxSettings.eq10Band125Hz,
+                                            fxSettings.eq10Band250Hz,
+                                            fxSettings.eq10Band500Hz,
+                                            fxSettings.eq10Band1kHz,
+                                            fxSettings.eq10Band2kHz,
+                                            fxSettings.eq10Band4kHz,
+                                            fxSettings.eq10Band8kHz,
+                                            fxSettings.eq10Band16kHz
+                                        ),
+                                        fxSettings.eq10BandLowCut
                                     )
                                 }
                                 closeSingleEffectPanel(announceBack = false)

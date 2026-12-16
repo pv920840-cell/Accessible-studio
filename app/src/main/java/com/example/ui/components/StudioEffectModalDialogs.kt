@@ -317,6 +317,12 @@ fun StudioEffectsRackDialog(
                                 onPreviewSingleEffect = onAudition,
                                 isPreviewPlaying = isPlayingLivePreview
                             )
+                            StudioSingleEffectKey.EQ_10_BAND -> Eq10BandEffectCard(
+                                settings = studioFxSettings,
+                                onSettingsChanged = onStudioFxSettingsChange,
+                                onPreviewSingleEffect = onAudition,
+                                isPreviewPlaying = isPlayingLivePreview
+                            )
                             StudioSingleEffectKey.PITCH_POLARITY -> PitchPolarityEffectCard(
                                 settings = studioFxSettings,
                                 onSettingsChanged = onStudioFxSettingsChange,

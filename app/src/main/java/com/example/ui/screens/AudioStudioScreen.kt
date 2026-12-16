@@ -202,6 +202,9 @@ fun AudioStudioScreen(
     var openedFileBaseName by remember { mutableStateOf<String?>(initialBaseName) }
     var currentTrackSourceUri by remember { mutableStateOf<Uri?>(initialSourceUri) }
     var rawOriginalPcm by remember { mutableStateOf<ShortArray?>(null) }
+    // The untouched audio of the file he opened, kept for this session so Bypass can play it.
+    var bypassOriginalPcm by remember { mutableStateOf<ShortArray?>(null) }
+    var hearingOriginal by remember { mutableStateOf(false) }
     val workingSampleRate by playerManager.sampleRate.collectAsState()
 
     // Trim State (declared before LaunchedEffect so initial seed updates resolve cleanly)
@@ -499,6 +502,94 @@ fun AudioStudioScreen(
         return playerManager.durationMs.value > 0L
     }
 
+    /**
+     * Plays the untouched original in place of the processed audio, and back again.
+     *
+     * The original is kept from the moment a file is opened in this session. If it is not held,
+     * the file it was opened from is read again. Where the two lengths differ the playhead is put
+     * at the same moment in time and he is told so, rather than being left with silence.
+     */
+    fun playChosenSource(original: ShortArray, processed: ShortArray) {
+        val sr = (openProjects.getOrNull(activeProjectIndex)?.sampleRate ?: workingSampleRate)
+            .coerceAtLeast(8000)
+        val positionMs = playerManager.currentPositionMs.value
+        val wasPlaying = isPlaying
+        val goingToOriginal = !hearingOriginal
+        val target = if (goingToOriginal) original else processed
+        val targetMs = ((target.size.toDouble() / sr.toDouble()) * 1000.0).toLong()
+        playerManager.stop()
+        playerManager.loadPcmData(target, sr)
+        val place = positionMs.coerceIn(0L, targetMs)
+        playerManager.seekTo(place)
+        if (wasPlaying && targetMs > 0L) {
+            playerManager.play(startFromMs = place, endLimitMs = targetMs, loopSegment = false)
+        }
+        hearingOriginal = goingToOriginal
+        val head = if (goingToOriginal) {
+            "Hearing the original, untouched audio, at " +
+                AccessibilityHelper.formatTimeSpoken(place) + "."
+        } else {
+            "Hearing the processed audio, at " +
+                AccessibilityHelper.formatTimeSpoken(place) + "."
+        }
+        val originalMs = ((original.size.toDouble() / sr.toDouble()) * 1000.0).toLong()
+        val processedMs = ((processed.size.toDouble() / sr.toDouble()) * 1000.0).toLong()
+        val lengthNote = if (original.size != processed.size) {
+            " The original is " + AccessibilityHelper.formatTimeSpoken(originalMs) +
+                " long and the processed audio is " +
+                AccessibilityHelper.formatTimeSpoken(processedMs) +
+                ", so the playhead is at the same moment, not the same place in the waveform."
+        } else {
+            ""
+        }
+        AccessibilityHelper.announceForAccessibility(context, head + lengthNote)
+    }
+
+    fun toggleOriginalPlayback() {
+        val processed = rawOriginalPcm
+        if (processed == null || processed.isEmpty()) {
+            AccessibilityHelper.announceForAccessibility(
+                context,
+                "There is nothing to compare yet. Open a file or record something first."
+            )
+            return
+        }
+        val held = bypassOriginalPcm
+        if (held != null && held.isNotEmpty()) {
+            playChosenSource(held, processed)
+            return
+        }
+        val uri = currentTrackSourceUri
+        if (uri == null) {
+            AccessibilityHelper.announceForAccessibility(
+                context,
+                "The original of this track is not held, and it was not opened from a file, " +
+                    "so there is nothing to compare against."
+            )
+            return
+        }
+        AccessibilityHelper.announceForAccessibility(context, "Reading the original file to compare")
+        scope.launch {
+            val decoded = withContext(Dispatchers.IO) {
+                try {
+                    audioProcessor.decodeUriToPcm(uri)
+                } catch (t: Throwable) {
+                    if (t is kotlinx.coroutines.CancellationException) throw t
+                    ShortArray(0)
+                }
+            }
+            if (decoded.isEmpty()) {
+                AccessibilityHelper.announceForAccessibility(
+                    context,
+                    "The original file could not be read, so there is nothing to compare against."
+                )
+                return@launch
+            }
+            bypassOriginalPcm = decoded
+            playChosenSource(decoded, rawOriginalPcm ?: processed)
+        }
+    }
+
     fun saveOriginalCopy() {
         val uri = currentTrackSourceUri
         val exported = exportedFileResult
@@ -676,6 +767,8 @@ fun AudioStudioScreen(
         syncActiveProjectTab()
         val target = openProjects[targetIdx]
         activeProjectIndex = targetIdx
+        bypassOriginalPcm = null
+        hearingOriginal = false
         rawOriginalPcm = target.pcm
         mainTrackTitle = target.title
         openedFileBaseName = target.baseFileName
@@ -710,6 +803,8 @@ fun AudioStudioScreen(
         }
         val target = openProjects[newActiveIdx]
         activeProjectIndex = newActiveIdx
+        bypassOriginalPcm = null
+        hearingOriginal = false
         rawOriginalPcm = target.pcm
         mainTrackTitle = target.title
         openedFileBaseName = target.baseFileName
@@ -897,6 +992,8 @@ fun AudioStudioScreen(
         playerManager.stop()
         playerManager.seekTo(0L)
         val blank = ShortArray(5 * StudioAudioProcessor.SAMPLE_RATE)
+        bypassOriginalPcm = blank.clone()
+        hearingOriginal = false
         rawOriginalPcm = blank
         mainTrackTitle = "Untitled Project"
         openedFileBaseName = null
@@ -970,6 +1067,12 @@ fun AudioStudioScreen(
                                 saveUndoSnapshot()
                             }
 
+                            bypassOriginalPcm = try {
+                                pcm.clone()
+                            } catch (_: OutOfMemoryError) {
+                                pcm
+                            }
+                            hearingOriginal = false
                             rawOriginalPcm = pcm
                             mainTrackTitle = nameHint
                             openedFileBaseName = resolvedBase
@@ -1185,6 +1288,7 @@ fun AudioStudioScreen(
                         redoStack.clear()
                     }
                     rawOriginalPcm = prev
+                    hearingOriginal = false
                     playerManager.loadPcmData(prev, workingSampleRate)
                     val newDurMs = playerManager.durationMs.value
                     trimStartMs = if (prev.isEmpty()) 0L else trimStartMs.coerceIn(0L, newDurMs)
@@ -1202,6 +1306,7 @@ fun AudioStudioScreen(
                         undoStack.clear()
                     }
                     rawOriginalPcm = next
+                    hearingOriginal = false
                     playerManager.loadPcmData(next, workingSampleRate)
                     val newDurMs = playerManager.durationMs.value
                     trimStartMs = if (next.isEmpty()) 0L else trimStartMs.coerceIn(0L, newDurMs)
@@ -1966,6 +2071,50 @@ fun AudioStudioScreen(
                     zoomStepMs = zoomAlignedStepMs,
                     testTag = "slider_audio_studio_preview"
                 )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { toggleOriginalPlayback() },
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("btn_main_bypass")
+                            .semantics {
+                                contentDescription = if (hearingOriginal) {
+                                    "Bypass is on, hearing the original audio. Press to hear the processed audio"
+                                } else {
+                                    "Bypass is off, hearing the processed audio. Press to hear the original audio"
+                                }
+                            }
+                    ) {
+                        Text(
+                            if (hearingOriginal) "Bypass: Original" else "Bypass",
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { toggleOriginalPlayback() },
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("btn_main_before_after")
+                            .semantics {
+                                contentDescription = if (hearingOriginal) {
+                                    "Before and after. Hearing before, the original audio. Press for after, the processed audio"
+                                } else {
+                                    "Before and after. Hearing after, the processed audio. Press for before, the original audio"
+                                }
+                            }
+                    ) {
+                        Text(
+                            if (hearingOriginal) "Before" else "After",
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
                 AccessibleTransportControls(
                     isPlaying = isPlaying,
                     zoomStepMs = zoomAlignedStepMs,

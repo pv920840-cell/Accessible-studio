@@ -62,6 +62,7 @@ enum class StudioSingleEffectKey(
     CHORUS("chorus", "Chorus (Multi-Voice)", "Chorus", 4),
     DISTORTION("distortion", "Overdrive & Distortion", "Overdrive & Distortion", 4),
     EQ_7_BAND("eq7band", "7-Band Graphic Equalizer", "7-Band EQ", 4),
+    EQ_10_BAND("eq10band", "10-Band Graphic Equalizer", "10-Band EQ", 4),
     PITCH_POLARITY("pitch_polarity", "Pitch Shifter & Polarity", "Pitch & Polarity", 4)
 }
 

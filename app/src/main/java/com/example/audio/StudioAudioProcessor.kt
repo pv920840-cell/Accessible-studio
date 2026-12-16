@@ -72,6 +72,20 @@ data class StudioFxSettings(
     val eqBand6kHz: Float = 0f,
     val eqBand15kHz: Float = 0f,
 
+    // Ten-Band Equalizer, added beside the seven band one and kept separate from it
+    val eq10BandEnabled: Boolean = false,
+    val eq10BandLowCut: Boolean = false,
+    val eq10Band31Hz: Float = 0f,
+    val eq10Band62Hz: Float = 0f,
+    val eq10Band125Hz: Float = 0f,
+    val eq10Band250Hz: Float = 0f,
+    val eq10Band500Hz: Float = 0f,
+    val eq10Band1kHz: Float = 0f,
+    val eq10Band2kHz: Float = 0f,
+    val eq10Band4kHz: Float = 0f,
+    val eq10Band8kHz: Float = 0f,
+    val eq10Band16kHz: Float = 0f,
+
     // Pitch Shifter (semitones from -12 to +12)
     val pitchShiftSemitones: Int = 0,
 
@@ -326,6 +340,53 @@ object StudioAudioProcessor {
                     (bandAir * g15k)
 
             output[i] = eqOut.toInt().coerceIn(-32767, 32767).toShort()
+        }
+        return output
+    }
+
+    /**
+     * The ten band equalizer, added beside the seven band one and completely separate from it.
+     *
+     * The bands are 31, 62, 125, 250 and 500 hertz, then 1, 2, 4, 8 and 16 kilohertz. Each band is
+     * taken out of the signal by a ladder of one pole crossovers, scaled by its gain, and added
+     * back, which is how the seven band equalizer already works. The low cut is a one pole high
+     * pass at 80 hertz in front of that, for the curves that ask for one.
+     */
+    fun apply10BandEq(
+        input: ShortArray,
+        gainsDb: List<Float>,
+        lowCut: Boolean = false,
+        sampleRate: Int = SAMPLE_RATE
+    ): ShortArray {
+        if (input.isEmpty() || gainsDb.size < 10) return input
+        if (!lowCut && gainsDb.all { it == 0f }) return input
+        val edges = floatArrayOf(31f, 62f, 125f, 250f, 500f, 1000f, 2000f, 4000f, 8000f, 16000f)
+        val coef = FloatArray(edges.size) { index ->
+            val a = 1.0 - kotlin.math.exp(-2.0 * PI * edges[index] / sampleRate.toDouble())
+            a.toFloat().coerceIn(0.0002f, 0.98f)
+        }
+        val gains = FloatArray(10) { index -> 10f.pow(gainsDb[index] / 20f) }
+        val cut = (1.0 - kotlin.math.exp(-2.0 * PI * 80.0 / sampleRate.toDouble())).toFloat()
+        var highPass = 0f
+        val stage = FloatArray(edges.size)
+        val output = ShortArray(input.size)
+        for (i in input.indices) {
+            var x = input[i].toFloat()
+            if (lowCut) {
+                highPass += (x - highPass) * cut
+                x -= highPass
+            }
+            var previous = 0f
+            var sum = 0f
+            var b = 0
+            while (b < edges.size) {
+                stage[b] += (x - stage[b]) * coef[b]
+                sum += (stage[b] - previous) * gains[b]
+                previous = stage[b]
+                b++
+            }
+            sum += (x - previous) * gains[9]
+            output[i] = sum.toInt().coerceIn(-32767, 32767).toShort()
         }
         return output
     }
@@ -1601,6 +1662,27 @@ object StudioAudioProcessor {
                 settings.eqBand2_5kHz,
                 settings.eqBand6kHz,
                 settings.eqBand15kHz
+            )
+        }
+
+        // Ten-Band Equalizer, separate from the seven band one
+        if (settings.eq10BandEnabled) {
+            pcm = apply10BandEq(
+                pcm,
+                listOf(
+                    settings.eq10Band31Hz,
+                    settings.eq10Band62Hz,
+                    settings.eq10Band125Hz,
+                    settings.eq10Band250Hz,
+                    settings.eq10Band500Hz,
+                    settings.eq10Band1kHz,
+                    settings.eq10Band2kHz,
+                    settings.eq10Band4kHz,
+                    settings.eq10Band8kHz,
+                    settings.eq10Band16kHz
+                ),
+                settings.eq10BandLowCut,
+                sampleRate
             )
         }
 

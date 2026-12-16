@@ -337,6 +337,8 @@ object FeatureGuideCatalog {
         StudioSingleEffectKey.CHORUS -> FeatureGuideTopic.AUDIO_EFFECT_CHORUS
         StudioSingleEffectKey.DISTORTION -> FeatureGuideTopic.AUDIO_EFFECT_DISTORTION
         StudioSingleEffectKey.EQ_7_BAND -> FeatureGuideTopic.AUDIO_EFFECT_EQ_7BAND
+        // The ten band equalizer shares the equalizer guide until it has one of its own.
+        StudioSingleEffectKey.EQ_10_BAND -> FeatureGuideTopic.AUDIO_EFFECT_EQ_7BAND
         StudioSingleEffectKey.PITCH_POLARITY -> FeatureGuideTopic.AUDIO_EFFECT_PITCH_POLARITY
     }
 

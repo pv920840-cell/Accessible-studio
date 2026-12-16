@@ -28,7 +28,14 @@ object StemMaskStore {
 
     /** A mask bigger than this is not kept at all: one long track must not fill the phone. */
     const val MAX_BYTES = 160L * 1024L * 1024L
-    private const val FREE_SPACE_MARGIN = 96L * 1024L * 1024L
+
+    /**
+     * The room the write itself needs on top of the mask: one chunk, the header, and the file
+     * system's own bookkeeping. Sixteen megabytes, not a blanket ninety-six: a guard that
+     * refuses a 22 MB mask for want of 120 MB turns a working control off on a phone that has
+     * the room, and the writer reports a real failure anyway when the space truly is not there.
+     */
+    private const val WORKING_MARGIN = 16L * 1024L * 1024L
     private const val EPS = 1e-7f
 
     /** Everything the reader and the writer must agree about, without the file being open. */
@@ -58,8 +65,10 @@ object StemMaskStore {
         return try {
             if (!dir.exists()) dir.mkdirs()
             val free = dir.usableSpace
-            if (free in 1 until (session.totalBytes + FREE_SPACE_MARGIN)) {
-                "There is not enough free space on the phone to keep the separation mask for this track."
+            if (free in 1 until (session.totalBytes + WORKING_MARGIN)) {
+                "There is not enough free space to keep the separation mask for this track. It needs " +
+                    ((session.totalBytes + WORKING_MARGIN) / (1024L * 1024L)) +
+                    " megabytes and the phone reports " + (free / (1024L * 1024L)) + " free."
             } else {
                 null
             }
@@ -71,7 +80,9 @@ object StemMaskStore {
     /** Writes the mask for one run, chunk by chunk, as the model returns them. */
     class Writer(private val session: Session) {
 
-        private val raf = RandomAccessFile(session.file, "rw")
+        /** The run writes beside the real file, so a failed run cannot destroy a good mask. */
+        private val temp = File(session.file.parentFile, session.file.name + ".new")
+        private val raf = RandomAccessFile(temp, "rw")
         private var written = 0
 
         init {
@@ -90,34 +101,50 @@ object StemMaskStore {
             written++
         }
 
-        /** Keeps what was written and closes. False when the run stopped before the last chunk. */
-        fun finish(): Boolean {
-            var whole = false
+        /**
+         * Closes what was written and puts it in place. Returns how many chunks it holds, which
+         * is fewer than the track when a chunk failed: a part of the mask is worth keeping and
+         * saying so, and the control says which part it covers.
+         */
+        fun finish(): Int {
+            var kept = 0
             try {
                 raf.seek(HEADER_BYTES - 4L)
                 raf.writeInt(written)
                 raf.setLength(HEADER_BYTES + written.toLong() * session.recordBytes.toLong())
                 raf.close()
-                whole = written == session.chunkCount
+                kept = written
             } catch (_: Throwable) {
-                whole = false
+                kept = 0
             }
-            if (!whole) delete()
-            return whole
+            if (kept <= 0) {
+                deleteTemp()
+                return 0
+            }
+            return try {
+                if (session.file.exists()) session.file.delete()
+                if (temp.renameTo(session.file)) kept else {
+                    deleteTemp()
+                    0
+                }
+            } catch (_: Throwable) {
+                deleteTemp()
+                0
+            }
         }
 
-        /** Closes and removes the file: the run was cancelled or failed. */
+        /** Closes and removes what this run wrote. The mask already on disk is left alone. */
         fun abort() {
             try {
                 raf.close()
             } catch (_: Throwable) {
             }
-            delete()
+            deleteTemp()
         }
 
-        private fun delete() {
+        private fun deleteTemp() {
             try {
-                session.file.delete()
+                temp.delete()
             } catch (_: Throwable) {
             }
         }
@@ -135,15 +162,16 @@ object StemMaskStore {
             val dimT = raf.readInt()
             val halfBins = raf.readInt()
             val chunks = raf.readInt()
-            val need = HEADER_BYTES + session.recordBytes.toLong() * session.chunkCount
+            val covered = chunks.coerceIn(0, session.chunkCount)
+            val need = HEADER_BYTES + session.recordBytes.toLong() * covered.toLong()
             if (String(magic, Charsets.US_ASCII) != MAGIC || dimF != session.dimF ||
                 dimT != session.dimT || halfBins != session.halfBins ||
-                chunks != session.chunkCount || session.file.length() < need
+                covered <= 0 || session.file.length() < need
             ) {
                 raf.close()
                 null
             } else {
-                Reader(session, raf)
+                Reader(session, raf, covered)
             }
         } catch (_: Throwable) {
             try {
@@ -154,9 +182,14 @@ object StemMaskStore {
         }
     }
 
-    class Reader internal constructor(private val session: Session, private val raf: RandomAccessFile) {
+    class Reader internal constructor(
+        private val session: Session,
+        private val raf: RandomAccessFile,
+        /** How many chunks this file really holds, which is fewer than the track when it stopped early. */
+        val coveredChunks: Int
+    ) {
         fun read(index: Int, into: ByteArray): Boolean {
-            if (index < 0 || index >= session.chunkCount) return false
+            if (index < 0 || index >= coveredChunks) return false
             return try {
                 raf.seek(HEADER_BYTES + index.toLong() * session.recordBytes.toLong())
                 raf.readFully(into, 0, session.recordBytes)

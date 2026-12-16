@@ -864,8 +864,11 @@ object MdxOnnxSeparator {
             null
         }
         val maskBytes = if (maskWriter != null) ByteArray(maskSession.recordBytes) else null
-        lastMaskSession = null
-        lastMaskNote = maskNote
+        // A run that keeps a mask leaves the previous one alone until it has one of its own.
+        if (maskWriter == null) {
+            lastMaskSession = null
+            lastMaskNote = maskNote
+        }
 
         val planeSize = dimF * dimT
         val inputFloats = FloatArray(4 * planeSize)
@@ -894,6 +897,8 @@ object MdxOnnxSeparator {
 
         var session: OrtSession? = null
         var sessionOptions: OrtSession.SessionOptions? = null
+        val vocLimiter = PeakLimiter()
+        val instLimiter = PeakLimiter()
 
         lastRunNote = "Small model (" + spec.fileName + "), n_fft " + nFft +
             ", " + spec.primaryStem + " from the model, " + spec.secondaryStem + " as the residual"
@@ -1042,6 +1047,8 @@ object MdxOnnxSeparator {
                 }
 
                 if (count > 0) {
+                    vocLimiter.limit(rangeVoc, if (stereoOut) rangeVocR else null, count)
+                    instLimiter.limit(rangeInst, if (stereoOut) rangeInstR else null, count)
                     val written = writeResampledRange(
                         streams = streams,
                         writtenSamples = writtenSamples,
@@ -1077,12 +1084,22 @@ object MdxOnnxSeparator {
             }
             val finishedWriter = maskWriter
             maskWriter = null
-            if (finishedWriter != null && finishedWriter.finish()) {
+            val covered = if (finishedWriter != null) finishedWriter.finish() else 0
+            if (covered > 0) {
                 lastMaskSession = maskSession
-                lastMaskNote = null
+                lastMaskNote = if (covered >= maskSession.chunkCount) {
+                    null
+                } else {
+                    "The separation mask covers only the first " + covered + " of " +
+                        maskSession.chunkCount + " parts of this track. Preview works on that " +
+                        "part; Use this needs a complete one. Run the separation again to make " +
+                        "a complete mask."
+                }
             } else {
                 lastMaskSession = null
-                if (maskNote == null) maskNote = "The separation mask was not kept for the whole track."
+                if (maskNote == null) {
+                    maskNote = "The separation mask could not be written for this track."
+                }
                 lastMaskNote = maskNote
             }
             onProgress(1f)
@@ -1104,6 +1121,11 @@ object MdxOnnxSeparator {
             } catch (_: Throwable) {
             }
             maskWriter = null
+            // Every path that leaves no mask leaves a reason as well, never a blank.
+            if (lastMaskSession == null && lastMaskNote == null) {
+                lastMaskNote = "The separation mask was not kept for this run. Run the separation " +
+                    "again to make one."
+            }
             for (sIdx in 0 until 2) {
                 try {
                     streams[sIdx].close()
@@ -1129,6 +1151,66 @@ object MdxOnnxSeparator {
         val specRe = FloatArray(dimF)
         val specIm = FloatArray(dimF)
     }
+
+    /** Peaks are limited at this level, half a decibel under full scale. */
+    private const val LIMIT_THRESHOLD = 0.9441f
+
+    /**
+     * A peak limiter for the two stem files: the peaks a hard clamp would have flattened are
+     * scaled down instead, so the waveform keeps its shape.
+     *
+     * It looks two milliseconds ahead, so the gain is already down when the peak arrives, and it
+     * recovers over a tenth of a second. Where nothing goes over minus half a decibel the gain
+     * stays exactly one and not a single sample is touched, which is why a file that peaks below
+     * the threshold comes out identical.
+     */
+    private class PeakLimiter {
+        private var target = FloatArray(0)
+        private var gain = 1f
+        private val lookAhead = (MODEL_SAMPLE_RATE * 2 / 1000).coerceAtLeast(1)
+        private val release = kotlin.math.exp(-1.0 / (0.1 * MODEL_SAMPLE_RATE)).toFloat()
+
+        fun limit(left: FloatArray, right: FloatArray?, count: Int) {
+            if (count <= 0) return
+            if (target.size < count) target = FloatArray(count)
+            var over = false
+            for (i in 0 until count) {
+                var mag = kotlin.math.abs(left[i])
+                if (right != null) {
+                    val r = kotlin.math.abs(right[i])
+                    if (r > mag) mag = r
+                }
+                if (mag > LIMIT_THRESHOLD) {
+                    target[i] = LIMIT_THRESHOLD / mag
+                    over = true
+                } else {
+                    target[i] = 1f
+                }
+            }
+            if (!over && gain >= 1f) return
+            for (i in 0 until count) {
+                val t = target[i]
+                if (t < 1f) {
+                    var j = i - 1
+                    val stop = (i - lookAhead).coerceAtLeast(0)
+                    while (j >= stop && target[j] > t) {
+                        target[j] = t
+                        j--
+                    }
+                }
+            }
+            for (i in 0 until count) {
+                val want = target[i]
+                gain = if (want < gain) want else gain + (1f - gain) * (1f - release)
+                if (gain > 1f) gain = 1f
+                if (gain < 1f) {
+                    left[i] = left[i] * gain
+                    if (right != null) right[i] = right[i] * gain
+                }
+            }
+        }
+    }
+
 
     /** Free memory in megabytes, 0 when the system reports low memory, -1 when it cannot be read. */
     private fun availableMemoryMb(context: Context): Long {
@@ -1668,7 +1750,19 @@ object MdxOnnxSeparator {
         if (chunkCount != session.chunkCount) {
             throw IllegalStateException("The kept mask does not match this track. Run the separation again.")
         }
-        val last = (chunkCount - 1).coerceAtLeast(0)
+        val covered = reader.coveredChunks.coerceIn(0, chunkCount)
+        if (covered <= 0) {
+            throw IllegalStateException(
+                "The kept mask holds no part of this track. Run the separation again."
+            )
+        }
+        if (targets != null && covered < chunkCount) {
+            throw IllegalStateException(
+                "The kept mask covers only the first " + covered + " of " + chunkCount +
+                    " parts of this track, so both files cannot be rebuilt. Run the separation again."
+            )
+        }
+        val last = (if (targets != null) chunkCount else covered) - 1
         val firstChunk = (chunkRange?.first ?: 0).coerceIn(0, last)
         val lastChunk = (chunkRange?.last ?: last).coerceIn(firstChunk, last)
         val writing = targets != null
@@ -1729,6 +1823,8 @@ object MdxOnnxSeparator {
         var nextOut = 0
         var accBase = firstChunk.toLong() * step
         var chunkIndex = firstChunk
+        val vocLimiter = PeakLimiter()
+        val instLimiter = PeakLimiter()
         val startedAt = System.currentTimeMillis()
         try {
             while (chunkIndex <= lastChunk) {
@@ -1788,6 +1884,8 @@ object MdxOnnxSeparator {
                     count++
                 }
                 if (count > 0) {
+                    vocLimiter.limit(rangeVoc, if (stereoOut) rangeVocR else null, count)
+                    instLimiter.limit(rangeInst, if (stereoOut) rangeInstR else null, count)
                     if (writing) {
                         nextOut = writeResampledRange(
                             streams!!, writtenSamples, safeSr, totalOrig, nextOut, lo, count,

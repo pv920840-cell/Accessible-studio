@@ -334,11 +334,21 @@ private fun MusicInVocalsControl(
         )
         if (!maskAvailable) {
             Text(
-                text = maskNote.ifBlank { "Music in vocals is not available for this track." },
+                text = maskNote.ifBlank {
+                    "Music in vocals needs a separation made with the small model in this session."
+                },
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.testTag("txt_music_in_vocals_note")
             )
             return@Column
+        }
+        // A note with the control still on screen means the mask is there but limited.
+        if (maskNote.isNotBlank()) {
+            Text(
+                text = maskNote,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.testTag("txt_music_in_vocals_note")
+            )
         }
         Text(
             text = MaskSteps.label(maskLevel),
@@ -414,7 +424,7 @@ private fun MusicInVocalsControl(
                     AccessibilityHelper.announceAction(view, message = "Using this music in vocals setting")
                     onMaskUse()
                 },
-                enabled = !busy,
+                enabled = !busy && maskNote.isBlank(),
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 48.dp)

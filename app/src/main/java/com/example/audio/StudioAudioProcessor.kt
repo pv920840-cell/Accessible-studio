@@ -421,7 +421,7 @@ object StudioAudioProcessor {
         // Each band is compared with the bands either side of it, so this corrects what sticks out
         // of this take instead of forcing every voice towards one fixed curve. The two ends can
         // only ever be cut: rumble and hiss are never added.
-        val raw = FloatArray(6)
+        val raw = DoubleArray(6)
         raw[0] = -(subDb - lowDb - 1.5)
         raw[1] = -(lowDb - (subDb + midDb) / 2.0)
         raw[2] = -(midDb - (lowDb + highMidDb) / 2.0)

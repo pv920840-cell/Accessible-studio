@@ -70,6 +70,7 @@ import com.example.ui.components.ChorusEffectCard
 import com.example.ui.components.CompressorEffectCard
 import com.example.ui.components.DistortionEffectCard
 import com.example.ui.components.EchoEffectCard
+import com.example.ui.components.Eq10BandEffectCard
 import com.example.ui.components.Eq7BandEffectCard
 import com.example.ui.components.FeatureGuideTopic
 import com.example.ui.components.FlangerEffectCard

@@ -243,6 +243,23 @@ jobs:
               fh.write(f"apk_name={apk_name}\n")
           PY
 
+      - name: Update version.json changelog and releaseNotes from whats_new.json
+        run: |
+          python3 - <<'PY'
+          import json, pathlib
+
+          whats_new_path = pathlib.Path("app/src/main/assets/whats_new.json")
+          vjson_path = pathlib.Path("version.json")
+          if whats_new_path.exists() and vjson_path.exists():
+              wn = json.loads(whats_new_path.read_text(encoding="utf-8"))
+              entries = [str(item).strip() for item in wn.get("en", [])[:6] if str(item).strip()]
+              summary = "\n".join(entries)
+              vj = json.loads(vjson_path.read_text(encoding="utf-8"))
+              vj["changelog"] = summary
+              vj["releaseNotes"] = summary
+              vjson_path.write_text(json.dumps(vj, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+          PY
+
       - name: Build and verify signed APK
         id: build
         env:

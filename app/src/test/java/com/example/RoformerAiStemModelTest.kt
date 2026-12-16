@@ -229,7 +229,7 @@ class RoformerAiStemModelTest {
         assertTrue("Stem conservation residual too large: $sumErr", sumErr < 1e-4f)
     }
 
-    @Test(expected = RoformerOnnxSeparator.ModelLoadException::class)
+    @Test(expected = IllegalStateException::class)
     fun decodeRoformerMasksToTimeDomain_throwsOnAllNaNMasks() {
         val frames = 10
         val sampleCount = frames * RoformerOnnxSeparator.HOP_LENGTH

@@ -397,6 +397,26 @@ class MainActivity : ComponentActivity() {
             }
 
             LaunchedEffect(Unit) {
+                val prefs = applicationContext.getSharedPreferences(
+                    "accessible_studio_prefs",
+                    android.content.Context.MODE_PRIVATE
+                )
+                if (!prefs.contains("whats_new_seen_version_code")) {
+                    prefs.edit().putInt("whats_new_seen_version_code", BuildConfig.VERSION_CODE).apply()
+                } else {
+                    val seenCode = prefs.getInt("whats_new_seen_version_code", BuildConfig.VERSION_CODE)
+                    if (BuildConfig.VERSION_CODE > seenCode) {
+                        showWhatsNewDialog = true
+                        AccessibilityHelper.announceForAccessibility(
+                            activityContext,
+                            "What's new in this update"
+                        )
+                        prefs.edit().putInt("whats_new_seen_version_code", BuildConfig.VERSION_CODE).apply()
+                    }
+                }
+            }
+
+            LaunchedEffect(Unit) {
                 if (autoCheckUpdates && !hasAutoCheckedThisSession) {
                     hasAutoCheckedThisSession = true
                     runUpdateCheck(isAutomatic = true)

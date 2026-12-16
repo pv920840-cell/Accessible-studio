@@ -429,7 +429,7 @@ fun StudioDawTopBar(
                             openMenu = TopDropdownMenuKey.NONE
                             onAudioCommand(AudioStudioCommand.OpenSingleEffect(StudioSingleEffectKey.ECHO))
                         }
-                        StudioMenuItem("Reverb (Acoustic Space)", Icons.Default.Waves, "menu_eff_reverb") {
+                        StudioMenuItem("Simple Reverb", Icons.Default.Waves, "menu_eff_reverb") {
                             openMenu = TopDropdownMenuKey.NONE
                             onAudioCommand(AudioStudioCommand.OpenSingleEffect(StudioSingleEffectKey.REVERB))
                         }
@@ -453,7 +453,7 @@ fun StudioDawTopBar(
                             openMenu = TopDropdownMenuKey.NONE
                             onAudioCommand(AudioStudioCommand.OpenSingleEffect(StudioSingleEffectKey.DISTORTION))
                         }
-                        StudioMenuItem("7-Band Graphic Equalizer", Icons.Default.Equalizer, "menu_eff_eq7band_single") {
+                        StudioMenuItem("Graphic EQ, 7 Band", Icons.Default.Equalizer, "menu_eff_eq7band_single") {
                             openMenu = TopDropdownMenuKey.NONE
                             onAudioCommand(AudioStudioCommand.OpenSingleEffect(StudioSingleEffectKey.EQ_7_BAND))
                         }

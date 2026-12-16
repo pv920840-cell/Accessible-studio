@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -56,6 +57,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -130,6 +132,10 @@ fun AccessibleExportDialog(
     var selectedVideoPreset by remember(initialVideoQualityPreset) { mutableStateOf(initialVideoQualityPreset) }
     var selectedQuality by remember(initialCompressorQuality) { mutableStateOf(initialCompressorQuality) }
 
+    // The body scrolls inside a capped box so the action button below it is always on screen.
+    val exportWindowHeightDp = LocalConfiguration.current.screenHeightDp.dp
+    val exportScrollMax = (exportWindowHeightDp * 0.66f).coerceAtLeast(220.dp)
+
     Dialog(
         onDismissRequest = { if (!isExporting) onDismiss() },
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -146,13 +152,15 @@ fun AccessibleExportDialog(
                 if (isHighContrast) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outlineVariant
             )
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = exportScrollMax)
+                        .verticalScroll(rememberScrollState())
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -364,15 +372,19 @@ fun AccessibleExportDialog(
                                 )
                             }
                             if (selectedAudioFormat == "WAV") {
-                                listOf(16, 24).forEach { bd ->
+                                listOf(16, 24, 32).forEach { bd ->
                                     val isBd = selectedBitDepth == bd
                                     FilterChip(
                                         selected = isBd,
                                         onClick = {
                                             selectedBitDepth = bd
-                                            AccessibilityHelper.announceSelection(view, "Bit depth", "$bd bit")
+                                            AccessibilityHelper.announceSelection(
+                                                view,
+                                                "Bit depth",
+                                                if (bd == 32) "32 bit float" else "$bd bit"
+                                            )
                                         },
-                                        label = { Text("${bd}-bit", fontSize = 11.sp) },
+                                        label = { Text(if (bd == 32) "32-bit float" else "${bd}-bit", fontSize = 11.sp) },
                                         modifier = Modifier.accessibleChipSemantics("$bd bit resolution", isBd)
                                     )
                                 }
@@ -404,46 +416,56 @@ fun AccessibleExportDialog(
                     }
                 }
 
-                Button(
-                    onClick = {
-                        val cleanName = fileName.trim().ifBlank { defaultFileName }
-                        if (isVideo) {
-                            if (onConfirmVideoExport != null) {
-                                onConfirmVideoExport(cleanName, selectedVideoFormat, selectedVideoPreset, selectedQuality)
-                            } else {
-                                onConfirmExport(cleanName, selectedVideoFormat.extension.uppercase())
-                            }
-                        } else {
-                            if (onConfirmAudioExportExtended != null) {
-                                onConfirmAudioExportExtended(
-                                    cleanName,
-                                    selectedAudioFormat,
-                                    AudioExportOptions(
-                                        sampleRate = selectedSampleRate,
-                                        bitDepth = selectedBitDepth,
-                                        stereoOutput = stereoOutput
-                                    )
-                                )
-                            } else {
-                                onConfirmExport(cleanName, selectedAudioFormat)
-                            }
-                        }
-                    },
-                    enabled = !isExporting,
+                }
+                HorizontalDivider()
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 52.dp)
-                        .testTag("btn_confirm_export")
-                        .semantics {
-                            role = Role.Button
-                            contentDescription = "Confirm and start export"
-                        },
-                    shape = RoundedCornerShape(12.dp)
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
                 ) {
-                    Text(
-                        text = if (isExporting) "Rendering..." else "Export Now",
-                        fontWeight = FontWeight.Black
-                    )
+                    Button(
+                        onClick = {
+                            val cleanName = fileName.trim().ifBlank { defaultFileName }
+                            if (isVideo) {
+                                if (onConfirmVideoExport != null) {
+                                    onConfirmVideoExport(cleanName, selectedVideoFormat, selectedVideoPreset, selectedQuality)
+                                } else {
+                                    onConfirmExport(cleanName, selectedVideoFormat.extension.uppercase())
+                                }
+                            } else {
+                                if (onConfirmAudioExportExtended != null) {
+                                    onConfirmAudioExportExtended(
+                                        cleanName,
+                                        selectedAudioFormat,
+                                        AudioExportOptions(
+                                            sampleRate = selectedSampleRate,
+                                            bitDepth = selectedBitDepth,
+                                            stereoOutput = stereoOutput
+                                        )
+                                    )
+                                } else {
+                                    onConfirmExport(cleanName, selectedAudioFormat)
+                                }
+                            }
+                        },
+                        enabled = !isExporting,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 52.dp)
+                            .testTag("btn_confirm_export")
+                            .semantics {
+                                role = Role.Button
+                                contentDescription = "Confirm and start export"
+                            },
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text(
+                            text = if (isExporting) "Rendering..." else "Export Now",
+                            fontWeight = FontWeight.Black
+                        )
+
+                    }
                 }
             }
         }
@@ -507,14 +529,31 @@ fun AccessibilitySettingsSheet(
     var showScrubSpeedDialog by remember { mutableStateOf(false) }
     var showPlaybackSpeedDialog by remember { mutableStateOf(false) }
 
+    // The body scrolls inside a capped box so Save All Settings below it is always on screen.
+    val settingsWindowHeightDp = LocalConfiguration.current.screenHeightDp.dp
+    val settingsScrollMax = (settingsWindowHeightDp * 0.66f).coerceAtLeast(220.dp)
+
     fun publishImmediate(updated: StudioSettingsState) {
         draftSettings = updated
         StudioPreferences.saveSettings(context, updated)
         onImmediateSettingsUpdate?.invoke(updated)
     }
 
+    val savedExportFormat = StudioPreferences.normalizeExportFormat(baseSettings.defaultExportFormat)
+    fun closeSettings() {
+        if (draftExportFormat != savedExportFormat) {
+            AccessibilityHelper.announceAction(
+                view,
+                "Settings closed without saving. Export format is still $savedExportFormat"
+            )
+        } else {
+            AccessibilityHelper.announceAction(view, "Closed Settings")
+        }
+        onDismiss()
+    }
+
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { closeSettings() },
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Surface(
@@ -529,13 +568,15 @@ fun AccessibilitySettingsSheet(
                 if (isHighContrast) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.outlineVariant
             )
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = settingsScrollMax)
+                        .verticalScroll(rememberScrollState())
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -548,10 +589,7 @@ fun AccessibilitySettingsSheet(
                         modifier = Modifier.semantics { heading() }
                     )
                     IconButton(
-                        onClick = {
-                            AccessibilityHelper.announceAction(view, "Closed Settings")
-                            onDismiss()
-                        },
+                        onClick = { closeSettings() },
                         modifier = Modifier
                             .size(48.dp)
                             .testTag("btn_settings_close")
@@ -1022,35 +1060,45 @@ fun AccessibilitySettingsSheet(
                     }
                 }
 
-                Button(
-                    onClick = {
-                        val updated = draftSettings.copy(
-                            isHighContrast = draftHighContrast,
-                            isHapticsEnabled = draftHaptics,
-                            defaultExportFormat = draftExportFormat,
-                            autoCheckUpdates = autoCheckUpdates,
-                            updateProvider = selectedProvider,
-                            githubOwner = draftOwner.trim(),
-                            githubRepo = draftRepo.trim()
-                        )
-                        onSaveFullSettings?.invoke(updated)
-                        onSaveSettings(draftHighContrast, draftHaptics, draftExportFormat)
-                    },
+                }
+                HorizontalDivider()
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 52.dp)
-                        .testTag("btn_save_all_settings")
-                        .semantics {
-                            role = Role.Button
-                            contentDescription = "Save all settings"
-                        },
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (isHighContrast) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary,
-                        contentColor = if (isHighContrast) Color.Black else MaterialTheme.colorScheme.onPrimary
-                    )
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
                 ) {
-                    Text("Save All Settings", fontWeight = FontWeight.Black)
+                    Button(
+                        onClick = {
+                            val updated = draftSettings.copy(
+                                isHighContrast = draftHighContrast,
+                                isHapticsEnabled = draftHaptics,
+                                defaultExportFormat = draftExportFormat,
+                                autoCheckUpdates = autoCheckUpdates,
+                                updateProvider = selectedProvider,
+                                githubOwner = draftOwner.trim(),
+                                githubRepo = draftRepo.trim()
+                            )
+                            onSaveFullSettings?.invoke(updated)
+                            onSaveSettings(draftHighContrast, draftHaptics, draftExportFormat)
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 52.dp)
+                            .testTag("btn_save_all_settings")
+                            .semantics {
+                                role = Role.Button
+                                contentDescription = "Save all settings"
+                            },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (isHighContrast) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary,
+                            contentColor = if (isHighContrast) Color.Black else MaterialTheme.colorScheme.onPrimary
+                        )
+                    ) {
+                        Text("Save All Settings", fontWeight = FontWeight.Black)
+
+                    }
                 }
             }
         }

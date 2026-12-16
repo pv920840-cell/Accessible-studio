@@ -1305,10 +1305,11 @@ class WavAudioProcessor(val context: Context? = null) {
             "M4A" -> "m4a"
             "AAC" -> "aac"
             "OPUS" -> "opus"
+            "AIFF" -> "aiff"
             else -> "wav"
         }
         val base = outputFileName.trim().ifBlank { "AccessibleStudio_${System.currentTimeMillis()}" }
-            .replace(Regex("\\.(wav|mp3|flac|m4a|aac|opus)$", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("\\.(wav|mp3|flac|m4a|aac|opus|aiff)$", RegexOption.IGNORE_CASE), "")
         val targetName = "$base.$ext"
 
         val stagingDir = context?.cacheDir ?: File(System.getProperty("java.io.tmpdir") ?: "/tmp")
@@ -1321,30 +1322,48 @@ class WavAudioProcessor(val context: Context? = null) {
         }
         val outChannels = if (exportOptions.stereoOutput) 2 else 1
         val savedFile = try {
-            val encodedM4a = if (ext == "m4a" || ext == "aac") {
-                val m4aStage = if (ext == "m4a") tempFile else File(stagingDir, "export_stage_${System.currentTimeMillis()}.m4a")
-                val ok = encodePcmToM4aFile(
+            val encoded = when (ext) {
+                "aac" -> AdtsAacEncoder.encode(
                     pcm = rendered,
-                    outFile = m4aStage,
+                    outFile = tempFile,
+                    sampleRate = sr,
+                    channels = outChannels,
+                    bitrateBps = exportOptions.bitrateKbps.coerceIn(64, 320) * 1000
+                )
+                "m4a" -> encodePcmToM4aFile(
+                    pcm = rendered,
+                    outFile = tempFile,
                     sampleRate = sr,
                     channels = outChannels,
                     bitrateBps = exportOptions.bitrateKbps.coerceIn(64, 320) * 1000,
                     expandMonoToStereo = exportOptions.stereoOutput
                 )
-                if (ok) {
-                    if (m4aStage !== tempFile) {
-                        m4aStage.copyTo(tempFile, overwrite = true)
-                        m4aStage.delete()
-                    }
+                "aiff" -> {
+                    AudioExportWriters.writeAiff(
+                        file = tempFile,
+                        pcm = rendered,
+                        sampleRate = sr,
+                        channels = outChannels,
+                        bitDepth = exportOptions.bitDepth,
+                        expandMonoToStereo = exportOptions.stereoOutput
+                    )
+                    true
+                }
+                "wav" -> if (exportOptions.bitDepth >= 32) {
+                    AudioExportWriters.writeWavFloat32(
+                        file = tempFile,
+                        pcm = rendered,
+                        sampleRate = sr,
+                        channels = outChannels,
+                        expandMonoToStereo = exportOptions.stereoOutput
+                    )
                     true
                 } else {
-                    try { if (m4aStage !== tempFile && m4aStage.exists()) m4aStage.delete() } catch (_: Throwable) {}
                     false
                 }
-            } else {
-                false
+                else -> false
             }
-            if (!encodedM4a) {
+            if (!encoded) {
                 writeWavFile(
                     file = tempFile,
                     pcm = rendered,

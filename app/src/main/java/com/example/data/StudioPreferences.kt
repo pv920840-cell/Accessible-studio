@@ -103,7 +103,7 @@ object StudioPreferences {
     private const val KEY_CACHED_SHARE_TEMPLATE = "pref_cached_share_article_template"
     private const val KEY_CACHED_SHARE_TEMPLATE_VER = "pref_cached_share_article_template_ver"
 
-    val SUPPORTED_EXPORT_FORMATS = setOf("WAV", "MP3", "FLAC", "M4A", "AAC", "OPUS")
+    val SUPPORTED_EXPORT_FORMATS = listOf("WAV", "M4A", "AAC", "MP3", "FLAC", "OPUS", "AIFF")
     private val SUPPORTED_SAMPLE_RATES = listOf(16000, 22050, 32000, 44100, 48000)
 
     private fun prefs(context: Context) =

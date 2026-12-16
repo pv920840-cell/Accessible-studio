@@ -36,13 +36,13 @@ enum class StudioDspEffectType(
 ) {
     PARAMETRIC_EQ(
         id = "parametric_eq",
-        titleEn = "Studio 4-Band Parametric EQ",
+        titleEn = "Parametric EQ, 4 Band",
         subtitleEn = "Warm low shelf, surgical mids & silky high air",
         category = StudioDspCategory.EQ_TONE
     ),
     COMPRESSOR(
         id = "compressor",
-        titleEn = "Studio Dynamics Compressor",
+        titleEn = "Studio Compressor",
         subtitleEn = "Even out dialogue & vocal peaks with makeup gain",
         category = StudioDspCategory.DYNAMICS
     ),
@@ -84,7 +84,7 @@ enum class StudioDspEffectType(
     ),
     PITCH_CORRECTION(
         id = "pitch_correction",
-        titleEn = "Fine Pitch Shift",
+        titleEn = "Steady Pitch Shift",
         subtitleEn = "A small steady shift of the whole take, not per-note correction",
         category = StudioDspCategory.PITCH_VOCAL
     ),
@@ -102,13 +102,13 @@ enum class StudioDspEffectType(
     ),
     MULTIBAND_EQ(
         id = "multiband_eq",
-        titleEn = "8-Band Mastering EQ",
+        titleEn = "Mastering EQ, 8 Band",
         subtitleEn = "Graphic 8-band tonal balance from 40 Hz to 14 kHz",
         category = StudioDspCategory.EQ_TONE
     ),
     DYNAMIC_EQ(
         id = "dynamic_eq",
-        titleEn = "Dynamic Frequency EQ",
+        titleEn = "Dynamic EQ",
         subtitleEn = "Reactively sculpts target frequencies over threshold",
         category = StudioDspCategory.EQ_TONE
     ),

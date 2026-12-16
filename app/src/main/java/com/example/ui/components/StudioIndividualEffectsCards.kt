@@ -55,14 +55,14 @@ enum class StudioSingleEffectKey(
     val rackTabIndex: Int
 ) {
     ECHO("echo", "Echo (Delay)", "Echo (Delay)", 0),
-    REVERB("reverb", "Reverb (Acoustic Space)", "Reverb", 0),
-    COMPRESSOR("compressor", "Dynamics Compressor", "Dynamics Compressor", 4),
-    PEAK_LIMITER("peak_limiter", "Peak Limiter (Anti-Clip)", "Peak Limiter", 4),
+    REVERB("reverb", "Simple Reverb", "Simple Reverb", 0),
+    COMPRESSOR("compressor", "Simple Compressor", "Simple Compressor", 4),
+    PEAK_LIMITER("peak_limiter", "Anti-Clip Limiter", "Anti-Clip Limiter", 4),
     FLANGER("flanger", "Flanger", "Flanger", 4),
     CHORUS("chorus", "Chorus (Multi-Voice)", "Chorus", 4),
     DISTORTION("distortion", "Overdrive & Distortion", "Overdrive & Distortion", 4),
-    EQ_7_BAND("eq7band", "7-Band Graphic Equalizer", "7-Band EQ", 4),
-    EQ_10_BAND("eq10band", "10-Band Graphic Equalizer", "10-Band EQ", 4),
+    EQ_7_BAND("eq7band", "Graphic EQ, 7 Band", "Graphic EQ 7", 4),
+    EQ_10_BAND("eq10band", "Graphic EQ, 10 Band", "Graphic EQ 10", 4),
     PITCH_POLARITY("pitch_polarity", "Pitch Shifter & Polarity", "Pitch & Polarity", 4)
 }
 
@@ -319,7 +319,7 @@ fun ReverbEffectCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Reverb (Acoustic Space)", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                Text("Simple Reverb", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                 Switch(
                     checked = reverbEnabled,
                     onCheckedChange = { checked ->
@@ -335,7 +335,7 @@ fun ReverbEffectCard(
                 )
             }
             FeatureGuideButton(
-                featureTitle = "Reverb (Acoustic Space)",
+                featureTitle = "Simple Reverb",
                 onClick = { showGuide = true },
                 testTag = "btn_feature_guide_fx_reverb"
             )
@@ -423,7 +423,7 @@ fun ReverbEffectCard(
                                     contentDescription = "Apply Reverb Acoustic Space"
                                 }
                         ) {
-                            Text("Apply Reverb (Acoustic Space)", fontWeight = FontWeight.Bold)
+                            Text("Apply Simple Reverb", fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -461,7 +461,7 @@ fun CompressorEffectCard(
                     .fillMaxWidth()
                     .accessibleToggleRow(
                         view,
-                        "Dynamics Compressor",
+                        "Simple Compressor",
                         settings.compressorEnabled,
                         "Studio Master peak leveling and punch"
                     ) { onSettingsChanged(settings.copy(compressorEnabled = it)) },
@@ -469,13 +469,13 @@ fun CompressorEffectCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Dynamics Compressor", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                    Text("Simple Compressor", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
                     Text("Studio Master peak leveling & punch", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Switch(
                     checked = settings.compressorEnabled,
                     onCheckedChange = { checked ->
-                        AccessibilityHelper.announceStateChange(view, "Dynamics Compressor", checked)
+                        AccessibilityHelper.announceStateChange(view, "Simple Compressor", checked)
                         onSettingsChanged(settings.copy(compressorEnabled = checked))
                     },
                     modifier = Modifier
@@ -487,7 +487,7 @@ fun CompressorEffectCard(
                 )
             }
             FeatureGuideButton(
-                featureTitle = "Dynamics Compressor",
+                featureTitle = "Simple Compressor",
                 onClick = { showGuide = true },
                 testTag = "btn_feature_guide_fx_compressor"
             )
@@ -620,7 +620,7 @@ fun PeakLimiterEffectCard(
                     .fillMaxWidth()
                     .accessibleToggleRow(
                         view,
-                        "Peak Limiter",
+                        "Anti-Clip Limiter",
                         settings.peakLimiterEnabled,
                         "Prevents digital clipping with brickwall ceiling"
                     ) { onSettingsChanged(settings.copy(peakLimiterEnabled = it)) },
@@ -628,25 +628,25 @@ fun PeakLimiterEffectCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Peak Limiter (Anti-Clip)", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                    Text("Anti-Clip Limiter", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
                     Text("Prevents digital clipping with brickwall ceiling", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Switch(
                     checked = settings.peakLimiterEnabled,
                     onCheckedChange = { checked ->
-                        AccessibilityHelper.announceStateChange(view, "Peak Limiter", checked)
+                        AccessibilityHelper.announceStateChange(view, "Anti-Clip Limiter", checked)
                         onSettingsChanged(settings.copy(peakLimiterEnabled = checked))
                     },
                     modifier = Modifier
                         .testTag("switch_limiter_enabled")
                         .semantics {
                             stateDescription = if (settings.peakLimiterEnabled) "On" else "Off"
-                            contentDescription = "Peak Limiter switch"
+                            contentDescription = "Anti-Clip Limiter switch"
                         }
                 )
             }
             FeatureGuideButton(
-                featureTitle = "Peak Limiter (Anti-Clip)",
+                featureTitle = "Anti-Clip Limiter",
                 onClick = { showGuide = true },
                 testTag = "btn_feature_guide_fx_peak_limiter"
             )
@@ -655,7 +655,7 @@ fun PeakLimiterEffectCard(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     EffectPresetDropdown(
                         effectId = "peak_limiter",
-                        effectTitle = "Peak Limiter",
+                        effectTitle = "Anti-Clip Limiter",
                         currentValues = settings.peakLimiterCeilingDb,
                         presets = EffectPanelPresetsCatalog.peakLimiterPresets,
                         defaultOption = EffectPanelPresetsCatalog.peakLimiterDefault,
@@ -1219,7 +1219,7 @@ fun Eq7BandEffectCard(
                     .fillMaxWidth()
                     .accessibleToggleRow(
                         view,
-                        "7-Band Graphic Equalizer",
+                        "Graphic EQ, 7 Band",
                         settings.eq7BandEnabled,
                         "Precise frequency carving minus 12 to plus 12 decibels"
                     ) { onSettingsChanged(settings.copy(eq7BandEnabled = it)) },
@@ -1227,13 +1227,13 @@ fun Eq7BandEffectCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("7-Band Graphic Equalizer", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                    Text("Graphic EQ, 7 Band", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
                     Text("Precise frequency carving (-12 to +12 dB)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Switch(
                     checked = settings.eq7BandEnabled,
                     onCheckedChange = { checked ->
-                        AccessibilityHelper.announceStateChange(view, "7-Band Graphic Equalizer", checked)
+                        AccessibilityHelper.announceStateChange(view, "Graphic EQ, 7 Band", checked)
                         onSettingsChanged(settings.copy(eq7BandEnabled = checked))
                     },
                     modifier = Modifier
@@ -1245,7 +1245,7 @@ fun Eq7BandEffectCard(
                 )
             }
             FeatureGuideButton(
-                featureTitle = "7-Band Graphic Equalizer",
+                featureTitle = "Graphic EQ, 7 Band",
                 onClick = { showGuide = true },
                 testTag = "btn_feature_guide_fx_eq7band"
             )

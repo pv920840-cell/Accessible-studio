@@ -843,7 +843,7 @@ object FeatureGuideCatalog {
         )
 
         FeatureGuideTopic.AUDIO_EFFECT_REVERB -> SingleFeatureGuideContent(
-            title = "Reverb (Acoustic Space)",
+            title = "Simple Reverb",
             overview = "Simulates natural acoustic environments from small studio rooms to concert halls.",
             steps = listOf(
                 "1. Turn ON Reverb and select a preset or adjust Room Size.",

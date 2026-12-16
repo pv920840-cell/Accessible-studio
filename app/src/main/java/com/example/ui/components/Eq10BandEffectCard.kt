@@ -187,12 +187,12 @@ fun Eq10BandEffectCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        "10-Band Graphic Equalizer",
+                        "Graphic EQ, 10 Band",
                         fontWeight = FontWeight.Bold,
                         style = MaterialTheme.typography.titleMedium
                     )
                     Text(
-                        "Ten bands from 31 hertz to 16 kilohertz, separate from the 7-Band EQ",
+                        "Ten bands from 31 hertz to 16 kilohertz, separate from the Graphic EQ 7",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -202,7 +202,7 @@ fun Eq10BandEffectCard(
                     onCheckedChange = { checked ->
                         AccessibilityHelper.announceStateChange(
                             view,
-                            "10-Band Graphic Equalizer",
+                            "Graphic EQ, 10 Band",
                             checked
                         )
                         onSettingsChanged(settings.copy(eq10BandEnabled = checked))
@@ -442,7 +442,7 @@ fun Eq10BandEffectCard(
                                     contentDescription = "Apply 10-Band Graphic Equalizer"
                                 }
                         ) {
-                            Text("Apply 10-Band EQ", fontWeight = FontWeight.Bold)
+                            Text("Apply Graphic EQ 10", fontWeight = FontWeight.Bold)
                         }
                     }
                 }

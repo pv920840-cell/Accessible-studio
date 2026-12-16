@@ -1,5 +1,9 @@
 {
   "en": [
+    "Settings keeps its Save button on screen now, in a fixed bar at the bottom, so it can be reached without scrolling on any phone.",
+    "Closing Settings without saving now says out loud that your export format is unchanged.",
+    "Exporting as 32-bit float WAV, AIFF or AAC now writes a real file of that type instead of a renamed WAV.",
+    "Effect names no longer sound alike: Simple Compressor, Anti-Clip Limiter, Simple Reverb, Graphic EQ 7 and 10, Parametric EQ 4 Band, Mastering EQ 8 Band, Dynamic EQ, Guided De-Noise and Steady Pitch Shift.",
     "The audio picker now lists aif, aiff, caf, 3gp and mp4 audio files too, in the folders you grant it.",
     "What's New now shows in English only.",
     "Share APK now carries a short description of the app with the download link.",

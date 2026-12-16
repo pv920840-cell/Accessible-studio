@@ -1390,17 +1390,17 @@ fun AudioWorkspaceEffectsSection(
                             OutlinedButton(
                                 onClick = {
                                     focusedAdaptiveDenoise = true
-                                    AccessibilityHelper.announceAction(view, context, "Adaptive Spectral De-Noise selected")
+                                    AccessibilityHelper.announceAction(view, context, "Guided De-Noise selected")
                                 },
                                 modifier = Modifier
                                     .heightIn(min = 48.dp)
                                     .testTag("btn_fx_tab_adaptive_denoise")
                                     .semantics(mergeDescendants = true) {
                                         role = Role.Button
-                                        contentDescription = "Adaptive Spectral De-Noise"
+                                        contentDescription = "Guided De-Noise"
                                     }
                             ) {
-                                Text("Adaptive Spectral De-Noise", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                Text("Guided De-Noise", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             }
 
                             OutlinedButton(

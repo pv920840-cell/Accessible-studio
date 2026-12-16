@@ -83,6 +83,7 @@ import com.example.audio.StemSeparationMode
 import com.example.audio.StudioAudioProcessor
 import com.example.audio.WavAudioProcessor
 import com.example.data.MediaRepository
+import com.example.data.StudioPreferences
 import com.example.storage.StorageExportManager
 import com.example.ui.components.AccessibleEffectSlider
 import com.example.ui.components.MusicRebalancePanel
@@ -2244,7 +2245,7 @@ fun AudioWorkspaceToolsSection(
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Audio Format Converter", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("WAV", "M4A", "MP3", "FLAC", "AAC", "OPUS").forEach { fmt ->
+                        StudioPreferences.SUPPORTED_EXPORT_FORMATS.forEach { fmt ->
                             FilterChip(selected = format == fmt, onClick = { format = fmt }, label = { Text(fmt) }, modifier = Modifier.heightIn(min = 48.dp))
                         }
                     }

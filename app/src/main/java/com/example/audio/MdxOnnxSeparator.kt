@@ -55,6 +55,31 @@ object MdxOnnxSeparator {
     private const val PREFS_NAME = "mdx_engine"
     private const val PREF_USE_MDX = "use_mdx_engine"
     private const val PREF_SELECTED_MODEL = "selected_model_id"
+    private const val PREF_LAST_USED_MODEL = "last_used_model_id"
+
+    /** The four headings the model picker walks, in the order it shows them. */
+    const val MODEL_GROUP_VOCALS = "Vocals"
+    const val MODEL_GROUP_KARAOKE = "Karaoke"
+    const val MODEL_GROUP_INSTRUMENTAL = "Instrumental"
+    const val MODEL_GROUP_REVERB = "Reverb"
+
+    /**
+     * The karaoke rows remove the lead vocal and keep the rest, so they are neither a vocals row
+     * nor an instrumental one: their primary stem is Instruments and their secondary is Vocals,
+     * exactly like an instrumental row. They are named here instead of guessed from the stems.
+     */
+    private val KARAOKE_IDS = setOf("uvr-mdxnet-kara2", "uvr-mdxnet-kara")
+
+    /**
+     * Which group one row belongs to, from what the model returns rather than from its name, so a
+     * row added later lands somewhere sensible without a second list to keep in step.
+     */
+    fun categoryOf(spec: ModelSpec): String = when {
+        spec.primaryStem == "Reverb" -> MODEL_GROUP_REVERB
+        spec.id in KARAOKE_IDS -> MODEL_GROUP_KARAOKE
+        spec.primaryStem == "Vocals" -> MODEL_GROUP_VOCALS
+        else -> MODEL_GROUP_INSTRUMENTAL
+    }
 
     /** Every extra row downloads from the same UVR release; only the file name changes. */
     private const val UVR_RELEASE_PREFIX =
@@ -465,6 +490,27 @@ object MdxOnnxSeparator {
         }
     }
 
+    /**
+     * The model that last finished a run, or null before the first one. The picker offers it at
+     * the top, so a model that turned out badly costs one tap to undo.
+     */
+    fun lastUsedModel(context: Context): ModelSpec? = try {
+        val id = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(PREF_LAST_USED_MODEL, null)
+        if (id == null) null else MODELS.firstOrNull { it.id == id }
+    } catch (_: Throwable) {
+        null
+    }
+
+    /** Remembers the model a run really used, so the picker can offer it back. */
+    fun markModelUsed(context: Context, spec: ModelSpec) {
+        try {
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit().putString(PREF_LAST_USED_MODEL, spec.id).apply()
+        } catch (_: Throwable) {
+        }
+    }
+
     fun indexOf(spec: ModelSpec): Int = MODELS.indexOfFirst { it.id == spec.id }.coerceAtLeast(0)
 
     fun nextModel(current: ModelSpec): ModelSpec = MODELS[(indexOf(current) + 1) % MODELS.size]
@@ -792,6 +838,10 @@ object MdxOnnxSeparator {
             )
         }
         if (!outputDir.exists()) outputDir.mkdirs()
+
+        // Recorded here, not when the row is tapped: a model that was chosen but never ran is not
+        // the one that "last finished a run", and the shortcut must not offer it as if it were.
+        markModelUsed(context, spec)
 
         val safeSr = sampleRate.coerceIn(8000, 96000)
         val cleanBase = cleanBaseName(baseName)

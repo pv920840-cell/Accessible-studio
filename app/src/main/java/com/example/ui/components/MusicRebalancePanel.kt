@@ -61,6 +61,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.accessibility.AccessibilityHelper
+import com.example.audio.MaskSteps
 import com.example.audio.MdxOnnxSeparator
 import com.example.audio.StemSeparationMode
 import com.example.ui.theme.LocalHighContrast
@@ -80,6 +81,14 @@ fun MusicRebalancePanel(
     onSeparateStems: (StemSeparationMode) -> Unit,
     onAuditionStem: (stemName: String) -> Unit = {},
     onExportStems: (StemSeparationMode) -> Unit = {},
+    maskAvailable: Boolean = false,
+    maskNote: String = "",
+    maskLevel: Int = 0,
+    isMaskBusy: Boolean = false,
+    onMaskLess: () -> Unit = {},
+    onMaskMore: () -> Unit = {},
+    onMaskPreview: () -> Unit = {},
+    onMaskUse: () -> Unit = {},
     onOpenGuide: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -274,6 +283,150 @@ fun MusicRebalancePanel(
                         }
                     }
                 }
+            }
+            if (separatedStemNames.isNotEmpty()) {
+                MusicInVocalsControl(
+                    maskAvailable = maskAvailable,
+                    maskNote = maskNote,
+                    maskLevel = maskLevel,
+                    isMaskBusy = isMaskBusy,
+                    isProcessing = isProcessing,
+                    onMaskLess = onMaskLess,
+                    onMaskMore = onMaskMore,
+                    onMaskPreview = onMaskPreview,
+                    onMaskUse = onMaskUse
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Music in vocals: the music left in the vocal moves into the instrumental file, and the vocal
+ * stays where it is. Four buttons and a line that says which step is in force.
+ */
+@Composable
+private fun MusicInVocalsControl(
+    maskAvailable: Boolean,
+    maskNote: String,
+    maskLevel: Int,
+    isMaskBusy: Boolean,
+    isProcessing: Boolean,
+    onMaskLess: () -> Unit,
+    onMaskMore: () -> Unit,
+    onMaskPreview: () -> Unit,
+    onMaskUse: () -> Unit
+) {
+    val view = LocalView.current
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = "Music in vocals",
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier
+                .semantics { heading() }
+                .testTag("txt_music_in_vocals")
+        )
+        Text(
+            text = "Moves the music left in the vocal into the instrumental file.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        if (!maskAvailable) {
+            Text(
+                text = maskNote.ifBlank { "Music in vocals is not available for this track." },
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.testTag("txt_music_in_vocals_note")
+            )
+            return@Column
+        }
+        Text(
+            text = MaskSteps.label(maskLevel),
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.testTag("txt_music_in_vocals_level")
+        )
+        val busy = isMaskBusy || isProcessing
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            OutlinedButton(
+                onClick = {
+                    AccessibilityHelper.announceAction(view, message = "Less music in vocals")
+                    onMaskLess()
+                },
+                enabled = !busy && maskLevel < MaskSteps.MAX_LESS,
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .testTag("btn_music_in_vocals_less")
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        contentDescription = "Less music in vocals"
+                    }
+            ) {
+                Text("Less music in vocals")
+            }
+            OutlinedButton(
+                onClick = {
+                    AccessibilityHelper.announceAction(view, message = "More music in vocals")
+                    onMaskMore()
+                },
+                enabled = !busy && maskLevel > -MaskSteps.MAX_MORE,
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .testTag("btn_music_in_vocals_more")
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        contentDescription = "More music in vocals"
+                    }
+            ) {
+                Text("More music in vocals")
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Button(
+                onClick = {
+                    AccessibilityHelper.announceAction(view, message = "Previewing music in vocals")
+                    onMaskPreview()
+                },
+                enabled = !busy,
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .testTag("btn_music_in_vocals_preview")
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        contentDescription = "Preview this setting, the vocal plays from memory"
+                    }
+            ) {
+                Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Preview")
+            }
+            Button(
+                onClick = {
+                    AccessibilityHelper.announceAction(view, message = "Using this music in vocals setting")
+                    onMaskUse()
+                },
+                enabled = !busy,
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .testTag("btn_music_in_vocals_use")
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        contentDescription = "Use this setting, rewrites both stem files"
+                    }
+            ) {
+                Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("Use this")
             }
         }
     }

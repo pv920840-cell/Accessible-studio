@@ -692,6 +692,13 @@ object MdxOnnxSeparator {
      * parameters. It picks the engine from the saved preference, so every existing call site
      * compiles and behaves exactly as before until the small model is switched on.
      */
+    /**
+     * The base name exactly as it appears in the file names the engine writes. The screen calls
+     * this too, so the name it announces is the name on disk, character for character.
+     */
+    fun cleanBaseName(base: String): String =
+        base.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "Track" }
+
     fun separateToFiles(
         context: Context,
         onnxFile: File,
@@ -713,6 +720,8 @@ object MdxOnnxSeparator {
         if (!smallModelRequested(context, mode)) {
             lastEngineSpoken = "the large AI model"
             lastRunNote = "Large model (RoFormer) engine"
+            lastMaskSession = null
+            lastMaskNote = "Music in vocals works with the small model only. Pick one in the small model card."
             return RoformerOnnxSeparator.separateToFiles(
                 context = context,
                 onnxFile = onnxFile,
@@ -785,7 +794,7 @@ object MdxOnnxSeparator {
         if (!outputDir.exists()) outputDir.mkdirs()
 
         val safeSr = sampleRate.coerceIn(8000, 96000)
-        val cleanBase = baseName.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "Track" }
+        val cleanBase = cleanBaseName(baseName)
         val primaryName = spec.primaryStem
         val secondaryName = spec.secondaryStem
         val stemNames = listOf(primaryName, secondaryName)
@@ -826,6 +835,37 @@ object MdxOnnxSeparator {
         val total44 = (totalOrig * ratioTo44).toInt().coerceAtLeast(1)
         val padZeros = genSize + trim - (total44 % genSize)
         val nPadded = trim.toLong() + total44.toLong() + padZeros.toLong()
+
+        // The mask this run makes is kept on disk, so Music in vocals can sharpen it later
+        // without running the model again. Nothing here is fatal: a run that cannot keep it
+        // still writes the same two stems.
+        val maskChunkCount = ((nPadded + step - 1) / step).toInt().coerceAtLeast(0)
+        val maskSession = StemMaskStore.sessionFor(
+            File(outputDir, StemMaskStore.FILE_NAME), dimF, dimT, maskChunkCount,
+            primaryName == "Vocals"
+        )
+        // Every row with a vocal in the pair keeps its mask. On a karaoke or instrumental row
+        // the kept mask is the instrumental's, and the control uses its complement.
+        var maskNote: String? = if (primaryName == "Reverb") {
+            "Music in vocals needs a vocal in the pair. This model returns " + primaryName +
+                " and " + secondaryName + "."
+        } else {
+            null
+        }
+        if (maskNote == null) maskNote = StemMaskStore.unavailableReason(maskSession, outputDir)
+        var maskWriter: StemMaskStore.Writer? = if (maskNote == null) {
+            try {
+                StemMaskStore.Writer(maskSession)
+            } catch (t: Throwable) {
+                maskNote = "The separation mask could not be written to the phone's cache."
+                null
+            }
+        } else {
+            null
+        }
+        val maskBytes = if (maskWriter != null) ByteArray(maskSession.recordBytes) else null
+        lastMaskSession = null
+        lastMaskNote = maskNote
 
         val planeSize = dimF * dimT
         val inputFloats = FloatArray(4 * planeSize)
@@ -937,6 +977,20 @@ object MdxOnnxSeparator {
                             "The small model returned " + outBuf.capacity() + " values, expected " + needed + "."
                         )
                     }
+                    val writerNow = maskWriter
+                    val bytesNow = maskBytes
+                    if (writerNow != null && bytesNow != null) {
+                        try {
+                            StemMaskStore.buildChunkMask(
+                                inputFloats, outBuf, dimF, dimT, maskSession.halfBins, bytesNow
+                            )
+                            writerNow.append(bytesNow)
+                        } catch (t: Throwable) {
+                            maskNote = "The separation mask could not be kept for this track."
+                            writerNow.abort()
+                            maskWriter = null
+                        }
+                    }
                     istftFrom(outBuf, 0, 1, fft, stftWindow, scratch, dimF, dimT, planeSize, outL)
                     istftFrom(outBuf, 2, 3, fft, stftWindow, scratch, dimF, dimT, planeSize, outR)
                 } finally {
@@ -1021,6 +1075,16 @@ object MdxOnnxSeparator {
                 streams[sIdx].close()
                 patchWavHeaderSizes(files[sIdx], writtenSamples[sIdx] * 2L * outChannels)
             }
+            val finishedWriter = maskWriter
+            maskWriter = null
+            if (finishedWriter != null && finishedWriter.finish()) {
+                lastMaskSession = maskSession
+                lastMaskNote = null
+            } else {
+                lastMaskSession = null
+                if (maskNote == null) maskNote = "The separation mask was not kept for the whole track."
+                lastMaskNote = maskNote
+            }
             onProgress(1f)
             return linkedMapOf(stemNames[0] to files[0], stemNames[1] to files[1])
         } catch (oom: OutOfMemoryError) {
@@ -1035,6 +1099,11 @@ object MdxOnnxSeparator {
             cleanupFiles(files)
             throw t
         } finally {
+            try {
+                maskWriter?.abort()
+            } catch (_: Throwable) {
+            }
+            maskWriter = null
             for (sIdx in 0 until 2) {
                 try {
                     streams[sIdx].close()
@@ -1505,6 +1574,320 @@ object MdxOnnxSeparator {
                 if (f.exists()) f.delete()
             } catch (_: Throwable) {
             }
+        }
+    }
+
+    // ---------------------------------------------------------------- Music in vocals
+
+    /** The mask the last run kept, and the reason it kept none when it did not. */
+    @Volatile
+    var lastMaskSession: StemMaskStore.Session? = null
+        private set
+
+    @Volatile
+    var lastMaskNote: String? = null
+        private set
+
+    /** One rebuild from a kept mask: files when it wrote them, samples when it only listened. */
+    data class MaskRender(val files: Map<String, File>?, val pcm: ShortArray?, val keptFraction: Double)
+
+    /** Forgets the kept mask. The screen calls this when the Stem Extractor is closed. */
+    fun dropMask() {
+        StemMaskStore.delete(lastMaskSession)
+        lastMaskSession = null
+        lastMaskNote = null
+    }
+
+    /** Which chunk covers the playhead, so a listen costs one chunk and not the whole track. */
+    fun chunkIndexAt(spec: ModelSpec, sampleRate: Int, totalSamples: Int, positionMs: Long): Int {
+        val safeSr = sampleRate.coerceIn(8000, 96000)
+        val trim = spec.nFft / 2
+        val chunkSize = HOP_LENGTH * (spec.dimT - 1)
+        val genSize = chunkSize - 2 * trim
+        val step = chunkSize - spec.nFft
+        if (step <= 0 || totalSamples <= 0) return 0
+        val total44 = ((totalSamples.toLong() * MODEL_SAMPLE_RATE.toLong()) / safeSr.toLong())
+            .toInt().coerceAtLeast(1)
+        val padZeros = genSize + trim - (total44 % genSize)
+        val chunkCount = ((trim.toLong() + total44.toLong() + padZeros.toLong() + step - 1) / step)
+            .toInt().coerceAtLeast(1)
+        val pos44 = ((positionMs.coerceAtLeast(0L) * MODEL_SAMPLE_RATE.toLong()) / 1000L).toInt()
+        return ((pos44 + trim) / step).coerceIn(0, chunkCount - 1)
+    }
+
+    /**
+     * Rebuilds the two stems from the mask the last run kept, with the mask raised to [power]: a
+     * higher power keeps only the bins the model was sure of and hands the rest of that energy to
+     * the instrumental file.
+     *
+     * When the model's first file is the instrumental the stored mask is the instrumental's, so
+     * its complement is used and the vocal is the part the model did not keep.
+     *
+     * [chunkRange] limits the work to some chunks and, with no [targets], returns that part's vocal
+     * as samples at 44.1 kHz for a listen from memory. With [targets] it writes both files, beside
+     * the old pair and into place only when both are whole. Geometry, blending, compensation and
+     * resampling are the separation's own, so nothing else about the stems moves.
+     */
+    fun renderMask(
+        spec: ModelSpec,
+        session: StemMaskStore.Session,
+        samples: ShortArray,
+        right: ShortArray?,
+        sampleRate: Int,
+        power: Float,
+        chunkRange: IntRange? = null,
+        targets: List<File>? = null,
+        isCancelled: () -> Boolean = { false },
+        onProgress: (Float) -> Unit = {},
+        onEstimate: (Int) -> Unit = {}
+    ): MaskRender {
+        if (session.dimF != spec.dimF || session.dimT != spec.dimT) {
+            throw IllegalStateException("The kept mask belongs to another model. Run the separation again.")
+        }
+        if (targets != null && targets.size != 2) {
+            throw IllegalStateException("Music in vocals needs the two stem files this run wrote.")
+        }
+        val reader = StemMaskStore.open(session)
+            ?: throw IllegalStateException(
+                "The mask for this track is not on the phone any more. Run the separation again."
+            )
+        val safeSr = sampleRate.coerceIn(8000, 96000)
+        val nFft = spec.nFft
+        val dimF = spec.dimF
+        val dimT = spec.dimT
+        val trim = nFft / 2
+        val chunkSize = HOP_LENGTH * (dimT - 1)
+        val genSize = chunkSize - 2 * trim
+        val step = chunkSize - nFft
+        val totalOrig = samples.size
+        val total44 = ((totalOrig.toLong() * MODEL_SAMPLE_RATE.toLong()) / safeSr.toLong())
+            .toInt().coerceAtLeast(1)
+        val padZeros = genSize + trim - (total44 % genSize)
+        val nPadded = trim.toLong() + total44.toLong() + padZeros.toLong()
+        val chunkCount = ((nPadded + step - 1) / step).toInt().coerceAtLeast(0)
+        if (chunkCount != session.chunkCount) {
+            throw IllegalStateException("The kept mask does not match this track. Run the separation again.")
+        }
+        val last = (chunkCount - 1).coerceAtLeast(0)
+        val firstChunk = (chunkRange?.first ?: 0).coerceIn(0, last)
+        val lastChunk = (chunkRange?.last ?: last).coerceIn(firstChunk, last)
+        val writing = targets != null
+        val dir = targets?.get(0)?.parentFile ?: File(".")
+        val temps = if (writing) arrayOf(
+            File(dir, targets!![0].name + ".resharpen.tmp"),
+            File(dir, targets!![1].name + ".resharpen.tmp")
+        ) else null
+
+        val planeSize = dimF * dimT
+        val inputFloats = FloatArray(4 * planeSize)
+        val maskedBytes = ByteBuffer.allocateDirect(4 * planeSize * 4).order(ByteOrder.nativeOrder())
+        val maskedBuf: FloatBuffer = maskedBytes.asFloatBuffer()
+        val gains = if (session.vocalFirst) {
+            StemMaskStore.gainTable(power)
+        } else {
+            StemMaskStore.complementGainTable(power)
+        }
+        val reference = if (session.vocalFirst) {
+            StemMaskStore.gainTable(1f)
+        } else {
+            StemMaskStore.complementGainTable(1f)
+        }
+        val maskBytes = ByteArray(session.recordBytes)
+
+        val fft = FourStepFft(nFft)
+        val stftWindow = hannPeriodic(nFft)
+        val blendWindow = FloatArray(chunkSize) { i ->
+            (0.5 - 0.5 * cos(2.0 * PI * i / (chunkSize - 1))).toFloat()
+        }
+        val scratch = Scratch(nFft, chunkSize, dimF, dimT)
+
+        val accLen = chunkSize + step
+        val accL = FloatArray(accLen)
+        val accR = FloatArray(accLen)
+        val den = FloatArray(accLen)
+        val rangeVoc = FloatArray(step + 2)
+        val rangeInst = FloatArray(step + 2)
+        val rangeVocR = FloatArray(step + 2)
+        val rangeInstR = FloatArray(step + 2)
+        val mixL = FloatArray(chunkSize)
+        val mixR = FloatArray(chunkSize)
+        val outL = FloatArray(chunkSize)
+        val outR = FloatArray(chunkSize)
+        val collected = if (writing) null else FloatArray((lastChunk - firstChunk + 1) * (step + 2))
+        val stereoOut = right != null && right.size == samples.size
+        val outChannels = if (stereoOut) 2 else 1
+
+        val streams = if (writing) Array(2) { idx ->
+            BufferedOutputStream(FileOutputStream(temps!![idx]), STREAM_FLUSH_BYTES).also {
+                it.write(buildWavHeader(0L, safeSr, outChannels))
+            }
+        } else null
+        val writtenSamples = LongArray(2)
+        var kept = 0.0
+        var before = 0.0
+        var collectedAt = 0
+        var nextOut = 0
+        var accBase = firstChunk.toLong() * step
+        var chunkIndex = firstChunk
+        val startedAt = System.currentTimeMillis()
+        try {
+            while (chunkIndex <= lastChunk) {
+                if (isCancelled()) throw CancellationException("Music in vocals cancelled")
+                lastChunkLabel = (chunkIndex + 1).toString() + "/" + chunkCount.toString()
+                for (i in 0 until chunkSize) {
+                    val idx = (accBase + i - trim).toInt()
+                    val live = idx in 0 until total44
+                    mixL[i] = if (live) sampleAt44k(samples, safeSr, totalOrig, idx) else 0f
+                    mixR[i] = if (live && stereoOut) sampleAt44k(right!!, safeSr, totalOrig, idx) else 0f
+                }
+                if (!stereoOut) System.arraycopy(mixL, 0, mixR, 0, chunkSize)
+
+                java.util.Arrays.fill(inputFloats, 0f)
+                stftInto(mixL, fft, stftWindow, scratch, dimF, dimT, inputFloats, 0, planeSize)
+                stftInto(mixR, fft, stftWindow, scratch, dimF, dimT, inputFloats, 2 * planeSize, planeSize)
+                zeroLowestBins(inputFloats, planeSize, dimT)
+
+                if (!reader.read(chunkIndex, maskBytes)) {
+                    throw IllegalStateException(
+                        "The kept mask stops before the end of this track. Run the separation again."
+                    )
+                }
+                val share = StemMaskStore.applyMask(
+                    inputFloats, maskBytes, dimF, dimT, session.halfBins, gains, reference, maskedBuf
+                )
+                kept += share * step
+                before += step.toDouble()
+
+                maskedBuf.rewind()
+                istftFrom(maskedBuf, 0, 1, fft, stftWindow, scratch, dimF, dimT, planeSize, outL)
+                istftFrom(maskedBuf, 2, 3, fft, stftWindow, scratch, dimF, dimT, planeSize, outR)
+
+                for (i in 0 until chunkSize) {
+                    val w = blendWindow[i]
+                    accL[i] += outL[i] * w
+                    accR[i] += outR[i] * w
+                    den[i] += w
+                }
+
+                val lo = (accBase - trim).toInt().coerceAtLeast(0)
+                val hi = (accBase + step - trim).toInt().coerceAtMost(total44)
+                var count = 0
+                for (p in lo until hi) {
+                    val local = (p + trim - accBase).toInt()
+                    val d = den[local]
+                    val vL = (if (d > 1e-9f) accL[local] / d else 0f) * spec.compensate
+                    val vR = (if (d > 1e-9f) accR[local] / d else 0f) * spec.compensate
+                    rangeVoc[count] = vL
+                    rangeInst[count] = sampleAt44k(samples, safeSr, totalOrig, p) - vL
+                    rangeVocR[count] = vR
+                    rangeInstR[count] = if (stereoOut) {
+                        sampleAt44k(right!!, safeSr, totalOrig, p) - vR
+                    } else {
+                        0f
+                    }
+                    count++
+                }
+                if (count > 0) {
+                    if (writing) {
+                        nextOut = writeResampledRange(
+                            streams!!, writtenSamples, safeSr, totalOrig, nextOut, lo, count,
+                            rangeVoc, rangeInst,
+                            if (stereoOut) rangeVocR else null,
+                            if (stereoOut) rangeInstR else null,
+                            stereoOut
+                        )
+                    } else if (collected != null) {
+                        for (k in 0 until count) {
+                            val v = if (stereoOut) (rangeVoc[k] + rangeVocR[k]) * 0.5f else rangeVoc[k]
+                            if (collectedAt < collected.size) collected[collectedAt++] = v
+                        }
+                    }
+                }
+
+                System.arraycopy(accL, step, accL, 0, accLen - step)
+                System.arraycopy(accR, step, accR, 0, accLen - step)
+                System.arraycopy(den, step, den, 0, accLen - step)
+                java.util.Arrays.fill(accL, accLen - step, accLen, 0f)
+                java.util.Arrays.fill(accR, accLen - step, accLen, 0f)
+                java.util.Arrays.fill(den, accLen - step, accLen, 0f)
+                accBase += step
+                chunkIndex++
+                onProgress(((chunkIndex - firstChunk).toFloat() /
+                    (lastChunk - firstChunk + 1).toFloat()).coerceIn(0.02f, 0.99f))
+                if (chunkIndex == firstChunk + 1 && lastChunk > firstChunk) {
+                    val perChunk = (System.currentTimeMillis() - startedAt).coerceAtLeast(1L)
+                    onEstimate(((perChunk * (lastChunk - firstChunk + 1)) / 1000L).toInt().coerceAtLeast(1))
+                }
+            }
+
+            val share = if (before > 0.0) (kept / before).coerceIn(0.0, 4.0) else 1.0
+            if (!writing) {
+                // A chunk on its own has no neighbouring frames to finish its two ends.
+                val from = nFft
+                val to = if (collected == null) 0 else (collectedAt - nFft).coerceAtMost(collectedAt)
+                if (collected == null || to <= from) return MaskRender(null, ShortArray(0), share)
+                val pcm = ShortArray(to - from)
+                for (i in from until to) {
+                    pcm[i - from] = (collected[i] * 32767f).coerceIn(-32768f, 32767f).toInt().toShort()
+                }
+                return MaskRender(null, pcm, share)
+            }
+
+            val outStreams = streams!!
+            val tempFiles = temps!!
+            val outTargets = targets!!
+            for (sIdx in 0 until 2) {
+                outStreams[sIdx].flush()
+                outStreams[sIdx].close()
+                patchWavHeaderSizes(tempFiles[sIdx], writtenSamples[sIdx] * 2L * outChannels)
+            }
+            for (sIdx in 0 until 2) {
+                val target = outTargets[sIdx]
+                val old = File(dir, target.name + ".resharpen.old")
+                try {
+                    if (old.exists()) old.delete()
+                } catch (_: Throwable) {
+                }
+                if (target.exists() && !target.renameTo(old)) {
+                    throw IllegalStateException("The old stem file could not be moved aside.")
+                }
+                if (!tempFiles[sIdx].renameTo(target)) {
+                    try {
+                        old.renameTo(target)
+                    } catch (_: Throwable) {
+                    }
+                    throw IllegalStateException("The new stem file could not be put in place.")
+                }
+                try {
+                    old.delete()
+                } catch (_: Throwable) {
+                }
+            }
+            onProgress(1f)
+            return MaskRender(
+                files = linkedMapOf(spec.primaryStem to outTargets[0], spec.secondaryStem to outTargets[1]),
+                pcm = null,
+                keptFraction = share
+            )
+        } catch (oom: OutOfMemoryError) {
+            cleanupFiles(temps ?: arrayOf<File>())
+            throw IllegalStateException("Out of memory while rebuilding the stems. Free some memory and try again.")
+        } catch (ce: CancellationException) {
+            cleanupFiles(temps ?: arrayOf<File>())
+            throw ce
+        } catch (t: Throwable) {
+            cleanupFiles(temps ?: arrayOf<File>())
+            throw t
+        } finally {
+            if (streams != null) {
+                for (sIdx in 0 until 2) {
+                    try {
+                        streams[sIdx].close()
+                    } catch (_: Throwable) {
+                    }
+                }
+            }
+            reader.close()
         }
     }
 }

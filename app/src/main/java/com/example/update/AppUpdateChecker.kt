@@ -905,22 +905,50 @@ object AppUpdateChecker {
         )
     }
 
-    private fun buildWhatsNewSection(cleanVersion: String): String = buildString {
-        appendLine("What's New in Accessible Studio (v$cleanVersion) / नया क्या है:")
-        appendLine("• Unified Multi-Track Timeline Hub: Edit Video, Original Audio, Narration Voice, Background Music (with Repeat Loop & Auto-Ducking), and Sound Effects directly on the visual 5-track hub with grouped tool shortcuts and automatic hub return after Queue Edits -> Apply to All -> Quality Export.")
-        appendLine("• Smart Zoom, Cue Play/Pause & Direct Entry: Zoom In/Out announces zoom level, window span, active step size, and cursor time via TalkBack without auto-playing; Cue Points includes Play/Pause with Previous/Next Cue and Drop Marker; direct entry opens Trim, Mix, Voiceover, Splitter, Silence Trimmer, and Effects cleanly.")
-        append("• Per-Effect Target Range, Bounded Memory & 20 Pro DSP Buttons: Effects process the marked Start–End range or full track with Noise Profile learning and 20 Pro Mastering/Vocal DSP tools, alongside bounded-memory media mixing, responsive TalkBack buttons, and Share APK with a direct GitHub APK download link.")
+    /** The first [limit] English What's New lines: the same list the About dialog shows. */
+    private fun whatsNewLinesFromAssets(context: Context?, limit: Int = 3): List<String> {
+        val ctx = context ?: return emptyList()
+        return try {
+            val text = ctx.assets.open("whats_new.json").bufferedReader().use { it.readText() }
+            val array = JSONObject(text).optJSONArray("en") ?: return emptyList()
+            val lines = ArrayList<String>()
+            for (index in 0 until array.length()) {
+                if (lines.size >= limit) break
+                val line = array.optString(index).trim()
+                if (line.isNotEmpty()) lines.add(line)
+            }
+            lines
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
+    private fun buildWhatsNewSection(
+        cleanVersion: String,
+        lines: List<String> = emptyList()
+    ): String = buildString {
+        appendLine("What's New in Accessible Studio (v$cleanVersion):")
+        if (lines.isEmpty()) {
+            appendLine("\u2022 Unified Multi-Track Timeline Hub: Edit Video, Original Audio, Narration Voice, Background Music (with Repeat Loop & Auto-Ducking), and Sound Effects directly on the visual 5-track hub with grouped tool shortcuts and automatic hub return after Queue Edits -> Apply to All -> Quality Export.")
+            appendLine("\u2022 Smart Zoom, Cue Play/Pause & Direct Entry: Zoom In/Out announces zoom level, window span, active step size, and cursor time via TalkBack without auto-playing; Cue Points includes Play/Pause with Previous/Next Cue and Drop Marker; direct entry opens Trim, Mix, Voiceover, Splitter, Silence Trimmer, and Effects cleanly.")
+            append("\u2022 Per-Effect Target Range, Bounded Memory & 20 Pro DSP Buttons: Effects process the marked Start\u2013End range or full track with Noise Profile learning and 20 Pro Mastering/Vocal DSP tools, alongside bounded-memory media mixing, responsive TalkBack buttons, and Share APK with a direct GitHub APK download link.")
+        } else {
+            lines.forEachIndexed { index, line ->
+                if (index == lines.size - 1) append("\u2022 $line") else appendLine("\u2022 $line")
+            }
+        }
     }
 
     private fun buildBottomLinksSection(cleanVersion: String, apkUrl: String): String = buildString {
-        appendLine("📥 Download Link (Accessible Studio v$cleanVersion):")
-        append("• Download Accessible Studio v$cleanVersion (GitHub APK): $apkUrl")
+        appendLine("Download Accessible Studio v$cleanVersion (Android APK):")
+        append(apkUrl)
     }
 
     fun buildShareApkArticleText(
         apkUrl: String,
         versionName: String,
-        customArticleTemplate: String? = null
+        customArticleTemplate: String? = null,
+        whatsNewLines: List<String> = emptyList()
     ): String {
         val cleanVersion = normalizeVersionTag(versionName).ifBlank { BuildConfig.VERSION_NAME }
         val resolvedInputUrl = resolveDownloadUrl(apkUrl)
@@ -957,7 +985,7 @@ object AppUpdateChecker {
             }
             if (!hasWhatsNew) {
                 if (sb.isNotEmpty()) sb.appendLine()
-                sb.appendLine(buildWhatsNewSection(cleanVersion))
+                sb.appendLine(buildWhatsNewSection(cleanVersion, whatsNewLines))
             }
             if (sb.isNotEmpty()) sb.appendLine()
             sb.append(buildBottomLinksSection(cleanVersion, cleanApkUrl))
@@ -965,32 +993,33 @@ object AppUpdateChecker {
         }
 
         return buildString {
-            appendLine("Bridging the Accessibility Gap in Mobile Media Production: Inside Accessible Studio (v$cleanVersion)")
-            appendLine("A completely free, 100% offline audio and video workstation engineered for blind, low-vision, and sighted creators alike.")
+            appendLine("Accessible Studio: an audio and video editor built for screen readers first")
             appendLine()
-            appendLine("Most mainstream media editors rely on complex visual timelines, tiny touch targets, ads, and cloud paywalls. Accessible Studio (v$cleanVersion) changes that paradigm natively for Android—putting TalkBack, low-vision, and tactile navigation first without sacrificing speed or studio power.")
+            appendLine("Accessible Studio is a free audio and video editing app for Android, made for blind and low-vision creators. Every control is a button or a switch with a spoken label, nothing has to be dragged, and the whole app is designed to be used with TalkBack from the first screen.")
             appendLine()
-            appendLine("Designed for Every Creator: Accessibility Without Compromise")
-            appendLine("• TalkBack & Screen-Reader First: Descriptive announcements, zoom & step feedback, and dedicated Preview controls around your cursor.")
-            appendLine("• High-Contrast OLED Visuals: High-contrast black-and-neon theme with oversized 48dp+ touch targets.")
-            appendLine("• Tactile Haptic Feedback: Subtle vibration cues confirm markers, zoom steps, and edits.")
+            appendLine("What makes it different")
             appendLine()
-            appendLine("A Complete Multi-Track Audio Workstation in Your Pocket")
-            appendLine("• Clean Capture & Multi-Tab Workflow: Anti-crackle voice recording with Recording Settings and multi-project tabs.")
-            appendLine("• Precision Editing & Mixing: Non-destructive Trim, Multi Trim, Delete Part, Splitter, Auto Splitter, Join/Merge, Silence Trimmer, Cut/Copy/Mute/Paste, Audio Mixer, Format Converter, and Voice Over with Repeat Loop & Auto-Ducking.")
-            appendLine("• Custom Scrubbing & Playback: Configure Rewind/Forward Speed (0.25x–8.0x) and Playback Speed inside Settings while keeping Play Selection, Loop Selection, Start, and End outside.")
-            appendLine("• 20 Pro Mastering & Vocal DSP Effects: Individual buttons for Parametric EQ, Multiband EQ, Dynamic EQ, De-Esser, Compressor, Noise Gate, Spectral Noise Reduction (with separate Noise Profile capture), Multiband Compressor, Mastering Limiter, Maximizer, Transient Shaper, Delay, Convolution Reverb, Fine Pitch Shift, Pitch Shifter, Vocal Harmonizer, Vocal Doubler, Stereo Imager, Analog Saturation, and Harmonic Exciter, plus presets and effect chains.")
+            appendLine("• TalkBack first: every action is announced, including the time position, the zoom level, and whether a control is on or off.")
+            appendLine("• Works on your phone: all the processing happens on the device. There is no account, no sign-in, no advertising and no tracking.")
+            appendLine("• Large touch targets, a high-contrast mode, and optional haptic feedback.")
+            appendLine("• Free, with no subscription.")
             appendLine()
-            appendLine("Full-Featured Video Editing Made Accessible")
-            appendLine("Beyond audio, version $cleanVersion houses a unified Multi-Track Timeline Hub with visual 5-track lanes, single-purpose tools for Video Trimmer, Non-Destructive Cutter, Video Merger, Slideshow Creator, Color Filters & VFX, Snapshot & Glimpse, Repeat Loop music + Auto-Ducking narration layering, queue edits, and single-file MP4 export.")
+            appendLine("What it can do")
             appendLine()
-            appendLine("100% Offline, Private, and Friction-Free")
-            appendLine("100% free, ad-free, and tracker-free. All processing and exporting run locally on your Android device cleanly into Music/Audio Studio/ (WAV, MP3, FLAC, M4A) and Movies/Accessible Studio/ (MP4).")
+            appendLine("• Record from the microphone, including a voice-over mode that automatically lowers the music underneath.")
+            appendLine("• Edit: trim, multi trim, delete a part, split, join, silence trimmer, mixer, format converter, and cue points you can jump between.")
+            appendLine("• Clean up a take: noise reduction with a learned noise profile, noise gate, de-esser, click repair, and Pro Tone, which checks the balance of a recording in one tap and says what it changed.")
+            appendLine("• Add effects: two graphic equalizers, including a ten-band one with named tone curves you can save, plus reverb, delay, compressor, limiter, saturation, stereo width and more, and a twenty-tool mastering rack.")
+            appendLine("• Set the loudness for YouTube and Reels, or for a podcast.")
+            appendLine("• Edit video on a multi-track timeline and export MP4.")
+            appendLine("• Export audio as WAV, MP3, FLAC or M4A.")
             appendLine()
-            appendLine("खास बात (Hindi Summary)")
-            appendLine("Accessible Studio बिना इंटरनेट 100% ऑफ़लाइन काम करता है और TalkBack व टच दोनों के लिए बना है — इसमें ऑडियो रिकॉर्डिंग, बिना auto-play के Zoom व Preview, Multi Trim/Split/Merge, 20 प्रो मास्टरिंग व वोकल DSP इफ़ेक्ट्स (Start–End या Full Track), Settings स्पीड बटन और पूरा Unified Multi-Track Video Studio एक ही ऐप में मिलता है।")
+            appendLine("Two things worth knowing")
             appendLine()
-            appendLine(buildWhatsNewSection(cleanVersion))
+            appendLine("• All the editing works without an internet connection. The app uses the network only to check for updates, and to download the optional AI models the first time you use a model feature.")
+            appendLine("• It installs from a GitHub release rather than from the Play Store, so Android will ask once for permission to install from this source.")
+            appendLine()
+            appendLine(buildWhatsNewSection(cleanVersion, whatsNewLines))
             appendLine()
             append(buildBottomLinksSection(cleanVersion, cleanApkUrl))
         }
@@ -999,10 +1028,12 @@ object AppUpdateChecker {
     fun createShareApkLinkIntent(
         apkUrl: String,
         versionName: String,
-        customArticleTemplate: String? = null
+        customArticleTemplate: String? = null,
+        context: Context? = null
     ): Intent {
         val cleanVersion = normalizeVersionTag(versionName).ifBlank { BuildConfig.VERSION_NAME }
-        val articleText = buildShareApkArticleText(apkUrl, cleanVersion, customArticleTemplate)
+        val whatsNewLines = whatsNewLinesFromAssets(context)
+        val articleText = buildShareApkArticleText(apkUrl, cleanVersion, customArticleTemplate, whatsNewLines)
         val sendIntent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_SUBJECT, "Accessible Studio v$cleanVersion (Android APK)")
@@ -1014,7 +1045,7 @@ object AppUpdateChecker {
     fun shareApkDirectLink(context: Context, url: String, targetVersion: String): Boolean {
         return runCatching {
             val cachedTemplate = StudioPreferences.getCachedShareArticleTemplate(context)
-            val chooser = createShareApkLinkIntent(url, targetVersion, cachedTemplate).apply {
+            val chooser = createShareApkLinkIntent(url, targetVersion, cachedTemplate, context).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(chooser)

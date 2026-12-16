@@ -308,12 +308,19 @@ fun StudioHelpUserGuideDialog(
 }
 
 /**
- * The What's New list. It lives in assets/whats_new.json and every change that ships adds its
- * own two lines to the top of it, in English and Hindi, so the dialog says what actually
- * changed instead of one hand-written block that never moved. When the asset is missing or
- * unreadable the hand-written text above is used instead, so the dialog always says something.
+ * The What's New list. It lives in assets/whats_new.json and every change that ships adds its own
+ * line to the top of it. The list is English only now: when the file has no "hi" array the Hindi
+ * block is not shown at all, so the English lines are never read out a second time. When the asset
+ * is missing or unreadable the hand-written text above is used instead, so the dialog always says
+ * something.
  */
-private fun loadGeneratedWhatsNew(context: Context): Pair<List<String>, List<String>>? {
+private data class GeneratedWhatsNew(
+    val english: List<String>,
+    val hindi: List<String>,
+    val hasHindi: Boolean
+)
+
+private fun loadGeneratedWhatsNew(context: Context): GeneratedWhatsNew? {
     val text = try {
         context.assets.open("whats_new.json").bufferedReader().use { it.readText() }
     } catch (missing: Exception) {
@@ -323,7 +330,7 @@ private fun loadGeneratedWhatsNew(context: Context): Pair<List<String>, List<Str
         val json = JSONObject(text)
         val english = generatedBullets(json, "en")
         val hindi = generatedBullets(json, "hi")
-        if (english.isEmpty()) null else english to hindi.ifEmpty { english }
+        if (english.isEmpty()) null else GeneratedWhatsNew(english, hindi, hindi.isNotEmpty())
     } catch (broken: Exception) {
         null
     }
@@ -339,11 +346,11 @@ private fun generatedBullets(json: JSONObject, key: String): List<String> {
     return lines
 }
 
-private fun whatsNewEnglishText(generated: Pair<List<String>, List<String>>?): String =
-    generated?.first?.joinToString("\n") { "• $it" } ?: StudioUserGuideContent.WHATS_NEW_ENGLISH
+private fun whatsNewEnglishText(generated: GeneratedWhatsNew?): String =
+    generated?.english?.joinToString("\n") { "• $it" } ?: StudioUserGuideContent.WHATS_NEW_ENGLISH
 
-private fun whatsNewHindiText(generated: Pair<List<String>, List<String>>?): String =
-    generated?.second?.joinToString("\n") { "• $it" } ?: StudioUserGuideContent.WHATS_NEW_HINDI
+private fun whatsNewHindiText(generated: GeneratedWhatsNew?): String =
+    generated?.hindi?.joinToString("\n") { "• $it" } ?: StudioUserGuideContent.WHATS_NEW_HINDI
 
 @Composable
 fun StudioWhatsNewDialog(
@@ -351,6 +358,7 @@ fun StudioWhatsNewDialog(
 ) {
     val context = LocalContext.current
     val generated = remember { loadGeneratedWhatsNew(context) }
+    val showHindi = generated == null || generated.hasHindi
     val view = LocalView.current
     val isHighContrast = LocalHighContrast.current
     val cardBorder = if (isHighContrast) BorderStroke(1.5.dp, Color.White) else null
@@ -430,7 +438,7 @@ fun StudioWhatsNewDialog(
                     }
                 }
 
-                Card(
+                if (showHindi) Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
                     border = cardBorder,
                     modifier = Modifier.fillMaxWidth()

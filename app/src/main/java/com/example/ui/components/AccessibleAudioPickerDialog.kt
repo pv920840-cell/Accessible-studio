@@ -703,7 +703,10 @@ private fun loadAccessibleAudios(
         File(context.cacheDir, "stems")
     ).distinctBy { it.absolutePath }
 
-    val audioExts = setOf("wav", "mp3", "m4a", "flac", "aac", "ogg", "opus", "wma", "amr")
+    val audioExts = setOf(
+        "wav", "mp3", "m4a", "flac", "aac", "ogg", "opus", "wma", "amr",
+        "aif", "aiff", "caf", "3gp", "mp4"
+    )
     for (dir in dirs) {
         try {
             if (!dir.exists() || !dir.isDirectory) continue

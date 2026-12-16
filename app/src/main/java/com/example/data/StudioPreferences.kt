@@ -255,7 +255,7 @@ object StudioPreferences {
         val p = prefs(context)
         val cached = p.getString(KEY_CACHED_SHARE_TEMPLATE, null) ?: return null
         val cachedVer = p.getInt(KEY_CACHED_SHARE_TEMPLATE_VER, 0)
-        if (cachedVer < BuildConfig.VERSION_CODE) {
+        if (cachedVer <= BuildConfig.VERSION_CODE) {
             saveCachedShareArticleTemplate(context, null)
             return null
         }

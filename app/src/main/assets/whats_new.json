@@ -1,5 +1,6 @@
 {
   "en": [
+    "More music in vocals now goes up to five steps, so a karaoke track can be cleaned further.",
     "Music in vocals was not working in the Stem Extractor card. It is fixed now.",
     "Music in vocals now appears in the Stem Extractor card as soon as a two-stem separation finishes, with Less music in vocals, More music in vocals, Preview and Use this.",
     "Less and More move the music between the vocal and the instrumental file, Preview plays five seconds of the vocal from memory, and Use this rewrites both stem files.",

@@ -324,7 +324,7 @@ object StemMaskStore {
 object MaskSteps {
 
     const val MAX_LESS = 4
-    const val MAX_MORE = 2
+    const val MAX_MORE = 5
 
     /** From this step the vocal itself starts to thin, and the user hears why, once. */
     const val THIN_FROM = 2

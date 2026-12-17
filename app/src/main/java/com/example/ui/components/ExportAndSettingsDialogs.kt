@@ -770,7 +770,7 @@ fun AccessibilitySettingsSheet(
                                 .fillMaxWidth()
                                 .accessibleToggleRow(
                                     view = view,
-                                    label = "Trim Extra Controls (Visual mode, Jump, Play/Loop Sel, Finer/Coarser, Pre-Roll)",
+                                    label = "Trim Extra Controls. When off it hides sixteen controls: the four Start and Finish nudge buttons, Preview Cursor, Preview Selection, the step size buttons, Visual mode, Loop, Step back and Step forward, Jump to beginning and Jump to end, Play Sel and Loop Sel. Nothing is deleted and all of them come back when it is on.",
                                     checked = draftSettings.showTrimExtraControls
                                 ) { checked ->
                                     publishImmediate(draftSettings.copy(showTrimExtraControls = checked))
@@ -781,7 +781,7 @@ fun AccessibilitySettingsSheet(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text("Trim Extra Controls", fontWeight = FontWeight.SemiBold)
                                 Text(
-                                    text = "Show Visual mode, Loop, Play/Loop Sel, Jump Start/End, Finer/Coarser, Pre-Roll, and New Blank Tab controls",
+                                    text = "Off hides sixteen controls: the Start and Finish nudge buttons, Preview Cursor, Preview Selection, the step buttons, Visual mode, Loop, Step back and forward, Jump to beginning and end, Play Sel and Loop Sel. Nothing is deleted.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

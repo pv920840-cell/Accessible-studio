@@ -449,6 +449,8 @@ fun AudioStudioScreen(
     var isExporting by remember { mutableStateOf(false) }
     var exportProgress by remember { mutableFloatStateOf(0f) }
     var exportedFileResult by remember { mutableStateOf<File?>(null) }
+    // Set when the Trim panel asks to save just the selection. Null means the whole track.
+    var pendingExportPcm by remember { mutableStateOf<ShortArray?>(null) }
 
     // Undo / Redo PCM History Stacks
     val undoStack = remember { mutableStateListOf<ShortArray>() }
@@ -1964,6 +1966,22 @@ fun AudioStudioScreen(
                 safePlaySelection(loopSegment = false)
                 if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.CLICK)
             },
+            onSaveSelectionAsFile = {
+                val source = rawOriginalPcm
+                val start = trimStartMs.coerceIn(0L, durationMs.coerceAtLeast(0L))
+                val end = trimEndMs.coerceIn(start, durationMs.coerceAtLeast(0L))
+                if (source == null || source.isEmpty() || end <= start) {
+                    AccessibilityHelper.announceForAccessibility(
+                        context,
+                        "Nothing to save. Set Start and Finish around the part you want."
+                    )
+                } else {
+                    pendingExportPcm = StudioAudioProcessor.cropToSelection(source, start, end, workingSampleRate)
+                    exportedFileResult = null
+                    exportTargetFormat = defaultExportFormat
+                    showExportDialog = true
+                }
+            },
             showTrimExtraControls = showTrimExtraControls
         )
 
@@ -2558,9 +2576,9 @@ fun AudioStudioScreen(
             exportProgress = exportProgress,
             exportedFile = exportedFileResult,
             initialFormat = exportTargetFormat,
-            onDismiss = { showExportDialog = false; isExporting = false },
+            onDismiss = { showExportDialog = false; isExporting = false; pendingExportPcm = null },
             onConfirmExport = { chosenName, format ->
-                val mainPcm = rawOriginalPcm
+                val mainPcm = pendingExportPcm ?: rawOriginalPcm
                 if (mainPcm == null || mainPcm.isEmpty()) {
                     Toast.makeText(context, "Track is empty (0:00). Paste, mix, or record audio first.", Toast.LENGTH_SHORT).show()
                     return@AccessibleExportDialog
@@ -2580,6 +2598,11 @@ fun AudioStudioScreen(
                             onNotice = { message -> AccessibilityHelper.announceForAccessibility(context, message) }
                         )
                         exportedFileResult = file
+                        val folder = try { file.parentFile?.absolutePath ?: "" } catch (_: Throwable) { "" }
+                        AccessibilityHelper.announceForAccessibility(
+                            context,
+                            "Saved ${file.name} in $folder"
+                        )
                         openedFileBaseName = StudioPreferences.extractBaseFileName(file.name).takeIf { it.isNotBlank() }
                         mainTrackTitle = file.name
                         syncActiveProjectTab()

@@ -1,5 +1,7 @@
 {
   "en": [
+    "Trim Extra Controls now hides sixteen controls when it is off, so turning it off really shortens the panel: the four Start and Finish nudge buttons, Preview Cursor, Preview Selection, the step size buttons, Visual mode, Loop, Step back and Step forward, Jump to beginning and Jump to end, Play Sel and Loop Sel.",
+    "The Trim panel has a Save selection as new file button. It writes Start to Finish as its own audio file and says the file name and the folder it went to.",
     "The Auto splitter has a Split every slider. Swipe it to hear each choice in turn, from ten seconds up to one hour, then the number of parts, then the size per file. It only offers choices that really make between two and two hundred files from Start to Finish.",
     "Tap Split every to type your own length in seconds. If that length cannot make between two and two hundred files, it tells you why and keeps the setting you had.",
     "Easy trim is rebuilt on the same slider model: one Play slider that moves by the step you choose, says where it landed, plays or pauses on tap, and changes the step on a long press.",

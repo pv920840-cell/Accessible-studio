@@ -618,6 +618,7 @@ fun AccessibleTrimSection(
     onApplyTrim: (() -> Unit)? = null,
     isPlaying: Boolean = false,
     onTogglePlayPause: (() -> Unit)? = null,
+    onSaveSelectionAsFile: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val view = LocalView.current
@@ -1126,6 +1127,7 @@ fun AccessibleTrimSection(
                 )
             }
 
+            if (showTrimExtraControls) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -1342,6 +1344,31 @@ fun AccessibleTrimSection(
                     Text("Preview Selection", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             }
+            }
+            }
+
+            if (onSaveSelectionAsFile != null) {
+                OutlinedButton(
+                    onClick = {
+                        AccessibilityHelper.announceAction(
+                            view,
+                            message = "Saving the selection as a new file."
+                        )
+                        onSaveSelectionAsFile.invoke()
+                    },
+                    enabled = hasAudioLoaded && selDur > 0L,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("btn_save_selection_as_file")
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            contentDescription = "Save selection as new file. Writes Start to Finish as its own audio file, then says the file name and the folder it went to."
+                        },
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text("Save selection as new file", fontWeight = FontWeight.Bold)
+                }
             }
         }
     }

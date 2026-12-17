@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -21,11 +22,13 @@ import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -38,10 +41,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.accessibility.AccessibilityHelper
@@ -299,6 +306,112 @@ fun VideoSplitterPanel(
     }
 }
 
+/** One entry in the Split every list: a fixed length, a number of parts, or a size per file. */
+private data class SplitEveryOption(
+    val label: String,
+    val mode: AutoSplitMode,
+    val intervalMs: Long,
+    val fileCount: Int,
+    val sizeMb: Float
+)
+
+/**
+ * The options offered for Split every, filtered to the ones that would really make between 2 and 200
+ * files from the current Start to Finish, so a swipe can only land on something that works.
+ */
+private fun buildSplitEveryOptions(rangeMs: Long, estimatedTotalBytes: Long): List<SplitEveryOption> {
+    val out = mutableListOf<SplitEveryOption>()
+    val fixed = listOf(10_000L, 30_000L, 60_000L, 120_000L, 300_000L, 600_000L, 900_000L, 1_800_000L, 3_600_000L)
+    fixed.forEach { ms ->
+        val parts = if (ms > 0L && rangeMs > 0L) (rangeMs / ms).toInt() else 0
+        if (parts in 2..200) {
+            out.add(SplitEveryOption(formatTimelineStepSpoken(ms), AutoSplitMode.BY_LENGTH, ms, 0, 0f))
+        }
+    }
+    (2..20).forEach { count ->
+        if (count in 2..200) {
+            out.add(SplitEveryOption("$count parts", AutoSplitMode.BY_FILE_COUNT, 0L, count, 0f))
+        }
+    }
+    if (estimatedTotalBytes > 0L) {
+        listOf(10f, 25f, 50f, 100f, 250f).forEach { mb ->
+            val bytes = (mb * 1024f * 1024f).toLong().coerceAtLeast(1L)
+            val parts = ((estimatedTotalBytes + bytes - 1L) / bytes).toInt()
+            if (parts in 2..200) {
+                out.add(SplitEveryOption("${mb.toInt()} megabytes per file", AutoSplitMode.BY_FILE_SIZE, 0L, 0, mb))
+            }
+        }
+    }
+    return out
+}
+
+/** The custom length entry behind a tap on Split every. Refuses a value that cannot make 2 to 200 files. */
+@Composable
+private fun AutoSplitCustomEntryDialog(
+    rangeMs: Long,
+    onApplySeconds: (Long) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var text by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    val safeRange = rangeMs.coerceAtLeast(1L)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Custom length", fontWeight = FontWeight.Black, modifier = Modifier.semantics { heading() }) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Type a length in seconds. It has to make between 2 and 200 files from Start to Finish.")
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it.filter { ch -> ch.isDigit() }.take(6); error = null },
+                    label = { Text("Seconds") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth().testTag("input_auto_split_custom_seconds")
+                )
+                val message = error
+                if (message != null) {
+                    Text(
+                        text = message,
+                        color = MaterialTheme.colorScheme.error,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .semantics { liveRegion = LiveRegionMode.Polite; contentDescription = message }
+                            .testTag("txt_auto_split_custom_error")
+                    )
+                }
+            }
+        },
+        dismissButton = {
+            OutlinedButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text("Cancel", fontWeight = FontWeight.Bold)
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val seconds = text.toLongOrNull()
+                    if (seconds == null || seconds <= 0L) {
+                        error = "Type a number of seconds."
+                        return@Button
+                    }
+                    val parts = (safeRange / (seconds * 1000L)).toInt()
+                    if (parts !in 2..200) {
+                        error = "That would not make 2 to 200 files from Start to Finish."
+                        return@Button
+                    }
+                    onApplySeconds(seconds)
+                    onDismiss()
+                },
+                modifier = Modifier.heightIn(min = 48.dp).testTag("btn_auto_split_custom_apply")
+            ) {
+                Text("Use this length", fontWeight = FontWeight.Bold)
+            }
+        }
+    )
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun VideoAutoSplitterPanel(
@@ -344,6 +457,86 @@ fun VideoAutoSplitterPanel(
             },
             testTag = "btn_feature_guide_auto_splitter"
         )
+
+        val splitEveryOptions = remember(
+            safeDur,
+            trimStartMs,
+            trimEndMs,
+            estimatedTotalBytes,
+            autoSplitMode,
+            autoSplitIntervalMs,
+            autoSplitFileCount,
+            autoSplitTargetSizeMb
+        ) {
+            val built = buildSplitEveryOptions(trimEndMs - trimStartMs, estimatedTotalBytes)
+            val matchesCurrent = built.any { option ->
+                when (option.mode) {
+                    AutoSplitMode.BY_LENGTH -> option.mode == autoSplitMode && option.intervalMs == autoSplitIntervalMs
+                    AutoSplitMode.BY_FILE_COUNT -> option.mode == autoSplitMode && option.fileCount == autoSplitFileCount
+                    AutoSplitMode.BY_FILE_SIZE -> option.mode == autoSplitMode && kotlin.math.abs(option.sizeMb - autoSplitTargetSizeMb) < 0.5f
+                }
+            }
+            if (matchesCurrent) {
+                built
+            } else {
+                val currentLabel = when (autoSplitMode) {
+                    AutoSplitMode.BY_LENGTH -> formatTimelineStepSpoken(autoSplitIntervalMs)
+                    AutoSplitMode.BY_FILE_COUNT -> "$autoSplitFileCount parts"
+                    AutoSplitMode.BY_FILE_SIZE -> "${autoSplitTargetSizeMb.toInt()} megabytes per file"
+                }
+                listOf(
+                    SplitEveryOption(
+                        label = currentLabel,
+                        mode = autoSplitMode,
+                        intervalMs = autoSplitIntervalMs,
+                        fileCount = autoSplitFileCount,
+                        sizeMb = autoSplitTargetSizeMb
+                    )
+                ) + built
+            }
+        }
+        val splitEveryIndex = splitEveryOptions.indexOfFirst { option ->
+            when (option.mode) {
+                AutoSplitMode.BY_LENGTH -> option.mode == autoSplitMode && option.intervalMs == autoSplitIntervalMs
+                AutoSplitMode.BY_FILE_COUNT -> option.mode == autoSplitMode && option.fileCount == autoSplitFileCount
+                AutoSplitMode.BY_FILE_SIZE -> option.mode == autoSplitMode && kotlin.math.abs(option.sizeMb - autoSplitTargetSizeMb) < 0.5f
+            }
+        }.coerceAtLeast(0)
+        var showCustomLength by remember { mutableStateOf(false) }
+        val splitEveryLabel = splitEveryOptions.getOrNull(splitEveryIndex)?.label ?: "not set"
+
+        AccessibleEffectSlider(
+            title = "Split every",
+            value = splitEveryIndex.toFloat(),
+            onValueChange = { raw ->
+                val idx = raw.toInt().coerceIn(0, splitEveryOptions.lastIndex.coerceAtLeast(0))
+                val option = splitEveryOptions.getOrNull(idx) ?: return@AccessibleEffectSlider
+                onUpdateAutoSplitConfig(option.mode, option.intervalMs, option.fileCount, option.sizeMb)
+                AccessibilityHelper.announceAction(view, message = "Split every ${option.label}")
+            },
+            valueRange = 0f..splitEveryOptions.lastIndex.toFloat().coerceAtLeast(1f),
+            step = 1f,
+            displayValue = splitEveryLabel,
+            spokenDescription = "Split every. Currently $splitEveryLabel. Swipe to change it, tap for a custom length.",
+            testTag = "slider_auto_split_every",
+            showStepButtons = false,
+            onTapActivate = { showCustomLength = true }
+        )
+
+        if (showCustomLength) {
+            AutoSplitCustomEntryDialog(
+                rangeMs = trimEndMs - trimStartMs,
+                onApplySeconds = { seconds ->
+                    val intervalMs = seconds * 1000L
+                    onUpdateAutoSplitConfig(AutoSplitMode.BY_LENGTH, intervalMs, autoSplitFileCount, autoSplitTargetSizeMb)
+                    AccessibilityHelper.announceAction(
+                        view,
+                        message = "Split every ${formatTimelineStepSpoken(intervalMs)}"
+                    )
+                },
+                onDismiss = { showCustomLength = false }
+            )
+        }
 
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             AutoSplitMode.entries.forEach { mode ->

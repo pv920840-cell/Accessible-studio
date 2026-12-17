@@ -1,5 +1,7 @@
 {
   "en": [
+    "The Auto splitter has a Split every slider. Swipe it to hear each choice in turn, from ten seconds up to one hour, then the number of parts, then the size per file. It only offers choices that really make between two and two hundred files from Start to Finish.",
+    "Tap Split every to type your own length in seconds. If that length cannot make between two and two hundred files, it tells you why and keeps the setting you had.",
     "Easy trim is rebuilt on the same slider model: one Play slider that moves by the step you choose, says where it landed, plays or pauses on tap, and changes the step on a long press.",
     "In Easy, Start, the step size and Finish now sit in one row as sliders, and the two marker buttons move a marker to now playing or, on a long press, to the beginning or the end.",
     "The Splitter puts its Point slider and the step slider in one row, and Move Point to now playing sends the point to the beginning on a long press.",

@@ -721,13 +721,9 @@ fun AudioStudioScreen(
         if (!ensurePcmReadyForPlayback()) return
         val activeDur = playerManager.durationMs.value.coerceAtLeast(durationMs).coerceAtLeast(1L)
         val span = (nextEnd - nextStart).coerceAtLeast(1L)
-        val zoomedCap = viewWindowSpanMs?.takeIf { it < activeDur && it <= 2500L }
-        val sliceDur = when {
-            zoomedCap != null -> zoomedCap.coerceIn(10L, 400L)
-            stepMs <= 0L -> 25L
-            stepMs <= 250L -> stepMs.coerceIn(20L, 250L)
-            else -> minOf(300L, span.coerceAtLeast(25L))
-        }.coerceAtMost(activeDur)
+        // Two seconds, so he hears where he landed rather than just that something moved.
+        // It still cannot run past the selection or past the end of the file.
+        val sliceDur = minOf(2000L, span.coerceAtLeast(25L)).coerceAtMost(activeDur)
         val previewStart = if (isStart) {
             nextStart.coerceIn(0L, (activeDur - sliceDur).coerceAtLeast(0L))
         } else {

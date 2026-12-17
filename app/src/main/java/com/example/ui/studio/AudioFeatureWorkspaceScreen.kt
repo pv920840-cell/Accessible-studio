@@ -495,13 +495,9 @@ fun AudioFeatureWorkspaceScreen(
         if (isPlaying && !isAuditioningPreview && !isMarkerStepAuditioning) return
         ensureMainBufferLoadedForTransport()
         val span = (nextEnd - nextStart).coerceAtLeast(1L)
-        val zoomedCap = viewportSpanMs?.takeIf { it < initialDurationMs && it <= 2500L }
-        val sliceDur = when {
-            zoomedCap != null -> zoomedCap.coerceIn(10L, 400L)
-            stepMs <= 0L -> 25L
-            stepMs <= 250L -> stepMs.coerceIn(20L, 250L)
-            else -> minOf(300L, span.coerceAtLeast(25L))
-        }.coerceAtMost(initialDurationMs)
+        // Two seconds, so he hears where he landed rather than just that something moved.
+        // It still cannot run past the selection or past the end of the file.
+        val sliceDur = minOf(2000L, span.coerceAtLeast(25L)).coerceAtMost(initialDurationMs)
         val previewStart = if (isStart) {
             nextStart.coerceIn(0L, (initialDurationMs - sliceDur).coerceAtLeast(0L))
         } else {

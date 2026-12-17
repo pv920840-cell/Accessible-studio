@@ -42,6 +42,11 @@ import com.example.accessibility.AccessibilityHelper
 import com.example.accessibility.accessibleToggleRow
 import com.example.video.VideoCutSegment
 import kotlin.math.roundToLong
+import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.semantics.heading
+import androidx.compose.runtime.mutableIntStateOf
 
 @Composable
 fun VideoTrimmerPrecisionPanel(
@@ -568,24 +573,58 @@ fun VideoMultiTrimPanel(
             }
         }
 
-        multiTrimClips.forEachIndexed { idx, clip ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Keep ${idx + 1}: ${AccessibilityHelper.formatTimePrecise(clip.startMs)} - ${AccessibilityHelper.formatTimePrecise(clip.endMs)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.weight(1f)
-                )
-                IconButton(
-                    onClick = { onUpdateMultiTrimClips(multiTrimClips.filter { it.id != clip.id }) },
-                    modifier = Modifier.size(48.dp)
-                ) {
-                    Icon(Icons.Default.Delete, contentDescription = "Delete kept clip ${idx + 1}")
+        var showClipList by remember { mutableStateOf(false) }
+        var lastRemovedClip by remember { mutableStateOf<VideoCutSegment?>(null) }
+        var lastRemovedClipIndex by remember { mutableIntStateOf(0) }
+        Button(
+            onClick = { showClipList = true },
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .testTag("btn_multi_trim_open_clip_list")
+                .semantics(mergeDescendants = true) {
+                    role = Role.Button
+                    contentDescription = "Kept clips, ${multiTrimClips.size}. Opens the list."
                 }
-            }
+        ) {
+            Text("Kept clips (${multiTrimClips.size})", fontWeight = FontWeight.Bold)
+        }
+        if (showClipList) {
+            ClipListDialog(
+                title = "Kept clips",
+                rows = multiTrimClips,
+                rowLabel = { idx, clip ->
+                    "Keep ${idx + 1}: ${AccessibilityHelper.formatTimePrecise(clip.startMs)} - ${AccessibilityHelper.formatTimePrecise(clip.endMs)}"
+                },
+                removeDescription = { idx -> "Remove kept clip ${idx + 1}" },
+                undoLabel = lastRemovedClip?.let { clip ->
+                    "Keep ${AccessibilityHelper.formatTimePrecise(clip.startMs)} - ${AccessibilityHelper.formatTimePrecise(clip.endMs)}"
+                },
+                onRemove = { idx, clip ->
+                    lastRemovedClip = clip
+                    lastRemovedClipIndex = idx
+                    onUpdateMultiTrimClips(multiTrimClips.filter { it.id != clip.id })
+                    AccessibilityHelper.announceAction(view, "Removed kept clip ${idx + 1}. Undo remove puts it back.")
+                },
+                onRemoveAll = {
+                    lastRemovedClip = null
+                    onUpdateMultiTrimClips(emptyList())
+                    AccessibilityHelper.announceAction(view, "Removed all ${multiTrimClips.size} kept clips.")
+                },
+                onUndo = {
+                    val clip = lastRemovedClip
+                    if (clip != null) {
+                        val restored = multiTrimClips.toMutableList()
+                        val at = lastRemovedClipIndex.coerceIn(0, restored.size)
+                        restored.add(at, clip)
+                        onUpdateMultiTrimClips(restored)
+                        lastRemovedClip = null
+                        AccessibilityHelper.announceAction(view, "Restored the kept clip at position ${at + 1}.")
+                    }
+                },
+                onDismiss = { showClipList = false },
+                testTag = "dialog_multi_trim_clip_list"
+            )
         }
         if (onToggleStreamCopyTrim != null) {
             Row(
@@ -1092,24 +1131,58 @@ fun VideoMultiDeletePanel(
             }
         }
 
-        cutSegments.forEachIndexed { idx, seg ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Remove ${idx + 1}: ${AccessibilityHelper.formatTimePrecise(seg.startMs)} - ${AccessibilityHelper.formatTimePrecise(seg.endMs)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.weight(1f)
-                )
-                IconButton(
-                    onClick = { onUpdateCutSegments(cutSegments.filter { it.id != seg.id }) },
-                    modifier = Modifier.size(48.dp)
-                ) {
-                    Icon(Icons.Default.Delete, contentDescription = "Remove segment ${idx + 1}")
+        var showPartList by remember { mutableStateOf(false) }
+        var lastRemovedPart by remember { mutableStateOf<VideoCutSegment?>(null) }
+        var lastRemovedPartIndex by remember { mutableIntStateOf(0) }
+        Button(
+            onClick = { showPartList = true },
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .testTag("btn_multi_delete_open_part_list")
+                .semantics(mergeDescendants = true) {
+                    role = Role.Button
+                    contentDescription = "Parts to remove, ${cutSegments.size}. Opens the list."
                 }
-            }
+        ) {
+            Text("Parts to remove (${cutSegments.size})", fontWeight = FontWeight.Bold)
+        }
+        if (showPartList) {
+            ClipListDialog(
+                title = "Parts to remove",
+                rows = cutSegments,
+                rowLabel = { idx, seg ->
+                    "Remove ${idx + 1}: ${AccessibilityHelper.formatTimePrecise(seg.startMs)} - ${AccessibilityHelper.formatTimePrecise(seg.endMs)}"
+                },
+                removeDescription = { idx -> "Remove part ${idx + 1}" },
+                undoLabel = lastRemovedPart?.let { seg ->
+                    "Remove ${AccessibilityHelper.formatTimePrecise(seg.startMs)} - ${AccessibilityHelper.formatTimePrecise(seg.endMs)}"
+                },
+                onRemove = { idx, seg ->
+                    lastRemovedPart = seg
+                    lastRemovedPartIndex = idx
+                    onUpdateCutSegments(cutSegments.filter { it.id != seg.id })
+                    AccessibilityHelper.announceAction(view, "Removed part ${idx + 1}. Undo remove puts it back.")
+                },
+                onRemoveAll = {
+                    lastRemovedPart = null
+                    onUpdateCutSegments(emptyList())
+                    AccessibilityHelper.announceAction(view, "Removed all ${cutSegments.size} parts.")
+                },
+                onUndo = {
+                    val seg = lastRemovedPart
+                    if (seg != null) {
+                        val restored = cutSegments.toMutableList()
+                        val at = lastRemovedPartIndex.coerceIn(0, restored.size)
+                        restored.add(at, seg)
+                        onUpdateCutSegments(restored)
+                        lastRemovedPart = null
+                        AccessibilityHelper.announceAction(view, "Restored the part at position ${at + 1}.")
+                    }
+                },
+                onDismiss = { showPartList = false },
+                testTag = "dialog_multi_delete_part_list"
+            )
         }
         if (onToggleStreamCopyTrim != null) {
             Row(
@@ -1135,4 +1208,106 @@ fun VideoMultiDeletePanel(
             }
         }
     }
+}
+
+
+/**
+ * The kept clips, or the removed parts, in one list he can walk. One button on the panel opens it, so
+ * the panel itself has a single focus stop instead of one per row, and every row in here carries its
+ * own remove action. Remove all and Undo remove sit at the bottom.
+ */
+@Composable
+private fun ClipListDialog(
+    title: String,
+    rows: List<VideoCutSegment>,
+    rowLabel: (Int, VideoCutSegment) -> String,
+    removeDescription: (Int) -> String,
+    undoLabel: String?,
+    onRemove: (Int, VideoCutSegment) -> Unit,
+    onRemoveAll: () -> Unit,
+    onUndo: () -> Unit,
+    onDismiss: () -> Unit,
+    testTag: String
+) {
+    val view = LocalView.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = title,
+                fontWeight = FontWeight.Black,
+                modifier = Modifier.semantics { heading() }
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .testTag(testTag),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                if (rows.isEmpty()) {
+                    Text(
+                        text = "The list is empty.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.semantics { contentDescription = "The list is empty." }
+                    )
+                }
+                rows.forEachIndexed { idx, row ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = rowLabel(idx, row),
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(
+                            onClick = { onRemove(idx, row) },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .semantics {
+                                    role = Role.Button
+                                    contentDescription = removeDescription(idx)
+                                }
+                        ) {
+                            Icon(Icons.Default.Delete, contentDescription = null)
+                        }
+                    }
+                }
+            }
+        },
+        dismissButton = {
+            OutlinedButton(
+                onClick = {
+                    AccessibilityHelper.announceAction(view, "Closed the list")
+                    onDismiss()
+                },
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
+                Text("Close", fontWeight = FontWeight.Bold)
+            }
+        },
+        confirmButton = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (undoLabel != null) {
+                    OutlinedButton(
+                        onClick = onUndo,
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("${testTag}_undo")
+                    ) {
+                        Text("Undo remove", fontWeight = FontWeight.Bold)
+                    }
+                }
+                OutlinedButton(
+                    onClick = onRemoveAll,
+                    enabled = rows.isNotEmpty(),
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("${testTag}_remove_all")
+                ) {
+                    Text("Remove all", fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    )
 }

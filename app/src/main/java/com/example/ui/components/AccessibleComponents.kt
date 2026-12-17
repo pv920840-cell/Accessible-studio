@@ -91,6 +91,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.border
 import com.example.accessibility.AccessibilityHelper
 import com.example.accessibility.VibrationType
 import com.example.accessibility.accessibleChipSemantics
@@ -464,6 +466,57 @@ fun AccessibleAudioWaveform(
     }
 }
 
+/**
+ * A Start or Finish control for the trim row: a tap sets the marker at the cursor, a long press sends it
+ * to the beginning or the end of the file. The long press is also a named accessibility action, so a
+ * screen reader user reaches it from the actions menu, and both call the same code path.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun RowScope.TrimMarkerButton(
+    label: String,
+    description: String,
+    longPressAction: String,
+    enabled: Boolean,
+    testTag: String,
+    isHighContrast: Boolean,
+    onClick: () -> Unit,
+    onLongPress: () -> Unit
+) {
+    val containerColor = if (isHighContrast) Color.Black else MaterialTheme.colorScheme.primaryContainer
+    val contentColor = if (isHighContrast) Color.White else MaterialTheme.colorScheme.onPrimaryContainer
+    Box(
+        modifier = Modifier
+            .weight(1f)
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (enabled) containerColor else containerColor.copy(alpha = 0.4f))
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
+            .combinedClickable(enabled = enabled, onClick = onClick, onLongClick = onLongPress)
+            .testTag(testTag)
+            .semantics(mergeDescendants = true) {
+                role = Role.Button
+                contentDescription = description
+                customActions = listOf(
+                    CustomAccessibilityAction(longPressAction) {
+                        onLongPress()
+                        true
+                    }
+                )
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            color = if (enabled) contentColor else contentColor.copy(alpha = 0.6f),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+            maxLines = 2
+        )
+    }
+}
+
 @Composable
 fun AccessibleTrimSection(
     currentMs: Long,
@@ -756,62 +809,113 @@ fun AccessibleTrimSection(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Button(
+                TrimMarkerButton(
+                    label = "Start",
+                    description = "Start marker. Tap sets it at the cursor, long press sends it to the beginning. Currently ${AccessibilityHelper.formatTimePrecise(trimStartMs)}.",
+                    longPressAction = "Send Start to the beginning",
+                    enabled = hasAudioLoaded,
+                    testTag = "btn_set_trim_start",
+                    isHighContrast = isHighContrast,
                     onClick = {
-                        val pos = resolvedCurrentMs().coerceIn(0L, (trimEndMs - minGapMs).coerceAtLeast(0L))
+                        val wanted = resolvedCurrentMs()
+                        val limit = (trimEndMs - minGapMs).coerceAtLeast(0L)
+                        val pos = wanted.coerceIn(0L, limit)
                         onSetTrimStart(pos)
-                        AccessibilityHelper.announceAction(
-                            view,
-                            message = "Start marker set to ${AccessibilityHelper.formatTimePrecise(pos)}."
-                        )
+                        if (wanted > limit) {
+                            AccessibilityHelper.announceAction(
+                                view,
+                                message = "Start to Finish is too short. Start set to ${AccessibilityHelper.formatTimePrecise(pos)}."
+                            )
+                        } else {
+                            AccessibilityHelper.announceAction(
+                                view,
+                                message = "Start marker set to ${AccessibilityHelper.formatTimePrecise(pos)}."
+                            )
+                        }
                         onMarkerCommittedPreview?.invoke(pos, trimEndMs, true, activeMarkerStepMs)
                     },
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .testTag("btn_set_trim_start")
-                        .semantics(mergeDescendants = true) {
-                            role = Role.Button
-                            contentDescription = "Set trim Start marker to current cursor"
-                        },
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Text("[ Start Here", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    onLongPress = {
+                        if (trimStartMs <= 0L && trimEndMs >= safeMaxMs) {
+                            AccessibilityHelper.announceAction(
+                                view,
+                                message = "Start and Finish already cover the whole file."
+                            )
+                        } else if (trimStartMs <= 0L) {
+                            AccessibilityHelper.announceAction(
+                                view,
+                                message = "Start is already at the beginning, ${AccessibilityHelper.formatTimePrecise(0L)}."
+                            )
+                        } else {
+                            onSetTrimStart(0L)
+                            AccessibilityHelper.announceAction(
+                                view,
+                                message = "Start sent to the beginning, ${AccessibilityHelper.formatTimePrecise(0L)}."
+                            )
+                            onMarkerCommittedPreview?.invoke(0L, trimEndMs, true, activeMarkerStepMs)
+                        }
+                    }
+                )
+
+                Box(modifier = Modifier.weight(1.2f)) {
+                    PrecisionStepSelector(
+                        stepMs = activeMarkerStepMs,
+                        onSelectStepMs = updateMarkerStep,
+                        testTagPrefix = "audio_trim_marker",
+                        steps = PRECISION_TIMELINE_STEPS_MS,
+                        showStepButtons = showTrimExtraControls
+                    )
                 }
 
-                Button(
+                TrimMarkerButton(
+                    label = "Finish",
+                    description = "Finish marker. Tap sets it at the cursor, long press sends it to the end. Currently ${AccessibilityHelper.formatTimePrecise(trimEndMs)}.",
+                    longPressAction = "Send Finish to the end",
+                    enabled = hasAudioLoaded,
+                    testTag = "btn_set_trim_end",
+                    isHighContrast = isHighContrast,
                     onClick = {
-                        val pos = resolvedCurrentMs().coerceIn((trimStartMs + minGapMs).coerceAtMost(safeMaxMs), safeMaxMs)
+                        val wanted = resolvedCurrentMs()
+                        val limit = (trimStartMs + minGapMs).coerceAtMost(safeMaxMs)
+                        val pos = wanted.coerceIn(limit, safeMaxMs)
                         onSetTrimEnd(pos)
-                        AccessibilityHelper.announceAction(
-                            view,
-                            message = "End marker set to ${AccessibilityHelper.formatTimePrecise(pos)}."
-                        )
+                        if (wanted < limit) {
+                            AccessibilityHelper.announceAction(
+                                view,
+                                message = "Start to Finish is too short. Finish set to ${AccessibilityHelper.formatTimePrecise(pos)}."
+                            )
+                        } else {
+                            AccessibilityHelper.announceAction(
+                                view,
+                                message = "End marker set to ${AccessibilityHelper.formatTimePrecise(pos)}."
+                            )
+                        }
                         onMarkerCommittedPreview?.invoke(trimStartMs, pos, false, activeMarkerStepMs)
                     },
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .testTag("btn_set_trim_end")
-                        .semantics(mergeDescendants = true) {
-                            role = Role.Button
-                            contentDescription = "Set trim End marker to current cursor"
-                        },
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Text("End Here ]", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                }
+                    onLongPress = {
+                        if (trimStartMs <= 0L && trimEndMs >= safeMaxMs) {
+                            AccessibilityHelper.announceAction(
+                                view,
+                                message = "Start and Finish already cover the whole file."
+                            )
+                        } else if (trimEndMs >= safeMaxMs) {
+                            AccessibilityHelper.announceAction(
+                                view,
+                                message = "Finish is already at the end, ${AccessibilityHelper.formatTimePrecise(safeMaxMs)}."
+                            )
+                        } else {
+                            onSetTrimEnd(safeMaxMs)
+                            AccessibilityHelper.announceAction(
+                                view,
+                                message = "Finish sent to the end, ${AccessibilityHelper.formatTimePrecise(safeMaxMs)}."
+                            )
+                            onMarkerCommittedPreview?.invoke(trimStartMs, safeMaxMs, false, activeMarkerStepMs)
+                        }
+                    }
+                )
             }
-
-            PrecisionStepSelector(
-                stepMs = activeMarkerStepMs,
-                onSelectStepMs = updateMarkerStep,
-                testTagPrefix = "audio_trim_marker",
-                steps = PRECISION_TIMELINE_STEPS_MS,
-                showStepButtons = showTrimExtraControls
-            )
 
             Row(
                 modifier = Modifier.fillMaxWidth(),

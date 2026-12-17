@@ -1,5 +1,7 @@
 {
   "en": [
+    "Each music clip and each sound effect clip on the timeline has a Volume slider, from silent to full, that says its percent and changes what you hear as you move it.",
+    "The video project saves itself after an edit and the timeline says when it last saved, for example \"Saved automatically at 5:42\".",
     "The Multi-Track Timeline now lists every clip on it. Each narration, music track and sound effect is a row with its start time, its length, a Select switch, and Duplicate, Back, On and Delete buttons.",
     "With clips selected the toolbar says how many are selected and offers Duplicate, Move and Delete, so several clips can be handled at once without dragging.",
     "Set A and Set B take the playhead, and Loop A to B plays that stretch over and over and says when it loops back. The Snap switch makes a move land on a clip edge, a marker or the playhead, and says which one it landed on.",

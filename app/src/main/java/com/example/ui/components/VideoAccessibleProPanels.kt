@@ -111,6 +111,7 @@ fun VideoMultiTrackTimelinePanel(
     onJumpNextSilence: () -> Unit,
     onChangeSpeed: (Float) -> Unit,
     onTogglePitchCorrect: (Boolean) -> Unit,
+    autoSaveLabel: String? = null,
     onUpdateNarrations: ((List<NarrationSegment>) -> Unit)? = null,
     onUpdateMusicTracks: ((List<MusicLayerTrack>) -> Unit)? = null,
     onUpdateSoundEffects: ((List<SoundEffectOverlay>) -> Unit)? = null,
@@ -550,6 +551,7 @@ fun VideoMultiTrackTimelinePanel(
                 onUpdateSoundEffects = onUpdateSoundEffects,
                 snapEnabled = snapEnabled,
                 onSnapEnabledChange = { snapEnabled = it },
+                autoSaveLabel = autoSaveLabel,
                 testTagPrefix = "multitrack_clips"
             )
         }

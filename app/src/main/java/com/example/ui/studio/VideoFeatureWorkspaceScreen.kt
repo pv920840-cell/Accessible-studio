@@ -47,6 +47,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -162,6 +164,16 @@ fun VideoFeatureWorkspaceScreen(
     val scope = rememberCoroutineScope()
 
     var draft by remember(session.projectId, initialFeature) { mutableStateOf(session) }
+    var autoSaveLabel by remember { mutableStateOf<String?>(null) }
+    val draftForAutoSave by rememberUpdatedState(draft)
+    val saveDraftForAutoSave by rememberUpdatedState(onSaveDraft)
+    LaunchedEffect(draft.hasUnsavedChanges) {
+        if (draft.hasUnsavedChanges && saveDraftForAutoSave != null) {
+            delay(1500L)
+            saveDraftForAutoSave?.invoke(draftForAutoSave)
+            autoSaveLabel = "Saved automatically at " + java.text.SimpleDateFormat("h:mm a", java.util.Locale.US).format(java.util.Date())
+        }
+    }
     val isPlaying by videoPlayer.isPlaying.collectAsState()
     val playerPosMs by videoPlayer.currentPositionMs.collectAsState()
     val playerDurationMs by videoPlayer.durationMs.collectAsState()
@@ -414,6 +426,7 @@ fun VideoFeatureWorkspaceScreen(
                     draft = draft.copy(selectedSpeed = it, hasUnsavedChanges = true)
                 }
             },
+            autoSaveLabel = autoSaveLabel,
             onUpdateNarrations = { next ->
                 draft = draft.copy(narrations = next, hasUnsavedChanges = true)
             },

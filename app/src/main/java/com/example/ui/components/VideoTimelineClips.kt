@@ -65,6 +65,7 @@ fun VideoTimelineClipRows(
     onUpdateSoundEffects: ((List<SoundEffectOverlay>) -> Unit)?,
     snapEnabled: Boolean,
     onSnapEnabledChange: (Boolean) -> Unit,
+    autoSaveLabel: String? = null,
     testTagPrefix: String = "timeline_clips"
 ) {
     val view = LocalView.current
@@ -79,6 +80,25 @@ fun VideoTimelineClipRows(
     }
 
     fun clipEnd(row: TimelineClipRow): Long = (row.startMs + row.durationMs).coerceAtMost(safeDur)
+
+    fun clipVolume(row: TimelineClipRow): Float? = when (row.kind) {
+        "Music" -> musicTracks.firstOrNull { it.id == row.id }?.volume
+        "Sound effect" -> soundEffects.firstOrNull { it.id == row.id }?.volume
+        else -> null
+    }
+
+    fun setClipVolume(row: TimelineClipRow, volume: Float) {
+        val safeVolume = volume.coerceIn(0f, 1f)
+        when (row.kind) {
+            "Music" -> onUpdateMusicTracks?.invoke(
+                musicTracks.map { if (it.id == row.id) it.copy(volume = safeVolume) else it }
+            )
+            "Sound effect" -> onUpdateSoundEffects?.invoke(
+                soundEffects.map { if (it.id == row.id) it.copy(volume = safeVolume) else it }
+            )
+            else -> Unit
+        }
+    }
 
     fun allEdges(): List<Long> =
         (rows.flatMap { listOf(it.startMs, clipEnd(it)) } + markerTimesMs + listOf(0L, safeDur, currentPositionMs.coerceIn(0L, safeDur)))
@@ -297,7 +317,33 @@ fun VideoTimelineClipRows(
                             }
                     ) { Text("Delete", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
                 }
+                val volume = clipVolume(row)
+                if (volume != null) {
+                    AccessibleEffectSlider(
+                        title = "Volume",
+                        value = volume * 100f,
+                        onValueChange = { raw ->
+                            val pct = raw.roundToLong().coerceIn(0L, 100L)
+                            setClipVolume(row, pct / 100f)
+                        },
+                        valueRange = 0f..100f,
+                        step = 1f,
+                        displayValue = "${(volume * 100f).roundToLong()} percent",
+                        spokenDescription = "Volume of ${row.label}, ${(volume * 100f).roundToLong()} percent. Swipe to change it.",
+                        testTag = "slider_${testTagPrefix}_volume_${row.id}",
+                        showStepButtons = false
+                    )
+                }
             }
+        }
+
+        if (autoSaveLabel != null) {
+            Text(
+                text = autoSaveLabel,
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.testTag("txt_${testTagPrefix}_autosave")
+            )
         }
 
         val selectedRows = rows.filter { selectedIds.contains(it.id) }

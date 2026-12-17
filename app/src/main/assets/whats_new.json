@@ -1,5 +1,6 @@
 {
   "en": [
+    "The share article now describes the timeline as it is today: the clip rows with Select, Duplicate, Move and Delete, the Volume slider on music and sound effects, Set A and Set B with Loop A to B, Snap, and the line that says when the project last saved.",
     "Each music clip and each sound effect clip on the timeline has a Volume slider, from silent to full, that says its percent and changes what you hear as you move it.",
     "The video project saves itself after an edit and the timeline says when it last saved, for example \"Saved automatically at 5:42\".",
     "The Multi-Track Timeline now lists every clip on it. Each narration, music track and sound effect is a row with its start time, its length, a Select switch, and Duplicate, Back, On and Delete buttons.",

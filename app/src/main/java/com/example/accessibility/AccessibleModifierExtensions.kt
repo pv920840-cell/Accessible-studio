@@ -66,7 +66,7 @@ fun Modifier.accessibleToggleRow(
             label = label,
             checked = checked,
             summary = resolvedSummary,
-            mergeDescendants = false
+            mergeDescendants = true
         )
 }
 

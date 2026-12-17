@@ -506,6 +506,7 @@ fun VideoMultiTrimPanel(
                     val next = (draftStartMs - stepMs).coerceAtLeast(0L)
                     draftStartMs = next
                     throttledScrub(next)
+                    AccessibilityHelper.announceAction(view, message = "Clip start set to ${AccessibilityHelper.formatTimePrecise(draftStartMs)}")
                 },
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_multi_trim_start_minus")
                     .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Move start backward $stepLabel" }
@@ -515,6 +516,7 @@ fun VideoMultiTrimPanel(
                     val next = (draftStartMs + stepMs).coerceAtMost((draftEndMs - minGapMs).coerceAtLeast(0L))
                     draftStartMs = next
                     throttledScrub(next)
+                    AccessibilityHelper.announceAction(view, message = "Clip start set to ${AccessibilityHelper.formatTimePrecise(draftStartMs)}")
                 },
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_multi_trim_start_plus")
                     .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Move start forward $stepLabel" }
@@ -524,6 +526,7 @@ fun VideoMultiTrimPanel(
                     val next = (draftEndMs - stepMs).coerceAtLeast((draftStartMs + minGapMs).coerceAtMost(safeDur))
                     draftEndMs = next
                     throttledScrub(next)
+                    AccessibilityHelper.announceAction(view, message = "Clip end set to ${AccessibilityHelper.formatTimePrecise(draftEndMs)}")
                 },
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_multi_trim_end_minus")
                     .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Move finish backward $stepLabel" }
@@ -533,6 +536,7 @@ fun VideoMultiTrimPanel(
                     val next = (draftEndMs + stepMs).coerceAtMost(safeDur)
                     draftEndMs = next
                     throttledScrub(next)
+                    AccessibilityHelper.announceAction(view, message = "Clip end set to ${AccessibilityHelper.formatTimePrecise(draftEndMs)}")
                 },
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_multi_trim_end_plus")
                     .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Move finish forward $stepLabel" }
@@ -1029,6 +1033,7 @@ fun VideoMultiDeletePanel(
                     val next = (draftStartMs - stepMs).coerceAtLeast(0L)
                     draftStartMs = next
                     throttledScrub(next)
+                    AccessibilityHelper.announceAction(view, message = "Part start set to ${AccessibilityHelper.formatTimePrecise(draftStartMs)}")
                 },
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_multi_delete_start_minus")
                     .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Move start backward $stepLabel" }
@@ -1038,6 +1043,7 @@ fun VideoMultiDeletePanel(
                     val next = (draftStartMs + stepMs).coerceAtMost((draftEndMs - minGapMs).coerceAtLeast(0L))
                     draftStartMs = next
                     throttledScrub(next)
+                    AccessibilityHelper.announceAction(view, message = "Part start set to ${AccessibilityHelper.formatTimePrecise(draftStartMs)}")
                 },
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_multi_delete_start_plus")
                     .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Move start forward $stepLabel" }
@@ -1047,6 +1053,7 @@ fun VideoMultiDeletePanel(
                     val next = (draftEndMs - stepMs).coerceAtLeast((draftStartMs + minGapMs).coerceAtMost(safeDur))
                     draftEndMs = next
                     throttledScrub(next)
+                    AccessibilityHelper.announceAction(view, message = "Part end set to ${AccessibilityHelper.formatTimePrecise(draftEndMs)}")
                 },
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_multi_delete_end_minus")
                     .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Move finish backward $stepLabel" }
@@ -1056,6 +1063,7 @@ fun VideoMultiDeletePanel(
                     val next = (draftEndMs + stepMs).coerceAtMost(safeDur)
                     draftEndMs = next
                     throttledScrub(next)
+                    AccessibilityHelper.announceAction(view, message = "Part end set to ${AccessibilityHelper.formatTimePrecise(draftEndMs)}")
                 },
                 modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_multi_delete_end_plus")
                     .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Move finish forward $stepLabel" }

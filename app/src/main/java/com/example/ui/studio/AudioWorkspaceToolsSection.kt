@@ -1858,6 +1858,11 @@ fun AudioWorkspaceToolsSection(
                                 val next = (pointMs - stepMs).coerceAtLeast(0L)
                                 pointMs = next
                                 onScrubPreview?.invoke(next)
+                                AccessibilityHelper.announceAction(
+                                    view,
+                                    context,
+                                    "Split point at ${AccessibilityHelper.formatTimePrecise(next)}"
+                                )
                             },
                             modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_audio_splitter_point_minus")
                                 .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Move split point back $stepSpoken" }
@@ -1867,6 +1872,11 @@ fun AudioWorkspaceToolsSection(
                                 val next = (pointMs + stepMs).coerceAtMost(safeDur)
                                 pointMs = next
                                 onScrubPreview?.invoke(next)
+                                AccessibilityHelper.announceAction(
+                                    view,
+                                    context,
+                                    "Split point at ${AccessibilityHelper.formatTimePrecise(next)}"
+                                )
                             },
                             modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_audio_splitter_point_plus")
                                 .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Move split point forward $stepSpoken" }
@@ -2495,6 +2505,7 @@ fun AudioWorkspaceToolsSection(
                                 } catch (t: Throwable) {
                                     if (t is CancellationException) throw t
                                     status = "Conversion failed: ${t.localizedMessage ?: "Encoding error"}"
+                                    AccessibilityHelper.announceAction(view, context, status)
                                     Toast.makeText(context, status, Toast.LENGTH_LONG).show()
                                 } finally {
                                     isConverting = false

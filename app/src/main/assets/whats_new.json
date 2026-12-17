@@ -1,5 +1,11 @@
 {
   "en": [
+    "Every switch row is now one stop for TalkBack instead of two, so turning something on or off is one swipe, not two.",
+    "Setting the Start or End marker, stepping the playhead, nudging a split point or a part boundary, and setting the selection from the menu now say the time they landed on.",
+    "The preview slider offers Play preview and Pause preview as actions, because the double tap it used to ask for never arrived.",
+    "A failed conversion, a model download and a model delete are now spoken, not only shown on the screen.",
+    "The text that goes out when you share the APK now describes everything the app does, grouped, instead of a short paragraph and three What's New lines.",
+    "Credits and licenses now thanks Hemant Singhal, who makes Hemant Video Editor, for the interface ideas behind the time sliders and the list layout.",
     "The Start, Finish and Point sliders now move one step at a time, the size you picked with the Step slider, and say the time they land on.",
     "Before, one swipe moved a twentieth of the file, so a long recording jumped in minutes whatever the Step was set to.",
     "Switching an effect off used to apply it anyway. The switch now only turns the effect on or off, and it says which Apply to press next.",

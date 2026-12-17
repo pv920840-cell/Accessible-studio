@@ -510,6 +510,10 @@ fun AccessibleTrimSection(
                     onClick = {
                         val pos = resolvedCurrentMs().coerceIn(0L, (trimEndMs - minGapMs).coerceAtLeast(0L))
                         onSetTrimStart(pos)
+                        AccessibilityHelper.announceAction(
+                            view,
+                            message = "Start marker set to ${AccessibilityHelper.formatTimePrecise(pos)}."
+                        )
                         onMarkerCommittedPreview?.invoke(pos, trimEndMs, true, activeMarkerStepMs)
                     },
                     modifier = Modifier
@@ -529,6 +533,10 @@ fun AccessibleTrimSection(
                     onClick = {
                         val pos = resolvedCurrentMs().coerceIn((trimStartMs + minGapMs).coerceAtMost(safeMaxMs), safeMaxMs)
                         onSetTrimEnd(pos)
+                        AccessibilityHelper.announceAction(
+                            view,
+                            message = "End marker set to ${AccessibilityHelper.formatTimePrecise(pos)}."
+                        )
                         onMarkerCommittedPreview?.invoke(trimStartMs, pos, false, activeMarkerStepMs)
                     },
                     modifier = Modifier
@@ -848,9 +856,9 @@ fun AccessiblePreviewPlaybackSlider(
         }
 
         val sliderDesc = if (isPlaying) {
-            "Playing audio. Double-tap to pause playback."
+            "Playing audio. Use the Pause preview action to pause."
         } else {
-            "Playback position ${AccessibilityHelper.formatTimeSpoken(clampedPos)} of ${AccessibilityHelper.formatTimeSpoken(safeDuration)}. Swipe up or down to scrub."
+            "Playback position ${AccessibilityHelper.formatTimeSpoken(clampedPos)} of ${AccessibilityHelper.formatTimeSpoken(safeDuration)}. Swipe up or down to scrub, or use the Play preview action."
         }
 
         Slider(
@@ -899,6 +907,12 @@ fun AccessiblePreviewPlaybackSlider(
                 }
                 .semantics {
                     contentDescription = sliderDesc
+                    customActions = listOf(
+                        CustomAccessibilityAction(if (isPlaying) "Pause preview" else "Play preview") {
+                            latestTogglePlay?.invoke()
+                            true
+                        }
+                    )
                 }
         )
     }
@@ -929,6 +943,7 @@ fun AccessibleTransportControls(
     onStepSeek: (Long) -> Unit = {},
     onPreviewCursor: () -> Unit = {},
     showTrimExtraControls: Boolean = true,
+    currentPositionMs: Long? = null,
     modifier: Modifier = Modifier
 ) {
     val view = LocalView.current
@@ -1115,7 +1130,18 @@ fun AccessibleTransportControls(
         ) {
             if (showTrimExtraControls) {
                 OutlinedButton(
-                    onClick = { onStepSeek(-zoomStepMs) },
+                    onClick = {
+                        onStepSeek(-zoomStepMs)
+                        val base = currentPositionMs
+                        AccessibilityHelper.announceAction(
+                            view,
+                            if (base != null) {
+                                "Now at ${AccessibilityHelper.formatTimePrecise((base - zoomStepMs).coerceAtLeast(0L))}"
+                            } else {
+                                "Stepped back $stepLabel"
+                            }
+                        )
+                    },
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp)
@@ -1149,7 +1175,18 @@ fun AccessibleTransportControls(
 
             if (showTrimExtraControls) {
                 OutlinedButton(
-                    onClick = { onStepSeek(zoomStepMs) },
+                    onClick = {
+                        onStepSeek(zoomStepMs)
+                        val base = currentPositionMs
+                        AccessibilityHelper.announceAction(
+                            view,
+                            if (base != null) {
+                                "Now at ${AccessibilityHelper.formatTimePrecise(base + zoomStepMs)}"
+                            } else {
+                                "Stepped forward $stepLabel"
+                            }
+                        )
+                    },
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp)
@@ -1310,7 +1347,8 @@ fun AccessibleEffectSlider(
     showStepButtons: Boolean = true,
     onDoubleTapPlay: (() -> Unit)? = null,
     stepMs: Long? = null,
-    onStepAnnounce: ((Float) -> Unit)? = null
+    onStepAnnounce: ((Float) -> Unit)? = null,
+    stepValueText: ((Float) -> String)? = null
 ) {
     val view = LocalView.current
     val context = LocalContext.current
@@ -1486,7 +1524,8 @@ fun AccessibleEffectSlider(
                     onClick = {
                         val next = snapValue(clampedValue - effectiveStep)
                         onValueChange(next)
-                        AccessibilityHelper.announceAction(view, context, "Decreased $title")
+                        val spokenValue = stepValueText?.invoke(next) ?: formatStepNumber(next)
+                        AccessibilityHelper.announceAction(view, context, "Decreased $title to $spokenValue")
                     },
                     enabled = clampedValue > valueRange.start,
                     modifier = Modifier
@@ -1504,7 +1543,8 @@ fun AccessibleEffectSlider(
                     onClick = {
                         val next = snapValue(clampedValue + effectiveStep)
                         onValueChange(next)
-                        AccessibilityHelper.announceAction(view, context, "Increased $title")
+                        val spokenValue = stepValueText?.invoke(next) ?: formatStepNumber(next)
+                        AccessibilityHelper.announceAction(view, context, "Increased $title to $spokenValue")
                     },
                     enabled = clampedValue < valueRange.endInclusive,
                     modifier = Modifier
@@ -1521,4 +1561,10 @@ fun AccessibleEffectSlider(
             }
         }
     }
+}
+
+/** A plain number for a step announcement when the caller has no formatter of its own. */
+internal fun formatStepNumber(value: Float): String {
+    val rounded = kotlin.math.round(value * 100f) / 100f
+    return if (rounded == rounded.toLong().toFloat()) rounded.toLong().toString() else rounded.toString()
 }

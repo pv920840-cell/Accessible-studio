@@ -210,6 +210,7 @@ object CreditsCatalog {
     )
 
     val SPECIAL_THANKS: List<String> = listOf(
+        "With thanks to Hemant Singhal, who makes Hemant Video Editor. The interface ideas behind the time sliders and the list layout came from that app. No code from it is used here.",
         "Anjok07, aufr33 and TRvlvr, and the model makers of the Ultimate Vocal Remover community: Kim, FoxJoy, KUIELab and Woosung Choi.",
         "musetric, for the Mel-Band RoFormer student model and the ONNX karaoke export.",
         "Aname, for the Mel-Band Roformer Duality model the student is distilled from.",

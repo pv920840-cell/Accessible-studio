@@ -1436,11 +1436,17 @@ fun AudioStudioScreen(
 
             AudioStudioCommand.SetSelStart -> {
                 setTrimStartSafe(playerManager.currentPositionMs.value)
-                AccessibilityHelper.announceForAccessibility(context, "Trim start set")
+                AccessibilityHelper.announceForAccessibility(
+                    context,
+                    "Trim start set to ${AccessibilityHelper.formatTimePrecise(trimStartMs)}"
+                )
             }
             AudioStudioCommand.SetSelEnd -> {
                 setTrimEndSafe(playerManager.currentPositionMs.value)
-                AccessibilityHelper.announceForAccessibility(context, "Trim end set")
+                AccessibilityHelper.announceForAccessibility(
+                    context,
+                    "Trim end set to ${AccessibilityHelper.formatTimePrecise(trimEndMs)}"
+                )
             }
             AudioStudioCommand.CropSelection -> {
                 if (current != null && current.isNotEmpty() && trimEndMs > trimStartMs) {
@@ -2117,6 +2123,7 @@ fun AudioStudioScreen(
 
                 AccessibleTransportControls(
                     isPlaying = isPlaying,
+                    currentPositionMs = playerManager.currentPositionMs.value,
                     zoomStepMs = zoomAlignedStepMs,
                     showTrimExtraControls = showTrimExtraControls,
                     onStepSeek = { deltaMs ->

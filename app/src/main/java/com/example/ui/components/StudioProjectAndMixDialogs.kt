@@ -62,6 +62,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.accessibility.AccessibilityHelper
 import com.example.accessibility.accessibleChipSemantics
+import com.example.accessibility.accessibleToggleRow
 import com.example.audio.CuePoint
 import com.example.audio.StudioAudioProcessor
 import com.example.ui.theme.LocalHighContrast
@@ -435,17 +436,25 @@ fun StudioMixAudioDialog(
                 )
 
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .accessibleToggleRow(
+                            view = view,
+                            label = "Anti-Clip Peak Limiter",
+                            checked = applyPeakLimiter,
+                            description = "Stops the mixed audio from clipping"
+                        ) { next ->
+                            applyPeakLimiter = next
+                            onLiveVolumeChange?.invoke(mainVolume, overlayVolume, next)
+                        }
+                        .padding(vertical = 4.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text("Anti-Clip Peak Limiter", fontWeight = FontWeight.SemiBold)
                     Switch(
                         checked = applyPeakLimiter,
-                        onCheckedChange = { next ->
-                            applyPeakLimiter = next
-                            onLiveVolumeChange?.invoke(mainVolume, overlayVolume, next)
-                        },
+                        onCheckedChange = null,
                         modifier = Modifier.testTag("switch_mix_peak_limiter")
                     )
                 }

@@ -958,71 +958,75 @@ object AppUpdateChecker {
             buildDirectApkDownloadUrl(versionName = cleanVersion)
         }
 
-        if (!customArticleTemplate.isNullOrBlank()) {
-            val strippedLines = customArticleTemplate
-                .replace("{{VERSION}}", cleanVersion)
-                .lines()
-                .filterNot { line ->
-                    line.contains("{{APK_URL}}") ||
-                        line.contains("{{RELEASES_URL}}") ||
-                        line.contains("{{WHATSAPP_URL}}") ||
-                        line.contains("releases/latest", ignoreCase = true) ||
-                        line.contains("/releases/download/", ignoreCase = true) ||
-                        line.contains(WHATSAPP_INVITE_URL) ||
-                        line.contains("chat.whatsapp.com", ignoreCase = true) ||
-                        line.contains("whatsapp", ignoreCase = true) ||
-                        line.contains("Download & Community Links", ignoreCase = true) ||
-                        line.contains("Download Link (Accessible Studio", ignoreCase = true) ||
-                        line.contains("Direct Android APK Download", ignoreCase = true) ||
-                        line.contains("Download Accessible Studio", ignoreCase = true) ||
-                        line.contains("Join Our WhatsApp Group", ignoreCase = true)
-                }
-            val cleanedBody = strippedLines.joinToString("\n").trim()
-            val hasWhatsNew = cleanedBody.contains("What's New in Accessible Studio (v$cleanVersion)")
-            val sb = StringBuilder()
-            if (cleanedBody.isNotEmpty()) {
-                sb.appendLine(cleanedBody)
+        val templateBody = customArticleTemplate?.takeIf { it.isNotBlank() }?.let { raw ->
+            val allLines = raw.replace("{{VERSION}}", cleanVersion).lines()
+            val keptLines = allLines.filterNot { line ->
+                line.contains("{{APK_URL}}") ||
+                    line.contains("{{RELEASES_URL}}") ||
+                    line.contains("{{WHATSAPP_URL}}") ||
+                    line.contains("releases/latest", ignoreCase = true) ||
+                    line.contains("/releases/download/", ignoreCase = true) ||
+                    line.contains(WHATSAPP_INVITE_URL) ||
+                    line.contains("chat.whatsapp.com", ignoreCase = true) ||
+                    line.contains("whatsapp", ignoreCase = true) ||
+                    line.contains("Download & Community Links", ignoreCase = true) ||
+                    line.contains("Download Link (Accessible Studio", ignoreCase = true) ||
+                    line.contains("Direct Android APK Download", ignoreCase = true) ||
+                    line.contains("Download Accessible Studio", ignoreCase = true) ||
+                    line.contains("Join Our WhatsApp Group", ignoreCase = true)
             }
-            if (!hasWhatsNew) {
-                if (sb.isNotEmpty()) sb.appendLine()
-                sb.appendLine(buildWhatsNewSection(cleanVersion, whatsNewLines))
+            val keptCount = keptLines.count { it.isNotBlank() }
+            val allCount = allLines.count { it.isNotBlank() }
+            if (allCount == 0 || keptCount * 2 < allCount) {
+                null
+            } else {
+                keptLines.joinToString("\n").trim().ifBlank { null }
             }
-            if (sb.isNotEmpty()) sb.appendLine()
-            sb.append(buildBottomLinksSection(cleanVersion, cleanApkUrl))
-            return sb.toString().trim()
         }
-
+        val body = templateBody ?: buildShareArticleBody()
+        val alreadyHasWhatsNew = body.contains("What's New in Accessible Studio (v$cleanVersion)")
         return buildString {
-            appendLine("Accessible Studio: an audio and video editor built for screen readers first")
-            appendLine()
-            appendLine("Accessible Studio is a free audio and video editing app for Android, made for blind and low-vision creators. Every control is a button or a switch with a spoken label, nothing has to be dragged, and the whole app is designed to be used with TalkBack from the first screen.")
-            appendLine()
-            appendLine("What makes it different")
-            appendLine()
-            appendLine("• TalkBack first: every action is announced, including the time position, the zoom level, and whether a control is on or off.")
-            appendLine("• Works on your phone: all the processing happens on the device. There is no account, no sign-in, no advertising and no tracking.")
-            appendLine("• Large touch targets, a high-contrast mode, and optional haptic feedback.")
-            appendLine("• Free, with no subscription.")
-            appendLine()
-            appendLine("What it can do")
-            appendLine()
-            appendLine("• Record from the microphone, including a voice-over mode that automatically lowers the music underneath.")
-            appendLine("• Edit: trim, multi trim, delete a part, split, join, silence trimmer, mixer, format converter, and cue points you can jump between.")
-            appendLine("• Clean up a take: noise reduction with a learned noise profile, noise gate, de-esser, click repair, and Pro Tone, which checks the balance of a recording in one tap and says what it changed.")
-            appendLine("• Add effects: two graphic equalizers, including a ten-band one with named tone curves you can save, plus reverb, delay, compressor, limiter, saturation, stereo width and more, and a twenty-tool mastering rack.")
-            appendLine("• Set the loudness for YouTube and Reels, or for a podcast.")
-            appendLine("• Edit video on a multi-track timeline and export MP4.")
-            appendLine("• Export audio as WAV, MP3, FLAC or M4A.")
-            appendLine()
-            appendLine("Two things worth knowing")
-            appendLine()
-            appendLine("• All the editing works without an internet connection. The app uses the network only to check for updates, and to download the optional AI models the first time you use a model feature.")
-            appendLine("• It installs from a GitHub release rather than from the Play Store, so Android will ask once for permission to install from this source.")
-            appendLine()
-            appendLine(buildWhatsNewSection(cleanVersion, whatsNewLines))
+            appendLine(body)
+            if (!alreadyHasWhatsNew) {
+                appendLine()
+                appendLine(buildWhatsNewSection(cleanVersion, whatsNewLines))
+            }
             appendLine()
             append(buildBottomLinksSection(cleanVersion, cleanApkUrl))
         }
+    }
+
+    /** The article that goes out with a shared APK: what the app does, grouped, in plain words. */
+    private fun buildShareArticleBody(): String = buildString {
+        appendLine("Accessible Studio: a free audio and video editor for Android, built for TalkBack")
+        appendLine()
+        appendLine("It runs entirely on the phone. No account, no sign-in, no ads, no tracking, and no internet needed to edit or export.")
+        appendLine()
+        appendLine("Record")
+        appendLine("• Voice recording, with a voice-over mode that lowers the music underneath.")
+        appendLine()
+        appendLine("Edit audio")
+        appendLine("• Trim, multi trim, delete a part, multi delete, split at points, auto split by interval or by number of parts, join, silence trimmer, mixer, and a format converter.")
+        appendLine()
+        appendLine("Clean up a take")
+        appendLine("• De-noise with a learned noise profile, and a Voice Cleaner trained on speech for the hardest recordings.")
+        appendLine("• Noise gate, de-esser, click repair, and Pro Tone, which checks the balance of a take and says what it changed.")
+        appendLine()
+        appendLine("Effects and mastering")
+        appendLine("• Echo, reverb, compressor, limiter, flanger, chorus, overdrive, a 7-band and a 10-band graphic equalizer, and time stretch and pitch shift that keep the pitch and the length.")
+        appendLine("• A 20-tool mastering rack, with loudness targets for YouTube, Reels and podcasts.")
+        appendLine()
+        appendLine("Video")
+        appendLine("• Trim, multi trim, delete parts, split and auto split, and export MP4.")
+        appendLine()
+        appendLine("Export")
+        appendLine("• WAV, 32-bit float WAV, AIFF, MP3, FLAC, M4A, AAC and Opus, each with a real encoder.")
+        appendLine()
+        appendLine("Built for TalkBack")
+        appendLine("• Every control is a button, a switch or a slider with a spoken label and a spoken value. Nothing has to be dragged. High-contrast mode and optional haptics.")
+        appendLine()
+        appendLine("Installing")
+        appendLine("• It installs from a GitHub release, so Android asks once to allow installing from this source.")
     }
 
     fun createShareApkLinkIntent(

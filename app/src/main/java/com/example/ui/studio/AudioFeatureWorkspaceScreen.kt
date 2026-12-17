@@ -774,6 +774,7 @@ fun AudioFeatureWorkspaceScreen(
 
                 AccessibleTransportControls(
                     isPlaying = isPlaying,
+                    currentPositionMs = currentPosMs,
                     onPlayPause = { toggleTransportPlayback() },
                     onStop = {
                         playFromMovedStartMarker = false

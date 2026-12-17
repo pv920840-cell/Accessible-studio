@@ -22,6 +22,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -72,6 +73,13 @@ fun MdxStemModelCard(
     var enabled by remember { mutableStateOf(MdxOnnxSeparator.isEngineEnabled(context)) }
     var busyId by remember { mutableStateOf("") }
     var progress by remember { mutableStateOf(0f) }
+    val view = LocalView.current
+    var lastOutcome by remember { mutableStateOf("") }
+    val sayOutcome: (String) -> Unit = { message ->
+        lastOutcome = message
+        AccessibilityHelper.announceAction(view, context, message)
+        Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+    }
     var version by remember { mutableStateOf(0) }
     var showPicker by remember { mutableStateOf(false) }
 
@@ -290,22 +298,16 @@ fun MdxStemModelCard(
                                                         }
                                                         val left = MdxOnnxSeparator.modelProblem(context, target)
                                                         version = version + 1
-                                                        Toast.makeText(
-                                                            context,
+                                                        sayOutcome(
                                                             if (left == null) {
                                                                 "Downloaded " + target.spokenName.lowercase() +
                                                                     ". Select it in the list to use it."
                                                             } else {
                                                                 "The download did not finish. " + left
-                                                            },
-                                                            Toast.LENGTH_LONG
-                                                        ).show()
+                                                            }
+                                                        )
                                                     } catch (t: Throwable) {
-                                                        Toast.makeText(
-                                                            context,
-                                                            "Download failed: " + (t.message ?: "unknown error"),
-                                                            Toast.LENGTH_LONG
-                                                        ).show()
+                                                        sayOutcome("Download failed: " + (t.message ?: "unknown error"))
                                                     } finally {
                                                         busyId = ""
                                                     }
@@ -336,16 +338,14 @@ fun MdxStemModelCard(
                                                 }
                                                 val gone = MdxOnnxSeparator.deleteModel(context, spec)
                                                 version = version + 1
-                                                Toast.makeText(
-                                                    context,
+                                                sayOutcome(
                                                     if (gone) {
                                                         "Deleted " + spec.spokenName.lowercase() + ", freed " +
                                                             megabytes + " megabytes"
                                                     } else {
                                                         "Could not delete " + spec.spokenName.lowercase()
-                                                    },
-                                                    Toast.LENGTH_LONG
-                                                ).show()
+                                                    }
+                                                )
                                             },
                                             enabled = busyId.isEmpty(),
                                             modifier = Modifier

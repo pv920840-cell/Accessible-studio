@@ -323,6 +323,8 @@ class VideoAudioMixer(private val context: Context) {
             }
         }
 
+        val sfxFadeInSamples = HashMap<Pair<Int, Int>, Int>()
+        val sfxFadeOutSamples = HashMap<Pair<Int, Int>, Int>()
         val sfxPcms = soundEffects.map { sfx ->
             val pcm = if (sfx.preset == SoundEffectPreset.CUSTOM_FILE && sfx.customUri != null) {
                 val decoded = try { decodeUriToPcm(sfx.customUri) } catch (_: OutOfMemoryError) { ShortArray(0) }
@@ -332,7 +334,10 @@ class VideoAudioMixer(private val context: Context) {
             }
             val startIdx = ((sfx.timestampMs.coerceAtLeast(0L) / 1000.0) * sampleRate).toInt().coerceIn(0, targetSamples)
             val maxSamples = ((sfx.durationMs / 1000.0) * sampleRate).toInt().coerceAtLeast(1)
-            Triple(sfx.volume, pcm, startIdx to minOf(pcm.size, maxSamples))
+            val range = startIdx to minOf(pcm.size, maxSamples)
+            sfxFadeInSamples[range] = ((sfx.fadeInMs.coerceAtLeast(0L) / 1000.0) * sampleRate).toInt()
+            sfxFadeOutSamples[range] = ((sfx.fadeOutMs.coerceAtLeast(0L) / 1000.0) * sampleRate).toInt()
+            Triple(sfx.volume, pcm, range)
         }.toMutableList()
 
         // Compact 10ms speech-activity bins (~100 bytes/sec instead of 44,100 bytes/sec)
@@ -408,7 +413,7 @@ class VideoAudioMixer(private val context: Context) {
                 val oStart = maxOf(chunkStart, nStart)
                 val oEnd = minOf(chunkEnd, nEnd)
                 for (i in oStart until oEnd) {
-                    chunkMix[i - chunkStart] += narration.pcmSamples[i - nStart].toFloat() * 1.1f
+                    chunkMix[i - chunkStart] += narration.pcmSamples[i - nStart].toFloat() * 1.1f * narration.volume.coerceIn(0f, 1f)
                 }
             }
 
@@ -417,8 +422,14 @@ class VideoAudioMixer(private val context: Context) {
                 val sEnd = minOf(targetSamples, sStart + sLen)
                 val oStart = maxOf(chunkStart, sStart)
                 val oEnd = minOf(chunkEnd, sEnd)
+                val sFadeIn = (sfxFadeInSamples[sfxRange] ?: 0).coerceAtLeast(0)
+                val sFadeOut = (sfxFadeOutSamples[sfxRange] ?: 0).coerceAtLeast(0)
                 for (i in oStart until oEnd) {
-                    chunkMix[i - chunkStart] += sfxPcm[i - sStart] * sfxVol
+                    val rel = i - sStart
+                    val fadeInFactor = if (sFadeIn > 0 && rel < sFadeIn) rel.toFloat() / sFadeIn.toFloat() else 1f
+                    val tailLeft = sLen - 1 - rel
+                    val fadeOutFactor = if (sFadeOut > 0 && tailLeft < sFadeOut) tailLeft.coerceAtLeast(0).toFloat() / sFadeOut.toFloat() else 1f
+                    chunkMix[i - chunkStart] += sfxPcm[i - sStart] * sfxVol * fadeInFactor * fadeOutFactor
                 }
             }
 
@@ -495,7 +506,20 @@ class VideoAudioMixer(private val context: Context) {
                         1.0f
                     }
                     val endCutoff = if (track.loop || relIdx + 1 >= targetSamples - trackStartIdx) videoEndTaper else 1.0f
-                    val contrib = mPcm[sampleIdx] * track.volume * trackDuckEnv * loopTaper * endCutoff
+                    val musicFadeInSamples = ((track.fadeInMs.coerceAtLeast(0L) / 1000.0) * sampleRate).toInt()
+                    val musicFadeOutSamples = ((track.fadeOutMs.coerceAtLeast(0L) / 1000.0) * sampleRate).toInt()
+                    val musicFadeIn = if (musicFadeInSamples > 0 && relIdx < musicFadeInSamples) {
+                        relIdx.toFloat() / musicFadeInSamples.toFloat()
+                    } else {
+                        1.0f
+                    }
+                    val musicTailLeft = (mPcm.size - 1) - sampleIdx
+                    val musicFadeOut = if (musicFadeOutSamples > 0 && musicTailLeft < musicFadeOutSamples) {
+                        musicTailLeft.coerceAtLeast(0).toFloat() / musicFadeOutSamples.toFloat()
+                    } else {
+                        1.0f
+                    }
+                    val contrib = mPcm[sampleIdx] * track.volume * trackDuckEnv * loopTaper * endCutoff * musicFadeIn * musicFadeOut
                     val summed = mixed[i].toFloat() + contrib
                     mixed[i] = summed.toInt().coerceIn(-32767, 32767).toShort()
                 }

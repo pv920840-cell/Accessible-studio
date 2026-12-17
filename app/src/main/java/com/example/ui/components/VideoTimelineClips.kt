@@ -82,14 +82,36 @@ fun VideoTimelineClipRows(
     fun clipEnd(row: TimelineClipRow): Long = (row.startMs + row.durationMs).coerceAtMost(safeDur)
 
     fun clipVolume(row: TimelineClipRow): Float? = when (row.kind) {
+        "Narration" -> narrations.firstOrNull { it.id == row.id }?.volume
         "Music" -> musicTracks.firstOrNull { it.id == row.id }?.volume
         "Sound effect" -> soundEffects.firstOrNull { it.id == row.id }?.volume
         else -> null
     }
 
+    fun clipFades(row: TimelineClipRow): Pair<Long, Long>? = when (row.kind) {
+        "Music" -> musicTracks.firstOrNull { it.id == row.id }?.let { it.fadeInMs to it.fadeOutMs }
+        "Sound effect" -> soundEffects.firstOrNull { it.id == row.id }?.let { it.fadeInMs to it.fadeOutMs }
+        else -> null
+    }
+
+    fun setClipFades(row: TimelineClipRow, fadeInMs: Long, fadeOutMs: Long) {
+        when (row.kind) {
+            "Music" -> onUpdateMusicTracks?.invoke(
+                musicTracks.map { if (it.id == row.id) it.copy(fadeInMs = fadeInMs, fadeOutMs = fadeOutMs) else it }
+            )
+            "Sound effect" -> onUpdateSoundEffects?.invoke(
+                soundEffects.map { if (it.id == row.id) it.copy(fadeInMs = fadeInMs, fadeOutMs = fadeOutMs) else it }
+            )
+            else -> Unit
+        }
+    }
+
     fun setClipVolume(row: TimelineClipRow, volume: Float) {
         val safeVolume = volume.coerceIn(0f, 1f)
         when (row.kind) {
+            "Narration" -> onUpdateNarrations?.invoke(
+                narrations.map { if (it.id == row.id) it.copy(volume = safeVolume) else it }
+            )
             "Music" -> onUpdateMusicTracks?.invoke(
                 musicTracks.map { if (it.id == row.id) it.copy(volume = safeVolume) else it }
             )
@@ -331,6 +353,37 @@ fun VideoTimelineClipRows(
                         displayValue = "${(volume * 100f).roundToLong()} percent",
                         spokenDescription = "Volume of ${row.label}, ${(volume * 100f).roundToLong()} percent. Swipe to change it.",
                         testTag = "slider_${testTagPrefix}_volume_${row.id}",
+                        showStepButtons = false
+                    )
+                }
+                val fades = clipFades(row)
+                if (fades != null) {
+                    AccessibleEffectSlider(
+                        title = "Fade in",
+                        value = fades.first.toFloat(),
+                        onValueChange = { raw ->
+                            val ms = raw.roundToLong().coerceIn(0L, 10_000L)
+                            setClipFades(row, ms, fades.second)
+                        },
+                        valueRange = 0f..10_000f,
+                        step = 250f,
+                        displayValue = if (fades.first <= 0L) "no fade" else "%.1f seconds".format(fades.first / 1000.0),
+                        spokenDescription = "Fade in of ${row.label}, ${if (fades.first <= 0L) "no fade" else "%.1f seconds".format(fades.first / 1000.0)}. Swipe to change it.",
+                        testTag = "slider_${testTagPrefix}_fadein_${row.id}",
+                        showStepButtons = false
+                    )
+                    AccessibleEffectSlider(
+                        title = "Fade out",
+                        value = fades.second.toFloat(),
+                        onValueChange = { raw ->
+                            val ms = raw.roundToLong().coerceIn(0L, 10_000L)
+                            setClipFades(row, fades.first, ms)
+                        },
+                        valueRange = 0f..10_000f,
+                        step = 250f,
+                        displayValue = if (fades.second <= 0L) "no fade" else "%.1f seconds".format(fades.second / 1000.0),
+                        spokenDescription = "Fade out of ${row.label}, ${if (fades.second <= 0L) "no fade" else "%.1f seconds".format(fades.second / 1000.0)}. Swipe to change it.",
+                        testTag = "slider_${testTagPrefix}_fadeout_${row.id}",
                         showStepButtons = false
                     )
                 }

@@ -250,7 +250,9 @@ data class SoundEffectOverlay(
     val timestampMs: Long = 0L,
     val durationMs: Long = 1500L,
     val volume: Float = 0.9f,
-    val freezeFrameAtTimestamp: Boolean = false
+    val freezeFrameAtTimestamp: Boolean = false,
+    val fadeInMs: Long = 0L,
+    val fadeOutMs: Long = 0L
 )
 
 data class NarrationSegment(
@@ -258,7 +260,8 @@ data class NarrationSegment(
     val label: String,
     val startMs: Long = 0L,
     val pcmSamples: ShortArray = ShortArray(0),
-    val durationMs: Long = 0L
+    val durationMs: Long = 0L,
+    val volume: Float = 1f
 )
 
 data class MusicLayerTrack(
@@ -268,7 +271,9 @@ data class MusicLayerTrack(
     val startMs: Long = 0L,
     val volume: Float = 0.6f,
     val loop: Boolean = true,
-    val durationMs: Long = 0L
+    val durationMs: Long = 0L,
+    val fadeInMs: Long = 0L,
+    val fadeOutMs: Long = 0L
 )
 
 enum class TextAnimationStyle(val label: String) {

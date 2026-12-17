@@ -24,6 +24,9 @@ import com.example.video.VideoResolutionPreset
 import com.example.video.VideoRotation
 import com.example.video.VideoTimelineTrackState
 import com.example.video.VideoTimestampBookmark
+import com.example.video.MusicLayerTrack
+import com.example.video.SoundEffectOverlay
+import com.example.video.SoundEffectPreset
 import com.example.video.VideoTrackKind
 import com.example.video.VideoTransitionSpec
 import com.example.video.VideoTransitionType
@@ -370,6 +373,39 @@ object StudioProjectStorage {
                         )
                     }
                 })
+                put("musicTracks", JSONArray().apply {
+                    session.musicTracks.forEach { tr ->
+                        put(
+                            JSONObject()
+                                .put("id", tr.id)
+                                .put("title", tr.title)
+                                .put("uri", tr.uri.toString())
+                                .put("startMs", tr.startMs)
+                                .put("volume", tr.volume.toDouble())
+                                .put("loop", tr.loop)
+                                .put("durationMs", tr.durationMs)
+                                .put("fadeInMs", tr.fadeInMs)
+                                .put("fadeOutMs", tr.fadeOutMs)
+                        )
+                    }
+                })
+                put("soundEffects", JSONArray().apply {
+                    session.soundEffects.forEach { sfx ->
+                        put(
+                            JSONObject()
+                                .put("id", sfx.id)
+                                .put("name", sfx.name)
+                                .put("preset", sfx.preset.name)
+                                .put("customUri", sfx.customUri?.toString() ?: "")
+                                .put("timestampMs", sfx.timestampMs)
+                                .put("durationMs", sfx.durationMs)
+                                .put("volume", sfx.volume.toDouble())
+                                .put("freezeFrameAtTimestamp", sfx.freezeFrameAtTimestamp)
+                                .put("fadeInMs", sfx.fadeInMs)
+                                .put("fadeOutMs", sfx.fadeOutMs)
+                        )
+                    }
+                })
             }
             context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .edit()
@@ -455,6 +491,47 @@ object StudioProjectStorage {
                 }
             } else baseSession.keyframes
 
+            val mtArr = obj.optJSONArray("musicTracks")
+            val musicTracksRestored = if (mtArr != null) {
+                (0 until mtArr.length()).mapNotNull { i ->
+                    val o = mtArr.optJSONObject(i) ?: return@mapNotNull null
+                    val uriText = o.optString("uri")
+                    if (uriText.isBlank()) return@mapNotNull null
+                    MusicLayerTrack(
+                        id = o.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
+                        title = o.optString("title"),
+                        uri = android.net.Uri.parse(uriText),
+                        startMs = o.optLong("startMs", 0L),
+                        volume = o.optDouble("volume", 0.6).toFloat(),
+                        loop = o.optBoolean("loop", true),
+                        durationMs = o.optLong("durationMs", 0L),
+                        fadeInMs = o.optLong("fadeInMs", 0L),
+                        fadeOutMs = o.optLong("fadeOutMs", 0L)
+                    )
+                }
+            } else baseSession.musicTracks
+
+            val sfxArr = obj.optJSONArray("soundEffects")
+            val soundEffectsRestored = if (sfxArr != null) {
+                (0 until sfxArr.length()).mapNotNull { i ->
+                    val o = sfxArr.optJSONObject(i) ?: return@mapNotNull null
+                    val preset = runCatching { SoundEffectPreset.valueOf(o.optString("preset")) }.getOrNull() ?: SoundEffectPreset.CHIME
+                    val custom = o.optString("customUri")
+                    SoundEffectOverlay(
+                        id = o.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
+                        name = o.optString("name"),
+                        preset = preset,
+                        customUri = if (custom.isBlank()) null else android.net.Uri.parse(custom),
+                        timestampMs = o.optLong("timestampMs", 0L),
+                        durationMs = o.optLong("durationMs", 1500L),
+                        volume = o.optDouble("volume", 0.9).toFloat(),
+                        freezeFrameAtTimestamp = o.optBoolean("freezeFrameAtTimestamp", false),
+                        fadeInMs = o.optLong("fadeInMs", 0L),
+                        fadeOutMs = o.optLong("fadeOutMs", 0L)
+                    )
+                }
+            } else baseSession.soundEffects
+
             val dur = obj.optLong("durationMs", baseSession.durationMs).coerceAtLeast(baseSession.durationMs)
             val maxDur = dur.coerceAtLeast(1000L)
             val restoredEnd = obj.optLong("trimEndMs", baseSession.trimEndMs).coerceIn(1L, maxDur)
@@ -500,6 +577,8 @@ object StudioProjectStorage {
                 bookmarks = bookmarks,
                 chapterMarkers = chapters,
                 keyframes = keyframes,
+                musicTracks = musicTracksRestored,
+                soundEffects = soundEffectsRestored,
                 transitionSpec = VideoTransitionSpec(
                     type = runCatching { VideoTransitionType.valueOf(obj.optString("transitionType")) }.getOrDefault(VideoTransitionType.NONE),
                     durationMs = obj.optLong("transitionDurationMs", 600L),

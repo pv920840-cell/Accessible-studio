@@ -1022,6 +1022,7 @@ object AppUpdateChecker {
         appendLine("• The multi-track timeline lists every clip on it. Each narration, music track and sound effect has its own row with Select, Duplicate, Move and Delete, and music and sound effects each get a Volume slider.")
         appendLine("• Set A and Set B loop any stretch of the timeline over and over, and Snap makes a clip move land on a clip edge, a marker or the playhead and says which one.")
         appendLine("• The project saves itself as you work and says when it last saved.")
+        appendLine("• Music and sound effect clips have Fade in and Fade out in seconds, and they keep their volume and their fades when you reopen the project.")
         appendLine("")
         appendLine("Export")
         appendLine("• WAV, 32-bit float WAV, AIFF, MP3, FLAC, M4A, AAC and Opus, each with a real encoder.")

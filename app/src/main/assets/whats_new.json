@@ -1,5 +1,8 @@
 {
   "en": [
+    "Music clips and sound effect clips have Fade in and Fade out sliders in seconds, and the mixer applies them, so a fade you set is a fade you hear.",
+    "Music and sound effect clips are now saved with the project, so a duplicated clip, its volume and its fades are all still there when you reopen it.",
+    "Narration clips have a Volume slider too, and it works while the project is open.",
     "The share article now describes the timeline as it is today: the clip rows with Select, Duplicate, Move and Delete, the Volume slider on music and sound effects, Set A and Set B with Loop A to B, Snap, and the line that says when the project last saved.",
     "Each music clip and each sound effect clip on the timeline has a Volume slider, from silent to full, that says its percent and changes what you hear as you move it.",
     "The video project saves itself after an edit and the timeline says when it last saved, for example \"Saved automatically at 5:42\".",

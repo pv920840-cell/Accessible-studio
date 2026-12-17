@@ -291,6 +291,24 @@ data class BlurRegionConfig(
     val isMosaic: Boolean = true
 )
 
+/** Which corner a picture-in-picture video sits in. */
+enum class PipCorner(val label: String) {
+    TOP_LEFT("top left"),
+    TOP_RIGHT("top right"),
+    BOTTOM_LEFT("bottom left"),
+    BOTTOM_RIGHT("bottom right")
+}
+
+/** A second video shown small over the main picture. */
+data class VideoOverlayConfig(
+    val uri: Uri? = null,
+    val displayName: String = "",
+    val startMs: Long = 0L,
+    val endMs: Long = 6000L,
+    val scalePercent: Float = 0.3f,
+    val corner: PipCorner = PipCorner.TOP_RIGHT
+)
+
 data class ImageOverlayConfig(
     val uri: Uri? = null,
     val displayName: String = "",

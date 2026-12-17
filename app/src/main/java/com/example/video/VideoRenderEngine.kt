@@ -29,10 +29,16 @@ import java.nio.ByteBuffer
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+/** True when the clip uses a speed ramp instead of one constant speed. */
+val FullRenderRequest.hasSpeedRamp: Boolean
+    get() = abs(speedRampStart - 1f) >= 0.03f || abs(speedRampEnd - 1f) >= 0.03f
+
 data class FullRenderRequest(
     val sourceUri: Uri,
     val keepRangesMs: List<VideoCutSegment> = emptyList(),
     val speed: Float = 1.0f,
+    val speedRampStart: Float = 1.0f,
+    val speedRampEnd: Float = 1.0f,
     val pitchCorrect: Boolean = true,
     val reverseVideo: Boolean = false,
     val filter: VideoFilter = VideoFilter.NORMAL,
@@ -56,6 +62,7 @@ data class FullRenderRequest(
     val textAnimStyle: TextAnimationStyle = TextAnimationStyle.STATIC,
     val blurConfig: BlurRegionConfig = BlurRegionConfig(),
     val imageOverlay: ImageOverlayConfig = ImageOverlayConfig(),
+    val videoOverlay: VideoOverlayConfig = VideoOverlayConfig(),
     val subtitleCues: List<SubtitleCue> = emptyList(),
     val soundEffects: List<SoundEffectOverlay> = emptyList(),
     val narrations: List<NarrationSegment> = emptyList(),
@@ -136,10 +143,12 @@ class VideoRenderEngine(private val context: Context) {
             request.noiseReductionEnabled ||
             abs(request.audioVolume - 1.0f) >= 0.02f ||
             abs(request.speed - 1.0f) >= 0.03f ||
+            request.hasSpeedRamp ||
             request.reverseVideo
 
         val needsVideoTranscode = request.reverseVideo ||
             abs(request.speed - 1.0f) >= 0.03f ||
+            request.hasSpeedRamp ||
             request.filter != VideoFilter.NORMAL ||
             request.vfx != VideoVfx.NONE ||
             request.aspectRatio != VideoAspectRatio.ORIGINAL ||
@@ -151,6 +160,7 @@ class VideoRenderEngine(private val context: Context) {
             request.textOverlay.isNotBlank() ||
             request.blurConfig.enabled ||
             request.imageOverlay.uri != null ||
+            request.videoOverlay.uri != null ||
             request.subtitleCues.isNotEmpty() ||
             request.keyframes.isNotEmpty() ||
             request.transitionSpec.type != VideoTransitionType.NONE
@@ -430,7 +440,11 @@ class VideoRenderEngine(private val context: Context) {
     ): Boolean {
         val (outWidth, outHeight) = computeTargetDimensions(request, meta)
         val fps = 24
-        val speedFactor = request.speed.coerceIn(0.25f, 4.0f)
+        val speedFactor = if (request.hasSpeedRamp) {
+            ((request.speedRampStart.coerceIn(0.25f, 4.0f) + request.speedRampEnd.coerceIn(0.25f, 4.0f)) / 2f)
+        } else {
+            request.speed.coerceIn(0.25f, 4.0f)
+        }
         val totalKeptMs = keepRanges.sumOf { (it.endMs - it.startMs).coerceAtLeast(100L) }.coerceAtLeast(250L)
         val targetDurationMs = (totalKeptMs.toDouble() / speedFactor.toDouble()).toLong().coerceAtLeast(250L)
         val totalFrames = ((targetDurationMs / 1000.0) * fps).toInt().coerceIn(6, fps * 180)
@@ -440,7 +454,13 @@ class VideoRenderEngine(private val context: Context) {
             request.compressorQuality.bitrateBps
         }
 
-        val timelineMap = buildSampleTimesMs(keepRanges, totalFrames, request.reverseVideo)
+        val timelineMap = buildSampleTimesMs(
+            keepRanges = keepRanges,
+            totalFrames = totalFrames,
+            reverse = request.reverseVideo,
+            rampStart = if (request.hasSpeedRamp) request.speedRampStart else 1.0f,
+            rampEnd = if (request.hasSpeedRamp) request.speedRampEnd else 1.0f
+        )
         val colorFilter = buildColorFilter(request.filter, request.brightness, request.contrast, request.saturation)
         val overlayBitmap = loadOverlayBitmap(request.imageOverlay.uri)
 
@@ -453,8 +473,16 @@ class VideoRenderEngine(private val context: Context) {
         val videoOnlyTmp = File(context.cacheDir, "render_vonly_${System.currentTimeMillis()}.mp4")
 
         var cachedFrame: Bitmap? = null
+        var pipRetriever: MediaMetadataRetriever? = null
+        var pipBitmap: Bitmap? = null
+        var lastPipMs = -1L
         return try {
             retriever = MediaMetadataRetriever().apply { setDataSource(context, request.sourceUri) }
+            if (request.videoOverlay.uri != null) {
+                pipRetriever = runCatching {
+                    MediaMetadataRetriever().apply { setDataSource(context, request.videoOverlay.uri) }
+                }.getOrNull()
+            }
 
             val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, outWidth, outHeight).apply {
                 setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
@@ -548,6 +576,37 @@ class VideoRenderEngine(private val context: Context) {
                         canvas.drawBitmap(overlayBitmap, null, dst, null)
                     }
 
+                    // Picture in picture: a second video drawn small in one corner
+                    if (pipRetriever != null && srcTimeMs in request.videoOverlay.startMs..request.videoOverlay.endMs) {
+                        val pipSourceMs = (srcTimeMs - request.videoOverlay.startMs).coerceAtLeast(0L)
+                        val pipBucket = (pipSourceMs / 40L) * 40L
+                        if (pipBitmap == null || pipBucket != lastPipMs) {
+                            val pipFrame = runCatching {
+                                pipRetriever?.getFrameAtTime(pipSourceMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                            }.getOrNull()
+                            if (pipFrame != null) {
+                                if (pipBitmap != null && pipBitmap !== pipFrame && !pipBitmap!!.isRecycled) {
+                                    pipBitmap?.recycle()
+                                }
+                                pipBitmap = pipFrame
+                                lastPipMs = pipBucket
+                            }
+                        }
+                        pipBitmap?.let { bmp ->
+                            val targetW = outWidth * request.videoOverlay.scalePercent.coerceIn(0.15f, 0.6f)
+                            val ratio = bmp.height.toFloat() / bmp.width.coerceAtLeast(1).toFloat()
+                            val targetH = targetW * ratio
+                            val inset = 24f
+                            val dst = when (request.videoOverlay.corner) {
+                                PipCorner.TOP_LEFT -> RectF(inset, inset, inset + targetW, inset + targetH)
+                                PipCorner.TOP_RIGHT -> RectF(outWidth - targetW - inset, inset, outWidth - inset, inset + targetH)
+                                PipCorner.BOTTOM_LEFT -> RectF(inset, outHeight - targetH - inset, inset + targetW, outHeight - inset)
+                                PipCorner.BOTTOM_RIGHT -> RectF(outWidth - targetW - inset, outHeight - targetH - inset, outWidth - inset, outHeight - inset)
+                            }
+                            canvas.drawBitmap(bmp, null, dst, null)
+                        }
+                    }
+
                     // Text Overlay (Static / Ticker / Typing)
                     if (request.textOverlay.isNotBlank()) {
                         drawTextOverlay(
@@ -627,6 +686,10 @@ class VideoRenderEngine(private val context: Context) {
 
             cachedFrame?.let { if (!it.isRecycled) it.recycle() }
             cachedFrame = null
+            pipBitmap?.let { if (!it.isRecycled) it.recycle() }
+            pipBitmap = null
+            runCatching { pipRetriever?.release() }
+            pipRetriever = null
             codec.signalEndOfInputStream()
             var eos = false
             var drainGuard = 0
@@ -876,13 +939,27 @@ class VideoRenderEngine(private val context: Context) {
     private fun buildSampleTimesMs(
         keepRanges: List<VideoCutSegment>,
         totalFrames: Int,
-        reverse: Boolean
+        reverse: Boolean,
+        rampStart: Float = 1.0f,
+        rampEnd: Float = 1.0f
     ): LongArray {
         val totalSpan = keepRanges.sumOf { (it.endMs - it.startMs).coerceAtLeast(1L) }.coerceAtLeast(1L)
+        val s0 = rampStart.coerceIn(0.25f, 4.0f)
+        val s1 = rampEnd.coerceIn(0.25f, 4.0f)
+        val meanSpeed = ((s0 + s1) / 2f).coerceAtLeast(0.25f)
+        val rampOn = abs(s0 - 1f) >= 0.001f || abs(s1 - 1f) >= 0.001f
         return LongArray(totalFrames) { idx ->
             val frac = if (totalFrames <= 1) 0.0 else idx.toDouble() / (totalFrames - 1).toDouble()
             val mappedFrac = if (reverse) 1.0 - frac else frac
-            var targetMs = (mappedFrac * totalSpan).toLong()
+            // A ramp spends source time at the speed the ramp has reached, so the fraction of the
+            // source used by a fraction of the output is the integral of the speed curve, normalised.
+            val shapedFrac = if (rampOn) {
+                val consumed = s0 * mappedFrac + (s1 - s0) * mappedFrac * mappedFrac / 2.0
+                (consumed / meanSpeed.toDouble()).coerceIn(0.0, 1.0)
+            } else {
+                mappedFrac
+            }
+            var targetMs = (shapedFrac * totalSpan).toLong()
             var chosen = keepRanges.first().startMs
             for (seg in keepRanges) {
                 val segDur = (seg.endMs - seg.startMs).coerceAtLeast(1L)

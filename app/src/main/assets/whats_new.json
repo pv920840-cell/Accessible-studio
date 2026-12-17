@@ -1,5 +1,8 @@
 {
   "en": [
+    "Picture in picture plays a second video small over the main picture, in the corner you choose, with a size and a start and end time you set.",
+    "A speed ramp runs a clip from one speed at the start to another at the end, for example 1 times to 3 times, and the panel says which of the two, the ramp or the single speed, is in use.",
+    "With no ramp set, the export uses the single speed exactly as it does today, and the ramp code never changes the timing.",
     "A video project can hold more than one video source: add a second video clip, then Duplicate, Earlier, Later or Delete it in the Video clips list.",
     "Export joins the clips in order and copies the picture and the sound without re-encoding, so the join is quick and nothing is compressed twice.",
     "If two clips cannot join, the app says plainly what differs, a different resolution, frame rate, audio sample rate or number of audio channels, and it exports nothing rather than a broken file.",

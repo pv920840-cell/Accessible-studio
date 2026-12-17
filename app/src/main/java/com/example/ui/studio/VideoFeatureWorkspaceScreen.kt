@@ -1401,6 +1401,11 @@ fun VideoFeatureWorkspaceScreen(
                                         draft = draft.copy(imageOverlay = draft.imageOverlay.copy(uri = uri, displayName = uri.lastPathSegment ?: "Image"))
                                     },
                                     onUpdateImageOverlay = { draft = draft.copy(imageOverlay = it) },
+                                    videoOverlay = draft.videoOverlay,
+                                    onPickOverlayVideo = { uri ->
+                                        draft = draft.copy(videoOverlay = draft.videoOverlay.copy(uri = uri, displayName = uri.lastPathSegment ?: "Video"))
+                                    },
+                                    onUpdateVideoOverlay = { draft = draft.copy(videoOverlay = it) },
                                     subtitleCues = draft.subtitleCues,
                                     onImportSubtitleFile = { uri ->
                                         scope.launch {
@@ -1485,6 +1490,10 @@ fun VideoFeatureWorkspaceScreen(
                                             draft = draft.copy(pitchCorrect = it)
                                         }
                                     },
+                                    speedRampStart = draft.speedRampStart,
+                                    speedRampEnd = draft.speedRampEnd,
+                                    onChangeSpeedRampStart = { draft = draft.copy(speedRampStart = it) },
+                                    onChangeSpeedRampEnd = { draft = draft.copy(speedRampEnd = it) },
                                     resolutionPreset = draft.resolutionPreset,
                                     customWidth = draft.customWidth,
                                     customHeight = draft.customHeight,

@@ -299,6 +299,14 @@ object StudioProjectStorage {
                 put("saturation", session.saturation.toDouble())
                 put("selectedVfx", session.selectedVfx.name)
                 put("selectedSpeed", session.selectedSpeed.toDouble())
+                put("speedRampStart", session.speedRampStart.toDouble())
+                put("speedRampEnd", session.speedRampEnd.toDouble())
+                put("videoOverlayUri", session.videoOverlay.uri?.toString() ?: "")
+                put("videoOverlayName", session.videoOverlay.displayName)
+                put("videoOverlayStartMs", session.videoOverlay.startMs)
+                put("videoOverlayEndMs", session.videoOverlay.endMs)
+                put("videoOverlayScale", session.videoOverlay.scalePercent.toDouble())
+                put("videoOverlayCorner", session.videoOverlay.corner.name)
                 put("pitchCorrect", session.pitchCorrect)
                 put("resolutionPreset", session.resolutionPreset.name)
                 put("customWidth", session.customWidth)
@@ -626,6 +634,16 @@ object StudioProjectStorage {
                 selectedFilter = runCatching { VideoFilter.valueOf(obj.optString("selectedFilter")) }.getOrDefault(baseSession.selectedFilter),
                 selectedVfx = runCatching { VideoVfx.valueOf(obj.optString("selectedVfx")) }.getOrDefault(baseSession.selectedVfx),
                 selectedSpeed = obj.optDouble("selectedSpeed", baseSession.selectedSpeed.toDouble()).toFloat().coerceIn(0.25f, 4.0f),
+                speedRampStart = obj.optDouble("speedRampStart", baseSession.speedRampStart.toDouble()).toFloat().coerceIn(0.25f, 4.0f),
+                speedRampEnd = obj.optDouble("speedRampEnd", baseSession.speedRampEnd.toDouble()).toFloat().coerceIn(0.25f, 4.0f),
+                videoOverlay = com.example.video.VideoOverlayConfig(
+                    uri = obj.optString("videoOverlayUri").takeIf { it.isNotBlank() }?.let { android.net.Uri.parse(it) },
+                    displayName = obj.optString("videoOverlayName", baseSession.videoOverlay.displayName),
+                    startMs = obj.optLong("videoOverlayStartMs", baseSession.videoOverlay.startMs),
+                    endMs = obj.optLong("videoOverlayEndMs", baseSession.videoOverlay.endMs),
+                    scalePercent = obj.optDouble("videoOverlayScale", baseSession.videoOverlay.scalePercent.toDouble()).toFloat().coerceIn(0.15f, 0.6f),
+                    corner = runCatching { com.example.video.PipCorner.valueOf(obj.optString("videoOverlayCorner", baseSession.videoOverlay.corner.name)) }.getOrDefault(baseSession.videoOverlay.corner)
+                ),
                 pitchCorrect = obj.optBoolean("pitchCorrect", baseSession.pitchCorrect),
                 resolutionPreset = runCatching { VideoResolutionPreset.valueOf(obj.optString("resolutionPreset")) }.getOrDefault(baseSession.resolutionPreset),
                 customWidth = obj.optInt("customWidth", baseSession.customWidth),

@@ -57,6 +57,8 @@ import com.example.accessibility.accessibleToggleRow
 import com.example.ui.theme.LocalHighContrast
 import com.example.video.BlurRegionConfig
 import com.example.video.ImageOverlayConfig
+import com.example.video.PipCorner
+import com.example.video.VideoOverlayConfig
 import com.example.video.SubtitleCue
 import com.example.video.TextAnimationStyle
 import com.example.video.TextOverlayPosition
@@ -80,6 +82,9 @@ fun VideoOverlaysVfxPanel(
     imageOverlay: ImageOverlayConfig,
     onPickOverlayImage: (Uri) -> Unit,
     onUpdateImageOverlay: (ImageOverlayConfig) -> Unit,
+    videoOverlay: VideoOverlayConfig = VideoOverlayConfig(),
+    onPickOverlayVideo: (Uri) -> Unit = {},
+    onUpdateVideoOverlay: (VideoOverlayConfig) -> Unit = {},
     subtitleCues: List<SubtitleCue>,
     onImportSubtitleFile: (Uri) -> Unit,
     onLoadInlineSrtText: (String) -> Unit,
@@ -115,6 +120,11 @@ fun VideoOverlaysVfxPanel(
         if (uri != null) onPickOverlayImage(uri)
     }
 
+    val videoOverlayPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) onPickOverlayVideo(uri)
+    }
     val subtitleFilePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -382,6 +392,102 @@ fun VideoOverlaysVfxPanel(
                 )
             }
         }
+        }
+
+        // Picture in picture: a second video over the main picture
+        if (focusedFeature == null || focusedFeature == VideoStudioFeatureButton.IMAGE_OVERLAY) {
+            SectionToolCard(
+                title = "Picture in Picture",
+                subtitle = "Play a second video small over the main picture, in the corner you choose, for the stretch you set",
+                isHighContrast = isHighContrast
+            ) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = {
+                            AccessibilityHelper.announceAction(view, null, "Selecting overlay video")
+                            videoOverlayPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly))
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("btn_pick_video_overlay")
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                contentDescription = if (videoOverlay.uri != null) "Change overlay video" else "Pick overlay video"
+                            }
+                    ) {
+                        Text(if (videoOverlay.uri != null) "Change Video" else "Pick Overlay Video", fontWeight = FontWeight.Bold)
+                    }
+                    if (videoOverlay.uri != null) {
+                        OutlinedButton(
+                            onClick = {
+                                onUpdateVideoOverlay(VideoOverlayConfig())
+                                AccessibilityHelper.announceAction(view, null, "Removed picture in picture")
+                            },
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("btn_remove_video_overlay")
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    contentDescription = "Remove picture in picture overlay"
+                                }
+                        ) {
+                            Text("Remove", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+
+                if (videoOverlay.uri != null) {
+                    Text("Corner:", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        PipCorner.values().forEach { corner ->
+                            val selected = videoOverlay.corner == corner
+                            FilterChip(
+                                selected = selected,
+                                onClick = {
+                                    onUpdateVideoOverlay(videoOverlay.copy(corner = corner))
+                                    AccessibilityHelper.announceSelection(view, "Picture in picture corner", corner.label)
+                                },
+                                label = { Text(corner.label, fontWeight = FontWeight.Bold) },
+                                modifier = Modifier.accessibleChipSemantics("Corner ${corner.label}", selected)
+                            )
+                        }
+                    }
+
+                    AccessibleEffectSlider(
+                        title = "Overlay size",
+                        value = videoOverlay.scalePercent.coerceIn(0.15f, 0.6f),
+                        onValueChange = { onUpdateVideoOverlay(videoOverlay.copy(scalePercent = it.coerceIn(0.15f, 0.6f))) },
+                        valueRange = 0.15f..0.6f,
+                        step = 0.01f,
+                        displayValue = "${(videoOverlay.scalePercent.coerceIn(0.15f, 0.6f) * 100).toInt()}%",
+                        spokenDescription = "Overlay size ${(videoOverlay.scalePercent.coerceIn(0.15f, 0.6f) * 100).toInt()} percent of the picture width",
+                        testTag = "slider_pip_size"
+                    )
+
+                    AccessibleEffectSlider(
+                        title = "Overlay starts at",
+                        value = videoOverlay.startMs.toFloat().coerceIn(0f, durationMs.toFloat().coerceAtLeast(1000f)),
+                        onValueChange = { onUpdateVideoOverlay(videoOverlay.copy(startMs = it.toLong().coerceAtLeast(0L))) },
+                        valueRange = 0f..durationMs.toFloat().coerceAtLeast(1000f),
+                        step = 100f,
+                        displayValue = AccessibilityHelper.formatTimeVisual(videoOverlay.startMs),
+                        spokenDescription = "Overlay starts at ${AccessibilityHelper.formatTimeSpoken(videoOverlay.startMs)}",
+                        testTag = "slider_pip_start"
+                    )
+
+                    AccessibleEffectSlider(
+                        title = "Overlay ends at",
+                        value = videoOverlay.endMs.toFloat().coerceIn(0f, durationMs.toFloat().coerceAtLeast(1000f)),
+                        onValueChange = { onUpdateVideoOverlay(videoOverlay.copy(endMs = it.toLong().coerceAtLeast(0L))) },
+                        valueRange = 0f..durationMs.toFloat().coerceAtLeast(1000f),
+                        step = 100f,
+                        displayValue = AccessibilityHelper.formatTimeVisual(videoOverlay.endMs),
+                        spokenDescription = "Overlay ends at ${AccessibilityHelper.formatTimeSpoken(videoOverlay.endMs)}",
+                        testTag = "slider_pip_end"
+                    )
+                }
+            }
         }
 
         // 4. Burn Subtitles (.srt / .vtt)

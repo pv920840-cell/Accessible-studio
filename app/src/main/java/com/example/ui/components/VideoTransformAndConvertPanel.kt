@@ -65,6 +65,10 @@ fun VideoTransformPanel(
     pitchCorrect: Boolean,
     onChangeSpeed: (Float) -> Unit,
     onTogglePitchCorrect: (Boolean) -> Unit,
+    speedRampStart: Float = 1.0f,
+    speedRampEnd: Float = 1.0f,
+    onChangeSpeedRampStart: (Float) -> Unit = {},
+    onChangeSpeedRampEnd: (Float) -> Unit = {},
     resolutionPreset: VideoResolutionPreset,
     customWidth: Int,
     customHeight: Int,
@@ -135,6 +139,52 @@ fun VideoTransformPanel(
                     spokenDescription = "Video speed ${"%.2f".format(safeSpeed)} times",
                     testTag = "slider_video_speed"
                 )
+
+                val rampStartSafe = speedRampStart.coerceIn(0.25f, 4.0f)
+                val rampEndSafe = speedRampEnd.coerceIn(0.25f, 4.0f)
+                val rampOn = abs(rampStartSafe - 1f) >= 0.03f || abs(rampEndSafe - 1f) >= 0.03f
+                Text(
+                    text = if (rampOn) {
+                        "Speed ramp on: the clip starts at ${"%.2f".format(rampStartSafe)} times and ends at ${"%.2f".format(rampEndSafe)} times. The single speed above is not used while the ramp is on."
+                    } else {
+                        "Speed ramp off. The single speed above is used."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                AccessibleEffectSlider(
+                    title = "Ramp start speed",
+                    value = rampStartSafe,
+                    onValueChange = { onChangeSpeedRampStart(it.coerceIn(0.25f, 4.0f)) },
+                    valueRange = 0.25f..4.0f,
+                    step = 0.05f,
+                    displayValue = "${"%.2f".format(rampStartSafe)}x",
+                    spokenDescription = "Ramp start speed ${"%.2f".format(rampStartSafe)} times, the speed the clip starts at",
+                    testTag = "slider_speed_ramp_start"
+                )
+                AccessibleEffectSlider(
+                    title = "Ramp end speed",
+                    value = rampEndSafe,
+                    onValueChange = { onChangeSpeedRampEnd(it.coerceIn(0.25f, 4.0f)) },
+                    valueRange = 0.25f..4.0f,
+                    step = 0.05f,
+                    displayValue = "${"%.2f".format(rampEndSafe)}x",
+                    spokenDescription = "Ramp end speed ${"%.2f".format(rampEndSafe)} times, the speed the clip ends at",
+                    testTag = "slider_speed_ramp_end"
+                )
+                OutlinedButton(
+                    onClick = {
+                        onChangeSpeedRampStart(1.0f)
+                        onChangeSpeedRampEnd(1.0f)
+                        AccessibilityHelper.announceAction(view, null, "Speed ramp off, back to the single speed")
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("btn_speed_ramp_off")
+                ) {
+                    Text("No ramp", fontWeight = FontWeight.Bold)
+                }
 
                 Row(
                     modifier = Modifier

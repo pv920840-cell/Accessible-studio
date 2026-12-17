@@ -1,5 +1,8 @@
 {
   "en": [
+    "Stabilisation has four settings, Off, Low, Medium and High. It measures how far the picture moves between frames and pulls the frames back toward a steady path, which takes the shake out of a hand-held shot.",
+    "It crops the edges a little to hide the movement, 4 percent on Low, 8 on Medium and 12 on High, and the panel says which before you export.",
+    "The setting is saved with the project, so it is still there when you reopen it.",
     "Picture in picture plays a second video small over the main picture, in the corner you choose, with a size and a start and end time you set.",
     "A speed ramp runs a clip from one speed at the start to another at the end, for example 1 times to 3 times, and the panel says which of the two, the ramp or the single speed, is in use.",
     "With no ramp set, the export uses the single speed exactly as it does today, and the ramp code never changes the timing.",

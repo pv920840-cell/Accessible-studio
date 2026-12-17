@@ -63,6 +63,7 @@ data class FullRenderRequest(
     val blurConfig: BlurRegionConfig = BlurRegionConfig(),
     val imageOverlay: ImageOverlayConfig = ImageOverlayConfig(),
     val videoOverlay: VideoOverlayConfig = VideoOverlayConfig(),
+    val stabilization: StabilizationLevel = StabilizationLevel.OFF,
     val subtitleCues: List<SubtitleCue> = emptyList(),
     val soundEffects: List<SoundEffectOverlay> = emptyList(),
     val narrations: List<NarrationSegment> = emptyList(),
@@ -161,6 +162,7 @@ class VideoRenderEngine(private val context: Context) {
             request.blurConfig.enabled ||
             request.imageOverlay.uri != null ||
             request.videoOverlay.uri != null ||
+            request.stabilization != StabilizationLevel.OFF ||
             request.subtitleCues.isNotEmpty() ||
             request.keyframes.isNotEmpty() ||
             request.transitionSpec.type != VideoTransitionType.NONE
@@ -476,6 +478,15 @@ class VideoRenderEngine(private val context: Context) {
         var pipRetriever: MediaMetadataRetriever? = null
         var pipBitmap: Bitmap? = null
         var lastPipMs = -1L
+        var stabPrevThumb: IntArray? = null
+        var stabThumbHeight = 0
+        var stabRawX = 0f
+        var stabRawY = 0f
+        var stabSmoothX = 0f
+        var stabSmoothY = 0f
+        var lastStabBucket = -1L
+        val stabTrail = ArrayDeque<Float>()
+        val stabTrailY = ArrayDeque<Float>()
         return try {
             retriever = MediaMetadataRetriever().apply { setDataSource(context, request.sourceUri) }
             if (request.videoOverlay.uri != null) {
@@ -530,6 +541,28 @@ class VideoRenderEngine(private val context: Context) {
                     }
                 }
 
+                if (request.stabilization != StabilizationLevel.OFF &&
+                    cachedFrame != null &&
+                    bucketMs != lastStabBucket
+                ) {
+                    val frame = cachedFrame!!
+                    val thumb = greyThumb(frame)
+                    if (stabPrevThumb != null && stabThumbHeight == thumb.second) {
+                        val shift = estimateShift(stabPrevThumb!!, thumb.first, thumb.second, 12)
+                        stabRawX += shift.first
+                        stabRawY += shift.second
+                        stabTrail.addLast(stabRawX)
+                        stabTrailY.addLast(stabRawY)
+                        while (stabTrail.size > 15) stabTrail.removeFirst()
+                        while (stabTrailY.size > 15) stabTrailY.removeFirst()
+                        stabSmoothX = stabTrail.average().toFloat()
+                        stabSmoothY = stabTrailY.average().toFloat()
+                    }
+                    stabPrevThumb = thumb.first
+                    stabThumbHeight = thumb.second
+                    lastStabBucket = bucketMs
+                }
+
                 val canvas = surface.lockCanvas(null)
                 try {
                     canvas.drawRect(0f, 0f, outWidth.toFloat(), outHeight.toFloat(), clearPaint)
@@ -546,6 +579,18 @@ class VideoRenderEngine(private val context: Context) {
                         defaultVal = 1.0f
                     )
                     bitmapPaint.alpha = (animOpacity.coerceIn(0.1f, 1.0f) * 255f).roundToInt()
+                    val stabCrop = request.stabilization.cropPercent
+                    val stabilising = request.stabilization != StabilizationLevel.OFF && stabCrop > 0f
+                    if (stabilising) {
+                        val grow = 1f + stabCrop * 2f
+                        val pxPerThumb = outWidth.toFloat() / 96f
+                        val pyPerThumb = outHeight.toFloat() / 96f
+                        val dx = ((stabSmoothX - stabRawX) * pxPerThumb).coerceIn(-outWidth * 0.12f, outWidth * 0.12f)
+                        val dy = ((stabSmoothY - stabRawY) * pyPerThumb).coerceIn(-outHeight * 0.12f, outHeight * 0.12f)
+                        canvas.save()
+                        canvas.translate(dx, dy)
+                        canvas.scale(grow, grow, outWidth / 2f, outHeight / 2f)
+                    }
                     cachedFrame?.let { bmp ->
                         drawTransformedBitmap(
                             canvas = canvas,
@@ -560,6 +605,7 @@ class VideoRenderEngine(private val context: Context) {
                             extraScale = animScale
                         )
                     }
+                    if (stabilising) canvas.restore()
                     bitmapPaint.alpha = 255
 
                     // Blur / Mosaic zone
@@ -972,6 +1018,61 @@ class VideoRenderEngine(private val context: Context) {
             }
             chosen
         }
+    }
+
+    /** A small grey copy of the frame, used to measure how far the picture moved. */
+    private fun greyThumb(bitmap: Bitmap): Pair<IntArray, Int> {
+        val width = 96
+        val height = (bitmap.height.toFloat() / bitmap.width.coerceAtLeast(1).toFloat() * width).roundToInt().coerceIn(32, 192)
+        val scaled = Bitmap.createScaledBitmap(bitmap, width, height, false)
+        val pixels = IntArray(width * height)
+        scaled.getPixels(pixels, 0, width, 0, 0, width, height)
+        if (scaled !== bitmap) scaled.recycle()
+        val grey = IntArray(pixels.size) { i ->
+            val c = pixels[i]
+            (((c shr 16 and 0xFF) * 77 + (c shr 8 and 0xFF) * 150 + (c and 0xFF) * 29) shr 8)
+        }
+        return grey to height
+    }
+
+    /** How far the picture moved, measured by matching the small grey frames. */
+    private fun estimateShift(previous: IntArray, current: IntArray, height: Int, maxShift: Int): Pair<Float, Float> {
+        val width = 96
+        fun cost(dx: Int, dy: Int): Long {
+            var total = 0L
+            var count = 0
+            var y = maxShift
+            while (y < height - maxShift) {
+                var x = maxShift
+                while (x < width - maxShift) {
+                    val a = previous[(y + dy) * width + (x + dx)]
+                    val b = current[y * width + x]
+                    total += kotlin.math.abs(a - b).toLong()
+                    count++
+                    x += 4
+                }
+                y += 4
+            }
+            return if (count == 0) Long.MAX_VALUE else total / count
+        }
+        var bestX = 0
+        var bestY = 0
+        var bestCost = Long.MAX_VALUE
+        var dy = -maxShift
+        while (dy <= maxShift) {
+            var dx = -maxShift
+            while (dx <= maxShift) {
+                val c = cost(dx, dy)
+                if (c < bestCost) {
+                    bestCost = c
+                    bestX = dx
+                    bestY = dy
+                }
+                dx += 4
+            }
+            dy += 4
+        }
+        return bestX.toFloat() to bestY.toFloat()
     }
 
     private fun buildColorFilter(

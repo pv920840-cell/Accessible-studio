@@ -52,6 +52,7 @@ import com.example.video.CompressorQuality
 import com.example.video.VideoAspectRatio
 import com.example.video.VideoFormatOption
 import com.example.video.VideoMetadataDetails
+import com.example.video.StabilizationLevel
 import com.example.video.VideoResolutionPreset
 import com.example.video.VideoRotation
 import com.example.video.VideoStudioFeatureButton
@@ -69,6 +70,8 @@ fun VideoTransformPanel(
     speedRampEnd: Float = 1.0f,
     onChangeSpeedRampStart: (Float) -> Unit = {},
     onChangeSpeedRampEnd: (Float) -> Unit = {},
+    stabilization: StabilizationLevel = StabilizationLevel.OFF,
+    onSelectStabilization: (StabilizationLevel) -> Unit = {},
     resolutionPreset: VideoResolutionPreset,
     customWidth: Int,
     customHeight: Int,
@@ -172,6 +175,25 @@ fun VideoTransformPanel(
                     spokenDescription = "Ramp end speed ${"%.2f".format(rampEndSafe)} times, the speed the clip ends at",
                     testTag = "slider_speed_ramp_end"
                 )
+                Text(
+                    text = "Stabilisation smooths hand shake and crops the edges a little: ${stabilization.label.lowercase()} crops ${(stabilization.cropPercent * 100).toInt()} percent.",
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    StabilizationLevel.values().forEach { level ->
+                        val selected = stabilization == level
+                        FilterChip(
+                            selected = selected,
+                            onClick = {
+                                onSelectStabilization(level)
+                                AccessibilityHelper.announceSelection(view, "Stabilisation", level.label)
+                            },
+                            label = { Text(level.label, fontWeight = FontWeight.Bold) },
+                            modifier = Modifier.accessibleChipSemantics("Stabilisation ${level.label}", selected)
+                        )
+                    }
+                }
                 OutlinedButton(
                     onClick = {
                         onChangeSpeedRampStart(1.0f)

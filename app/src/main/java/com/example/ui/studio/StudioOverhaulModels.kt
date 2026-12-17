@@ -328,6 +328,7 @@ data class VideoProjectSessionState(
     val blurConfig: BlurRegionConfig = BlurRegionConfig(),
     val imageOverlay: ImageOverlayConfig = ImageOverlayConfig(),
     val videoOverlay: com.example.video.VideoOverlayConfig = com.example.video.VideoOverlayConfig(),
+    val stabilization: com.example.video.StabilizationLevel = com.example.video.StabilizationLevel.OFF,
     val subtitleCues: List<SubtitleCue> = emptyList(),
     val selectedFilter: VideoFilter = VideoFilter.NORMAL,
     val videoClips: List<com.example.video.VideoTimelineClip> = emptyList(),

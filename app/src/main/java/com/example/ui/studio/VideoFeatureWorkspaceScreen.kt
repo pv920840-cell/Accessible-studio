@@ -1494,6 +1494,8 @@ fun VideoFeatureWorkspaceScreen(
                                     speedRampEnd = draft.speedRampEnd,
                                     onChangeSpeedRampStart = { draft = draft.copy(speedRampStart = it) },
                                     onChangeSpeedRampEnd = { draft = draft.copy(speedRampEnd = it) },
+                                    stabilization = draft.stabilization,
+                                    onSelectStabilization = { draft = draft.copy(stabilization = it) },
                                     resolutionPreset = draft.resolutionPreset,
                                     customWidth = draft.customWidth,
                                     customHeight = draft.customHeight,

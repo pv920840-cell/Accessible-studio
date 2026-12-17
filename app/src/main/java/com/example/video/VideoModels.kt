@@ -291,6 +291,14 @@ data class BlurRegionConfig(
     val isMosaic: Boolean = true
 )
 
+/** How hard the stabiliser works, and how much of the frame it crops to hide the movement. */
+enum class StabilizationLevel(val label: String, val cropPercent: Float) {
+    OFF("Off", 0f),
+    LOW("Low", 0.04f),
+    MEDIUM("Medium", 0.08f),
+    HIGH("High", 0.12f)
+}
+
 /** Which corner a picture-in-picture video sits in. */
 enum class PipCorner(val label: String) {
     TOP_LEFT("top left"),

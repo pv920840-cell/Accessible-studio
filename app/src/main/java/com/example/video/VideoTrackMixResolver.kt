@@ -125,6 +125,7 @@ fun canStreamCopySession(session: VideoProjectSessionState): Boolean {
         !session.flipV &&
         session.textOverlay.isBlank() &&
         session.videoOverlay.uri == null &&
+        session.stabilization == com.example.video.StabilizationLevel.OFF &&
         kotlin.math.abs(session.speedRampStart - 1f) < 0.03f &&
         kotlin.math.abs(session.speedRampEnd - 1f) < 0.03f &&
         !session.blurConfig.enabled &&
@@ -174,6 +175,7 @@ fun buildFullRenderRequestFromSession(
         blurConfig = session.blurConfig,
         imageOverlay = session.imageOverlay,
         videoOverlay = session.videoOverlay,
+        stabilization = session.stabilization,
         speedRampStart = session.speedRampStart,
         speedRampEnd = session.speedRampEnd,
         subtitleCues = session.subtitleCues,

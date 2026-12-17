@@ -307,6 +307,7 @@ object StudioProjectStorage {
                 put("videoOverlayEndMs", session.videoOverlay.endMs)
                 put("videoOverlayScale", session.videoOverlay.scalePercent.toDouble())
                 put("videoOverlayCorner", session.videoOverlay.corner.name)
+                put("stabilization", session.stabilization.name)
                 put("pitchCorrect", session.pitchCorrect)
                 put("resolutionPreset", session.resolutionPreset.name)
                 put("customWidth", session.customWidth)
@@ -635,6 +636,7 @@ object StudioProjectStorage {
                 selectedVfx = runCatching { VideoVfx.valueOf(obj.optString("selectedVfx")) }.getOrDefault(baseSession.selectedVfx),
                 selectedSpeed = obj.optDouble("selectedSpeed", baseSession.selectedSpeed.toDouble()).toFloat().coerceIn(0.25f, 4.0f),
                 speedRampStart = obj.optDouble("speedRampStart", baseSession.speedRampStart.toDouble()).toFloat().coerceIn(0.25f, 4.0f),
+                stabilization = runCatching { com.example.video.StabilizationLevel.valueOf(obj.optString("stabilization", baseSession.stabilization.name)) }.getOrDefault(baseSession.stabilization),
                 speedRampEnd = obj.optDouble("speedRampEnd", baseSession.speedRampEnd.toDouble()).toFloat().coerceIn(0.25f, 4.0f),
                 videoOverlay = com.example.video.VideoOverlayConfig(
                     uri = obj.optString("videoOverlayUri").takeIf { it.isNotBlank() }?.let { android.net.Uri.parse(it) },

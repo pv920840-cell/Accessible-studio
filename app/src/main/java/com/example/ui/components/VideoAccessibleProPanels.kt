@@ -111,6 +111,9 @@ fun VideoMultiTrackTimelinePanel(
     onJumpNextSilence: () -> Unit,
     onChangeSpeed: (Float) -> Unit,
     onTogglePitchCorrect: (Boolean) -> Unit,
+    onUpdateNarrations: ((List<NarrationSegment>) -> Unit)? = null,
+    onUpdateMusicTracks: ((List<MusicLayerTrack>) -> Unit)? = null,
+    onUpdateSoundEffects: ((List<SoundEffectOverlay>) -> Unit)? = null,
     onOpenGuide: (() -> Unit)? = null,
     queuedEditsCount: Int = 0,
     queuedEditsSummary: List<String> = emptyList(),
@@ -132,6 +135,7 @@ fun VideoMultiTrackTimelinePanel(
     val safeDur = durationMs.coerceAtLeast(1000L)
     val clampedPos = currentPositionMs.coerceIn(0L, safeDur)
     var stepMs by remember { mutableLongStateOf(1000L) }
+    var snapEnabled by remember { mutableStateOf(true) }
     var rippleStartMs by remember(safeDur) { mutableLongStateOf(0L) }
     var rippleEndMs by remember(safeDur) { mutableLongStateOf(minOf(safeDur, 2000L).coerceAtLeast(250L)) }
     rippleEndMs = rippleEndMs.coerceIn(250L.coerceAtMost(safeDur), safeDur)
@@ -524,6 +528,30 @@ fun VideoMultiTrackTimelinePanel(
                     }
                 }
             }
+
+            VideoTimelineLoopControls(
+                durationMs = safeDur,
+                currentPositionMs = clampedPos,
+                isPlaying = isPlaying,
+                onSeekTo = onSeekTo,
+                testTagPrefix = "multitrack_loop"
+            )
+
+            VideoTimelineClipRows(
+                durationMs = safeDur,
+                currentPositionMs = clampedPos,
+                stepMs = stepMs,
+                narrations = narrations,
+                musicTracks = musicTracks,
+                soundEffects = soundEffects,
+                markerTimesMs = (bookmarks.map { it.timestampMs } + chapterMarkers.map { it.timestampMs }).distinct().sorted(),
+                onUpdateNarrations = onUpdateNarrations,
+                onUpdateMusicTracks = onUpdateMusicTracks,
+                onUpdateSoundEffects = onUpdateSoundEffects,
+                snapEnabled = snapEnabled,
+                onSnapEnabledChange = { snapEnabled = it },
+                testTagPrefix = "multitrack_clips"
+            )
         }
 
         // Parallel Tracks List with Lock/Unlock and Mute/Solo

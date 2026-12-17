@@ -414,6 +414,15 @@ fun VideoFeatureWorkspaceScreen(
                     draft = draft.copy(selectedSpeed = it, hasUnsavedChanges = true)
                 }
             },
+            onUpdateNarrations = { next ->
+                draft = draft.copy(narrations = next, hasUnsavedChanges = true)
+            },
+            onUpdateMusicTracks = { next ->
+                draft = draft.copy(musicTracks = next, hasUnsavedChanges = true)
+            },
+            onUpdateSoundEffects = { next ->
+                draft = draft.copy(soundEffects = next, hasUnsavedChanges = true)
+            },
             onTogglePitchCorrect = {
                 if (requireTrackUnlocked(VideoTrackKind.VIDEO, "changing pitch lock")) {
                     draft = draft.copy(pitchCorrect = it)

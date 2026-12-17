@@ -394,6 +394,18 @@ object StudioProjectStorage {
                         )
                     }
                 })
+                put("videoClips", JSONArray().apply {
+                    session.videoClips.forEach { clip ->
+                        put(
+                            JSONObject()
+                                .put("id", clip.id)
+                                .put("uri", clip.uri)
+                                .put("displayName", clip.displayName)
+                                .put("sourceInMs", clip.sourceInMs)
+                                .put("sourceOutMs", clip.sourceOutMs)
+                        )
+                    }
+                })
                 put("narrations", JSONArray().apply {
                     session.narrations.forEach { seg ->
                         put(
@@ -550,6 +562,22 @@ object StudioProjectStorage {
                 }
             } else baseSession.soundEffects
 
+            val clipArr = obj.optJSONArray("videoClips")
+            val videoClipsRestored = if (clipArr != null) {
+                (0 until clipArr.length()).mapNotNull { i ->
+                    val o = clipArr.optJSONObject(i) ?: return@mapNotNull null
+                    val uriText = o.optString("uri")
+                    if (uriText.isBlank()) return@mapNotNull null
+                    com.example.video.VideoTimelineClip(
+                        id = o.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
+                        uri = uriText,
+                        displayName = o.optString("displayName"),
+                        sourceInMs = o.optLong("sourceInMs", 0L),
+                        sourceOutMs = o.optLong("sourceOutMs", 0L)
+                    )
+                }
+            } else baseSession.videoClips
+
             val narrArr = obj.optJSONArray("narrations")
             val narrationsRestored = if (narrArr != null) {
                 (0 until narrArr.length()).mapNotNull { i ->
@@ -629,6 +657,7 @@ object StudioProjectStorage {
                 bookmarks = bookmarks,
                 chapterMarkers = chapters,
                 keyframes = keyframes,
+                videoClips = videoClipsRestored,
                 musicTracks = musicTracksRestored,
                 soundEffects = soundEffectsRestored,
                 narrations = narrationsRestored,

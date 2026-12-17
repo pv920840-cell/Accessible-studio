@@ -329,6 +329,7 @@ data class VideoProjectSessionState(
     val imageOverlay: ImageOverlayConfig = ImageOverlayConfig(),
     val subtitleCues: List<SubtitleCue> = emptyList(),
     val selectedFilter: VideoFilter = VideoFilter.NORMAL,
+    val videoClips: List<com.example.video.VideoTimelineClip> = emptyList(),
     val brightness: Float = 0f,
     val contrast: Float = 1f,
     val saturation: Float = 1f,

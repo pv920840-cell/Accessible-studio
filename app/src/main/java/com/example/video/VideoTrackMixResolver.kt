@@ -112,6 +112,7 @@ fun syncAudioOptionForUpdatedTracks(
 
 fun canStreamCopySession(session: VideoProjectSessionState): Boolean {
     val mix = resolveTimelineAudioMix(session)
+    if (session.videoClips.size >= 2) return false
     return session.streamCopyTrim &&
         session.selectedSpeed == 1.0f &&
         !session.reverseVideo &&
@@ -149,6 +150,7 @@ fun buildFullRenderRequestFromSession(
         pitchCorrect = session.pitchCorrect,
         reverseVideo = session.reverseVideo,
         filter = session.selectedFilter,
+        videoClips = session.videoClips,
         brightness = session.brightness,
         contrast = session.contrast,
         saturation = session.saturation,

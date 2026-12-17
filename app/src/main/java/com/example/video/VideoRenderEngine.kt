@@ -36,6 +36,7 @@ data class FullRenderRequest(
     val pitchCorrect: Boolean = true,
     val reverseVideo: Boolean = false,
     val filter: VideoFilter = VideoFilter.NORMAL,
+    val videoClips: List<VideoTimelineClip> = emptyList(),
     val brightness: Float = 0f,
     val contrast: Float = 1f,
     val saturation: Float = 1f,
@@ -81,6 +82,36 @@ class VideoRenderEngine(private val context: Context) {
     private val videoProcessor = VideoProcessor(context)
 
     suspend fun renderVideo(
+        request: FullRenderRequest,
+        outputFileName: String,
+        onProgress: (Float) -> Unit
+    ): File {
+        val prepared = prepareRequest(request, outputFileName)
+        return renderPrepared(prepared, outputFileName, onProgress)
+    }
+
+    /**
+     * Joins a multi-clip project into one file first, so the exporter below only ever sees one source.
+     * A project with one clip, which is every project that exists today, returns at the first line and
+     * never touches the joiner at all.
+     */
+    private suspend fun prepareRequest(request: FullRenderRequest, outputFileName: String): FullRenderRequest {
+        val clips = request.videoClips
+        if (clips.size < 2) return request
+        val base = outputFileName.substringBeforeLast('.').ifBlank { "VideoStudio_Render" }
+        return withContext(Dispatchers.IO) {
+            when (val outcome = VideoSourceJoiner.join(context, clips, base)) {
+                is JoinOutcome.Joined -> request.copy(
+                    sourceUri = Uri.fromFile(outcome.file),
+                    videoClips = emptyList(),
+                    keepRangesMs = listOf(VideoCutSegment(startMs = 0L, endMs = outcome.durationMs))
+                )
+                is JoinOutcome.Refused -> throw IllegalStateException(outcome.reason)
+            }
+        }
+    }
+
+    private suspend fun renderPrepared(
         request: FullRenderRequest,
         outputFileName: String,
         onProgress: (Float) -> Unit

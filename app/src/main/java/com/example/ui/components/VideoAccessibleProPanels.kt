@@ -112,6 +112,9 @@ fun VideoMultiTrackTimelinePanel(
     onChangeSpeed: (Float) -> Unit,
     onTogglePitchCorrect: (Boolean) -> Unit,
     autoSaveLabel: String? = null,
+    videoClips: List<com.example.video.VideoTimelineClip> = emptyList(),
+    onUpdateVideoClips: ((List<com.example.video.VideoTimelineClip>) -> Unit)? = null,
+    onRequestAddVideoClip: (() -> Unit)? = null,
     onUpdateNarrations: ((List<NarrationSegment>) -> Unit)? = null,
     onUpdateMusicTracks: ((List<MusicLayerTrack>) -> Unit)? = null,
     onUpdateSoundEffects: ((List<SoundEffectOverlay>) -> Unit)? = null,
@@ -537,6 +540,93 @@ fun VideoMultiTrackTimelinePanel(
                 onSeekTo = onSeekTo,
                 testTagPrefix = "multitrack_loop"
             )
+
+            if (onRequestAddVideoClip != null || videoClips.isNotEmpty()) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "Video clips",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Black
+                    )
+                    if (onRequestAddVideoClip != null) {
+                        OutlinedButton(
+                            onClick = { onRequestAddVideoClip.invoke() },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("btn_multitrack_add_video_clip")
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    contentDescription = "Add another video clip to the timeline"
+                                }
+                        ) { Text("Add video clip", fontWeight = FontWeight.Bold) }
+                    }
+                    videoClips.forEachIndexed { index, clip ->
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                text = "Clip ${index + 1}: ${clip.displayName.ifBlank { "Video" }}, ${AccessibilityHelper.formatTimePrecise(clip.durationMs)} long",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.testTag("txt_multitrack_video_clip_$index")
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = {
+                                        onUpdateVideoClips?.invoke(
+                                            videoClips.toMutableList().also { list -> list.add(index + 1, clip.copy(id = java.util.UUID.randomUUID().toString())) }
+                                        )
+                                        AccessibilityHelper.announceAction(view, "Copy of clip ${index + 1} added after it")
+                                    },
+                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_multitrack_video_clip_duplicate_$index")
+                                        .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Duplicate clip ${index + 1}" }
+                                ) { Text("Duplicate", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                                OutlinedButton(
+                                    onClick = {
+                                        if (index == 0) {
+                                            AccessibilityHelper.announceAction(view, "Clip ${index + 1} is already first")
+                                        } else {
+                                            onUpdateVideoClips?.invoke(
+                                                videoClips.toMutableList().also { list -> val moved = list.removeAt(index); list.add(index - 1, moved) }
+                                            )
+                                            AccessibilityHelper.announceAction(view, "Clip ${index + 1} moved earlier, now clip $index")
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_multitrack_video_clip_up_$index")
+                                        .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Move clip ${index + 1} earlier" }
+                                ) { Text("Earlier", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                                OutlinedButton(
+                                    onClick = {
+                                        if (index == videoClips.lastIndex) {
+                                            AccessibilityHelper.announceAction(view, "Clip ${index + 1} is already last")
+                                        } else {
+                                            onUpdateVideoClips?.invoke(
+                                                videoClips.toMutableList().also { list -> val moved = list.removeAt(index); list.add(index + 1, moved) }
+                                            )
+                                            AccessibilityHelper.announceAction(view, "Clip ${index + 1} moved later, now clip ${index + 2}")
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_multitrack_video_clip_down_$index")
+                                        .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Move clip ${index + 1} later" }
+                                ) { Text("Later", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                                OutlinedButton(
+                                    onClick = {
+                                        onUpdateVideoClips?.invoke(videoClips.filterNot { it.id == clip.id })
+                                        AccessibilityHelper.announceAction(view, "Clip ${index + 1} removed")
+                                    },
+                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_multitrack_video_clip_delete_$index")
+                                        .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Delete clip ${index + 1}" }
+                                ) { Text("Delete", fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+                            }
+                        }
+                    }
+                }
+            }
 
             VideoTimelineClipRows(
                 durationMs = safeDur,

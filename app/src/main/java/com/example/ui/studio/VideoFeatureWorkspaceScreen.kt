@@ -83,6 +83,7 @@ import com.example.ui.components.AccessibleExportDialog
 import com.example.ui.components.FeatureGuideTopic
 import com.example.ui.components.SectionToolCard
 import com.example.ui.components.SingleFeatureGuideDialog
+import com.example.ui.components.AccessibleVideoPickerDialog
 import com.example.ui.components.VideoAudioMusicPanel
 import com.example.ui.components.VideoAutoSplitterPanel
 import com.example.ui.components.VideoBookmarksChaptersPanel
@@ -165,8 +166,53 @@ fun VideoFeatureWorkspaceScreen(
 
     var draft by remember(session.projectId, initialFeature) { mutableStateOf(session) }
     var autoSaveLabel by remember { mutableStateOf<String?>(null) }
+    var showAddVideoClipPicker by remember { mutableStateOf(false) }
     val draftForAutoSave by rememberUpdatedState(draft)
     val saveDraftForAutoSave by rememberUpdatedState(onSaveDraft)
+    if (showAddVideoClipPicker) {
+        AccessibleVideoPickerDialog(
+            exportedVideos = emptyList(),
+            onSelectVideo = { uri, displayName ->
+                showAddVideoClipPicker = false
+                val durationOf = { u: android.net.Uri ->
+                    runCatching {
+                        val retriever = android.media.MediaMetadataRetriever()
+                        retriever.setDataSource(context, u)
+                        val ms = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)
+                            ?.toLongOrNull() ?: 0L
+                        retriever.release()
+                        ms
+                    }.getOrDefault(0L)
+                }
+                val seeded = if (draft.videoClips.isEmpty() && draft.sourceUri != null) {
+                    listOf(
+                        com.example.video.VideoTimelineClip(
+                            uri = draft.sourceUri.toString(),
+                            displayName = draft.title.ifBlank { "First video" },
+                            sourceInMs = 0L,
+                            sourceOutMs = durationOf(draft.sourceUri!!).coerceAtLeast(draft.durationMs)
+                        )
+                    )
+                } else {
+                    draft.videoClips
+                }
+                val added = com.example.video.VideoTimelineClip(
+                    uri = uri.toString(),
+                    displayName = displayName.ifBlank { "Video clip" },
+                    sourceInMs = 0L,
+                    sourceOutMs = durationOf(uri)
+                )
+                draft = draft.copy(videoClips = seeded + added, hasUnsavedChanges = true)
+                Toast.makeText(
+                    context,
+                    "Clip ${seeded.size + 1} added, ${displayName.ifBlank { "video" }}",
+                    Toast.LENGTH_SHORT
+                ).show()
+            },
+            onDismiss = { showAddVideoClipPicker = false }
+        )
+    }
+
     LaunchedEffect(draft.hasUnsavedChanges) {
         if (draft.hasUnsavedChanges && saveDraftForAutoSave != null) {
             delay(1500L)
@@ -427,6 +473,9 @@ fun VideoFeatureWorkspaceScreen(
                 }
             },
             autoSaveLabel = autoSaveLabel,
+            videoClips = draft.videoClips,
+            onUpdateVideoClips = { next -> draft = draft.copy(videoClips = next, hasUnsavedChanges = true) },
+            onRequestAddVideoClip = { showAddVideoClipPicker = true },
             onUpdateNarrations = { next ->
                 draft = draft.copy(narrations = next, hasUnsavedChanges = true)
             },

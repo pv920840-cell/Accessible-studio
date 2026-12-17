@@ -1,5 +1,9 @@
 {
   "en": [
+    "A video project can hold more than one video source: add a second video clip, then Duplicate, Earlier, Later or Delete it in the Video clips list.",
+    "Export joins the clips in order and copies the picture and the sound without re-encoding, so the join is quick and nothing is compressed twice.",
+    "If two clips cannot join, the app says plainly what differs, a different resolution, frame rate, audio sample rate or number of audio channels, and it exports nothing rather than a broken file.",
+    "A project with a single video source skips the join step entirely and exports exactly as it did before.",
     "Color Filters now has Brightness, Contrast and Saturation sliders, each with its own Back to normal button, and the export uses them.",
     "At their normal values the three change nothing at all: the export goes through exactly the same path as before, with no colour matrix applied.",
     "A narration you record is written to a file the moment you stop recording, so the voice clip is still there when you reopen the project.",

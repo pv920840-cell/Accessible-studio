@@ -1023,6 +1023,8 @@ object AppUpdateChecker {
         appendLine("• Set A and Set B loop any stretch of the timeline over and over, and Snap makes a clip move land on a clip edge, a marker or the playhead and says which one.")
         appendLine("• The project saves itself as you work and says when it last saved.")
         appendLine("• Music and sound effect clips have Fade in and Fade out in seconds, and they keep their volume and their fades when you reopen the project.")
+        appendLine("• Narration you record is saved with the project, so a voice clip, its position and its volume are still there when you reopen it.")
+        appendLine("• Brightness, contrast and saturation each have a slider and a Back to normal button, and the export uses them.")
         appendLine("")
         appendLine("Export")
         appendLine("• WAV, 32-bit float WAV, AIFF, MP3, FLAC, M4A, AAC and Opus, each with a real encoder.")

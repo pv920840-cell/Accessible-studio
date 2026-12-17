@@ -50,6 +50,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToLong
 import com.example.accessibility.AccessibilityHelper
 import com.example.accessibility.accessibleChipSemantics
 import com.example.accessibility.accessibleToggleRow
@@ -86,6 +87,12 @@ fun VideoOverlaysVfxPanel(
     selectedFilter: VideoFilter,
     selectedVfx: VideoVfx,
     onSelectFilter: (VideoFilter) -> Unit,
+    brightness: Float = 0f,
+    contrast: Float = 1f,
+    saturation: Float = 1f,
+    onBrightnessChange: (Float) -> Unit = {},
+    onContrastChange: (Float) -> Unit = {},
+    onSaturationChange: (Float) -> Unit = {},
     onSelectVfx: (VideoVfx) -> Unit,
     initialFocusedFeature: VideoStudioFeatureButton? = null,
     showSectionFeatureButtons: Boolean = true,
@@ -528,6 +535,72 @@ fun VideoOverlaysVfxPanel(
                     }
                 }
             }
+
+            AccessibleEffectSlider(
+                title = "Brightness",
+                value = brightness.coerceIn(-100f, 100f),
+                onValueChange = { onBrightnessChange(it.coerceIn(-100f, 100f)) },
+                valueRange = -100f..100f,
+                step = 1f,
+                displayValue = "${brightness.roundToLong()}",
+                spokenDescription = "Brightness ${brightness.roundToLong()}. Swipe to change it, from minus one hundred to one hundred.",
+                testTag = "slider_video_brightness"
+            )
+            OutlinedButton(
+                onClick = {
+                    onBrightnessChange(0f)
+                    AccessibilityHelper.announceAction(view, "Brightness back to normal, 0")
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("btn_video_brightness_normal")
+                    .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Brightness back to normal" }
+            ) { Text("Back to normal", fontWeight = FontWeight.Bold) }
+
+            AccessibleEffectSlider(
+                title = "Contrast",
+                value = (contrast * 100f).coerceIn(10f, 300f),
+                onValueChange = { onContrastChange((it / 100f).coerceIn(0.1f, 3f)) },
+                valueRange = 10f..300f,
+                step = 1f,
+                displayValue = "${(contrast * 100f).roundToLong()} percent",
+                spokenDescription = "Contrast ${(contrast * 100f).roundToLong()} percent. Swipe to change it.",
+                testTag = "slider_video_contrast"
+            )
+            OutlinedButton(
+                onClick = {
+                    onContrastChange(1f)
+                    AccessibilityHelper.announceAction(view, "Contrast back to normal, 100 percent")
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("btn_video_contrast_normal")
+                    .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Contrast back to normal" }
+            ) { Text("Back to normal", fontWeight = FontWeight.Bold) }
+
+            AccessibleEffectSlider(
+                title = "Saturation",
+                value = (saturation * 100f).coerceIn(0f, 300f),
+                onValueChange = { onSaturationChange((it / 100f).coerceIn(0f, 3f)) },
+                valueRange = 0f..300f,
+                step = 1f,
+                displayValue = "${(saturation * 100f).roundToLong()} percent",
+                spokenDescription = "Saturation ${(saturation * 100f).roundToLong()} percent. Swipe to change it, zero is black and white.",
+                testTag = "slider_video_saturation"
+            )
+            OutlinedButton(
+                onClick = {
+                    onSaturationChange(1f)
+                    AccessibilityHelper.announceAction(view, "Saturation back to normal, 100 percent")
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("btn_video_saturation_normal")
+                    .semantics(mergeDescendants = true) { role = Role.Button; contentDescription = "Saturation back to normal" }
+            ) { Text("Back to normal", fontWeight = FontWeight.Bold) }
         }
         }
 

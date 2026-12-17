@@ -261,7 +261,8 @@ data class NarrationSegment(
     val startMs: Long = 0L,
     val pcmSamples: ShortArray = ShortArray(0),
     val durationMs: Long = 0L,
-    val volume: Float = 1f
+    val volume: Float = 1f,
+    val filePath: String? = null
 )
 
 data class MusicLayerTrack(

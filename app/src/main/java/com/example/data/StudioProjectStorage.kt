@@ -25,6 +25,7 @@ import com.example.video.VideoRotation
 import com.example.video.VideoTimelineTrackState
 import com.example.video.VideoTimestampBookmark
 import com.example.video.MusicLayerTrack
+import com.example.video.NarrationSegment
 import com.example.video.SoundEffectOverlay
 import com.example.video.SoundEffectPreset
 import com.example.video.VideoTrackKind
@@ -39,6 +40,7 @@ import org.json.JSONObject
 object StudioProjectStorage {
     private const val PREFS_NAME = "accessible_studio_projects_prefs"
     private const val KEY_PROJECTS_JSON = "key_saved_projects_json"
+    private const val NARRATION_SAMPLE_RATE = 44100
 
     fun loadSavedProjects(context: Context): List<StudioProjectSummary> {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -292,6 +294,9 @@ object StudioProjectStorage {
                 put("textPosition", session.textPosition.name)
                 put("textAnimStyle", session.textAnimStyle.name)
                 put("selectedFilter", session.selectedFilter.name)
+                put("brightness", session.brightness.toDouble())
+                put("contrast", session.contrast.toDouble())
+                put("saturation", session.saturation.toDouble())
                 put("selectedVfx", session.selectedVfx.name)
                 put("selectedSpeed", session.selectedSpeed.toDouble())
                 put("pitchCorrect", session.pitchCorrect)
@@ -386,6 +391,19 @@ object StudioProjectStorage {
                                 .put("durationMs", tr.durationMs)
                                 .put("fadeInMs", tr.fadeInMs)
                                 .put("fadeOutMs", tr.fadeOutMs)
+                        )
+                    }
+                })
+                put("narrations", JSONArray().apply {
+                    session.narrations.forEach { seg ->
+                        put(
+                            JSONObject()
+                                .put("id", seg.id)
+                                .put("label", seg.label)
+                                .put("startMs", seg.startMs)
+                                .put("durationMs", seg.durationMs)
+                                .put("volume", seg.volume.toDouble())
+                                .put("filePath", seg.filePath ?: "")
                         )
                     }
                 })
@@ -532,6 +550,37 @@ object StudioProjectStorage {
                 }
             } else baseSession.soundEffects
 
+            val narrArr = obj.optJSONArray("narrations")
+            val narrationsRestored = if (narrArr != null) {
+                (0 until narrArr.length()).mapNotNull { i ->
+                    val o = narrArr.optJSONObject(i) ?: return@mapNotNull null
+                    val path = o.optString("filePath")
+                    val pcm = if (path.isNotBlank()) {
+                        runCatching {
+                            val f = java.io.File(path)
+                            if (f.exists()) {
+                                val expected = ((o.optLong("durationMs", 0L) / 1000.0) * NARRATION_SAMPLE_RATE).toInt()
+                                    .coerceAtLeast(f.length().toInt() / 2)
+                                com.example.audio.RoformerOnnxSeparator.readWavPcm16(f, expected)
+                            } else {
+                                ShortArray(0)
+                            }
+                        }.getOrDefault(ShortArray(0))
+                    } else {
+                        ShortArray(0)
+                    }
+                    NarrationSegment(
+                        id = o.optString("id").ifBlank { java.util.UUID.randomUUID().toString() },
+                        label = o.optString("label", "Narration"),
+                        startMs = o.optLong("startMs", 0L),
+                        pcmSamples = pcm,
+                        durationMs = o.optLong("durationMs", 0L),
+                        volume = o.optDouble("volume", 1.0).toFloat(),
+                        filePath = if (path.isBlank()) null else path
+                    )
+                }
+            } else baseSession.narrations
+
             val dur = obj.optLong("durationMs", baseSession.durationMs).coerceAtLeast(baseSession.durationMs)
             val maxDur = dur.coerceAtLeast(1000L)
             val restoredEnd = obj.optLong("trimEndMs", baseSession.trimEndMs).coerceIn(1L, maxDur)
@@ -563,6 +612,9 @@ object StudioProjectStorage {
                 compressorQuality = runCatching { CompressorQuality.valueOf(obj.optString("compressorQuality")) }.getOrDefault(baseSession.compressorQuality),
                 customBitrateMbps = obj.optDouble("customBitrateMbps", baseSession.customBitrateMbps.toDouble()).toFloat().coerceIn(0.5f, 12.0f),
                 outputFormat = runCatching { VideoFormatOption.valueOf(obj.optString("outputFormat")) }.getOrDefault(baseSession.outputFormat),
+                brightness = obj.optDouble("brightness", baseSession.brightness.toDouble()).toFloat(),
+                contrast = obj.optDouble("contrast", baseSession.contrast.toDouble()).toFloat(),
+                saturation = obj.optDouble("saturation", baseSession.saturation.toDouble()).toFloat(),
                 audioOption = runCatching { VideoAudioOption.valueOf(obj.optString("audioOption")) }.getOrDefault(baseSession.audioOption),
                 loopReplacedAudio = obj.optBoolean("loopReplacedAudio", baseSession.loopReplacedAudio),
                 audioVolume = obj.optDouble("audioVolume", baseSession.audioVolume.toDouble()).toFloat(),
@@ -579,6 +631,7 @@ object StudioProjectStorage {
                 keyframes = keyframes,
                 musicTracks = musicTracksRestored,
                 soundEffects = soundEffectsRestored,
+                narrations = narrationsRestored,
                 transitionSpec = VideoTransitionSpec(
                     type = runCatching { VideoTransitionType.valueOf(obj.optString("transitionType")) }.getOrDefault(VideoTransitionType.NONE),
                     durationMs = obj.optLong("transitionDurationMs", 600L),

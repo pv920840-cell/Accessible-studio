@@ -1,5 +1,10 @@
 {
   "en": [
+    "Color Filters now has Brightness, Contrast and Saturation sliders, each with its own Back to normal button, and the export uses them.",
+    "At their normal values the three change nothing at all: the export goes through exactly the same path as before, with no colour matrix applied.",
+    "A narration you record is written to a file the moment you stop recording, so the voice clip is still there when you reopen the project.",
+    "Saved narration clips come back with their audio, their position and their volume, and if a recording could not be written to a file the app says so plainly.",
+    "The three colour values are saved with the project, so they come back when you reopen it.",
     "Music clips and sound effect clips have Fade in and Fade out sliders in seconds, and the mixer applies them, so a fade you set is a fade you hear.",
     "Music and sound effect clips are now saved with the project, so a duplicated clip, its volume and its fades are all still there when you reopen it.",
     "Narration clips have a Volume slider too, and it works while the project is open.",

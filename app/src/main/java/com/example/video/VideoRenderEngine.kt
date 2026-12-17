@@ -36,6 +36,9 @@ data class FullRenderRequest(
     val pitchCorrect: Boolean = true,
     val reverseVideo: Boolean = false,
     val filter: VideoFilter = VideoFilter.NORMAL,
+    val brightness: Float = 0f,
+    val contrast: Float = 1f,
+    val saturation: Float = 1f,
     val vfx: VideoVfx = VideoVfx.NONE,
     val aspectRatio: VideoAspectRatio = VideoAspectRatio.ORIGINAL,
     val aspectFitMode: AspectRatioFitMode = AspectRatioFitMode.LETTERBOX,
@@ -407,7 +410,7 @@ class VideoRenderEngine(private val context: Context) {
         }
 
         val timelineMap = buildSampleTimesMs(keepRanges, totalFrames, request.reverseVideo)
-        val colorFilter = buildColorFilter(request.filter)
+        val colorFilter = buildColorFilter(request.filter, request.brightness, request.contrast, request.saturation)
         val overlayBitmap = loadOverlayBitmap(request.imageOverlay.uri)
 
         var retriever: MediaMetadataRetriever? = null
@@ -863,8 +866,19 @@ class VideoRenderEngine(private val context: Context) {
         }
     }
 
-    private fun buildColorFilter(filter: VideoFilter): ColorMatrixColorFilter? {
-        if (filter == VideoFilter.NORMAL) return null
+    private fun buildColorFilter(
+        filter: VideoFilter,
+        brightness: Float = 0f,
+        contrast: Float = 1f,
+        saturation: Float = 1f
+    ): ColorMatrixColorFilter? {
+        val safeBrightness = brightness.coerceIn(-100f, 100f)
+        val safeContrast = contrast.coerceIn(0.1f, 3f)
+        val safeSaturation = saturation.coerceIn(0f, 3f)
+        val atDefaults = kotlin.math.abs(safeBrightness) < 0.001f &&
+            kotlin.math.abs(safeContrast - 1f) < 0.001f &&
+            kotlin.math.abs(safeSaturation - 1f) < 0.001f
+        if (filter == VideoFilter.NORMAL && atDefaults) return null
         val cm = ColorMatrix()
         when (filter) {
             VideoFilter.NOIR_BW -> cm.setSaturation(0f)
@@ -909,6 +923,23 @@ class VideoRenderEngine(private val context: Context) {
                 )
             )
             VideoFilter.NORMAL -> {}
+        }
+        if (!atDefaults) {
+            val adjust = ColorMatrix()
+            adjust.setSaturation(safeSaturation)
+            val contrastScale = safeContrast
+            val contrastTranslate = (1f - contrastScale) * 127.5f
+            val brightnessTranslate = safeBrightness * 1.275f
+            val contrastMatrix = ColorMatrix(
+                floatArrayOf(
+                    contrastScale, 0f, 0f, 0f, contrastTranslate + brightnessTranslate,
+                    0f, contrastScale, 0f, 0f, contrastTranslate + brightnessTranslate,
+                    0f, 0f, contrastScale, 0f, contrastTranslate + brightnessTranslate,
+                    0f, 0f, 0f, 1f, 0f
+                )
+            )
+            adjust.postConcat(contrastMatrix)
+            cm.postConcat(adjust)
         }
         return ColorMatrixColorFilter(cm)
     }

@@ -1165,13 +1165,36 @@ fun VideoFeatureWorkspaceScreen(
                                             val rec = recorder.stopRecording()
                                             if (rec != null && rec.isNotEmpty()) {
                                                 val durMs = ((rec.size.toDouble() / recorder.sampleRate) * 1000.0).toLong()
+                                                val newId = java.util.UUID.randomUUID().toString()
+                                                val savedPath = runCatching {
+                                                    val dir = java.io.File(context.filesDir, "narrations")
+                                                    if (!dir.exists()) dir.mkdirs()
+                                                    val target = java.io.File(dir, newId + ".wav")
+                                                    com.example.audio.WavAudioProcessor(context).writeWavFile(
+                                                        file = target,
+                                                        pcm = rec,
+                                                        sampleRate = recorder.sampleRate,
+                                                        channels = 1,
+                                                        bitDepth = 16
+                                                    )
+                                                    target.absolutePath
+                                                }.getOrNull()
                                                 val seg = NarrationSegment(
+                                                    id = newId,
                                                     label = "Narration ${draft.narrations.size + 1}",
                                                     startMs = playerPosMs,
                                                     pcmSamples = rec,
-                                                    durationMs = durMs
+                                                    durationMs = durMs,
+                                                    filePath = savedPath
                                                 )
                                                 draft = draft.copy(narrations = draft.narrations + seg)
+                                                if (savedPath == null) {
+                                                    Toast.makeText(
+                                                        context,
+                                                        "This narration works now but will not be saved with the project.",
+                                                        Toast.LENGTH_LONG
+                                                    ).show()
+                                                }
                                             }
                                         } else {
                                             recorder.startRecording(onSuccess = {}, onError = { msg ->
@@ -1364,6 +1387,24 @@ fun VideoFeatureWorkspaceScreen(
                                     },
                                     onClearSubtitles = { draft = draft.copy(subtitleCues = emptyList()) },
                                     selectedFilter = draft.selectedFilter,
+                                    brightness = draft.brightness,
+                                    contrast = draft.contrast,
+                                    saturation = draft.saturation,
+                                    onBrightnessChange = {
+                                        if (requireTrackUnlocked(VideoTrackKind.VIDEO, "changing brightness")) {
+                                            draft = draft.copy(brightness = it, hasUnsavedChanges = true)
+                                        }
+                                    },
+                                    onContrastChange = {
+                                        if (requireTrackUnlocked(VideoTrackKind.VIDEO, "changing contrast")) {
+                                            draft = draft.copy(contrast = it, hasUnsavedChanges = true)
+                                        }
+                                    },
+                                    onSaturationChange = {
+                                        if (requireTrackUnlocked(VideoTrackKind.VIDEO, "changing saturation")) {
+                                            draft = draft.copy(saturation = it, hasUnsavedChanges = true)
+                                        }
+                                    },
                                     selectedVfx = draft.selectedVfx,
                                     onSelectFilter = {
                                         if (requireTrackUnlocked(VideoTrackKind.VIDEO, "applying color filters")) {

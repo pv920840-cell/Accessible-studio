@@ -1,5 +1,8 @@
 {
   "en": [
+    "Easy trim is rebuilt on the same slider model: one Play slider that moves by the step you choose, says where it landed, plays or pauses on tap, and changes the step on a long press.",
+    "In Easy, Start, the step size and Finish now sit in one row as sliders, and the two marker buttons move a marker to now playing or, on a long press, to the beginning or the end.",
+    "The Splitter puts its Point slider and the step slider in one row, and Move Point to now playing sends the point to the beginning on a long press.",
     "The Trim panel puts Start, the step size and Finish in one row. Long press Start to send it to the beginning, or Finish to send it to the end.",
     "Every Start or Finish change now plays two seconds so you hear where you landed, and a change that is refused says why.",
     "The kept clips and the parts to remove are each one button that opens a list, with a remove action on every row, plus Remove all and Undo remove.",

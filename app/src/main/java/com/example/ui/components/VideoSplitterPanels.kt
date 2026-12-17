@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Box
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CallSplit
@@ -87,31 +88,84 @@ fun VideoSplitterPanel(
             testTag = "btn_feature_guide_splitter"
         )
 
-        PrecisionStepSelector(
-            stepMs = stepMs,
-            onSelectStepMs = { stepMs = it },
-            testTagPrefix = "splitter",
-            showStepButtons = showTrimExtraControls
-        )
-
-        OutlinedButton(
-            onClick = {
-                val nowMs = (currentPositionMsProvider?.invoke() ?: currentPositionMs).coerceIn(0L, safeDur)
-                pointMs = nowMs
-                AccessibilityHelper.announceAction(view, message = "Moved Point slider to ${AccessibilityHelper.formatTimePrecise(nowMs)}")
-            },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp)
-                .testTag("btn_splitter_move_point_now")
-                .semantics(mergeDescendants = true) {
-                    role = Role.Button
-                    contentDescription = "Move Point slider to now playing"
-                }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(Icons.Default.MyLocation, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp))
-            Text("Move Point slider to now playing", fontWeight = FontWeight.Bold)
+            Box(modifier = Modifier.weight(1f)) {
+                AccessibleEffectSlider(
+                    title = "Point",
+                    value = pointMs.toFloat(),
+                    onValueChange = { raw ->
+                        val nextPt = raw.roundToLong().coerceIn(0L, safeDur)
+                        pointMs = nextPt
+                        throttledScrub(nextPt)
+                    },
+                    valueRange = 0f..safeDur.toFloat(),
+                    step = 0f,
+                    displayValue = AccessibilityHelper.formatTimePrecise(pointMs),
+                    spokenDescription = "Point at ${AccessibilityHelper.formatTimeSpoken(pointMs)}. Swipe to move it by the step.",
+                    testTag = "slider_splitter_point",
+                    stepMs = stepMs,
+                    onStepAnnounce = { v ->
+                        val landed = v.roundToLong()
+                        AccessibilityHelper.announceAction(
+                            view,
+                            message = "Split point ${AccessibilityHelper.formatTimePrecise(landed)}"
+                        )
+                    },
+                    showStepButtons = false,
+                    onDoubleTapPlay = { onPlayFrom(pointMs) }
+                )
+            }
+            Box(modifier = Modifier.weight(0.7f)) {
+                PrecisionStepSelector(
+                    stepMs = stepMs,
+                    onSelectStepMs = { stepMs = it },
+                    testTagPrefix = "splitter",
+                    showStepButtons = showTrimExtraControls
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            TrimMarkerButton(
+                label = "Point to now",
+                description = "Move Point to now playing. Long press sends it to the beginning. Currently ${AccessibilityHelper.formatTimePrecise(pointMs)}.",
+                longPressAction = "Send Point to the beginning",
+                enabled = true,
+                testTag = "btn_splitter_move_point_now",
+                isHighContrast = false,
+                onClick = {
+                    val nowMs = (currentPositionMsProvider?.invoke() ?: currentPositionMs).coerceIn(0L, safeDur)
+                    pointMs = nowMs
+                    throttledScrub(nowMs)
+                    AccessibilityHelper.announceAction(
+                        view,
+                        message = "Moved Point slider to ${AccessibilityHelper.formatTimePrecise(nowMs)}"
+                    )
+                },
+                onLongPress = {
+                    if (pointMs <= 0L) {
+                        AccessibilityHelper.announceAction(
+                            view,
+                            message = "Point is already at the beginning, ${AccessibilityHelper.formatTimePrecise(0L)}."
+                        )
+                    } else {
+                        pointMs = 0L
+                        throttledScrub(0L)
+                        AccessibilityHelper.announceAction(
+                            view,
+                            message = "Point sent to the beginning, ${AccessibilityHelper.formatTimePrecise(0L)}."
+                        )
+                    }
+                }
+            )
         }
 
         PrecisionTimeReadoutButton(
@@ -129,29 +183,6 @@ fun VideoSplitterPanel(
             testTag = "text_splitter_point_time"
         )
 
-        AccessibleEffectSlider(
-            title = "Split Point Position",
-            value = pointMs.toFloat(),
-            onValueChange = { raw ->
-                val nextPt = raw.roundToLong().coerceIn(0L, safeDur)
-                pointMs = nextPt
-                throttledScrub(nextPt)
-            },
-            valueRange = 0f..safeDur.toFloat(),
-            step = 0f,
-            displayValue = AccessibilityHelper.formatTimePrecise(pointMs),
-            spokenDescription = "Split point at ${AccessibilityHelper.formatTimeSpoken(pointMs)}",
-            testTag = "slider_splitter_point",
-            stepMs = stepMs,
-            onStepAnnounce = { v ->
-                AccessibilityHelper.announceAction(
-                    view,
-                    message = "Split point ${AccessibilityHelper.formatTimePrecise(v.roundToLong())}"
-                )
-            },
-            showStepButtons = false,
-            onDoubleTapPlay = { onPlayFrom(pointMs) }
-        )
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(

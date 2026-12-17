@@ -75,8 +75,13 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.scrollBy
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -1303,7 +1308,9 @@ fun AccessibleEffectSlider(
     testTag: String,
     modifier: Modifier = Modifier,
     showStepButtons: Boolean = true,
-    onDoubleTapPlay: (() -> Unit)? = null
+    onDoubleTapPlay: (() -> Unit)? = null,
+    stepMs: Long? = null,
+    onStepAnnounce: ((Float) -> Unit)? = null
 ) {
     val view = LocalView.current
     val context = LocalContext.current
@@ -1401,6 +1408,7 @@ fun AccessibleEffectSlider(
                 color = MaterialTheme.colorScheme.primary
             )
         }
+        val timeStepMs = stepMs
         Slider(
             value = clampedValue,
             onValueChange = { raw -> onValueChange(snapValue(raw)) },
@@ -1409,14 +1417,45 @@ fun AccessibleEffectSlider(
             modifier = Modifier
                 .fillMaxWidth()
                 .then(sliderDoubleTapModifier)
-                .testTag(testTag)
-                .semantics {
+                .clearAndSetSemantics {
+                    this.testTag = testTag
                     contentDescription = if (onDoubleTapPlay != null) {
                         "$spokenDescription. Double-tap or use action to play from this position."
                     } else {
                         spokenDescription
                     }
                     stateDescription = displayValue
+                    role = Role.Slider
+                    val stepSize = if (timeStepMs != null && timeStepMs > 0L) timeStepMs.toFloat() else 0f
+                    progressBarRangeInfo = ProgressBarRangeInfo(clampedValue, valueRange, stepSize)
+                    if (stepSize > 0f && timeStepMs != null) {
+                        setProgress { target ->
+                            val next = TimeSliderStepMath.snapToGrid(
+                                target, valueRange.start, valueRange.endInclusive, timeStepMs
+                            )
+                            if (next != clampedValue) {
+                                onValueChange(next)
+                                onStepAnnounce?.invoke(next)
+                            }
+                            true
+                        }
+                        scrollBy { _, y ->
+                            if (y != 0f) {
+                                val next = TimeSliderStepMath.moveBy(
+                                    clampedValue,
+                                    valueRange.start,
+                                    valueRange.endInclusive,
+                                    timeStepMs,
+                                    if (y > 0f) 1 else -1
+                                )
+                                if (next != clampedValue) {
+                                    onValueChange(next)
+                                    onStepAnnounce?.invoke(next)
+                                }
+                            }
+                            true
+                        }
+                    }
                     if (onDoubleTapPlay != null) {
                         customActions = listOf(
                             CustomAccessibilityAction("Play from this position") {

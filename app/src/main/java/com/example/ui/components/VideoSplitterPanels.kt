@@ -142,6 +142,13 @@ fun VideoSplitterPanel(
             displayValue = AccessibilityHelper.formatTimePrecise(pointMs),
             spokenDescription = "Split point at ${AccessibilityHelper.formatTimeSpoken(pointMs)}",
             testTag = "slider_splitter_point",
+            stepMs = stepMs,
+            onStepAnnounce = { v ->
+                AccessibilityHelper.announceAction(
+                    view,
+                    message = "Split point ${AccessibilityHelper.formatTimePrecise(v.roundToLong())}"
+                )
+            },
             showStepButtons = false,
             onDoubleTapPlay = { onPlayFrom(pointMs) }
         )
@@ -403,6 +410,13 @@ fun VideoAutoSplitterPanel(
             displayValue = AccessibilityHelper.formatTimePrecise(trimStartMs),
             spokenDescription = "Auto split start ${AccessibilityHelper.formatTimeSpoken(trimStartMs)}",
             testTag = "slider_auto_splitter_start",
+            stepMs = stepMs,
+            onStepAnnounce = { v ->
+                AccessibilityHelper.announceAction(
+                    view,
+                    message = "Auto splitter start set to ${AccessibilityHelper.formatTimePrecise(v.roundToLong())}"
+                )
+            },
             showStepButtons = false,
             onDoubleTapPlay = { onPlaySelection(trimStartMs, trimEndMs) }
         )
@@ -419,6 +433,13 @@ fun VideoAutoSplitterPanel(
             displayValue = AccessibilityHelper.formatTimePrecise(trimEndMs),
             spokenDescription = "Auto split finish ${AccessibilityHelper.formatTimeSpoken(trimEndMs)}",
             testTag = "slider_auto_splitter_finish",
+            stepMs = stepMs,
+            onStepAnnounce = { v ->
+                AccessibilityHelper.announceAction(
+                    view,
+                    message = "Auto splitter finish set to ${AccessibilityHelper.formatTimePrecise(v.roundToLong())}"
+                )
+            },
             showStepButtons = false,
             onDoubleTapPlay = { onPlaySelection((trimEndMs - 2000L).coerceAtLeast(trimStartMs), trimEndMs) }
         )

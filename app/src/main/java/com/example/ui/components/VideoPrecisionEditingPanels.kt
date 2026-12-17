@@ -187,6 +187,13 @@ fun VideoTrimmerPrecisionPanel(
             displayValue = AccessibilityHelper.formatTimePrecise(trimStartMs),
             spokenDescription = "Trim start at ${AccessibilityHelper.formatTimeSpoken(trimStartMs)}",
             testTag = "slider_trimmer_start",
+            stepMs = stepMs,
+            onStepAnnounce = { v ->
+                AccessibilityHelper.announceAction(
+                    view,
+                    message = "Trim start ${AccessibilityHelper.formatTimePrecise(v.roundToLong())}"
+                )
+            },
             showStepButtons = false,
             onDoubleTapPlay = { onPlaySelection(trimStartMs, trimEndMs) }
         )
@@ -204,6 +211,13 @@ fun VideoTrimmerPrecisionPanel(
             displayValue = AccessibilityHelper.formatTimePrecise(trimEndMs),
             spokenDescription = "Trim finish at ${AccessibilityHelper.formatTimeSpoken(trimEndMs)}",
             testTag = "slider_trimmer_finish",
+            stepMs = stepMs,
+            onStepAnnounce = { v ->
+                AccessibilityHelper.announceAction(
+                    view,
+                    message = "Trim finish ${AccessibilityHelper.formatTimePrecise(v.roundToLong())}"
+                )
+            },
             showStepButtons = false,
             onDoubleTapPlay = { onPlaySelection((trimEndMs - 2000L).coerceAtLeast(trimStartMs), trimEndMs) }
         )
@@ -445,6 +459,13 @@ fun VideoMultiTrimPanel(
             displayValue = AccessibilityHelper.formatTimePrecise(draftStartMs),
             spokenDescription = "Draft clip start ${AccessibilityHelper.formatTimeSpoken(draftStartMs)}",
             testTag = "slider_multi_trim_start",
+            stepMs = stepMs,
+            onStepAnnounce = { v ->
+                AccessibilityHelper.announceAction(
+                    view,
+                    message = "Clip start ${AccessibilityHelper.formatTimePrecise(v.roundToLong())}"
+                )
+            },
             showStepButtons = false,
             onDoubleTapPlay = { onPlaySelection(draftStartMs, draftEndMs) }
         )
@@ -461,6 +482,13 @@ fun VideoMultiTrimPanel(
             displayValue = AccessibilityHelper.formatTimePrecise(draftEndMs),
             spokenDescription = "Draft clip finish ${AccessibilityHelper.formatTimeSpoken(draftEndMs)}",
             testTag = "slider_multi_trim_finish",
+            stepMs = stepMs,
+            onStepAnnounce = { v ->
+                AccessibilityHelper.announceAction(
+                    view,
+                    message = "Clip finish ${AccessibilityHelper.formatTimePrecise(v.roundToLong())}"
+                )
+            },
             showStepButtons = false,
             onDoubleTapPlay = { onPlaySelection((draftEndMs - 2000L).coerceAtLeast(draftStartMs), draftEndMs) }
         )
@@ -712,6 +740,13 @@ fun VideoDeletePartPanel(
             displayValue = AccessibilityHelper.formatTimePrecise(draftStartMs),
             spokenDescription = "Delete start at ${AccessibilityHelper.formatTimeSpoken(draftStartMs)}",
             testTag = "slider_delete_part_start",
+            stepMs = stepMs,
+            onStepAnnounce = { v ->
+                AccessibilityHelper.announceAction(
+                    view,
+                    message = "Delete start ${AccessibilityHelper.formatTimePrecise(v.roundToLong())}"
+                )
+            },
             showStepButtons = false,
             onDoubleTapPlay = { onPlaySelection(draftStartMs, draftEndMs) }
         )
@@ -728,6 +763,13 @@ fun VideoDeletePartPanel(
             displayValue = AccessibilityHelper.formatTimePrecise(draftEndMs),
             spokenDescription = "Delete finish at ${AccessibilityHelper.formatTimeSpoken(draftEndMs)}",
             testTag = "slider_delete_part_finish",
+            stepMs = stepMs,
+            onStepAnnounce = { v ->
+                AccessibilityHelper.announceAction(
+                    view,
+                    message = "Delete finish ${AccessibilityHelper.formatTimePrecise(v.roundToLong())}"
+                )
+            },
             showStepButtons = false,
             onDoubleTapPlay = { onPlaySelection((draftEndMs - 2000L).coerceAtLeast(draftStartMs), draftEndMs) }
         )
@@ -940,6 +982,13 @@ fun VideoMultiDeletePanel(
             displayValue = AccessibilityHelper.formatTimePrecise(draftStartMs),
             spokenDescription = "Delete start at ${AccessibilityHelper.formatTimeSpoken(draftStartMs)}",
             testTag = "slider_multi_delete_start",
+            stepMs = stepMs,
+            onStepAnnounce = { v ->
+                AccessibilityHelper.announceAction(
+                    view,
+                    message = "Multi delete start ${AccessibilityHelper.formatTimePrecise(v.roundToLong())}"
+                )
+            },
             showStepButtons = false,
             onDoubleTapPlay = { onPlaySelection(draftStartMs, draftEndMs) }
         )
@@ -956,6 +1005,13 @@ fun VideoMultiDeletePanel(
             displayValue = AccessibilityHelper.formatTimePrecise(draftEndMs),
             spokenDescription = "Delete finish at ${AccessibilityHelper.formatTimeSpoken(draftEndMs)}",
             testTag = "slider_multi_delete_finish",
+            stepMs = stepMs,
+            onStepAnnounce = { v ->
+                AccessibilityHelper.announceAction(
+                    view,
+                    message = "Multi delete finish ${AccessibilityHelper.formatTimePrecise(v.roundToLong())}"
+                )
+            },
             showStepButtons = false,
             onDoubleTapPlay = { onPlaySelection((draftEndMs - 2000L).coerceAtLeast(draftStartMs), draftEndMs) }
         )

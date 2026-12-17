@@ -1,5 +1,7 @@
 {
   "en": [
+    "The Start, Finish and Point sliders now move one step at a time, the size you picked with the Step slider, and say the time they land on.",
+    "Before, one swipe moved a twentieth of the file, so a long recording jumped in minutes whatever the Step was set to.",
     "Switching an effect off used to apply it anyway. The switch now only turns the effect on or off, and it says which Apply to press next.",
     "Pressing Apply twice on the same effect used to apply it twice. Apply now does the work once, and says so if you press it again.",
     "De-Hum was backwards: it lifted the hum it was meant to remove. It now cuts it out, and the mains hum removal cuts the harmonics too.",

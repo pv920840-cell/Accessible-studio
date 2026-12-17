@@ -1426,7 +1426,6 @@ fun AccessibleEffectSlider(
                         spokenDescription
                     }
                     stateDescription = displayValue
-                    role = Role.Slider
                     val stepCount = if (timeStepMs != null && timeStepMs > 0L) {
                         TimeSliderStepMath.stepCount(
                             (valueRange.endInclusive - valueRange.start).toLong(),

@@ -51,6 +51,8 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -492,29 +494,40 @@ fun DirectTimeInputDialog(
                     )
                 }
 
-                if (validationError != null) {
-                    Text(
-                        text = validationError,
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.testTag("txt_time_input_error")
-                    )
-                } else {
-                    Text(
-                        text = "Time: ${AccessibilityHelper.formatTimePrecise(candidateMs)}",
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.testTag("txt_time_input_preview")
-                    )
-                    durationPreviewLabel?.invoke(candidateMs)?.let { clipSummary ->
+                val entryStatus = validationError
+                    ?: "Time ${AccessibilityHelper.formatTimePrecise(candidateMs)}"
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics {
+                            liveRegion = LiveRegionMode.Polite
+                            contentDescription = entryStatus
+                        }
+                ) {
+                    if (validationError != null) {
                         Text(
-                            text = clipSummary,
+                            text = validationError,
                             style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.testTag("txt_time_input_clip_duration")
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.testTag("txt_time_input_error")
                         )
+                    } else {
+                        Text(
+                            text = "Time: ${AccessibilityHelper.formatTimePrecise(candidateMs)}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.testTag("txt_time_input_preview")
+                        )
+                        durationPreviewLabel?.invoke(candidateMs)?.let { clipSummary ->
+                            Text(
+                                text = clipSummary,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.testTag("txt_time_input_clip_duration")
+                            )
+                        }
                     }
                 }
             }
@@ -542,7 +555,11 @@ fun DirectTimeInputDialog(
                     .testTag("btn_time_input_apply")
                     .semantics {
                         role = Role.Button
-                        contentDescription = "Apply exact time"
+                        contentDescription = if (validationError == null) {
+                            "Apply exact time"
+                        } else {
+                            "Apply exact time, unavailable. $validationError"
+                        }
                     }
             ) {
                 Text("Apply", fontWeight = FontWeight.Bold)

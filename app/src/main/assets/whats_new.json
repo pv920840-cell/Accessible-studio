@@ -1,5 +1,11 @@
 {
   "en": [
+    "The Trim panel now opens with Easy and Advanced at the top. Easy is one position slider and five buttons; Advanced is the panel you already know, unchanged.",
+    "The mode you pick is remembered, so the next time you open the panel it is the one you left.",
+    "The progress states that were drawn but never spoken now say what they are doing: the feature workspace, effects preview, batch processing, export, stem processing, format conversion and the video workspace.",
+    "The waveform can be focused and read: it says the selection and the part of the file you are looking at, and offers move cursor back and forward as actions, because the tap it used to want never arrived.",
+    "The microphone and narration meters are named and read a coarse level, and clipping is announced once when it starts, not while the meter moves.",
+    "The direct time entry dialog now speaks its error and its running total as you type, and Apply says why it is unavailable.",
     "Every switch row is now one stop for TalkBack instead of two, so turning something on or off is one swipe, not two.",
     "Setting the Start or End marker, stepping the playhead, nudging a split point or a part boundary, and setting the selection from the menu now say the time they landed on.",
     "The preview slider offers Play preview and Pause preview as actions, because the double tap it used to ask for never arrived.",

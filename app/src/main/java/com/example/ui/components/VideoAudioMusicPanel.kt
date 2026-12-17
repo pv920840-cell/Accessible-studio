@@ -49,6 +49,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -229,9 +230,31 @@ fun VideoAudioMusicPanel(
             }
 
             if (isRecordingNarration) {
+                val narrationClipping = recordingAmplitude >= 0.98f
+                LaunchedEffect(narrationClipping) {
+                    if (narrationClipping) {
+                        AccessibilityHelper.announceForAccessibility(
+                            context,
+                            "Clipping. The narration is too loud."
+                        )
+                    }
+                }
+                val narrationLevelWord = when {
+                    narrationClipping -> "clipping"
+                    recordingAmplitude >= 0.9f -> "loud"
+                    recordingAmplitude >= 0.6f -> "fair"
+                    recordingAmplitude >= 0.25f -> "quiet"
+                    else -> "very quiet"
+                }
                 LinearProgressIndicator(
                     progress = { recordingAmplitude.coerceIn(0.05f, 1f) },
-                    modifier = Modifier.fillMaxWidth().height(8.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(8.dp)
+                        .semantics {
+                            contentDescription = "Narration microphone level"
+                            stateDescription = narrationLevelWord
+                        }
                 )
             }
 

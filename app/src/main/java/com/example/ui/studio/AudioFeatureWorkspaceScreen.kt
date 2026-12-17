@@ -70,6 +70,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -631,7 +633,17 @@ fun AudioFeatureWorkspaceScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (isProcessing) {
-                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                val processingLabel = statusText.ifEmpty { "Working" }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics {
+                            liveRegion = LiveRegionMode.Polite
+                            contentDescription = processingLabel
+                        }
+                ) {
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
             }
             if (tool != AudioFeatureTool.RECORD_VOICE && statusText.isNotEmpty()) {
                 Text(statusText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
@@ -865,6 +877,19 @@ fun AudioFeatureWorkspaceScreen(
                             currentPositionMsProvider = { playerManager.currentPositionMs.value },
                             stepMs = activeStepMs,
                             onPreviewCursor = { triggerPreviewAroundCursorOrSelection() },
+                onSeekCursor = { playerManager.seekTo(it) },
+                isPlaying = isPlaying,
+                onTogglePlayPause = { if (isPlaying) playerManager.pause() else playerManager.play(startFromMs = playerManager.currentPositionMs.value) },
+                onPlayFromCursor = { playerManager.play(startFromMs = playerManager.currentPositionMs.value) },
+                onApplyTrim = {
+                    val trimS = trimStartMs
+                    val trimE = trimEndMs
+                    if (trimE > trimS) {
+                        applyTransform("Trimmed to selection", resetTrimFlags = true, postEditStartMs = 0L) { src ->
+                            StudioAudioProcessor.cropToSelection(src, trimS, trimE, workingSampleRate)
+                        }
+                    }
+                },
                             onSetTrimStart = { next ->
                                 val clamped = next.coerceIn(0L, (trimEndMs - trimMinGap).coerceAtLeast(0L))
                                 trimStartMs = clamped
@@ -1223,6 +1248,19 @@ fun AudioFeatureWorkspaceScreen(
                                 currentPositionMsProvider = { playerManager.currentPositionMs.value },
                                 stepMs = activeStepMs,
                                 onPreviewCursor = { triggerPreviewAroundCursorOrSelection() },
+                onSeekCursor = { playerManager.seekTo(it) },
+                isPlaying = isPlaying,
+                onTogglePlayPause = { if (isPlaying) playerManager.pause() else playerManager.play(startFromMs = playerManager.currentPositionMs.value) },
+                onPlayFromCursor = { playerManager.play(startFromMs = playerManager.currentPositionMs.value) },
+                onApplyTrim = {
+                    val trimS = trimStartMs
+                    val trimE = trimEndMs
+                    if (trimE > trimS) {
+                        applyTransform("Trimmed to selection", resetTrimFlags = true, postEditStartMs = 0L) { src ->
+                            StudioAudioProcessor.cropToSelection(src, trimS, trimE, workingSampleRate)
+                        }
+                    }
+                },
                                 onSetTrimStart = { next ->
                                     val clamped = next.coerceIn(0L, (trimEndMs - multiTrimMinGap).coerceAtLeast(0L))
                                     trimStartMs = clamped

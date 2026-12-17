@@ -59,6 +59,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -84,6 +85,7 @@ import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -296,6 +298,15 @@ fun AccessibleAudioWaveform(
                         null
                     }
                 }
+                val selectionSpoken = if (trimEndMs > trimStartMs) {
+                    "Selection ${AccessibilityHelper.formatTimePrecise(trimStartMs)} to ${AccessibilityHelper.formatTimePrecise(trimEndMs)}. "
+                } else {
+                    ""
+                }
+                val waveformState = selectionSpoken +
+                    "Showing ${AccessibilityHelper.formatTimePrecise(viewport.startMs)} to " +
+                    "${AccessibilityHelper.formatTimePrecise(viewport.endMs)} of " +
+                    "${AccessibilityHelper.formatTimePrecise(safeDur)}."
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -310,6 +321,20 @@ fun AccessibleAudioWaveform(
                                 val seekTarget = (viewport.startMs + (frac * viewport.spanMs).toLong()).coerceIn(0L, safeDur)
                                 onSeek(seekTarget)
                             }
+                        }
+                        .semantics {
+                            contentDescription = "Waveform"
+                            stateDescription = waveformState
+                            customActions = listOf(
+                                CustomAccessibilityAction("Move cursor back $stepMs milliseconds") {
+                                    onSeek((livePosMs - stepMs).coerceIn(0L, safeDur))
+                                    true
+                                },
+                                CustomAccessibilityAction("Move cursor forward $stepMs milliseconds") {
+                                    onSeek((livePosMs + stepMs).coerceIn(0L, safeDur))
+                                    true
+                                }
+                            )
                         }
                 ) {
                     Canvas(modifier = Modifier.fillMaxSize()) {
@@ -456,10 +481,18 @@ fun AccessibleTrimSection(
     onMarkerStepChange: ((Long) -> Unit)? = null,
     onMarkerCommittedPreview: ((startMs: Long, endMs: Long, isStart: Boolean, stepMs: Long) -> Unit)? = null,
     showTrimExtraControls: Boolean = true,
+    onSeekCursor: ((Long) -> Unit)? = null,
+    onPlayFromCursor: (() -> Unit)? = null,
+    onApplyTrim: (() -> Unit)? = null,
+    isPlaying: Boolean = false,
+    onTogglePlayPause: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val view = LocalView.current
     val isHighContrast = LocalHighContrast.current
+    val trimContext = LocalContext.current
+    var trimMode by remember { mutableStateOf(TrimModePreference.load(trimContext)) }
+    var easyStepMs by remember { mutableLongStateOf(1000L) }
     val resolvedCurrentMs = { currentPositionMsProvider?.invoke() ?: currentMs }
     val stepLabel = if (stepMs >= 1000L) "${stepMs / 1000L}s" else "${stepMs}ms"
     val selDur = (trimEndMs - trimStartMs).coerceAtLeast(0L)
@@ -495,6 +528,224 @@ fun AccessibleTrimSection(
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                TrimModeButton(
+                    label = "Easy",
+                    description = "Easy trim",
+                    selected = trimMode == TrimMode.EASY,
+                    testTag = "btn_trim_mode_easy",
+                    onClick = {
+                        trimMode = TrimMode.EASY
+                        TrimModePreference.save(trimContext, TrimMode.EASY)
+                        AccessibilityHelper.announceAction(
+                            view,
+                            message = "Easy trim. For more controls, choose Advanced."
+                        )
+                    }
+                )
+                TrimModeButton(
+                    label = "Advanced",
+                    description = "Advanced trim",
+                    selected = trimMode == TrimMode.ADVANCED,
+                    testTag = "btn_trim_mode_advanced",
+                    onClick = {
+                        trimMode = TrimMode.ADVANCED
+                        TrimModePreference.save(trimContext, TrimMode.ADVANCED)
+                        AccessibilityHelper.announceAction(
+                            view,
+                            message = "Advanced trim. Every control is back, including the step slider, typed times and the point lists."
+                        )
+                    }
+                )
+            }
+
+            if (trimMode == TrimMode.EASY) {
+                val easyPositionMs = resolvedCurrentMs().coerceIn(0L, safeMaxMs)
+                Text(
+                    text = "Easy trim • Start ${AccessibilityHelper.formatTimePrecise(trimStartMs)} — End ${AccessibilityHelper.formatTimePrecise(trimEndMs)} (${AccessibilityHelper.formatTimePrecise(selDur)})",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.testTag("txt_easy_trim_summary")
+                )
+
+                AccessiblePreviewPlaybackSlider(
+                    currentPositionMs = easyPositionMs,
+                    durationMs = safeMaxMs.coerceAtLeast(1L),
+                    onSeekTo = { next -> onSeekCursor?.invoke(next.coerceIn(0L, safeMaxMs)) },
+                    testTag = "slider_easy_trim_position",
+                    isPlaying = isPlaying,
+                    onTogglePlayPause = onTogglePlayPause,
+                    zoomStepMs = easyStepMs,
+                    playActionLabel = "Play from here",
+                    pauseActionLabel = "Pause"
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            val next = (easyStepMs / 2L).coerceAtLeast(10L)
+                            easyStepMs = next
+                            AccessibilityHelper.announceAction(
+                                view,
+                                message = "Finer. Now moving ${formatTimelineStepSpoken(next)} at a time."
+                            )
+                        },
+                        enabled = hasAudioLoaded && easyStepMs > 10L,
+                        contentPadding = markerBtnPadding,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("btn_easy_finer")
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                contentDescription = "Finer, move in smaller steps"
+                            }
+                    ) {
+                        Text("Finer", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val next = (easyStepMs * 2L).coerceAtMost(5000L)
+                            easyStepMs = next
+                            AccessibilityHelper.announceAction(
+                                view,
+                                message = "Coarser. Now moving ${formatTimelineStepSpoken(next)} at a time."
+                            )
+                        },
+                        enabled = hasAudioLoaded && easyStepMs < 5000L,
+                        contentPadding = markerBtnPadding,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("btn_easy_coarser")
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                contentDescription = "Coarser, move in bigger steps"
+                            }
+                    ) {
+                        Text("Coarser", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = { onPlayFromCursor?.invoke() },
+                        enabled = hasAudioLoaded,
+                        contentPadding = markerBtnPadding,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("btn_easy_play_from_here")
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                contentDescription = "Play from here"
+                            }
+                    ) {
+                        Text("Play from here", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 2)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val now = resolvedCurrentMs().coerceIn(0L, safeMaxMs)
+                            onSeekCursor?.invoke(now)
+                            AccessibilityHelper.announceAction(
+                                view,
+                                message = "Moved to now playing, ${AccessibilityHelper.formatTimePrecise(now)}."
+                            )
+                        },
+                        enabled = hasAudioLoaded,
+                        contentPadding = markerBtnPadding,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("btn_easy_move_to_now_playing")
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                contentDescription = "Move to now playing"
+                            }
+                    ) {
+                        Text("Move to now playing", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = {
+                            val pos = resolvedCurrentMs().coerceIn(0L, (trimEndMs - minGapMs).coerceAtLeast(0L))
+                            onSetTrimStart(pos)
+                            AccessibilityHelper.announceAction(
+                                view,
+                                message = "Start marker set to ${AccessibilityHelper.formatTimePrecise(pos)}."
+                            )
+                            onMarkerCommittedPreview?.invoke(pos, trimEndMs, true, easyStepMs)
+                        },
+                        enabled = hasAudioLoaded,
+                        contentPadding = markerBtnPadding,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("btn_easy_start_here")
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                contentDescription = "Start here, set the start marker at the cursor"
+                            }
+                    ) {
+                        Text("Start here", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 2)
+                    }
+                    Button(
+                        onClick = {
+                            val pos = resolvedCurrentMs().coerceIn((trimStartMs + minGapMs).coerceAtMost(safeMaxMs), safeMaxMs)
+                            onSetTrimEnd(pos)
+                            AccessibilityHelper.announceAction(
+                                view,
+                                message = "End marker set to ${AccessibilityHelper.formatTimePrecise(pos)}."
+                            )
+                            onMarkerCommittedPreview?.invoke(trimStartMs, pos, false, easyStepMs)
+                        },
+                        enabled = hasAudioLoaded,
+                        contentPadding = markerBtnPadding,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("btn_easy_finish_here")
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                contentDescription = "Finish here, set the end marker at the cursor"
+                            }
+                    ) {
+                        Text("Finish here", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 2)
+                    }
+                }
+
+                Button(
+                    onClick = { onApplyTrim?.invoke() },
+                    enabled = hasAudioLoaded && selDur > 0L,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("btn_easy_trim")
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            contentDescription = "Trim, keep the selection and remove the rest"
+                        },
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text("Trim", fontWeight = FontWeight.Black)
+                }
+            }
+
+            if (trimMode == TrimMode.ADVANCED) {
             Text(
                 text = "Selection Markers • Start ${AccessibilityHelper.formatTimePrecise(trimStartMs)} — End ${AccessibilityHelper.formatTimePrecise(trimEndMs)} (${AccessibilityHelper.formatTimePrecise(selDur)})",
                 style = MaterialTheme.typography.labelLarge,
@@ -777,6 +1028,35 @@ fun AccessibleTrimSection(
                     Text("Preview Selection", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrimModeButton(
+    label: String,
+    description: String,
+    selected: Boolean,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    val modifier = Modifier
+        .weight(1f)
+        .heightIn(min = 48.dp)
+        .testTag(testTag)
+        .semantics(mergeDescendants = true) {
+            role = Role.Button
+            contentDescription = if (selected) "$description, selected" else description
+            this.selected = selected
+        }
+    if (selected) {
+        Button(onClick = onClick, modifier = modifier, shape = RoundedCornerShape(10.dp)) {
+            Text(label, fontSize = 13.sp, fontWeight = FontWeight.Black)
+        }
+    } else {
+        OutlinedButton(onClick = onClick, modifier = modifier, shape = RoundedCornerShape(10.dp)) {
+            Text(label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
         }
     }
 }
@@ -791,7 +1071,9 @@ fun AccessiblePreviewPlaybackSlider(
     isPlaying: Boolean = false,
     onTogglePlayPause: (() -> Unit)? = null,
     onScrubPreviewPulse: ((Long) -> Unit)? = null,
-    zoomStepMs: Long = 500L
+    zoomStepMs: Long = 500L,
+    playActionLabel: String = "Play preview",
+    pauseActionLabel: String = "Pause preview"
 ) {
     val safeDuration = durationMs.coerceAtLeast(1L)
     val clampedPos = currentPositionMs.coerceIn(0L, safeDuration)
@@ -856,9 +1138,9 @@ fun AccessiblePreviewPlaybackSlider(
         }
 
         val sliderDesc = if (isPlaying) {
-            "Playing audio. Use the Pause preview action to pause."
+            "Playing audio. Use the $pauseActionLabel action to pause."
         } else {
-            "Playback position ${AccessibilityHelper.formatTimeSpoken(clampedPos)} of ${AccessibilityHelper.formatTimeSpoken(safeDuration)}. Swipe up or down to scrub, or use the Play preview action."
+            "Playback position ${AccessibilityHelper.formatTimeSpoken(clampedPos)} of ${AccessibilityHelper.formatTimeSpoken(safeDuration)}. Swipe up or down to scrub, or use the $playActionLabel action."
         }
 
         Slider(
@@ -908,7 +1190,7 @@ fun AccessiblePreviewPlaybackSlider(
                 .semantics {
                     contentDescription = sliderDesc
                     customActions = listOf(
-                        CustomAccessibilityAction(if (isPlaying) "Pause preview" else "Play preview") {
+                        CustomAccessibilityAction(if (isPlaying) pauseActionLabel else playActionLabel) {
                             latestTogglePlay?.invoke()
                             true
                         }

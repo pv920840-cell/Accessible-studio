@@ -58,6 +58,8 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.accessibility.AccessibilityHelper
@@ -157,19 +159,29 @@ fun MusicRebalancePanel(
             }
 
             if (isProcessing) {
-                LinearProgressIndicator(
-                    progress = { progress.coerceIn(0f, 1f) },
+                val pct = (progress * 100f).roundToInt().coerceIn(0, 100)
+                val musicProgressLabel = "Processing audio ($pct%)..."
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(8.dp)
-                )
-                val pct = (progress * 100f).roundToInt().coerceIn(0, 100)
-                Text(
-                    text = "Processing audio ($pct%)...",
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier.testTag("txt_music_rebalance_progress")
-                )
+                        .semantics {
+                            liveRegion = LiveRegionMode.Polite
+                            contentDescription = musicProgressLabel
+                        }
+                ) {
+                    LinearProgressIndicator(
+                        progress = { progress.coerceIn(0f, 1f) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(8.dp)
+                    )
+                    Text(
+                        text = musicProgressLabel,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.testTag("txt_music_rebalance_progress")
+                    )
+                }
             }
 
             // The small MDX-Net models: their own card, their own model, their own switch.

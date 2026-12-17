@@ -66,6 +66,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -598,9 +600,19 @@ fun VideoFeatureWorkspaceScreen(
             }
 
             if (isBusy) {
-                LinearProgressIndicator(progress = { progress.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
-                if (busyMessage.isNotBlank()) {
-                    Text(busyMessage, style = MaterialTheme.typography.bodySmall)
+                val videoBusyLabel = if (busyMessage.isNotBlank()) busyMessage else "Working"
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics {
+                            liveRegion = LiveRegionMode.Polite
+                            contentDescription = videoBusyLabel
+                        }
+                ) {
+                    LinearProgressIndicator(progress = { progress.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+                    if (busyMessage.isNotBlank()) {
+                        Text(busyMessage, style = MaterialTheme.typography.bodySmall)
+                    }
                 }
             }
 

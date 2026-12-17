@@ -1930,6 +1930,19 @@ fun AudioStudioScreen(
             currentPositionMsProvider = { playerManager.currentPositionMs.value },
             stepMs = zoomAlignedStepMs,
             onPreviewCursor = { previewAroundCursorOrSelection() },
+            onSeekCursor = { playerManager.seekTo(it) },
+            isPlaying = isPlaying,
+            onTogglePlayPause = { if (isPlaying) playerManager.pause() else playerManager.play(startFromMs = playerManager.currentPositionMs.value) },
+            onPlayFromCursor = { playerManager.play(startFromMs = playerManager.currentPositionMs.value) },
+            onApplyTrim = {
+                val trimS = trimStartMs
+                val trimE = trimEndMs
+                if (trimE > trimS) {
+                    applyTransform("Cropped audio to selection", resetTrimStart = true) { src ->
+                        StudioAudioProcessor.cropToSelection(src, trimS, trimE, workingSampleRate)
+                    }
+                }
+            },
             onSetTrimStart = { pos ->
                 setTrimStartSafe(pos)
                 if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.DOUBLE_CLICK)
@@ -2306,8 +2319,28 @@ fun AudioStudioScreen(
                                 )
                             }
 
+                            LaunchedEffect(isTooLoud) {
+                                if (isTooLoud) {
+                                    AccessibilityHelper.announceForAccessibility(
+                                        context,
+                                        "Clipping. The recording is too loud."
+                                    )
+                                }
+                            }
+                            val micLevelWord = when {
+                                isTooLoud -> "clipping"
+                                micAmplitude >= 0.9f -> "loud"
+                                micAmplitude >= 0.6f -> "fair"
+                                micAmplitude >= 0.25f -> "quiet"
+                                else -> "very quiet"
+                            }
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .semantics(mergeDescendants = true) {
+                                        contentDescription = "Microphone level"
+                                        stateDescription = micLevelWord
+                                    },
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {

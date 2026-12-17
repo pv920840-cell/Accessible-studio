@@ -55,6 +55,7 @@ fun Eq10BandEffectCard(
     isPreviewPlaying: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    var applied by remember(settings) { mutableStateOf(false) }
     val context = LocalContext.current
     val view = LocalView.current
     var savedCurves by remember { mutableStateOf(TonePresetStore.list(context)) }
@@ -200,10 +201,9 @@ fun Eq10BandEffectCard(
                 Switch(
                     checked = settings.eq10BandEnabled,
                     onCheckedChange = { checked ->
-                        AccessibilityHelper.announceStateChange(
+                        AccessibilityHelper.announceAction(
                             view,
-                            "Graphic EQ, 10 Band",
-                            checked
+                            message = if (checked) "The 10-band equalizer on. Press Apply 10-Band Graphic Equalizer to hear it." else "The 10-band equalizer off."
                         )
                         onSettingsChanged(settings.copy(eq10BandEnabled = checked))
                     },
@@ -428,11 +428,18 @@ fun Eq10BandEffectCard(
                     if (onApplySingleEffect != null) {
                         Button(
                             onClick = {
-                                AccessibilityHelper.announceAction(
-                                    view,
-                                    message = "Applying 10-Band Graphic Equalizer"
-                                )
-                                onApplySingleEffect()
+                                if (!settings.eq10BandEnabled) {
+                                    AccessibilityHelper.announceAction(view, message = "The 10-band equalizer is off, so nothing was applied.")
+                                } else if (applied) {
+                                    AccessibilityHelper.announceAction(view, message = "The 10-band equalizer is already applied. Change a setting to apply it again.")
+                                } else {
+                                    AccessibilityHelper.announceAction(
+                                        view,
+                                        message = "Applying 10-Band Graphic Equalizer"
+                                    )
+                                    onApplySingleEffect()
+                                    applied = true
+                                }
                             },
                             modifier = Modifier
                                 .fillMaxWidth()

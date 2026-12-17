@@ -1,5 +1,7 @@
 {
   "en": [
+    "Switching an effect off used to apply it anyway. The switch now only turns the effect on or off, and it says which Apply to press next.",
+    "Pressing Apply twice on the same effect used to apply it twice. Apply now does the work once, and says so if you press it again.",
     "De-Hum was backwards: it lifted the hum it was meant to remove. It now cuts it out, and the mains hum removal cuts the harmonics too.",
     "Time Stretch changes the length without changing the pitch.",
     "Pitch Semitones keeps the take the same length, and a pitch change on a marked part now blends into the rest of the track.",

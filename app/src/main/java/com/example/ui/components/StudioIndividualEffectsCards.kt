@@ -154,6 +154,7 @@ fun EchoEffectCard(
     isPreviewPlaying: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    var applied by remember(echoEnabled, echoDelayMs, echoFeedback, echoMix) { mutableStateOf(false) }
     val isHighContrast = LocalHighContrast.current
     val view = LocalView.current
     var showGuide by remember { mutableStateOf(false) }
@@ -173,7 +174,10 @@ fun EchoEffectCard(
                 Switch(
                     checked = echoEnabled,
                     onCheckedChange = { checked ->
-                        AccessibilityHelper.announceStateChange(view, "Echo Delay", checked)
+                        AccessibilityHelper.announceAction(
+                            view,
+                            message = if (checked) "Echo on. Press Apply Echo Delay to hear it." else "Echo off."
+                        )
                         onEchoEnabledChange(checked)
                     },
                     modifier = Modifier
@@ -261,8 +265,15 @@ fun EchoEffectCard(
                         Spacer(Modifier.height(2.dp))
                         Button(
                             onClick = {
-                                AccessibilityHelper.announceAction(view, message = "Applying Echo Delay")
-                                onApplySingleEffect()
+                                if (!echoEnabled) {
+                                    AccessibilityHelper.announceAction(view, message = "Echo is off, so nothing was applied.")
+                                } else if (applied) {
+                                    AccessibilityHelper.announceAction(view, message = "Echo is already applied. Change a setting to apply it again.")
+                                } else {
+                                    AccessibilityHelper.announceAction(view, message = "Applying Echo Delay")
+                                    onApplySingleEffect()
+                                    applied = true
+                                }
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -304,6 +315,7 @@ fun ReverbEffectCard(
     isPreviewPlaying: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    var applied by remember(reverbEnabled, reverbRoomSize, reverbDamping, reverbMix) { mutableStateOf(false) }
     val isHighContrast = LocalHighContrast.current
     val view = LocalView.current
     var showGuide by remember { mutableStateOf(false) }
@@ -323,7 +335,10 @@ fun ReverbEffectCard(
                 Switch(
                     checked = reverbEnabled,
                     onCheckedChange = { checked ->
-                        AccessibilityHelper.announceStateChange(view, "Reverb Acoustic Space", checked)
+                        AccessibilityHelper.announceAction(
+                            view,
+                            message = if (checked) "Reverb on. Press Apply Reverb Acoustic Space to hear it." else "Reverb off."
+                        )
                         onReverbEnabledChange(checked)
                     },
                     modifier = Modifier
@@ -411,8 +426,15 @@ fun ReverbEffectCard(
                         Spacer(Modifier.height(2.dp))
                         Button(
                             onClick = {
-                                AccessibilityHelper.announceAction(view, message = "Applying Reverb")
-                                onApplySingleEffect()
+                                if (!reverbEnabled) {
+                                    AccessibilityHelper.announceAction(view, message = "Reverb is off, so nothing was applied.")
+                                } else if (applied) {
+                                    AccessibilityHelper.announceAction(view, message = "Reverb is already applied. Change a setting to apply it again.")
+                                } else {
+                                    AccessibilityHelper.announceAction(view, message = "Applying Reverb")
+                                    onApplySingleEffect()
+                                    applied = true
+                                }
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -448,6 +470,7 @@ fun CompressorEffectCard(
     isPreviewPlaying: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    var applied by remember(settings) { mutableStateOf(false) }
     val isHighContrast = LocalHighContrast.current
     val view = LocalView.current
     var showGuide by remember { mutableStateOf(false) }
@@ -475,7 +498,10 @@ fun CompressorEffectCard(
                 Switch(
                     checked = settings.compressorEnabled,
                     onCheckedChange = { checked ->
-                        AccessibilityHelper.announceStateChange(view, "Simple Compressor", checked)
+                        AccessibilityHelper.announceAction(
+                            view,
+                            message = if (checked) "The compressor on. Press Apply Dynamics Compressor to hear it." else "The compressor off."
+                        )
                         onSettingsChanged(settings.copy(compressorEnabled = checked))
                     },
                     modifier = Modifier
@@ -570,8 +596,15 @@ fun CompressorEffectCard(
                     if (onApplySingleEffect != null) {
                         Button(
                             onClick = {
-                                AccessibilityHelper.announceAction(view, message = "Applying Dynamics Compressor")
-                                onApplySingleEffect()
+                                if (!settings.compressorEnabled) {
+                                    AccessibilityHelper.announceAction(view, message = "The compressor is off, so nothing was applied.")
+                                } else if (applied) {
+                                    AccessibilityHelper.announceAction(view, message = "The compressor is already applied. Change a setting to apply it again.")
+                                } else {
+                                    AccessibilityHelper.announceAction(view, message = "Applying Dynamics Compressor")
+                                    onApplySingleEffect()
+                                    applied = true
+                                }
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -607,6 +640,7 @@ fun PeakLimiterEffectCard(
     isPreviewPlaying: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    var applied by remember(settings) { mutableStateOf(false) }
     val isHighContrast = LocalHighContrast.current
     val view = LocalView.current
     var showGuide by remember { mutableStateOf(false) }
@@ -634,7 +668,10 @@ fun PeakLimiterEffectCard(
                 Switch(
                     checked = settings.peakLimiterEnabled,
                     onCheckedChange = { checked ->
-                        AccessibilityHelper.announceStateChange(view, "Anti-Clip Limiter", checked)
+                        AccessibilityHelper.announceAction(
+                            view,
+                            message = if (checked) "The limiter on. Press Apply Peak Limiter to hear it." else "The limiter off."
+                        )
                         onSettingsChanged(settings.copy(peakLimiterEnabled = checked))
                     },
                     modifier = Modifier
@@ -695,8 +732,15 @@ fun PeakLimiterEffectCard(
                     if (onApplySingleEffect != null) {
                         Button(
                             onClick = {
-                                AccessibilityHelper.announceAction(view, message = "Applying Peak Limiter")
-                                onApplySingleEffect()
+                                if (!settings.peakLimiterEnabled) {
+                                    AccessibilityHelper.announceAction(view, message = "The limiter is off, so nothing was applied.")
+                                } else if (applied) {
+                                    AccessibilityHelper.announceAction(view, message = "The limiter is already applied. Change a setting to apply it again.")
+                                } else {
+                                    AccessibilityHelper.announceAction(view, message = "Applying Peak Limiter")
+                                    onApplySingleEffect()
+                                    applied = true
+                                }
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -732,6 +776,7 @@ fun FlangerEffectCard(
     isPreviewPlaying: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    var applied by remember(settings) { mutableStateOf(false) }
     val isHighContrast = LocalHighContrast.current
     val view = LocalView.current
     var showGuide by remember { mutableStateOf(false) }
@@ -759,7 +804,10 @@ fun FlangerEffectCard(
                 Switch(
                     checked = settings.flangerEnabled,
                     onCheckedChange = { checked ->
-                        AccessibilityHelper.announceStateChange(view, "Flanger", checked)
+                        AccessibilityHelper.announceAction(
+                            view,
+                            message = if (checked) "The flanger on. Press Apply Flanger to hear it." else "The flanger off."
+                        )
                         onSettingsChanged(settings.copy(flangerEnabled = checked))
                     },
                     modifier = Modifier
@@ -867,8 +915,15 @@ fun FlangerEffectCard(
                     if (onApplySingleEffect != null) {
                         Button(
                             onClick = {
-                                AccessibilityHelper.announceAction(view, message = "Applying Flanger")
-                                onApplySingleEffect()
+                                if (!settings.flangerEnabled) {
+                                    AccessibilityHelper.announceAction(view, message = "The flanger is off, so nothing was applied.")
+                                } else if (applied) {
+                                    AccessibilityHelper.announceAction(view, message = "The flanger is already applied. Change a setting to apply it again.")
+                                } else {
+                                    AccessibilityHelper.announceAction(view, message = "Applying Flanger")
+                                    onApplySingleEffect()
+                                    applied = true
+                                }
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -904,6 +959,7 @@ fun ChorusEffectCard(
     isPreviewPlaying: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    var applied by remember(settings) { mutableStateOf(false) }
     val isHighContrast = LocalHighContrast.current
     val view = LocalView.current
     var showGuide by remember { mutableStateOf(false) }
@@ -931,7 +987,10 @@ fun ChorusEffectCard(
                 Switch(
                     checked = settings.chorusEnabled,
                     onCheckedChange = { checked ->
-                        AccessibilityHelper.announceStateChange(view, "Chorus Multi-Voice", checked)
+                        AccessibilityHelper.announceAction(
+                            view,
+                            message = if (checked) "The chorus on. Press Apply Chorus Multi-Voice to hear it." else "The chorus off."
+                        )
                         onSettingsChanged(settings.copy(chorusEnabled = checked))
                     },
                     modifier = Modifier
@@ -1026,8 +1085,15 @@ fun ChorusEffectCard(
                     if (onApplySingleEffect != null) {
                         Button(
                             onClick = {
-                                AccessibilityHelper.announceAction(view, message = "Applying Chorus")
-                                onApplySingleEffect()
+                                if (!settings.chorusEnabled) {
+                                    AccessibilityHelper.announceAction(view, message = "The chorus is off, so nothing was applied.")
+                                } else if (applied) {
+                                    AccessibilityHelper.announceAction(view, message = "The chorus is already applied. Change a setting to apply it again.")
+                                } else {
+                                    AccessibilityHelper.announceAction(view, message = "Applying Chorus")
+                                    onApplySingleEffect()
+                                    applied = true
+                                }
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1063,6 +1129,7 @@ fun DistortionEffectCard(
     isPreviewPlaying: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    var applied by remember(settings) { mutableStateOf(false) }
     val isHighContrast = LocalHighContrast.current
     val view = LocalView.current
     var showGuide by remember { mutableStateOf(false) }
@@ -1090,7 +1157,10 @@ fun DistortionEffectCard(
                 Switch(
                     checked = settings.distortionEnabled,
                     onCheckedChange = { checked ->
-                        AccessibilityHelper.announceStateChange(view, "Overdrive and Distortion", checked)
+                        AccessibilityHelper.announceAction(
+                            view,
+                            message = if (checked) "The overdrive on. Press Apply Overdrive and Distortion to hear it." else "The overdrive off."
+                        )
                         onSettingsChanged(settings.copy(distortionEnabled = checked))
                     },
                     modifier = Modifier
@@ -1169,8 +1239,15 @@ fun DistortionEffectCard(
                     if (onApplySingleEffect != null) {
                         Button(
                             onClick = {
-                                AccessibilityHelper.announceAction(view, message = "Applying Overdrive and Distortion")
-                                onApplySingleEffect()
+                                if (!settings.distortionEnabled) {
+                                    AccessibilityHelper.announceAction(view, message = "The overdrive is off, so nothing was applied.")
+                                } else if (applied) {
+                                    AccessibilityHelper.announceAction(view, message = "The overdrive is already applied. Change a setting to apply it again.")
+                                } else {
+                                    AccessibilityHelper.announceAction(view, message = "Applying Overdrive and Distortion")
+                                    onApplySingleEffect()
+                                    applied = true
+                                }
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1206,6 +1283,7 @@ fun Eq7BandEffectCard(
     isPreviewPlaying: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    var applied by remember(settings) { mutableStateOf(false) }
     val isHighContrast = LocalHighContrast.current
     val view = LocalView.current
     var showGuide by remember { mutableStateOf(false) }
@@ -1233,7 +1311,10 @@ fun Eq7BandEffectCard(
                 Switch(
                     checked = settings.eq7BandEnabled,
                     onCheckedChange = { checked ->
-                        AccessibilityHelper.announceStateChange(view, "Graphic EQ, 7 Band", checked)
+                        AccessibilityHelper.announceAction(
+                            view,
+                            message = if (checked) "The equalizer on. Press Apply 7-Band Graphic Equalizer to hear it." else "The equalizer off."
+                        )
                         onSettingsChanged(settings.copy(eq7BandEnabled = checked))
                     },
                     modifier = Modifier
@@ -1381,8 +1462,15 @@ fun Eq7BandEffectCard(
                     if (onApplySingleEffect != null) {
                         Button(
                             onClick = {
-                                AccessibilityHelper.announceAction(view, message = "Applying 7-Band Graphic Equalizer")
-                                onApplySingleEffect()
+                                if (!settings.eq7BandEnabled) {
+                                    AccessibilityHelper.announceAction(view, message = "The equalizer is off, so nothing was applied.")
+                                } else if (applied) {
+                                    AccessibilityHelper.announceAction(view, message = "The equalizer is already applied. Change a setting to apply it again.")
+                                } else {
+                                    AccessibilityHelper.announceAction(view, message = "Applying 7-Band Graphic Equalizer")
+                                    onApplySingleEffect()
+                                    applied = true
+                                }
                             },
                             modifier = Modifier
                                 .fillMaxWidth()

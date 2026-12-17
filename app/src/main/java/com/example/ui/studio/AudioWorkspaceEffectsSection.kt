@@ -939,9 +939,6 @@ fun AudioWorkspaceEffectsSection(
                             onEchoEnabledChange = {
                                 val next = editSettings.copy(echoEnabled = it)
                                 onUpdateEditSettings(next)
-                                queueScopedEffect("Apply Echo delay") { src, sr ->
-                                    audioProcessor.applyEcho(src, next.echoDelayMs, next.echoFeedback, next.echoMix, sr)
-                                }
                             },
                             echoDelayMs = editSettings.echoDelayMs,
                             onEchoDelayChange = {
@@ -986,9 +983,6 @@ fun AudioWorkspaceEffectsSection(
                             onReverbEnabledChange = {
                                 val next = editSettings.copy(reverbEnabled = it)
                                 onUpdateEditSettings(next)
-                                queueScopedEffect("Apply Reverb") { src, sr ->
-                                    audioProcessor.applyReverb(src, next.reverbRoomSize, next.reverbDamping, next.reverbMix, sr)
-                                }
                             },
                             reverbRoomSize = editSettings.reverbRoomSize,
                             onReverbRoomSizeChange = {
@@ -1031,9 +1025,11 @@ fun AudioWorkspaceEffectsSection(
                         StudioSingleEffectKey.COMPRESSOR -> CompressorEffectCard(
                             settings = fxSettings,
                             onSettingsChanged = { next ->
+                                val onlySwitchChanged = next.copy(compressorEnabled = fxSettings.compressorEnabled) == fxSettings
+
                                 onUpdateFxSettings(next)
                                 onUpdateEditSettings(editSettings.copy(studioFx = next))
-                                queueScopedEffect("Apply Dynamics Compressor") { src, _ ->
+                                if (!onlySwitchChanged) queueScopedEffect("Apply Dynamics Compressor") { src, _ ->
                                     StudioAudioProcessor.applyCompressor(
                                         src,
                                         next.compressorThresholdDb,
@@ -1066,9 +1062,11 @@ fun AudioWorkspaceEffectsSection(
                         StudioSingleEffectKey.PEAK_LIMITER -> PeakLimiterEffectCard(
                             settings = fxSettings,
                             onSettingsChanged = { next ->
+                                val onlySwitchChanged = next.copy(peakLimiterEnabled = fxSettings.peakLimiterEnabled) == fxSettings
+
                                 onUpdateFxSettings(next)
                                 onUpdateEditSettings(editSettings.copy(studioFx = next))
-                                queueScopedEffect("Apply Peak Limiter") { src, _ ->
+                                if (!onlySwitchChanged) queueScopedEffect("Apply Peak Limiter") { src, _ ->
                                     StudioAudioProcessor.applyTruePeakLimiter(src, next.peakLimiterCeilingDb)
                                 }
                             },
@@ -1089,9 +1087,11 @@ fun AudioWorkspaceEffectsSection(
                         StudioSingleEffectKey.FLANGER -> FlangerEffectCard(
                             settings = fxSettings,
                             onSettingsChanged = { next ->
+                                val onlySwitchChanged = next.copy(flangerEnabled = fxSettings.flangerEnabled) == fxSettings
+
                                 onUpdateFxSettings(next)
                                 onUpdateEditSettings(editSettings.copy(studioFx = next))
-                                queueScopedEffect("Apply Flanger") { src, sr ->
+                                if (!onlySwitchChanged) queueScopedEffect("Apply Flanger") { src, sr ->
                                     StudioAudioProcessor.applyFlanger(src, next.flangerRateHz, next.flangerDepthMs, next.flangerFeedback, next.flangerMix, sr)
                                 }
                             },
@@ -1119,9 +1119,11 @@ fun AudioWorkspaceEffectsSection(
                         StudioSingleEffectKey.CHORUS -> ChorusEffectCard(
                             settings = fxSettings,
                             onSettingsChanged = { next ->
+                                val onlySwitchChanged = next.copy(chorusEnabled = fxSettings.chorusEnabled) == fxSettings
+
                                 onUpdateFxSettings(next)
                                 onUpdateEditSettings(editSettings.copy(studioFx = next))
-                                queueScopedEffect("Apply Chorus") { src, sr ->
+                                if (!onlySwitchChanged) queueScopedEffect("Apply Chorus") { src, sr ->
                                     StudioAudioProcessor.applyChorus(src, next.chorusRateHz, next.chorusDepthMs, next.chorusMix, sr)
                                 }
                             },
@@ -1148,9 +1150,11 @@ fun AudioWorkspaceEffectsSection(
                         StudioSingleEffectKey.DISTORTION -> DistortionEffectCard(
                             settings = fxSettings,
                             onSettingsChanged = { next ->
+                                val onlySwitchChanged = next.copy(distortionEnabled = fxSettings.distortionEnabled) == fxSettings
+
                                 onUpdateFxSettings(next)
                                 onUpdateEditSettings(editSettings.copy(studioFx = next))
-                                queueScopedEffect("Apply Overdrive Distortion") { src, _ ->
+                                if (!onlySwitchChanged) queueScopedEffect("Apply Overdrive Distortion") { src, _ ->
                                     StudioAudioProcessor.applyDistortion(src, next.distortionDrive, next.distortionTone)
                                 }
                             },
@@ -1171,9 +1175,11 @@ fun AudioWorkspaceEffectsSection(
                         StudioSingleEffectKey.EQ_7_BAND -> Eq7BandEffectCard(
                             settings = fxSettings,
                             onSettingsChanged = { next ->
+                                val onlySwitchChanged = next.copy(eq7BandEnabled = fxSettings.eq7BandEnabled) == fxSettings
+
                                 onUpdateFxSettings(next)
                                 onUpdateEditSettings(editSettings.copy(studioFx = next))
-                                queueScopedEffect("Apply 7-Band Graphic EQ") { src, _ ->
+                                if (!onlySwitchChanged) queueScopedEffect("Apply 7-Band Graphic EQ") { src, _ ->
                                     StudioAudioProcessor.apply7BandEq(
                                         src,
                                         next.eqBand60Hz,
@@ -1212,9 +1218,11 @@ fun AudioWorkspaceEffectsSection(
                         StudioSingleEffectKey.EQ_10_BAND -> Eq10BandEffectCard(
                             settings = fxSettings,
                             onSettingsChanged = { next ->
+                                val onlySwitchChanged = next.copy(eq10BandEnabled = fxSettings.eq10BandEnabled) == fxSettings
+
                                 onUpdateFxSettings(next)
                                 onUpdateEditSettings(editSettings.copy(studioFx = next))
-                                queueScopedEffect("Apply 10-Band Graphic EQ") { src, _ ->
+                                if (!onlySwitchChanged) queueScopedEffect("Apply 10-Band Graphic EQ") { src, _ ->
                                     StudioAudioProcessor.apply10BandEq(
                                         src,
                                         listOf(

@@ -321,16 +321,34 @@ private data class SplitEveryOption(
  */
 private fun buildSplitEveryOptions(rangeMs: Long, estimatedTotalBytes: Long): List<SplitEveryOption> {
     val out = mutableListOf<SplitEveryOption>()
+    val safeRange = rangeMs.coerceAtLeast(1L)
     val fixed = listOf(10_000L, 30_000L, 60_000L, 120_000L, 300_000L, 600_000L, 900_000L, 1_800_000L, 3_600_000L)
     fixed.forEach { ms ->
-        val parts = if (ms > 0L && rangeMs > 0L) (rangeMs / ms).toInt() else 0
+        val parts = ((safeRange + ms - 1L) / ms).toInt()
         if (parts in 2..200) {
-            out.add(SplitEveryOption(formatTimelineStepSpoken(ms), AutoSplitMode.BY_LENGTH, ms, 0, 0f))
+            out.add(
+                SplitEveryOption(
+                    label = "Every ${formatTimelineStepSpoken(ms)}, $parts files",
+                    mode = AutoSplitMode.BY_LENGTH,
+                    intervalMs = ms,
+                    fileCount = 0,
+                    sizeMb = 0f
+                )
+            )
         }
     }
     (2..20).forEach { count ->
         if (count in 2..200) {
-            out.add(SplitEveryOption("$count parts", AutoSplitMode.BY_FILE_COUNT, 0L, count, 0f))
+            val each = safeRange / count
+            out.add(
+                SplitEveryOption(
+                    label = "$count equal files, ${formatTimelineStepSpoken(each)} each",
+                    mode = AutoSplitMode.BY_FILE_COUNT,
+                    intervalMs = 0L,
+                    fileCount = count,
+                    sizeMb = 0f
+                )
+            )
         }
     }
     if (estimatedTotalBytes > 0L) {
@@ -338,11 +356,26 @@ private fun buildSplitEveryOptions(rangeMs: Long, estimatedTotalBytes: Long): Li
             val bytes = (mb * 1024f * 1024f).toLong().coerceAtLeast(1L)
             val parts = ((estimatedTotalBytes + bytes - 1L) / bytes).toInt()
             if (parts in 2..200) {
-                out.add(SplitEveryOption("${mb.toInt()} megabytes per file", AutoSplitMode.BY_FILE_SIZE, 0L, 0, mb))
+                out.add(
+                    SplitEveryOption(
+                        label = "Up to ${mb.toInt()} MB each, about $parts files",
+                        mode = AutoSplitMode.BY_FILE_SIZE,
+                        intervalMs = 0L,
+                        fileCount = 0,
+                        sizeMb = mb
+                    )
+                )
             }
         }
     }
     return out
+}
+
+/** The label for a custom length the user typed, with the number of files it makes from this range. */
+private fun customLengthLabel(intervalMs: Long, rangeMs: Long): String {
+    val safeRange = rangeMs.coerceAtLeast(1L)
+    val parts = ((safeRange + intervalMs - 1L) / intervalMs).toInt()
+    return "Every ${formatTimelineStepSpoken(intervalMs)}, $parts files"
 }
 
 /** The custom length entry behind a tap on Split every. Refuses a value that cannot make 2 to 200 files. */
@@ -458,6 +491,7 @@ fun VideoAutoSplitterPanel(
             testTag = "btn_feature_guide_auto_splitter"
         )
 
+        var customLengthMs by remember { mutableStateOf<Long?>(null) }
         val splitEveryOptions = remember(
             safeDur,
             trimStartMs,
@@ -466,9 +500,35 @@ fun VideoAutoSplitterPanel(
             autoSplitMode,
             autoSplitIntervalMs,
             autoSplitFileCount,
-            autoSplitTargetSizeMb
+            autoSplitTargetSizeMb,
+            customLengthMs
         ) {
-            val built = buildSplitEveryOptions(trimEndMs - trimStartMs, estimatedTotalBytes)
+            val builtList = buildSplitEveryOptions(trimEndMs - trimStartMs, estimatedTotalBytes)
+            val customMs = customLengthMs
+            val built = if (customMs != null && customMs > 0L) {
+                val range = (trimEndMs - trimStartMs).coerceAtLeast(1L)
+                val parts = ((range + customMs - 1L) / customMs).toInt()
+                if (parts in 2..200) {
+                    val alreadyThere = builtList.any { it.mode == AutoSplitMode.BY_LENGTH && it.intervalMs == customMs }
+                    if (alreadyThere) {
+                        builtList
+                    } else {
+                        listOf(
+                            SplitEveryOption(
+                                label = customLengthLabel(customMs, range),
+                                mode = AutoSplitMode.BY_LENGTH,
+                                intervalMs = customMs,
+                                fileCount = 0,
+                                sizeMb = 0f
+                            )
+                        ) + builtList
+                    }
+                } else {
+                    builtList
+                }
+            } else {
+                builtList
+            }
             val matchesCurrent = built.any { option ->
                 when (option.mode) {
                     AutoSplitMode.BY_LENGTH -> option.mode == autoSplitMode && option.intervalMs == autoSplitIntervalMs
@@ -528,10 +588,11 @@ fun VideoAutoSplitterPanel(
                 rangeMs = trimEndMs - trimStartMs,
                 onApplySeconds = { seconds ->
                     val intervalMs = seconds * 1000L
+                    customLengthMs = intervalMs
                     onUpdateAutoSplitConfig(AutoSplitMode.BY_LENGTH, intervalMs, autoSplitFileCount, autoSplitTargetSizeMb)
                     AccessibilityHelper.announceAction(
                         view,
-                        message = "Split every ${formatTimelineStepSpoken(intervalMs)}"
+                        message = "Split every ${formatTimelineStepSpoken(intervalMs)}, ${customLengthLabel(intervalMs, trimEndMs - trimStartMs).substringAfterLast(", ")}"
                     )
                 },
                 onDismiss = { showCustomLength = false }

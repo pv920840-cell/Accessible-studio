@@ -221,6 +221,36 @@ internal class StftSpec(val size: Int) {
  */
 object AdaptiveSpectralDenoiser {
 
+    /** Exponential integral E1(x) for x > 0: series for small x, asymptotic for large. */
+    private fun expintE1(x: Double): Double {
+        val xx = x.coerceAtLeast(1e-8)
+        if (xx > 6.0) {
+            return kotlin.math.exp(-xx) / xx *
+                (1.0 - 1.0 / xx + 2.0 / (xx * xx) - 6.0 / (xx * xx * xx))
+        }
+        val gamma = 0.5772156649015329
+        var term = 1.0
+        var sum = 0.0
+        var k = 1
+        while (k <= 40) {
+            term *= -xx / k
+            sum += term / k
+            if (k > 8 && kotlin.math.abs(term) < 1e-12) break
+            k++
+        }
+        return -gamma - kotlin.math.ln(xx) - sum
+    }
+
+    /** MMSE log-spectral-amplitude gain from the a-priori SNR xi and the a-posteriori SNR gamma. */
+    private fun lsaGain(xi: Float, gamma: Float): Float {
+        val x = xi.coerceIn(1e-6f, 1e4f).toDouble()
+        val g = gamma.coerceIn(1e-6f, 1e4f).toDouble()
+        val v = x * g / (1.0 + x)
+        val first = x / (1.0 + x)
+        val out = first * kotlin.math.exp(0.5 * expintE1(v))
+        return out.toFloat().coerceIn(0f, 1f)
+    }
+
     private val spec1024 by lazy { StftSpec(1024) }
     private val spec2048 by lazy { StftSpec(2048) }
     private val spec4096 by lazy { StftSpec(4096) }
@@ -355,7 +385,8 @@ object AdaptiveSpectralDenoiser {
         params: SpectralDenoiseParams,
         noiseProfile: SpectralNoiseProfile?
     ): ShortArray {
-        val pre = preConditionChannel(samples, sampleRate, params)
+        // The rumble cut is applied inside the STFT, as a linear-phase weighting.
+        val pre = samples
         val processed = runOfflineStft(arrayOf(pre), sampleRate, params, noiseProfile)[0]
         val polished = if (params.voiceDialogueFocus && params.reductionDb >= 14f) {
             val clarityAmount = ((params.reductionDb - 14f) / 16f * 0.48f).coerceIn(0f, 0.55f)
@@ -379,8 +410,9 @@ object AdaptiveSpectralDenoiser {
             left[i] = interleaved[i * 2]
             right[i] = interleaved[i * 2 + 1]
         }
-        val preL = preConditionChannel(left, sampleRate, params)
-        val preR = preConditionChannel(right, sampleRate, params)
+        // The rumble cut is applied inside the STFT, as a linear-phase weighting.
+        val preL = left
+        val preR = right
 
         val cleaned = runOfflineStft(arrayOf(preL, preR), sampleRate, params, noiseProfile)
         var outL = cleaned[0]
@@ -500,9 +532,24 @@ object AdaptiveSpectralDenoiser {
         val redDb = params.reductionDb.coerceIn(0f, 30f)
         val redNorm = (redDb / 30f).coerceIn(0f, 1f)
         val threshOffsetDb = (params.thresholdDb.coerceIn(-60f, 0f) + 32f) * 0.28f
-        val threshScale = 10.0.pow(threshOffsetDb / 10.0).toFloat().coerceIn(0.18f, 5.5f)
+        val threshScale = 10.0.pow(threshOffsetDb / 10.0).toFloat().coerceIn(0.18f, 1.6f)
         val maxAttenLinear = 10.0.pow(-redDb / 20.0).toFloat().coerceIn(0.0316f, 1.0f)
-
+        // The rumble cut used to be an IIR filter on the waveform, mixed dry with wet. That mix puts
+        // a delayed copy of the signal on top of itself, which smears the voice while barely moving
+        // its level: it was the main reason the de-noise thinned the voice. The same cut is applied
+        // here as a per-bin weighting instead, so the response is the same and the phase is not.
+        val hpCutoffHz = if (params.voiceDialogueFocus) {
+            (55f + redNorm * 35f).coerceIn(45f, 95f)
+        } else {
+            30f
+        }
+        val hpOrderPower = if (params.voiceDialogueFocus && redDb >= 16f) 8.0 else 4.0
+        val hpGain = FloatArray(numBins) { b ->
+            val f = (b * binHz).coerceAtLeast(1e-3f)
+            val r = (f / hpCutoffHz).toDouble()
+            val mag2 = Math.pow(r, hpOrderPower) / (1.0 + Math.pow(r, hpOrderPower))
+            sqrt(mag2).toFloat()
+        }
         val spectralFloor = if (redDb >= 24f) {
             min(maxAttenLinear, 0.015f - (redDb - 24f) / 6f * 0.008f).coerceIn(0.006f, 0.025f)
         } else {
@@ -775,6 +822,20 @@ object AdaptiveSpectralDenoiser {
             }
 
             val adaptiveAlpha = alphaBase * (1.20f - 0.44f * speechActivitySmoothed)
+            // How clean is this frame? A voice frame has at least one bin far above the noise floor
+            // even when the band as a whole is noise-dominated, so the loudest bin-to-noise ratio is
+            // the honest measure. A frame like that is left nearly alone: processing it is what used
+            // to cost the voice, and there is little noise in it to win back.
+            var peakGamma = 0f
+            for (b in speechMinBin..speechMaxBin) {
+                val pn = noisePow[b] * threshScale + 1e-12f
+                val g = powY[b] / pn
+                if (g > peakGamma) peakGamma = g
+            }
+            val peakGammaDb = 10f * log10(peakGamma + 1e-12f)
+            val frameCleanliness = ((peakGammaDb - 8f) / 16f).coerceIn(0f, 1f)
+            val adaptiveFloor = (spectralFloor + (1f - spectralFloor) * frameCleanliness * 0.88f)
+                .coerceIn(spectralFloor, 0.95f)
             for (b in 0 until numBins) {
                 val py = powY[b]
                 val pn = (noisePow[b] * threshScale + 1e-12f)
@@ -798,7 +859,7 @@ object AdaptiveSpectralDenoiser {
                     0.16f * max(gamma - 1.4f, 0f)
                 prevMag[b] = curMag
 
-                val wiener = (xi2 / (xi2 + bandAlpha)).coerceIn(spectralFloor, 1.0f)
+                val wiener = lsaGain(xi2, gamma).coerceIn(spectralFloor, 1.0f)
 
                 val freqWeight = if (params.voiceDialogueFocus) {
                     when {
@@ -812,9 +873,10 @@ object AdaptiveSpectralDenoiser {
 
                 val voiceOverTone = if (gamma > 4.2f) ((gamma - 4.2f) / 6.0f).coerceIn(0f, 1f) else 0f
                 val voiceRelief = (if (params.voiceDialogueFocus) 0.58f else 0.38f) * speechActivitySmoothed * voiceOverTone
-                val dynamicTonalFloor = 1.0f - (1.0f - tonalAttenFloor[b]) * (1.0f - voiceRelief)
+                val dynamicTonalFloor = 1.0f - (1.0f - tonalAttenFloor[b]) *
+                    (1.0f - voiceRelief) * (1.0f - frameCleanliness)
 
-                rawBinGain[b] = (wiener * freqWeight * dynamicTonalFloor).coerceIn(spectralFloor, 1.0f)
+                rawBinGain[b] = (wiener * freqWeight * dynamicTonalFloor).coerceIn(adaptiveFloor, 1.0f)
             }
 
             // Frequency-dependent Bark-scaled spectral smoothing (tighter at low Hz, broader at high Hz)
@@ -830,12 +892,19 @@ object AdaptiveSpectralDenoiser {
             val s = speechActivitySmoothed.coerceIn(0f, 1f)
             val smoothCurve = s * s * (3f - 2f * s)
             val pauseMult = effectivePauseFloor + (1.0f - effectivePauseFloor) * smoothCurve
-            val minTarget = min(spectralFloor, effectivePauseFloor)
+            val minTarget = min(adaptiveFloor, effectivePauseFloor)
 
             for (b in 0 until numBins) {
                 val targetGain = (freqSmoothedGain[b] * pauseMult).coerceIn(minTarget, 1.0f)
                 val tAlpha = if (targetGain > prevGain[b]) 0.82f else releaseRate
-                val finalGain = prevGain[b] + tAlpha * (targetGain - prevGain[b])
+                // A frame whose voice stands well clear of the noise floor is passed through: there is
+                // nothing to gain by processing it, and processing it is what used to cost the voice.
+                val gated = if (frameCleanliness > 0.85f) {
+                    1.0f
+                } else {
+                    prevGain[b] + tAlpha * (targetGain - prevGain[b])
+                }
+                val finalGain = gated * hpGain[b]
                 prevGain[b] = finalGain
 
                 for (c in 0 until numCh) {

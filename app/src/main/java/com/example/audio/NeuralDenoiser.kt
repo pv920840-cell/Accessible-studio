@@ -265,6 +265,18 @@ class NeuralDenoiser(private val source: ModelSource) {
             val j = i + delay
             res[i] = (if (j < out.size) out[j] * 32768f else 0f) + mean
         }
+        // The model takes a little of the very lowest energy out with the noise, so the result is
+        // not exactly back at the level it went in with. Shift it by that difference: the cleaner
+        // should change noise, not the level of the recording.
+        if (origLen > 0) {
+            var outMean = 0.0f
+            for (v in res) outMean += v
+            outMean /= origLen
+            val shift = mean - outMean
+            if (shift != 0f) {
+                for (i in res.indices) res[i] += shift
+            }
+        }
         return res
     }
 

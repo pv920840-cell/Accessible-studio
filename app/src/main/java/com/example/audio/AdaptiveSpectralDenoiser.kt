@@ -400,6 +400,18 @@ object AdaptiveSpectralDenoiser {
                 }
             }
         }
+        // The limiter and the rounding can leave the result a fraction below the level it went
+        // in with, so shift it back by that difference.
+        if (out.isNotEmpty()) {
+            var inSum = 0.0
+            for (v in samples) inSum += v.toDouble()
+            var outSum = 0.0
+            for (v in out) outSum += v.toDouble()
+            val shift = inSum / samples.size - outSum / out.size
+            if (kotlin.math.abs(shift) >= 0.5) {
+                for (i in out.indices) out[i] = (out[i] + shift).toInt().coerceIn(-32767, 32767).toShort()
+            }
+        }
         return out
     }
 

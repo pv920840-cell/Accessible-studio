@@ -341,7 +341,7 @@ object StudioMasteringDspEngine {
                 )
             )
             StudioDspEffectType.MULTIBAND_COMPRESSOR -> applyMultibandComp(samples, config, sr)
-            StudioDspEffectType.MASTERING_LIMITER -> StudioAudioProcessor.applyTruePeakLimiter(samples, config.limiterCeilingDb)
+            StudioDspEffectType.MASTERING_LIMITER -> StudioAudioProcessor.applyTruePeakLimiter(samples, config.limiterCeilingDb, config.limiterReleaseMs)
             StudioDspEffectType.STEREO_DELAY -> applyStereoDelay(
                 samples = samples,
                 delayMs = config.delayMs,
@@ -746,6 +746,17 @@ object StudioMasteringDspEngine {
         val fb = (0.62f + roomSize.coerceIn(0f, 1f) * 0.24f).coerceIn(0.3f, 0.88f)
         val damp = damping.coerceIn(0.05f, 0.92f)
         val wet = mix.coerceIn(0f, 1f)
+
+        // Two allpass diffusers after the combs. Without them the tail is four bare echoes and
+        // rings; with them the echoes smear into a room.
+        val ap1Delay = (225 * scale).toInt().coerceAtLeast(8)
+        val ap2Delay = (556 * scale).toInt().coerceAtLeast(16)
+        val ap1 = FloatArray(ap1Delay)
+        val ap2 = FloatArray(ap2Delay)
+        var ap1i = 0
+        var ap2i = 0
+        val apG = 0.5f
+
         val out = ShortArray(samples.size)
 
         for (i in samples.indices) {
@@ -760,10 +771,26 @@ object StudioMasteringDspEngine {
                 combIndices[c] = (idx + 1) % buf.size
                 wetSum += delayed
             }
-            val rev = wetSum * 0.25f
-            val mixed = dry * (1f - wet * 0.4f) + rev * wet
+            var rev = wetSum * 0.25f
+
+            // allpass 1
+            val d1 = ap1[ap1i]
+            val y1 = -rev * apG + d1
+            ap1[ap1i] = rev + d1 * apG
+            ap1i = (ap1i + 1) % ap1.size
+            // allpass 2
+            val d2 = ap2[ap2i]
+            val y2 = -y1 * apG + d2
+            ap2[ap2i] = y1 + d2 * apG
+            ap2i = (ap2i + 1) % ap2.size
+
+            rev = y2 * WET_GAIN
+            val mixed = dry * (1f - wet) + rev * wet
             out[i] = mixed.roundToInt().coerceIn(-32767, 32767).toShort()
         }
         return out
     }
+
+    /** Make-up so the mix knob means what it says: half wet is about half wet. */
+    private const val WET_GAIN = 1.0f
 }

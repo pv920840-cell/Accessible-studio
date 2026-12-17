@@ -47,6 +47,7 @@ import com.example.audio.AudioEditSettings
 import com.example.audio.AudioEffectsProEngine
 import com.example.audio.EqPreset
 import com.example.audio.StudioAudioProcessor
+import com.example.audio.WsolaStretch
 import com.example.audio.WavAudioProcessor
 import com.example.ui.components.AccessibleEffectSlider
 import com.example.ui.components.EffectPanelPresetsCatalog
@@ -1029,7 +1030,7 @@ internal fun CategoryUtilitySingleEffectPanel(
                     AccessibleEffectSlider("Time Stretch Rate", timeStretchRate, { timeStretchRate = it }, 0.5f..2.0f, 0.05f, "%.2fx".format(timeStretchRate), "Time stretch %.2f times".format(timeStretchRate), "slider_fx_time_stretch_rate")
                     AccessibleEffectSlider("Pitch Offset (Semitones)", voicePitchSt.toFloat(), { voicePitchSt = it.roundToInt() }, -12f..12f, 1f, "%+d st".format(voicePitchSt), "%+d semitones pitch".format(voicePitchSt), "slider_fx_voice_pitch_st")
                     val runTimePitch: (ShortArray) -> ShortArray = { src ->
-                        var out = if (abs(timeStretchRate - 1.0f) > 0.02f) audioProcessor.applySpeed(src, timeStretchRate) else src
+                        var out = if (abs(timeStretchRate - 1.0f) > 0.02f) WsolaStretch.stretch(src, timeStretchRate, sampleRate) else src
                         if (voicePitchSt != 0) out = StudioAudioProcessor.applyPitchShift(out, voicePitchSt)
                         out
                     }

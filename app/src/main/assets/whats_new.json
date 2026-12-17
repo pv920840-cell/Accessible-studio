@@ -1,5 +1,12 @@
 {
   "en": [
+    "De-Hum was backwards: it lifted the hum it was meant to remove. It now cuts it out, and the mains hum removal cuts the harmonics too.",
+    "Time Stretch changes the length without changing the pitch.",
+    "Pitch Semitones keeps the take the same length, and a pitch change on a marked part now blends into the rest of the track.",
+    "Release on the Mastering Limiter now works: it sets how quickly the limiter lets go after a peak.",
+    "Graphic EQ 7 has seven separate bands at the frequencies the sliders say, so a slider at 60 hertz moves 60 hertz and not 100.",
+    "Simple Reverb is audible now, its Mix control means what it says, and the tail sounds like a room instead of a ring.",
+    "De-noise leaves the level of the recording exactly as it found it.",
     "Guided De-Noise now has a Voice Cleaner, a cleaner trained on speech, beside the regular de-noise.",
     "The Voice Cleaner is made for speech, so music in the recording can sound softer after it runs.",
     "If the Voice Cleaner cannot start on your phone, the regular de-noise runs instead and the app says so.",

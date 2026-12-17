@@ -294,54 +294,70 @@ object StudioAudioProcessor {
         b1k: Float,
         b2_5k: Float,
         b6k: Float,
-        b15k: Float
+        b15k: Float,
+        sampleRate: Int = SAMPLE_RATE
     ): ShortArray {
         if (input.isEmpty()) return input
-        val g60 = 10f.pow(b60 / 20f)
-        val g150 = 10f.pow(b150 / 20f)
-        val g400 = 10f.pow(b400 / 20f)
-        val g1k = 10f.pow(b1k / 20f)
-        val g2_5k = 10f.pow(b2_5k / 20f)
-        val g6k = 10f.pow(b6k / 20f)
-        val g15k = 10f.pow(b15k / 20f)
-
-        if (b60 == 0f && b150 == 0f && b400 == 0f && b1k == 0f && b2_5k == 0f && b6k == 0f && b15k == 0f) {
-            return input
+        val gains = floatArrayOf(b60, b150, b400, b1k, b2_5k, b6k, b15k)
+        if (gains.all { it == 0f }) return input
+        val centres = floatArrayOf(60f, 150f, 400f, 1000f, 2500f, 6000f, 15000f)
+        val sr = sampleRate.coerceIn(8000, 96000).toDouble()
+        val x = DoubleArray(input.size) { input[it].toDouble() }
+        for (b in 0 until 7) {
+            val g = gains[b]
+            if (g == 0f) continue
+            peakingBiquadInPlace(x, centres[b].toDouble(), g.toDouble(), 1.0, sr)
         }
+        val out = ShortArray(input.size)
+        for (i in out.indices) out[i] = x[i].toInt().coerceIn(-32767, 32767).toShort()
+        return out
+    }
 
-        val output = ShortArray(input.size)
-        var sLow = 0f
-        var sMidLow = 0f
-        var sMid = 0f
-        var sMidHigh = 0f
-        var sHigh = 0f
-
-        for (i in input.indices) {
-            val x = input[i].toFloat()
-
-            sLow += 0.015f * (x - sLow)       // ~100Hz
-            sMidLow += 0.06f * (x - sMidLow)   // ~400Hz
-            sMid += 0.15f * (x - sMid)         // ~1kHz
-            sMidHigh += 0.35f * (x - sMidHigh) // ~3kHz
-            sHigh += 0.65f * (x - sHigh)       // ~8kHz
-
-            val bandSub = sLow
-            val bandLow = sMidLow - sLow
-            val bandMid = sMid - sMidLow
-            val bandHighMid = sMidHigh - sMid
-            val bandHigh = sHigh - sMidHigh
-            val bandAir = x - sHigh
-
-            val eqOut = (bandSub * ((g60 + g150) * 0.5f)) +
-                    (bandLow * g400) +
-                    (bandMid * g1k) +
-                    (bandHighMid * g2_5k) +
-                    (bandHigh * g6k) +
-                    (bandAir * g15k)
-
-            output[i] = eqOut.toInt().coerceIn(-32767, 32767).toShort()
+    /** RBJ peaking band, applied in place. Each printed slider is its own band now. */
+    private fun peakingBiquadInPlace(x: DoubleArray, freqHz: Double, gainDb: Double, q: Double, sr: Double) {
+        val f = freqHz.coerceIn(20.0, sr * 0.45)
+        val a = 10.0.pow(gainDb / 40.0)
+        val w0 = 2.0 * PI * f / sr
+        val cosW = kotlin.math.cos(w0)
+        val alpha = kotlin.math.sin(w0) / (2.0 * q)
+        val a0 = 1.0 + alpha / a
+        val b0 = (1.0 + alpha * a) / a0
+        val b1 = (-2.0 * cosW) / a0
+        val b2 = (1.0 - alpha * a) / a0
+        val a1 = (-2.0 * cosW) / a0
+        val a2 = (1.0 - alpha / a) / a0
+        var z1 = 0.0
+        var z2 = 0.0
+        for (i in x.indices) {
+            val xin = x[i]
+            val y = b0 * xin + z1
+            z1 = b1 * xin - a1 * y + z2
+            z2 = b2 * xin - a2 * y
+            x[i] = y
         }
-        return output
+    }
+
+    /** RBJ band-stop, applied in place: a real notch, not a shallow dip with a lift. */
+    private fun notchBiquadInPlace(x: DoubleArray, freqHz: Double, q: Double, sr: Double) {
+        val f = freqHz.coerceIn(20.0, sr * 0.45)
+        val w0 = 2.0 * PI * f / sr
+        val cosW = kotlin.math.cos(w0)
+        val alpha = kotlin.math.sin(w0) / (2.0 * q)
+        val a0 = 1.0 + alpha
+        val b0 = 1.0 / a0
+        val b1 = (-2.0 * cosW) / a0
+        val b2 = 1.0 / a0
+        val a1 = (-2.0 * cosW) / a0
+        val a2 = (1.0 - alpha) / a0
+        var z1 = 0.0
+        var z2 = 0.0
+        for (i in x.indices) {
+            val xin = x[i]
+            val y = b0 * xin + z1
+            z1 = b1 * xin - a1 * y + z2
+            z2 = b2 * xin - a2 * y
+            x[i] = y
+        }
     }
 
     /**
@@ -576,19 +592,9 @@ object StudioAudioProcessor {
      */
     fun applyPitchShift(input: ShortArray, semitones: Int): ShortArray {
         if (input.isEmpty() || semitones == 0) return input
-        val factor = 2.0.pow(semitones / 12.0).toFloat()
-        val newSize = (input.size / factor).toInt().coerceAtLeast(1)
-        val output = ShortArray(newSize)
-
-        for (i in 0 until newSize) {
-            val origPos = i * factor
-            val idx0 = origPos.toInt().coerceIn(0, input.size - 1)
-            val idx1 = (idx0 + 1).coerceIn(0, input.size - 1)
-            val frac = origPos - idx0
-            val s = (input[idx0] * (1.0 - frac) + input[idx1] * frac).toInt()
-            output[i] = s.coerceIn(-32767, 32767).toShort()
-        }
-        return output
+        // This used to resample, which moved the pitch and changed the length of the take.
+        // It now resamples and stretches back, so the length is unchanged and only the pitch moves.
+        return WsolaStretch.pitchShift(input, semitones.toFloat())
     }
 
     /**
@@ -1590,30 +1596,50 @@ object StudioAudioProcessor {
      * Prevents any clipping or inter-sample digital distortion.
      * Peak maximum ceiling = 32767 * 10^(-1/20) = ~29205.
      */
-    fun applyTruePeakLimiter(samples: ShortArray, ceilingDb: Float = -1.0f): ShortArray {
+    fun applyTruePeakLimiter(samples: ShortArray, ceilingDb: Float = -1.0f, releaseMs: Float = 80.0f): ShortArray {
         if (samples.isEmpty()) return samples
-        return applyTruePeakLimiterInPlace(samples.clone(), ceilingDb)
+        return applyTruePeakLimiterInPlace(samples.clone(), ceilingDb, releaseMs)
     }
 
     /**
      * In-place True Peak Limiter for freshly allocated buffers to avoid 2x heap spikes.
      */
-    fun applyTruePeakLimiterInPlace(samples: ShortArray, ceilingDb: Float = -1.0f): ShortArray {
+    fun applyTruePeakLimiterInPlace(
+        samples: ShortArray,
+        ceilingDb: Float = -1.0f,
+        releaseMs: Float = 80.0f,
+        sampleRate: Int = SAMPLE_RATE
+    ): ShortArray {
         if (samples.isEmpty()) return samples
         val maxAllowed = (32767f * 10.0.pow(ceilingDb / 20.0)).toFloat().coerceIn(1000f, 32767f)
         val kneeStart = maxAllowed * 0.90f
         val kneeRange = (maxAllowed - kneeStart).coerceAtLeast(1f)
         val twoOverPi = (2.0 / PI).toFloat()
 
+        // Release used to be a slider nothing read. It now sets how fast the limiter lets go
+        // after a peak: gain comes down at once (attack) and climbs back with this time constant.
+        val sr = sampleRate.coerceIn(8000, 96000).toDouble()
+        val attackCoef = kotlin.math.exp(-1.0 / (0.0002 * sr))
+        val releaseCoef = kotlin.math.exp(-1.0 / ((releaseMs.coerceIn(5f, 1000f) / 1000.0) * sr))
+        var gain = 1.0
+
         for (i in samples.indices) {
             val s = samples[i].toFloat()
-            val absVal = abs(s)
-            val limited = if (absVal > kneeStart) {
-                val excess = absVal - kneeStart
-                val compressed = kneeStart + kneeRange * (atan(excess / kneeRange) * twoOverPi)
-                if (s > 0) compressed else -compressed
+            val absVal = abs(s).toDouble()
+            val needed = if (absVal > maxAllowed) maxAllowed / absVal else 1.0
+            gain = if (needed < gain) {
+                needed + (gain - needed) * attackCoef
             } else {
-                s
+                needed + (gain - needed) * releaseCoef
+            }
+            val scaled = (s * gain).toFloat()
+            val absScaled = abs(scaled)
+            val limited = if (absScaled > kneeStart) {
+                val excess = absScaled - kneeStart
+                val compressed = kneeStart + kneeRange * (atan(excess / kneeRange) * twoOverPi)
+                if (scaled > 0) compressed else -compressed
+            } else {
+                scaled
             }
             samples[i] = limited.toInt().coerceIn(-32767, 32767).toShort()
         }
@@ -1931,16 +1957,13 @@ object StudioAudioProcessor {
         sampleRate: Int = SAMPLE_RATE
     ): ShortArray {
         if (input.isEmpty()) return input
-        val lowCut = (notchHz - bandwidthHz / 2f).coerceAtLeast(20f)
-        val highCut = (notchHz + bandwidthHz / 2f).coerceAtMost(20000f)
-        val lowPassed = applyLowPassFilter(input, lowCut, sampleRate)
-        val highPassed = applyHighPassFilter(input, highCut, sampleRate)
-        val output = ShortArray(input.size)
-        for (i in input.indices) {
-            val sum = (lowPassed[i].toInt() + highPassed[i].toInt()).coerceIn(-32767, 32767)
-            output[i] = sum.toShort()
-        }
-        return output
+        val sr = sampleRate.coerceIn(8000, 96000).toDouble()
+        val q = (notchHz / bandwidthHz.coerceAtLeast(1f)).toDouble().coerceIn(0.3, 30.0)
+        val x = DoubleArray(input.size) { input[it].toDouble() }
+        notchBiquadInPlace(x, notchHz.toDouble(), q, sr)
+        val out = ShortArray(input.size)
+        for (i in out.indices) out[i] = x[i].toInt().coerceIn(-32767, 32767).toShort()
+        return out
     }
 
     /**

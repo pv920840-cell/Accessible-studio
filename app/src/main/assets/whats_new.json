@@ -1,5 +1,9 @@
 {
   "en": [
+    "Guided De-Noise now has a Voice Cleaner, a cleaner trained on speech, beside the regular de-noise.",
+    "The Voice Cleaner is made for speech, so music in the recording can sound softer after it runs.",
+    "If the Voice Cleaner cannot start on your phone, the regular de-noise runs instead and the app says so.",
+    "De-noise was quietly moving the level of a recording that sat off centre. It now leaves the level alone.",
     "The de-noise was thinning the voice along with the noise. It is fixed: the rumble filter no longer smears the voice.",
     "Guided De-Noise keeps the voice full at the normal settings, and the noise still comes down. The strongest preset still trades a little voice for the deepest noise cut, so use Compare to check.",
     "More music in vocals now goes up to five steps, so a karaoke track can be cleaned further.",

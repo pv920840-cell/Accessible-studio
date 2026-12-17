@@ -53,6 +53,8 @@ import androidx.compose.ui.unit.sp
 import com.example.accessibility.AccessibilityHelper
 import com.example.accessibility.accessibleChipSemantics
 import com.example.audio.AdaptiveSpectralDenoiser
+import com.example.audio.NeuralCleanerHolder
+import com.example.ui.components.DenoiseCleaner
 import com.example.audio.AudioEditSettings
 import com.example.audio.AudioEffectsProEngine
 import com.example.audio.EqPreset
@@ -267,6 +269,9 @@ fun AudioWorkspaceEffectsSection(
             StudioDspChainStep("ws_lim", StudioDspEffectType.MASTERING_LIMITER, enabled = true, config = StudioDspConfig())
         )
     }
+
+    var denoiseCleaner by remember { mutableStateOf(DenoiseCleaner.SPECTRAL) }
+    val neuralCleanerReady = remember { NeuralCleanerHolder.isReady(context) }
 
     val denoiseParams = remember(editSettings) {
         SpectralDenoiseParams(
@@ -702,6 +707,9 @@ fun AudioWorkspaceEffectsSection(
                 focusedAdaptiveDenoise -> {
                     AdaptiveNoiseReductionPanel(
                         params = denoiseParams,
+                        cleaner = denoiseCleaner,
+                        onCleanerChange = { denoiseCleaner = it },
+                        neuralAvailable = neuralCleanerReady,
                         onParamsChange = { next ->
                             onUpdateEditSettings(
                                 editSettings.copy(
@@ -835,14 +843,28 @@ fun AudioWorkspaceEffectsSection(
                         onApplyOfflineClean = {
                             val profSnap = activeNoiseProfile
                             val paramsSnap = denoiseParams.copy(bypass = false)
-                            scopedTransform("Applied Adaptive Spectral De-Noise") { src ->
-                                AdaptiveSpectralDenoiser.processOffline(
-                                    samples = src,
-                                    sampleRate = sampleRate,
-                                    channels = 1,
-                                    params = paramsSnap,
-                                    noiseProfile = profSnap
-                                )
+                            val useNeural = denoiseCleaner == DenoiseCleaner.NEURAL && neuralCleanerReady
+                            if (useNeural) {
+                                scopedTransform("Applied Voice Cleaner") { src ->
+                                    NeuralCleanerHolder.denoise(context, src, sampleRate)
+                                        ?: AdaptiveSpectralDenoiser.processOffline(
+                                            samples = src,
+                                            sampleRate = sampleRate,
+                                            channels = 1,
+                                            params = paramsSnap,
+                                            noiseProfile = profSnap
+                                        )
+                                }
+                            } else {
+                                scopedTransform("Applied Adaptive Spectral De-Noise") { src ->
+                                    AdaptiveSpectralDenoiser.processOffline(
+                                        samples = src,
+                                        sampleRate = sampleRate,
+                                        channels = 1,
+                                        params = paramsSnap,
+                                        noiseProfile = profSnap
+                                    )
+                                }
                             }
                             closeSingleEffectPanel(announceBack = false)
                         },

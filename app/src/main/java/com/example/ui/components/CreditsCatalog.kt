@@ -199,6 +199,13 @@ object CreditsCatalog {
             license = "GNU Lesser General Public License 3.0",
             sourceUrl = "https://gitlab.com/axet/android-lame",
             note = "Makes the MP3 file when you export as MP3."
+        ),
+        CreditEntry(
+            title = "DeepFilterNet3 speech de-noise model",
+            developer = "The DeepFilterNet project, Hendrik Schroter and contributors",
+            license = "Apache License 2.0, or the MIT license, at your choice",
+            sourceUrl = "https://github.com/Rikorose/DeepFilterNet",
+            note = "Cleans speech in the Guided De-Noise panel as the Voice Cleaner."
         )
     )
 

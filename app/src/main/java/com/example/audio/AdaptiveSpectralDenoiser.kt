@@ -365,6 +365,51 @@ object AdaptiveSpectralDenoiser {
         params: SpectralDenoiseParams = SpectralDenoiseParams(),
         noiseProfile: SpectralNoiseProfile? = null
     ): ShortArray {
+        val out = processOfflineCore(samples, sampleRate, channels, params, noiseProfile)
+        if (out === samples) return out
+        // The pre-conditioner subtracts each channel's mean so the analysis sees a DC-free
+        // signal. Put that offset back afterwards: the de-noise should change noise, not move
+        // the level of the recording.
+        val ch = channels.coerceIn(1, 2)
+        if (ch == 1) {
+            var sum = 0.0
+            for (s in samples) sum += s.toDouble()
+            val dc = sum / samples.size
+            if (dc != 0.0) {
+                for (i in out.indices) out[i] = (out[i] + dc).toInt().coerceIn(-32767, 32767).toShort()
+            }
+        } else {
+            var sumL = 0.0
+            var sumR = 0.0
+            var n = 0
+            var i = 0
+            while (i + 1 < samples.size) {
+                sumL += samples[i].toDouble()
+                sumR += samples[i + 1].toDouble()
+                n++
+                i += 2
+            }
+            if (n > 0) {
+                val dcL = sumL / n
+                val dcR = sumR / n
+                i = 0
+                while (i + 1 < out.size) {
+                    out[i] = (out[i] + dcL).toInt().coerceIn(-32767, 32767).toShort()
+                    out[i + 1] = (out[i + 1] + dcR).toInt().coerceIn(-32767, 32767).toShort()
+                    i += 2
+                }
+            }
+        }
+        return out
+    }
+
+    private fun processOfflineCore(
+        samples: ShortArray,
+        sampleRate: Int = StudioAudioProcessor.SAMPLE_RATE,
+        channels: Int = 1,
+        params: SpectralDenoiseParams = SpectralDenoiseParams(),
+        noiseProfile: SpectralNoiseProfile? = null
+    ): ShortArray {
         val cleanParams = params.clamped()
         if (samples.isEmpty() || cleanParams.bypass || cleanParams.reductionDb < 0.25f) return samples
         val sr = sampleRate.coerceIn(8000, 96000)

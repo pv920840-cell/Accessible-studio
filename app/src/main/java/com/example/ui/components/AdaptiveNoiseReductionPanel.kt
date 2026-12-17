@@ -52,7 +52,9 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -167,7 +169,10 @@ fun AdaptiveNoiseReductionPanel(
     modifier: Modifier = Modifier,
     isEnabled: Boolean = true,
     onEnabledChange: ((Boolean) -> Unit)? = null,
-    onOpenGuide: (() -> Unit)? = null
+    onOpenGuide: (() -> Unit)? = null,
+    cleaner: DenoiseCleaner = DenoiseCleaner.SPECTRAL,
+    onCleanerChange: ((DenoiseCleaner) -> Unit)? = null,
+    neuralAvailable: Boolean = true
 ) {
     val isHighContrast = LocalHighContrast.current
     val view = LocalView.current
@@ -243,6 +248,12 @@ fun AdaptiveNoiseReductionPanel(
                     )
                 }
             }
+
+            CleanerChoiceRow(
+                cleaner = cleaner,
+                onCleanerChange = onCleanerChange,
+                neuralAvailable = neuralAvailable
+            )
 
             FeatureGuideButton(
                 featureTitle = "Adaptive Spectral De-Noise",
@@ -834,6 +845,97 @@ fun VideoAdaptiveNoiseReductionSection(
                     )
                 }
             }
+        }
+    }
+}
+
+
+/** Which de-noise engine the panel applies. */
+enum class DenoiseCleaner(val label: String) {
+    SPECTRAL("Regular De-Noise"),
+    NEURAL("Voice Cleaner")
+}
+
+/**
+ * The choice of cleaner and the line that says which one is in use. Both sit in the same place
+ * every time the panel opens, so one swipe tells the listener which cleaner is active.
+ */
+@Composable
+private fun CleanerChoiceRow(
+    cleaner: DenoiseCleaner,
+    onCleanerChange: ((DenoiseCleaner) -> Unit)?,
+    neuralAvailable: Boolean
+) {
+    val view = LocalView.current
+    val active = if (!neuralAvailable) DenoiseCleaner.SPECTRAL else cleaner
+    val status = when {
+        !neuralAvailable -> "Voice Cleaner could not start, so Regular De-Noise is used."
+        active == DenoiseCleaner.NEURAL ->
+            "Voice Cleaner is in use. It is made for speech, so music can sound softer."
+        else -> "Regular De-Noise is in use."
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("dn_cleaner_choice"),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(
+            text = "Cleaner in use",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.semantics { heading() }
+        )
+        Text(
+            text = status,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("dn_cleaner_status")
+                .semantics {
+                    contentDescription = status
+                    liveRegion = LiveRegionMode.Polite
+                }
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            FilterChip(
+                selected = active == DenoiseCleaner.SPECTRAL,
+                onClick = {
+                    if (onCleanerChange != null) {
+                        onCleanerChange(DenoiseCleaner.SPECTRAL)
+                        AccessibilityHelper.announceSelection(view, "Cleaner", "Regular De-Noise")
+                    }
+                },
+                label = { Text("Regular De-Noise", fontSize = 12.sp, fontWeight = FontWeight.Bold) },
+                modifier = Modifier
+                    .testTag("chip_dn_cleaner_spectral")
+                    .accessibleChipSemantics(
+                        "Regular De-Noise, the tuned spectral cleaner",
+                        active == DenoiseCleaner.SPECTRAL
+                    )
+            )
+            FilterChip(
+                selected = active == DenoiseCleaner.NEURAL,
+                enabled = neuralAvailable,
+                onClick = {
+                    if (onCleanerChange != null && neuralAvailable) {
+                        onCleanerChange(DenoiseCleaner.NEURAL)
+                        AccessibilityHelper.announceSelection(view, "Cleaner", "Voice Cleaner")
+                    }
+                },
+                label = { Text("Voice Cleaner", fontSize = 12.sp, fontWeight = FontWeight.Bold) },
+                modifier = Modifier
+                    .testTag("chip_dn_cleaner_neural")
+                    .accessibleChipSemantics(
+                        if (neuralAvailable) "Voice Cleaner, the neural cleaner for speech"
+                        else "Voice Cleaner is not available on this phone",
+                        active == DenoiseCleaner.NEURAL
+                    )
+            )
         }
     }
 }

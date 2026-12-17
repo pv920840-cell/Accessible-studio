@@ -1409,6 +1409,7 @@ fun AccessibleEffectSlider(
             )
         }
         val timeStepMs = stepMs
+        val sliderTestTag = testTag
         Slider(
             value = clampedValue,
             onValueChange = { raw -> onValueChange(snapValue(raw)) },
@@ -1418,7 +1419,7 @@ fun AccessibleEffectSlider(
                 .fillMaxWidth()
                 .then(sliderDoubleTapModifier)
                 .clearAndSetSemantics {
-                    this.testTag = testTag
+                    this.testTag = sliderTestTag
                     contentDescription = if (onDoubleTapPlay != null) {
                         "$spokenDescription. Double-tap or use action to play from this position."
                     } else {
@@ -1426,9 +1427,20 @@ fun AccessibleEffectSlider(
                     }
                     stateDescription = displayValue
                     role = Role.Slider
-                    val stepSize = if (timeStepMs != null && timeStepMs > 0L) timeStepMs.toFloat() else 0f
-                    progressBarRangeInfo = ProgressBarRangeInfo(clampedValue, valueRange, stepSize)
-                    if (stepSize > 0f && timeStepMs != null) {
+                    val stepCount = if (timeStepMs != null && timeStepMs > 0L) {
+                        TimeSliderStepMath.stepCount(
+                            (valueRange.endInclusive - valueRange.start).toLong(),
+                            timeStepMs
+                        )
+                    } else {
+                        0
+                    }
+                    progressBarRangeInfo = ProgressBarRangeInfo(
+                        clampedValue,
+                        valueRange,
+                        if (stepCount > 0) stepCount - 1 else 0
+                    )
+                    if (stepCount > 0 && timeStepMs != null) {
                         setProgress { target ->
                             val next = TimeSliderStepMath.snapToGrid(
                                 target, valueRange.start, valueRange.endInclusive, timeStepMs

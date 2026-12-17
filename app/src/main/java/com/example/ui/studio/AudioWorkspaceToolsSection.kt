@@ -1603,6 +1603,13 @@ fun AudioWorkspaceToolsSection(
                         displayValue = AccessibilityHelper.formatTimePrecise(startMs),
                         spokenDescription = "Delete Start slider, ${AccessibilityHelper.formatTimeSpoken(startMs)}",
                         testTag = "slider_audio_del_multi_start",
+                        stepMs = stepMs,
+                        onStepAnnounce = { v ->
+                            AccessibilityHelper.announceAction(
+                                view,
+                                message = "Delete start ${AccessibilityHelper.formatTimePrecise(v.roundToLong())}"
+                            )
+                        },
                         showStepButtons = false,
                         onDoubleTapPlay = {
                             if (pcm.isNotEmpty()) {
@@ -1642,6 +1649,13 @@ fun AudioWorkspaceToolsSection(
                         displayValue = AccessibilityHelper.formatTimePrecise(finishMs),
                         spokenDescription = "Delete Finish slider, ${AccessibilityHelper.formatTimeSpoken(finishMs)}",
                         testTag = "slider_audio_del_multi_finish",
+                        stepMs = stepMs,
+                        onStepAnnounce = { v ->
+                            AccessibilityHelper.announceAction(
+                                view,
+                                message = "Delete finish ${AccessibilityHelper.formatTimePrecise(v.roundToLong())}"
+                            )
+                        },
                         showStepButtons = false,
                         onDoubleTapPlay = {
                             if (pcm.isNotEmpty()) {
@@ -1819,6 +1833,13 @@ fun AudioWorkspaceToolsSection(
                         displayValue = AccessibilityHelper.formatTimePrecise(pointMs),
                         spokenDescription = "Split point slider, ${AccessibilityHelper.formatTimeSpoken(pointMs)}",
                         testTag = "slider_audio_splitter_point",
+                        stepMs = stepMs,
+                        onStepAnnounce = { v ->
+                            AccessibilityHelper.announceAction(
+                                view,
+                                message = "Split point ${AccessibilityHelper.formatTimePrecise(v.roundToLong())}"
+                            )
+                        },
                         showStepButtons = false,
                         onDoubleTapPlay = {
                             if (pcm.isNotEmpty()) {
@@ -2016,6 +2037,13 @@ fun AudioWorkspaceToolsSection(
                         displayValue = AccessibilityHelper.formatTimePrecise(rangeStartMs),
                         spokenDescription = "Split range start slider, ${AccessibilityHelper.formatTimeSpoken(rangeStartMs)}",
                         testTag = "slider_audio_auto_splitter_start",
+                        stepMs = stepMs,
+                        onStepAnnounce = { v ->
+                            AccessibilityHelper.announceAction(
+                                view,
+                                message = "Auto split start ${AccessibilityHelper.formatTimePrecise(v.roundToLong())}"
+                            )
+                        },
                         showStepButtons = false,
                         onDoubleTapPlay = {
                             if (pcm.isNotEmpty()) {
@@ -2053,6 +2081,13 @@ fun AudioWorkspaceToolsSection(
                         displayValue = AccessibilityHelper.formatTimePrecise(rangeEndMs),
                         spokenDescription = "Split range finish slider, ${AccessibilityHelper.formatTimeSpoken(rangeEndMs)}",
                         testTag = "slider_audio_auto_splitter_finish",
+                        stepMs = stepMs,
+                        onStepAnnounce = { v ->
+                            AccessibilityHelper.announceAction(
+                                view,
+                                message = "Auto split finish ${AccessibilityHelper.formatTimePrecise(v.roundToLong())}"
+                            )
+                        },
                         showStepButtons = false,
                         onDoubleTapPlay = {
                             if (pcm.isNotEmpty()) {

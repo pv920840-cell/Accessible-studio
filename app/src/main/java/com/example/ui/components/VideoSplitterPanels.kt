@@ -553,126 +553,19 @@ fun VideoAutoSplitterPanel(
             }
         }
 
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(
-                onClick = {
-                    val nowMs = (currentPositionMsProvider?.invoke() ?: currentPositionMs).coerceIn(0L, safeDur)
-                    val nextEnd = trimEndMs.coerceAtLeast(nowMs + minGapMs).coerceAtMost(safeDur)
-                    onUpdateBounds(nowMs, nextEnd)
-                    AccessibilityHelper.announceAction(view, message = "Auto splitter start set to ${AccessibilityHelper.formatTimePrecise(nowMs)}")
-                },
-                modifier = Modifier
-                    .weight(1f)
-                    .height(48.dp)
-                    .testTag("btn_auto_splitter_move_start_now")
-                    .semantics(mergeDescendants = true) {
-                        role = Role.Button
-                        contentDescription = "Move Start slider to now playing"
-                    }
-            ) {
-                Text("Start to Now", fontWeight = FontWeight.Bold)
-            }
-            OutlinedButton(
-                onClick = {
-                    val nowMs = (currentPositionMsProvider?.invoke() ?: currentPositionMs).coerceIn(0L, safeDur)
-                    val nextStart = trimStartMs.coerceAtMost((nowMs - minGapMs).coerceAtLeast(0L))
-                    onUpdateBounds(nextStart, nowMs)
-                    AccessibilityHelper.announceAction(view, message = "Auto splitter finish set to ${AccessibilityHelper.formatTimePrecise(nowMs)}")
-                },
-                modifier = Modifier
-                    .weight(1f)
-                    .height(48.dp)
-                    .testTag("btn_auto_splitter_move_finish_now")
-                    .semantics(mergeDescendants = true) {
-                        role = Role.Button
-                        contentDescription = "Move Finish slider to now playing"
-                    }
-            ) {
-                Text("Finish to Now", fontWeight = FontWeight.Bold)
-            }
-        }
-
-        PrecisionTimeReadoutButton(
-            label = "Start",
-            timeMs = trimStartMs,
-            minMs = 0L,
-            maxMs = (trimEndMs - minGapMs).coerceAtLeast(0L),
-            durationPreviewLabel = { cand ->
-                "Range duration: ${AccessibilityHelper.formatTimePrecise((trimEndMs - cand).coerceAtLeast(0L))}"
-            },
-            onApplyTimeMs = { nextStart ->
-                onUpdateBounds(nextStart, trimEndMs)
-                throttledScrub(nextStart)
-            },
-            testTag = "readout_auto_splitter_start_time"
-        )
-        PrecisionTimeReadoutButton(
-            label = "Finish",
-            timeMs = trimEndMs,
-            minMs = (trimStartMs + minGapMs).coerceAtMost(safeDur),
-            maxMs = safeDur,
-            durationPreviewLabel = { cand ->
-                "Range duration: ${AccessibilityHelper.formatTimePrecise((cand - trimStartMs).coerceAtLeast(0L))}"
-            },
-            onApplyTimeMs = { nextEnd ->
-                onUpdateBounds(trimStartMs, nextEnd)
-                throttledScrub(nextEnd)
-            },
-            testTag = "readout_auto_splitter_finish_time"
-        )
-
-        AccessibleEffectSlider(
-            title = "Start Boundary",
-            value = trimStartMs.toFloat(),
-            onValueChange = { raw ->
-                val nextStart = raw.roundToLong().coerceIn(0L, (trimEndMs - minGapMs).coerceAtLeast(0L))
-                onUpdateBounds(nextStart, trimEndMs)
-                throttledScrub(nextStart)
-            },
-            valueRange = 0f..safeDur.toFloat(),
-            step = 0f,
-            displayValue = AccessibilityHelper.formatTimePrecise(trimStartMs),
-            spokenDescription = "Auto split start ${AccessibilityHelper.formatTimeSpoken(trimStartMs)}",
-            testTag = "slider_auto_splitter_start",
+        VideoRangeSliderRow(
+            durationMs = safeDur,
+            currentPositionMs = currentPositionMs,
+            startMs = trimStartMs,
+            endMs = trimEndMs,
             stepMs = stepMs,
-            onStepAnnounce = { v ->
-                AccessibilityHelper.announceAction(
-                    view,
-                    message = "Auto splitter start set to ${AccessibilityHelper.formatTimePrecise(v.roundToLong())}"
-                )
-            },
-            showStepButtons = false,
-            onDoubleTapPlay = { onPlaySelection(trimStartMs, trimEndMs) }
-        )
-        AccessibleEffectSlider(
-            title = "Finish Boundary",
-            value = trimEndMs.toFloat(),
-            onValueChange = { raw ->
-                val nextEnd = raw.roundToLong().coerceIn((trimStartMs + minGapMs).coerceAtMost(safeDur), safeDur)
-                onUpdateBounds(trimStartMs, nextEnd)
-                throttledScrub(nextEnd)
-            },
-            valueRange = 0f..safeDur.toFloat(),
-            step = 0f,
-            displayValue = AccessibilityHelper.formatTimePrecise(trimEndMs),
-            spokenDescription = "Auto split finish ${AccessibilityHelper.formatTimeSpoken(trimEndMs)}",
-            testTag = "slider_auto_splitter_finish",
-            stepMs = stepMs,
-            onStepAnnounce = { v ->
-                AccessibilityHelper.announceAction(
-                    view,
-                    message = "Auto splitter finish set to ${AccessibilityHelper.formatTimePrecise(v.roundToLong())}"
-                )
-            },
-            showStepButtons = false,
-            onDoubleTapPlay = { onPlaySelection((trimEndMs - 2000L).coerceAtLeast(trimStartMs), trimEndMs) }
-        )
-
-        PrecisionStepSelector(
-            stepMs = stepMs,
-            onSelectStepMs = { stepMs = it },
-            testTagPrefix = "auto_splitter",
-            showStepButtons = showTrimExtraControls
+            onStepMsChange = { stepMs = it },
+            onStartChange = { next -> onUpdateBounds(next, trimEndMs) },
+            onEndChange = { next -> onUpdateBounds(trimStartMs, next) },
+            onPlaySelection = onPlaySelection,
+            currentPositionMsProvider = currentPositionMsProvider,
+            onScrubPreview = onScrubPreview,
+            testTagPrefix = "auto_splitter"
         )
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

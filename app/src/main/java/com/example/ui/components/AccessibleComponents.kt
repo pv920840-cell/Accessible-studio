@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -1034,7 +1035,7 @@ fun AccessibleTrimSection(
 }
 
 @Composable
-private fun TrimModeButton(
+private fun RowScope.TrimModeButton(
     label: String,
     description: String,
     selected: Boolean,

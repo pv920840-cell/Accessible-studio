@@ -1,5 +1,6 @@
 {
   "en": [
+    "Music in vocals was not working in the Stem Extractor card. It is fixed now.",
     "Music in vocals now appears in the Stem Extractor card as soon as a two-stem separation finishes, with Less music in vocals, More music in vocals, Preview and Use this.",
     "Less and More move the music between the vocal and the instrumental file, Preview plays five seconds of the vocal from memory, and Use this rewrites both stem files.",
     "The separation data behind it is kept only while you stay on the card, and is deleted when you leave, so the adjustment happens in the same visit as the separation.",

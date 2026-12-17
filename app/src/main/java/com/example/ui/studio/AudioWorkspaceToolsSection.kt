@@ -873,12 +873,174 @@ fun AudioWorkspaceToolsSection(
             var isProcessing by remember { mutableStateOf(false) }
             var progress by remember { mutableFloatStateOf(0f) }
             var stemFiles by remember { mutableStateOf<Map<String, File>>(emptyMap()) }
+            // Music in vocals works from the mask the small model keeps beside the stems. This card
+            // used to draw the block without ever passing any of that, so it always said a
+            // separation was missing, even straight after one. Everything below is the same
+            // control the Stem Extractor dialog carries, wired to the same separator state.
+            var maskAvailable by remember { mutableStateOf(false) }
+            var maskNote by remember { mutableStateOf("") }
+            var maskLevel by remember { mutableIntStateOf(0) }
+            var isMaskBusy by remember { mutableStateOf(false) }
+            var maskThinSaid by remember { mutableStateOf(false) }
+            // The mask is a file beside the stems: leaving this card takes it with it, exactly as
+            // leaving the Stem Extractor dialog does.
+            DisposableEffect(Unit) {
+                onDispose { com.example.audio.MdxOnnxSeparator.dropMask() }
+            }
 
             MusicRebalancePanel(
                 hasAudioLoaded = pcm.isNotEmpty(),
                 isProcessing = isProcessing,
                 progress = progress,
                 separatedStemNames = stemFiles.keys.toList(),
+                maskAvailable = maskAvailable,
+                maskNote = maskNote,
+                maskLevel = maskLevel,
+                isMaskBusy = isMaskBusy,
+                onMaskLess = {
+                    val next = com.example.audio.MaskSteps.clamp(maskLevel + 1)
+                    if (next != maskLevel) {
+                        maskLevel = next
+                        val warn = next >= com.example.audio.MaskSteps.THIN_FROM && !maskThinSaid
+                        if (warn) maskThinSaid = true
+                        AccessibilityHelper.announceForAccessibility(
+                            context,
+                            com.example.audio.MaskSteps.spoken(next) + if (warn) {
+                                " " + com.example.audio.MaskSteps.thinWarning(
+                                    com.example.audio.MdxOnnxSeparator.lastMaskSession?.vocalFirst ?: true
+                                )
+                            } else {
+                                ""
+                            }
+                        )
+                    }
+                },
+                onMaskMore = {
+                    val next = com.example.audio.MaskSteps.clamp(maskLevel - 1)
+                    if (next != maskLevel) {
+                        maskLevel = next
+                        AccessibilityHelper.announceForAccessibility(
+                            context,
+                            com.example.audio.MaskSteps.spoken(next)
+                        )
+                    }
+                },
+                onMaskPreview = {
+                    val sessionNow = com.example.audio.MdxOnnxSeparator.lastMaskSession
+                    if (sessionNow == null || pcm.isEmpty()) {
+                        AccessibilityHelper.announceForAccessibility(
+                            context,
+                            com.example.audio.MdxOnnxSeparator.lastMaskNote ?: "Run a separation first."
+                        )
+                    } else if (!isMaskBusy) {
+                        isMaskBusy = true
+                        scope.launch {
+                            try {
+                                val spec = com.example.audio.MdxOnnxSeparator.selectedModel(context)
+                                val chunk = com.example.audio.MdxOnnxSeparator.chunkIndexAt(
+                                    spec,
+                                    sampleRate,
+                                    pcm.size,
+                                    playerManager.currentPositionMs.value
+                                )
+                                val startedAt = System.currentTimeMillis()
+                                val render = withContext(Dispatchers.Default) {
+                                    com.example.audio.MdxOnnxSeparator.renderMask(
+                                        spec = spec,
+                                        session = sessionNow,
+                                        samples = pcm,
+                                        right = null,
+                                        sampleRate = sampleRate,
+                                        power = com.example.audio.MaskSteps.powerOf(maskLevel),
+                                        chunkRange = chunk..chunk
+                                    )
+                                }
+                                val took = (System.currentTimeMillis() - startedAt + 500L) / 1000L
+                                val preview = render.pcm
+                                if (preview == null || preview.isEmpty()) {
+                                    AccessibilityHelper.announceForAccessibility(
+                                        context,
+                                        "The preview could not be made. Run the separation again."
+                                    )
+                                } else {
+                                    playerManager.stop()
+                                    playerManager.loadPcmData(
+                                        preview,
+                                        com.example.audio.MdxOnnxSeparator.MODEL_SAMPLE_RATE
+                                    )
+                                    playerManager.play()
+                                    AccessibilityHelper.announceForAccessibility(
+                                        context,
+                                        com.example.audio.MaskSteps.spoken(maskLevel) + " " +
+                                            com.example.audio.MaskSteps.movedSentence(render.keptFraction) +
+                                            " Playing five seconds from where you were, in one channel. " +
+                                            "That took " + took + " seconds."
+                                    )
+                                }
+                            } catch (t: Throwable) {
+                                if (t is CancellationException) throw t
+                                AccessibilityHelper.announceForAccessibility(
+                                    context,
+                                    "The preview failed: " + (t.localizedMessage ?: "error")
+                                )
+                            } finally {
+                                isMaskBusy = false
+                            }
+                        }
+                    }
+                },
+                onMaskUse = {
+                    val sessionNow = com.example.audio.MdxOnnxSeparator.lastMaskSession
+                    val targetsNow = stemFiles.values.toList()
+                    if (sessionNow == null || pcm.isEmpty() || targetsNow.size != 2) {
+                        AccessibilityHelper.announceForAccessibility(
+                            context,
+                            com.example.audio.MdxOnnxSeparator.lastMaskNote ?: "Run a separation first."
+                        )
+                    } else if (!isMaskBusy) {
+                        isMaskBusy = true
+                        scope.launch {
+                            try {
+                                playerManager.stop()
+                                val spec = com.example.audio.MdxOnnxSeparator.selectedModel(context)
+                                val render = withContext(Dispatchers.Default) {
+                                    com.example.audio.MdxOnnxSeparator.renderMask(
+                                        spec = spec,
+                                        session = sessionNow,
+                                        samples = pcm,
+                                        right = null,
+                                        sampleRate = sampleRate,
+                                        power = com.example.audio.MaskSteps.powerOf(maskLevel),
+                                        targets = targetsNow,
+                                        isCancelled = { !isActive },
+                                        onEstimate = { secs ->
+                                            AccessibilityHelper.announceForAccessibility(
+                                                context,
+                                                "Working. About " + secs + " seconds."
+                                            )
+                                        }
+                                    )
+                                }
+                                val filesNow = render.files
+                                if (filesNow != null) stemFiles = filesNow
+                                AccessibilityHelper.announceForAccessibility(
+                                    context,
+                                    "Done. " +
+                                        com.example.audio.MaskSteps.movedSentence(render.keptFraction) +
+                                        " Both files are updated and not saved yet."
+                                )
+                            } catch (t: Throwable) {
+                                if (t is CancellationException) throw t
+                                AccessibilityHelper.announceForAccessibility(
+                                    context,
+                                    "Music in vocals failed: " + (t.localizedMessage ?: "error")
+                                )
+                            } finally {
+                                isMaskBusy = false
+                            }
+                        }
+                    }
+                },
                 onSeparateStems = { mode ->
                     isProcessing = true
                     progress = 0.05f
@@ -923,6 +1085,8 @@ fun AudioWorkspaceToolsSection(
                             }
                             progress = 1f
                             stemFiles = stems
+                            maskLevel = 0
+                            maskThinSaid = false
                             val savedNames = stems.keys.map {
                                 "${sessionTitle}_${it.replace(" ", "_")}_${mode.stemCount}stems.wav"
                             }
@@ -981,6 +1145,10 @@ fun AudioWorkspaceToolsSection(
                             Toast.makeText(context, "Stem separation failed: ${t.localizedMessage ?: "Audio processing error"}", Toast.LENGTH_LONG).show()
                         } finally {
                             isProcessing = false
+                            // Whatever the run did, the card now reports the separator's own truth:
+                            // a kept mask and the reason there is none, never a guess.
+                            maskAvailable = com.example.audio.MdxOnnxSeparator.lastMaskSession != null
+                            maskNote = com.example.audio.MdxOnnxSeparator.lastMaskNote ?: ""
                         }
                     }
                 },

@@ -265,36 +265,6 @@ fun AdaptiveNoiseReductionPanel(
 
             AnimatedVisibility(visible = isEnabled) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    EffectPresetDropdown(
-                        effectId = "adaptive_denoise",
-                        effectTitle = "Adaptive Spectral De-Noise",
-                        currentValues = EffectPanelPresetsCatalog.DenoiseDropdownParams(
-                            thresholdDb = safeParams.thresholdDb,
-                            reductionDb = safeParams.reductionDb,
-                            smoothing = safeParams.smoothing,
-                            voiceDialogueFocus = safeParams.voiceDialogueFocus,
-                            fftSize = safeParams.fftSize
-                        ),
-                        presets = EffectPanelPresetsCatalog.adaptiveDenoisePresets,
-                        defaultOption = EffectPanelPresetsCatalog.adaptiveDenoiseDefault,
-                        valuesEqual = { a, b ->
-                            EffectPresetResolver.approxEqual(a.thresholdDb, b.thresholdDb, 1.0f) &&
-                                EffectPresetResolver.approxEqual(a.reductionDb, b.reductionDb, 1.0f) &&
-                                EffectPresetResolver.approxEqual(a.smoothing, b.smoothing, 0.04f) &&
-                                a.voiceDialogueFocus == b.voiceDialogueFocus
-                        },
-                        onApplyPreset = { preset ->
-                            onParamsChange(
-                                safeParams.copy(
-                                    thresholdDb = preset.thresholdDb,
-                                    reductionDb = preset.reductionDb,
-                                    smoothing = preset.smoothing,
-                                    voiceDialogueFocus = preset.voiceDialogueFocus,
-                                    fftSize = preset.fftSize
-                                )
-                            )
-                        }
-                    )
                     // Preset Selector Chips
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -635,6 +605,52 @@ fun AdaptiveNoiseReductionPanel(
                         )
                     }
 
+                    EffectPresetDropdown(
+                        effectId = "adaptive_denoise",
+                        effectTitle = "Adaptive Spectral De-Noise",
+                        currentValues = EffectPanelPresetsCatalog.DenoiseDropdownParams(
+                            thresholdDb = safeParams.thresholdDb,
+                            reductionDb = safeParams.reductionDb,
+                            smoothing = safeParams.smoothing,
+                            voiceDialogueFocus = safeParams.voiceDialogueFocus,
+                            fftSize = safeParams.fftSize
+                        ),
+                        presets = EffectPanelPresetsCatalog.adaptiveDenoisePresets,
+                        defaultOption = EffectPanelPresetsCatalog.adaptiveDenoiseDefault,
+                        valuesEqual = { a, b ->
+                            EffectPresetResolver.approxEqual(a.thresholdDb, b.thresholdDb, 1.0f) &&
+                                EffectPresetResolver.approxEqual(a.reductionDb, b.reductionDb, 1.0f) &&
+                                EffectPresetResolver.approxEqual(a.smoothing, b.smoothing, 0.04f) &&
+                                a.voiceDialogueFocus == b.voiceDialogueFocus
+                        },
+                        onApplyPreset = { preset ->
+                            onParamsChange(
+                                safeParams.copy(
+                                    thresholdDb = preset.thresholdDb,
+                                    reductionDb = preset.reductionDb,
+                                    smoothing = preset.smoothing,
+                                    voiceDialogueFocus = preset.voiceDialogueFocus,
+                                    fftSize = preset.fftSize
+                                )
+                            )
+                        }
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            val preset = EffectPanelPresetsCatalog.adaptiveDenoiseDefault.values
+                            onParamsChange(
+                                safeParams.copy(
+                                    thresholdDb = preset.thresholdDb,
+                                    reductionDb = preset.reductionDb,
+                                    smoothing = preset.smoothing,
+                                    voiceDialogueFocus = preset.voiceDialogueFocus,
+                                    fftSize = preset.fftSize
+                                )
+                            )
+                            AccessibilityHelper.announceAction(view, message = "Adaptive Spectral De-Noise reset to its defaults.")
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_reset_adaptive_denoise")
+                    ) { Text("Reset sliders", fontWeight = FontWeight.Bold) }
                     HorizontalDivider()
 
                     // Offline Render & Optional De-Click Actions

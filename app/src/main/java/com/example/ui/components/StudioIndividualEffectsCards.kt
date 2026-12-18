@@ -195,23 +195,6 @@ fun EchoEffectCard(
             )
             AnimatedVisibility(visible = alwaysExpanded || echoEnabled) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    EffectPresetDropdown(
-                        effectId = "echo",
-                        effectTitle = "Echo",
-                        currentValues = EchoParams(echoDelayMs, echoFeedback, echoMix),
-                        presets = EffectPanelPresetsCatalog.echoPresets,
-                        defaultOption = EffectPanelPresetsCatalog.echoDefault,
-                        valuesEqual = { a, b ->
-                            a.delayMs == b.delayMs &&
-                                EffectPresetResolver.approxEqual(a.feedback, b.feedback) &&
-                                EffectPresetResolver.approxEqual(a.mix, b.mix)
-                        },
-                        onApplyPreset = { preset ->
-                            onEchoDelayChange(preset.delayMs)
-                            onEchoFeedbackChange(preset.feedback)
-                            onEchoMixChange(preset.mix)
-                        }
-                    )
                     AccessibleEffectSlider(
                         title = "Echo Delay Time",
                         value = echoDelayMs.toFloat(),
@@ -261,6 +244,33 @@ fun EchoEffectCard(
                             Text(if (isPreviewPlaying) "Stop Preview" else "Play Preview", fontWeight = FontWeight.Bold)
                         }
                     }
+                    EffectPresetDropdown(
+                        effectId = "echo",
+                        effectTitle = "Echo",
+                        currentValues = EchoParams(echoDelayMs, echoFeedback, echoMix),
+                        presets = EffectPanelPresetsCatalog.echoPresets,
+                        defaultOption = EffectPanelPresetsCatalog.echoDefault,
+                        valuesEqual = { a, b ->
+                            a.delayMs == b.delayMs &&
+                                EffectPresetResolver.approxEqual(a.feedback, b.feedback) &&
+                                EffectPresetResolver.approxEqual(a.mix, b.mix)
+                        },
+                        onApplyPreset = { preset ->
+                            onEchoDelayChange(preset.delayMs)
+                            onEchoFeedbackChange(preset.feedback)
+                            onEchoMixChange(preset.mix)
+                        }
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            val preset = EffectPanelPresetsCatalog.echoDefault.values
+                            onEchoDelayChange(preset.delayMs)
+                            onEchoFeedbackChange(preset.feedback)
+                            onEchoMixChange(preset.mix)
+                            AccessibilityHelper.announceAction(view, message = "Echo reset to its defaults.")
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_reset_echo")
+                    ) { Text("Reset sliders", fontWeight = FontWeight.Bold) }
                     if (onApplySingleEffect != null) {
                         Spacer(Modifier.height(2.dp))
                         Button(
@@ -356,23 +366,6 @@ fun ReverbEffectCard(
             )
             AnimatedVisibility(visible = alwaysExpanded || reverbEnabled) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    EffectPresetDropdown(
-                        effectId = "reverb",
-                        effectTitle = "Reverb",
-                        currentValues = ReverbParams(reverbRoomSize, reverbDamping, reverbMix),
-                        presets = EffectPanelPresetsCatalog.reverbPresets,
-                        defaultOption = EffectPanelPresetsCatalog.reverbDefault,
-                        valuesEqual = { a, b ->
-                            EffectPresetResolver.approxEqual(a.roomSize, b.roomSize) &&
-                                EffectPresetResolver.approxEqual(a.damping, b.damping) &&
-                                EffectPresetResolver.approxEqual(a.mix, b.mix)
-                        },
-                        onApplyPreset = { preset ->
-                            onReverbRoomSizeChange(preset.roomSize)
-                            onReverbDampingChange(preset.damping)
-                            onReverbMixChange(preset.mix)
-                        }
-                    )
                     AccessibleEffectSlider(
                         title = "Room Size / Space",
                         value = reverbRoomSize,
@@ -422,6 +415,33 @@ fun ReverbEffectCard(
                             Text(if (isPreviewPlaying) "Stop Preview" else "Play Preview", fontWeight = FontWeight.Bold)
                         }
                     }
+                    EffectPresetDropdown(
+                        effectId = "reverb",
+                        effectTitle = "Reverb",
+                        currentValues = ReverbParams(reverbRoomSize, reverbDamping, reverbMix),
+                        presets = EffectPanelPresetsCatalog.reverbPresets,
+                        defaultOption = EffectPanelPresetsCatalog.reverbDefault,
+                        valuesEqual = { a, b ->
+                            EffectPresetResolver.approxEqual(a.roomSize, b.roomSize) &&
+                                EffectPresetResolver.approxEqual(a.damping, b.damping) &&
+                                EffectPresetResolver.approxEqual(a.mix, b.mix)
+                        },
+                        onApplyPreset = { preset ->
+                            onReverbRoomSizeChange(preset.roomSize)
+                            onReverbDampingChange(preset.damping)
+                            onReverbMixChange(preset.mix)
+                        }
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            val preset = EffectPanelPresetsCatalog.reverbDefault.values
+                            onReverbRoomSizeChange(preset.roomSize)
+                            onReverbDampingChange(preset.damping)
+                            onReverbMixChange(preset.mix)
+                            AccessibilityHelper.announceAction(view, message = "Reverb reset to its defaults.")
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_reset_reverb")
+                    ) { Text("Reset sliders", fontWeight = FontWeight.Bold) }
                     if (onApplySingleEffect != null) {
                         Spacer(Modifier.height(2.dp))
                         Button(
@@ -520,31 +540,6 @@ fun CompressorEffectCard(
 
             AnimatedVisibility(visible = alwaysExpanded || settings.compressorEnabled) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    EffectPresetDropdown(
-                        effectId = "compressor",
-                        effectTitle = "Compressor",
-                        currentValues = CompressorParams(
-                            settings.compressorThresholdDb,
-                            settings.compressorRatio,
-                            settings.compressorMakeupGainDb
-                        ),
-                        presets = EffectPanelPresetsCatalog.compressorPresets,
-                        defaultOption = EffectPanelPresetsCatalog.compressorDefault,
-                        valuesEqual = { a, b ->
-                            EffectPresetResolver.approxEqual(a.thresholdDb, b.thresholdDb, 0.2f) &&
-                                EffectPresetResolver.approxEqual(a.ratio, b.ratio, 0.1f) &&
-                                EffectPresetResolver.approxEqual(a.makeupGainDb, b.makeupGainDb, 0.1f)
-                        },
-                        onApplyPreset = { preset ->
-                            onSettingsChanged(
-                                settings.copy(
-                                    compressorThresholdDb = preset.thresholdDb,
-                                    compressorRatio = preset.ratio,
-                                    compressorMakeupGainDb = preset.makeupGainDb
-                                )
-                            )
-                        }
-                    )
                     AccessibleEffectSlider(
                         title = "Threshold",
                         value = settings.compressorThresholdDb,
@@ -593,6 +588,45 @@ fun CompressorEffectCard(
                             Text(if (isPreviewPlaying) "Stop Preview" else "Play Preview", fontWeight = FontWeight.Bold)
                         }
                     }
+                    EffectPresetDropdown(
+                        effectId = "compressor",
+                        effectTitle = "Compressor",
+                        currentValues = CompressorParams(
+                            settings.compressorThresholdDb,
+                            settings.compressorRatio,
+                            settings.compressorMakeupGainDb
+                        ),
+                        presets = EffectPanelPresetsCatalog.compressorPresets,
+                        defaultOption = EffectPanelPresetsCatalog.compressorDefault,
+                        valuesEqual = { a, b ->
+                            EffectPresetResolver.approxEqual(a.thresholdDb, b.thresholdDb, 0.2f) &&
+                                EffectPresetResolver.approxEqual(a.ratio, b.ratio, 0.1f) &&
+                                EffectPresetResolver.approxEqual(a.makeupGainDb, b.makeupGainDb, 0.1f)
+                        },
+                        onApplyPreset = { preset ->
+                            onSettingsChanged(
+                                settings.copy(
+                                    compressorThresholdDb = preset.thresholdDb,
+                                    compressorRatio = preset.ratio,
+                                    compressorMakeupGainDb = preset.makeupGainDb
+                                )
+                            )
+                        }
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            val preset = EffectPanelPresetsCatalog.compressorDefault.values
+                            onSettingsChanged(
+                                settings.copy(
+                                    compressorThresholdDb = preset.thresholdDb,
+                                    compressorRatio = preset.ratio,
+                                    compressorMakeupGainDb = preset.makeupGainDb
+                                )
+                            )
+                            AccessibilityHelper.announceAction(view, message = "Compressor reset to its defaults.")
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_reset_compressor")
+                    ) { Text("Reset sliders", fontWeight = FontWeight.Bold) }
                     if (onApplySingleEffect != null) {
                         Button(
                             onClick = {
@@ -690,17 +724,6 @@ fun PeakLimiterEffectCard(
 
             AnimatedVisibility(visible = alwaysExpanded || settings.peakLimiterEnabled) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    EffectPresetDropdown(
-                        effectId = "peak_limiter",
-                        effectTitle = "Anti-Clip Limiter",
-                        currentValues = settings.peakLimiterCeilingDb,
-                        presets = EffectPanelPresetsCatalog.peakLimiterPresets,
-                        defaultOption = EffectPanelPresetsCatalog.peakLimiterDefault,
-                        valuesEqual = { a, b -> EffectPresetResolver.approxEqual(a, b, 0.05f) },
-                        onApplyPreset = { preset ->
-                            onSettingsChanged(settings.copy(peakLimiterCeilingDb = preset))
-                        }
-                    )
                     AccessibleEffectSlider(
                         title = "Limiting Ceiling (dBFS)",
                         value = settings.peakLimiterCeilingDb,
@@ -729,6 +752,25 @@ fun PeakLimiterEffectCard(
                             Text(if (isPreviewPlaying) "Stop Preview" else "Play Preview", fontWeight = FontWeight.Bold)
                         }
                     }
+                    EffectPresetDropdown(
+                        effectId = "peak_limiter",
+                        effectTitle = "Anti-Clip Limiter",
+                        currentValues = settings.peakLimiterCeilingDb,
+                        presets = EffectPanelPresetsCatalog.peakLimiterPresets,
+                        defaultOption = EffectPanelPresetsCatalog.peakLimiterDefault,
+                        valuesEqual = { a, b -> EffectPresetResolver.approxEqual(a, b, 0.05f) },
+                        onApplyPreset = { preset ->
+                            onSettingsChanged(settings.copy(peakLimiterCeilingDb = preset))
+                        }
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            val preset = EffectPanelPresetsCatalog.peakLimiterDefault.values
+                            onSettingsChanged(settings.copy(peakLimiterCeilingDb = preset))
+                            AccessibilityHelper.announceAction(view, message = "Anti-Clip Limiter reset to its defaults.")
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_reset_peak_limiter")
+                    ) { Text("Reset sliders", fontWeight = FontWeight.Bold) }
                     if (onApplySingleEffect != null) {
                         Button(
                             onClick = {
@@ -826,34 +868,6 @@ fun FlangerEffectCard(
 
             AnimatedVisibility(visible = alwaysExpanded || settings.flangerEnabled) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    EffectPresetDropdown(
-                        effectId = "flanger",
-                        effectTitle = "Flanger",
-                        currentValues = FlangerParams(
-                            settings.flangerRateHz,
-                            settings.flangerDepthMs,
-                            settings.flangerFeedback,
-                            settings.flangerMix
-                        ),
-                        presets = EffectPanelPresetsCatalog.flangerPresets,
-                        defaultOption = EffectPanelPresetsCatalog.flangerDefault,
-                        valuesEqual = { a, b ->
-                            EffectPresetResolver.approxEqual(a.rateHz, b.rateHz, 0.05f) &&
-                                EffectPresetResolver.approxEqual(a.depthMs, b.depthMs, 0.15f) &&
-                                EffectPresetResolver.approxEqual(a.feedback, b.feedback) &&
-                                EffectPresetResolver.approxEqual(a.mix, b.mix)
-                        },
-                        onApplyPreset = { preset ->
-                            onSettingsChanged(
-                                settings.copy(
-                                    flangerRateHz = preset.rateHz,
-                                    flangerDepthMs = preset.depthMs,
-                                    flangerFeedback = preset.feedback,
-                                    flangerMix = preset.mix
-                                )
-                            )
-                        }
-                    )
                     AccessibleEffectSlider(
                         title = "Sweep Rate",
                         value = settings.flangerRateHz,
@@ -912,6 +926,49 @@ fun FlangerEffectCard(
                             Text(if (isPreviewPlaying) "Stop Preview" else "Play Preview", fontWeight = FontWeight.Bold)
                         }
                     }
+                    EffectPresetDropdown(
+                        effectId = "flanger",
+                        effectTitle = "Flanger",
+                        currentValues = FlangerParams(
+                            settings.flangerRateHz,
+                            settings.flangerDepthMs,
+                            settings.flangerFeedback,
+                            settings.flangerMix
+                        ),
+                        presets = EffectPanelPresetsCatalog.flangerPresets,
+                        defaultOption = EffectPanelPresetsCatalog.flangerDefault,
+                        valuesEqual = { a, b ->
+                            EffectPresetResolver.approxEqual(a.rateHz, b.rateHz, 0.05f) &&
+                                EffectPresetResolver.approxEqual(a.depthMs, b.depthMs, 0.15f) &&
+                                EffectPresetResolver.approxEqual(a.feedback, b.feedback) &&
+                                EffectPresetResolver.approxEqual(a.mix, b.mix)
+                        },
+                        onApplyPreset = { preset ->
+                            onSettingsChanged(
+                                settings.copy(
+                                    flangerRateHz = preset.rateHz,
+                                    flangerDepthMs = preset.depthMs,
+                                    flangerFeedback = preset.feedback,
+                                    flangerMix = preset.mix
+                                )
+                            )
+                        }
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            val preset = EffectPanelPresetsCatalog.flangerDefault.values
+                            onSettingsChanged(
+                                settings.copy(
+                                    flangerRateHz = preset.rateHz,
+                                    flangerDepthMs = preset.depthMs,
+                                    flangerFeedback = preset.feedback,
+                                    flangerMix = preset.mix
+                                )
+                            )
+                            AccessibilityHelper.announceAction(view, message = "Flanger reset to its defaults.")
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_reset_flanger")
+                    ) { Text("Reset sliders", fontWeight = FontWeight.Bold) }
                     if (onApplySingleEffect != null) {
                         Button(
                             onClick = {
@@ -1009,31 +1066,6 @@ fun ChorusEffectCard(
 
             AnimatedVisibility(visible = alwaysExpanded || settings.chorusEnabled) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    EffectPresetDropdown(
-                        effectId = "chorus",
-                        effectTitle = "Chorus",
-                        currentValues = ChorusParams(
-                            settings.chorusRateHz,
-                            settings.chorusDepthMs,
-                            settings.chorusMix
-                        ),
-                        presets = EffectPanelPresetsCatalog.chorusPresets,
-                        defaultOption = EffectPanelPresetsCatalog.chorusDefault,
-                        valuesEqual = { a, b ->
-                            EffectPresetResolver.approxEqual(a.rateHz, b.rateHz, 0.05f) &&
-                                EffectPresetResolver.approxEqual(a.depthMs, b.depthMs, 0.25f) &&
-                                EffectPresetResolver.approxEqual(a.mix, b.mix)
-                        },
-                        onApplyPreset = { preset ->
-                            onSettingsChanged(
-                                settings.copy(
-                                    chorusRateHz = preset.rateHz,
-                                    chorusDepthMs = preset.depthMs,
-                                    chorusMix = preset.mix
-                                )
-                            )
-                        }
-                    )
                     AccessibleEffectSlider(
                         title = "Chorus Speed",
                         value = settings.chorusRateHz,
@@ -1082,6 +1114,45 @@ fun ChorusEffectCard(
                             Text(if (isPreviewPlaying) "Stop Preview" else "Play Preview", fontWeight = FontWeight.Bold)
                         }
                     }
+                    EffectPresetDropdown(
+                        effectId = "chorus",
+                        effectTitle = "Chorus",
+                        currentValues = ChorusParams(
+                            settings.chorusRateHz,
+                            settings.chorusDepthMs,
+                            settings.chorusMix
+                        ),
+                        presets = EffectPanelPresetsCatalog.chorusPresets,
+                        defaultOption = EffectPanelPresetsCatalog.chorusDefault,
+                        valuesEqual = { a, b ->
+                            EffectPresetResolver.approxEqual(a.rateHz, b.rateHz, 0.05f) &&
+                                EffectPresetResolver.approxEqual(a.depthMs, b.depthMs, 0.25f) &&
+                                EffectPresetResolver.approxEqual(a.mix, b.mix)
+                        },
+                        onApplyPreset = { preset ->
+                            onSettingsChanged(
+                                settings.copy(
+                                    chorusRateHz = preset.rateHz,
+                                    chorusDepthMs = preset.depthMs,
+                                    chorusMix = preset.mix
+                                )
+                            )
+                        }
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            val preset = EffectPanelPresetsCatalog.chorusDefault.values
+                            onSettingsChanged(
+                                settings.copy(
+                                    chorusRateHz = preset.rateHz,
+                                    chorusDepthMs = preset.depthMs,
+                                    chorusMix = preset.mix
+                                )
+                            )
+                            AccessibilityHelper.announceAction(view, message = "Chorus reset to its defaults.")
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_reset_chorus")
+                    ) { Text("Reset sliders", fontWeight = FontWeight.Bold) }
                     if (onApplySingleEffect != null) {
                         Button(
                             onClick = {
@@ -1179,25 +1250,6 @@ fun DistortionEffectCard(
 
             AnimatedVisibility(visible = alwaysExpanded || settings.distortionEnabled) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    EffectPresetDropdown(
-                        effectId = "distortion",
-                        effectTitle = "Overdrive & Distortion",
-                        currentValues = DistortionParams(settings.distortionDrive, settings.distortionTone),
-                        presets = EffectPanelPresetsCatalog.distortionPresets,
-                        defaultOption = EffectPanelPresetsCatalog.distortionDefault,
-                        valuesEqual = { a, b ->
-                            EffectPresetResolver.approxEqual(a.drive, b.drive, 0.2f) &&
-                                EffectPresetResolver.approxEqual(a.tone, b.tone)
-                        },
-                        onApplyPreset = { preset ->
-                            onSettingsChanged(
-                                settings.copy(
-                                    distortionDrive = preset.drive,
-                                    distortionTone = preset.tone
-                                )
-                            )
-                        }
-                    )
                     AccessibleEffectSlider(
                         title = "Drive Intensity",
                         value = settings.distortionDrive,
@@ -1236,6 +1288,38 @@ fun DistortionEffectCard(
                             Text(if (isPreviewPlaying) "Stop Preview" else "Play Preview", fontWeight = FontWeight.Bold)
                         }
                     }
+                    EffectPresetDropdown(
+                        effectId = "distortion",
+                        effectTitle = "Overdrive & Distortion",
+                        currentValues = DistortionParams(settings.distortionDrive, settings.distortionTone),
+                        presets = EffectPanelPresetsCatalog.distortionPresets,
+                        defaultOption = EffectPanelPresetsCatalog.distortionDefault,
+                        valuesEqual = { a, b ->
+                            EffectPresetResolver.approxEqual(a.drive, b.drive, 0.2f) &&
+                                EffectPresetResolver.approxEqual(a.tone, b.tone)
+                        },
+                        onApplyPreset = { preset ->
+                            onSettingsChanged(
+                                settings.copy(
+                                    distortionDrive = preset.drive,
+                                    distortionTone = preset.tone
+                                )
+                            )
+                        }
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            val preset = EffectPanelPresetsCatalog.distortionDefault.values
+                            onSettingsChanged(
+                                settings.copy(
+                                    distortionDrive = preset.drive,
+                                    distortionTone = preset.tone
+                                )
+                            )
+                            AccessibilityHelper.announceAction(view, message = "Overdrive & Distortion reset to its defaults.")
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_reset_distortion")
+                    ) { Text("Reset sliders", fontWeight = FontWeight.Bold) }
                     if (onApplySingleEffect != null) {
                         Button(
                             onClick = {
@@ -1333,43 +1417,6 @@ fun Eq7BandEffectCard(
 
             AnimatedVisibility(visible = alwaysExpanded || settings.eq7BandEnabled) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    EffectPresetDropdown(
-                        effectId = "eq_7band",
-                        effectTitle = "7-Band Equalizer",
-                        currentValues = Eq7BandParams(
-                            settings.eqBand60Hz,
-                            settings.eqBand150Hz,
-                            settings.eqBand400Hz,
-                            settings.eqBand1kHz,
-                            settings.eqBand2_5kHz,
-                            settings.eqBand6kHz,
-                            settings.eqBand15kHz
-                        ),
-                        presets = EffectPanelPresetsCatalog.eq7BandPresets,
-                        defaultOption = EffectPanelPresetsCatalog.eq7BandDefault,
-                        valuesEqual = { a, b ->
-                            EffectPresetResolver.approxEqual(a.b60, b.b60, 0.2f) &&
-                                EffectPresetResolver.approxEqual(a.b150, b.b150, 0.2f) &&
-                                EffectPresetResolver.approxEqual(a.b400, b.b400, 0.2f) &&
-                                EffectPresetResolver.approxEqual(a.b1k, b.b1k, 0.2f) &&
-                                EffectPresetResolver.approxEqual(a.b2_5k, b.b2_5k, 0.2f) &&
-                                EffectPresetResolver.approxEqual(a.b6k, b.b6k, 0.2f) &&
-                                EffectPresetResolver.approxEqual(a.b15k, b.b15k, 0.2f)
-                        },
-                        onApplyPreset = { preset ->
-                            onSettingsChanged(
-                                settings.copy(
-                                    eqBand60Hz = preset.b60,
-                                    eqBand150Hz = preset.b150,
-                                    eqBand400Hz = preset.b400,
-                                    eqBand1kHz = preset.b1k,
-                                    eqBand2_5kHz = preset.b2_5k,
-                                    eqBand6kHz = preset.b6k,
-                                    eqBand15kHz = preset.b15k
-                                )
-                            )
-                        }
-                    )
 
                     AccessibleEffectSlider(
                         title = "Sub-Bass (60 Hz)",
@@ -1459,6 +1506,61 @@ fun Eq7BandEffectCard(
                             Text(if (isPreviewPlaying) "Stop Preview" else "Play Preview", fontWeight = FontWeight.Bold)
                         }
                     }
+                    EffectPresetDropdown(
+                        effectId = "eq_7band",
+                        effectTitle = "7-Band Equalizer",
+                        currentValues = Eq7BandParams(
+                            settings.eqBand60Hz,
+                            settings.eqBand150Hz,
+                            settings.eqBand400Hz,
+                            settings.eqBand1kHz,
+                            settings.eqBand2_5kHz,
+                            settings.eqBand6kHz,
+                            settings.eqBand15kHz
+                        ),
+                        presets = EffectPanelPresetsCatalog.eq7BandPresets,
+                        defaultOption = EffectPanelPresetsCatalog.eq7BandDefault,
+                        valuesEqual = { a, b ->
+                            EffectPresetResolver.approxEqual(a.b60, b.b60, 0.2f) &&
+                                EffectPresetResolver.approxEqual(a.b150, b.b150, 0.2f) &&
+                                EffectPresetResolver.approxEqual(a.b400, b.b400, 0.2f) &&
+                                EffectPresetResolver.approxEqual(a.b1k, b.b1k, 0.2f) &&
+                                EffectPresetResolver.approxEqual(a.b2_5k, b.b2_5k, 0.2f) &&
+                                EffectPresetResolver.approxEqual(a.b6k, b.b6k, 0.2f) &&
+                                EffectPresetResolver.approxEqual(a.b15k, b.b15k, 0.2f)
+                        },
+                        onApplyPreset = { preset ->
+                            onSettingsChanged(
+                                settings.copy(
+                                    eqBand60Hz = preset.b60,
+                                    eqBand150Hz = preset.b150,
+                                    eqBand400Hz = preset.b400,
+                                    eqBand1kHz = preset.b1k,
+                                    eqBand2_5kHz = preset.b2_5k,
+                                    eqBand6kHz = preset.b6k,
+                                    eqBand15kHz = preset.b15k
+                                )
+                            )
+                        }
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            val preset = EffectPanelPresetsCatalog.eq7BandDefault.values
+                            onSettingsChanged(
+                                settings.copy(
+                                    eqBand60Hz = preset.b60,
+                                    eqBand150Hz = preset.b150,
+                                    eqBand400Hz = preset.b400,
+                                    eqBand1kHz = preset.b1k,
+                                    eqBand2_5kHz = preset.b2_5k,
+                                    eqBand6kHz = preset.b6k,
+                                    eqBand15kHz = preset.b15k
+                                )
+                            )
+                            AccessibilityHelper.announceAction(view, message = "7-Band Equalizer reset to its defaults.")
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_reset_eq_7band")
+                    ) { Text("Reset sliders", fontWeight = FontWeight.Bold) }
                     if (onApplySingleEffect != null) {
                         Button(
                             onClick = {
@@ -1553,22 +1655,6 @@ fun PitchPolarityEffectCard(
 
             AnimatedVisibility(visible = pitchExpanded) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    EffectPresetDropdown(
-                        effectId = "pitch_polarity",
-                        effectTitle = "Pitch Shifter",
-                        currentValues = PitchPolarityParams(settings.pitchShiftSemitones, settings.invertPhase),
-                        presets = EffectPanelPresetsCatalog.pitchPolarityPresets,
-                        defaultOption = EffectPanelPresetsCatalog.pitchPolarityDefault,
-                        valuesEqual = { a, b -> a.semitones == b.semitones && a.invertPhase == b.invertPhase },
-                        onApplyPreset = { preset ->
-                            onSettingsChanged(
-                                settings.copy(
-                                    pitchShiftSemitones = preset.semitones,
-                                    invertPhase = preset.invertPhase
-                                )
-                            )
-                        }
-                    )
 
                     AccessibleEffectSlider(
                         title = "Pitch Semitones",
@@ -1630,6 +1716,35 @@ fun PitchPolarityEffectCard(
                             Text(if (isPreviewPlaying) "Stop Preview" else "Play Preview", fontWeight = FontWeight.Bold)
                         }
                     }
+                    EffectPresetDropdown(
+                        effectId = "pitch_polarity",
+                        effectTitle = "Pitch Shifter",
+                        currentValues = PitchPolarityParams(settings.pitchShiftSemitones, settings.invertPhase),
+                        presets = EffectPanelPresetsCatalog.pitchPolarityPresets,
+                        defaultOption = EffectPanelPresetsCatalog.pitchPolarityDefault,
+                        valuesEqual = { a, b -> a.semitones == b.semitones && a.invertPhase == b.invertPhase },
+                        onApplyPreset = { preset ->
+                            onSettingsChanged(
+                                settings.copy(
+                                    pitchShiftSemitones = preset.semitones,
+                                    invertPhase = preset.invertPhase
+                                )
+                            )
+                        }
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            val preset = EffectPanelPresetsCatalog.pitchPolarityDefault.values
+                            onSettingsChanged(
+                                settings.copy(
+                                    pitchShiftSemitones = preset.semitones,
+                                    invertPhase = preset.invertPhase
+                                )
+                            )
+                            AccessibilityHelper.announceAction(view, message = "Pitch Shifter reset to its defaults.")
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_reset_pitch_polarity")
+                    ) { Text("Reset sliders", fontWeight = FontWeight.Bold) }
                     if (onApplySingleEffect != null) {
                         Button(
                             onClick = {

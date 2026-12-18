@@ -397,18 +397,6 @@ internal fun CategoryUtilitySingleEffectPanel(
                         )
                     }
                     FeatureGuideButton("Studio Noise Gate", onOpenNoiseGateGuide, testTag = "btn_guide_fx_noise_gate")
-                    EffectPresetDropdown(
-                        effectId = "ws_noise_gate",
-                        effectTitle = "Noise Gate",
-                        currentValues = 10.0.pow((gateDb / 20.0).toDouble()).toFloat().coerceIn(0.002f, 0.4f),
-                        presets = EffectPanelPresetsCatalog.noiseGatePresets,
-                        defaultOption = EffectPanelPresetsCatalog.noiseGateDefault,
-                        valuesEqual = { a, b -> EffectPresetResolver.approxEqual(a, b, 0.008f) },
-                        onApplyPreset = { lin ->
-                            val nextDb = (20.0 * kotlin.math.log10(lin.coerceIn(0.002f, 0.4f).toDouble())).toFloat().coerceIn(-70f, -15f)
-                            onUpdateEditSettings(editSettings.copy(noiseGateEnabled = true, noiseGateThreshold = nextDb))
-                        }
-                    )
                     AccessibleEffectSlider(
                         title = "Noise Gate Threshold",
                         value = gateDb,
@@ -429,6 +417,27 @@ internal fun CategoryUtilitySingleEffectPanel(
                         val lin = 10.0.pow((gateDb / 20.0)).toFloat().coerceIn(0.002f, 0.4f)
                         onTogglePreview("repair_noise_gate", "Noise Gate") { src -> audioProcessor.applyNoiseGate(src, lin, sampleRate) }
                     }
+                    EffectPresetDropdown(
+                        effectId = "ws_noise_gate",
+                        effectTitle = "Noise Gate",
+                        currentValues = 10.0.pow((gateDb / 20.0).toDouble()).toFloat().coerceIn(0.002f, 0.4f),
+                        presets = EffectPanelPresetsCatalog.noiseGatePresets,
+                        defaultOption = EffectPanelPresetsCatalog.noiseGateDefault,
+                        valuesEqual = { a, b -> EffectPresetResolver.approxEqual(a, b, 0.008f) },
+                        onApplyPreset = { lin ->
+                            val nextDb = (20.0 * kotlin.math.log10(lin.coerceIn(0.002f, 0.4f).toDouble())).toFloat().coerceIn(-70f, -15f)
+                            onUpdateEditSettings(editSettings.copy(noiseGateEnabled = true, noiseGateThreshold = nextDb))
+                        }
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            val lin = EffectPanelPresetsCatalog.noiseGateDefault.values
+                            val nextDb = (20.0 * kotlin.math.log10(lin.coerceIn(0.002f, 0.4f).toDouble())).toFloat().coerceIn(-70f, -15f)
+                            onUpdateEditSettings(editSettings.copy(noiseGateEnabled = true, noiseGateThreshold = nextDb))
+                            AccessibilityHelper.announceAction(view, message = "Noise Gate reset to its defaults.")
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_reset_ws_noise_gate")
+                    ) { Text("Reset sliders", fontWeight = FontWeight.Bold) }
                     Button(
                         onClick = {
                             val lin = 10.0.pow((gateDb / 20.0)).toFloat().coerceIn(0.002f, 0.4f)
@@ -439,15 +448,6 @@ internal fun CategoryUtilitySingleEffectPanel(
                 }
 
                 CategoryUtilityEffectKey.DE_HUM -> {
-                    EffectPresetDropdown(
-                        effectId = "ws_dehum",
-                        effectTitle = "De-Hum",
-                        currentValues = EffectPanelPresetsCatalog.DeHumParams(humFreqHz, humBandwidthHz),
-                        presets = EffectPanelPresetsCatalog.deHumPresets,
-                        defaultOption = EffectPanelPresetsCatalog.deHumDefault,
-                        valuesEqual = { a, b -> EffectPresetResolver.approxEqual(a.freqHz, b.freqHz, 2f) && EffectPresetResolver.approxEqual(a.bandwidthHz, b.bandwidthHz, 5f) },
-                        onApplyPreset = { p -> humFreqHz = p.freqHz; humBandwidthHz = p.bandwidthHz }
-                    )
                     AccessibleEffectSlider(
                         title = "Hum Frequency (Hz)",
                         value = humFreqHz,
@@ -475,6 +475,23 @@ internal fun CategoryUtilitySingleEffectPanel(
                     PreviewEffectButton(activePreviewKey == "repair_de_hum", "De-Hum", "btn_fx_preview_de_hum") {
                         onTogglePreview("repair_de_hum", "De-Hum", runDeHum)
                     }
+                    EffectPresetDropdown(
+                        effectId = "ws_dehum",
+                        effectTitle = "De-Hum",
+                        currentValues = EffectPanelPresetsCatalog.DeHumParams(humFreqHz, humBandwidthHz),
+                        presets = EffectPanelPresetsCatalog.deHumPresets,
+                        defaultOption = EffectPanelPresetsCatalog.deHumDefault,
+                        valuesEqual = { a, b -> EffectPresetResolver.approxEqual(a.freqHz, b.freqHz, 2f) && EffectPresetResolver.approxEqual(a.bandwidthHz, b.bandwidthHz, 5f) },
+                        onApplyPreset = { p -> humFreqHz = p.freqHz; humBandwidthHz = p.bandwidthHz }
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            val p = EffectPanelPresetsCatalog.deHumDefault.values
+                            humFreqHz = p.freqHz; humBandwidthHz = p.bandwidthHz
+                            AccessibilityHelper.announceAction(view, message = "De-Hum reset to its defaults.")
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_reset_ws_dehum")
+                    ) { Text("Reset sliders", fontWeight = FontWeight.Bold) }
                     Button(
                         onClick = { applyScopedAndClose("Applied De-Hum ${humFreqHz.roundToInt()} Hz", runDeHum) },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_de_hum")
@@ -482,15 +499,6 @@ internal fun CategoryUtilitySingleEffectPanel(
                 }
 
                 CategoryUtilityEffectKey.DE_CLICK -> {
-                    EffectPresetDropdown(
-                        effectId = "ws_declick",
-                        effectTitle = "Pop/Click",
-                        currentValues = deClickSens,
-                        presets = EffectPanelPresetsCatalog.deClickPresets,
-                        defaultOption = EffectPanelPresetsCatalog.deClickDefault,
-                        valuesEqual = { a, b -> abs(a - b) <= 150 },
-                        onApplyPreset = { deClickSens = it }
-                    )
                     AccessibleEffectSlider(
                         title = "Pop/Click Sensitivity",
                         value = deClickSens.toFloat(),
@@ -505,6 +513,23 @@ internal fun CategoryUtilitySingleEffectPanel(
                         val s = deClickSens
                         onTogglePreview("repair_de_click", "Pop/Click") { src -> StudioAudioProcessor.deClickDeCrackle(src, s) }
                     }
+                    EffectPresetDropdown(
+                        effectId = "ws_declick",
+                        effectTitle = "Pop/Click",
+                        currentValues = deClickSens,
+                        presets = EffectPanelPresetsCatalog.deClickPresets,
+                        defaultOption = EffectPanelPresetsCatalog.deClickDefault,
+                        valuesEqual = { a, b -> abs(a - b) <= 150 },
+                        onApplyPreset = { deClickSens = it }
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            val it = EffectPanelPresetsCatalog.deClickDefault.values
+                            deClickSens = it
+                            AccessibilityHelper.announceAction(view, message = "Pop/Click reset to its defaults.")
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_reset_ws_declick")
+                    ) { Text("Reset sliders", fontWeight = FontWeight.Bold) }
                     Button(
                         onClick = {
                             val s = deClickSens
@@ -521,15 +546,6 @@ internal fun CategoryUtilitySingleEffectPanel(
                         fontWeight = FontWeight.Bold,
                         color = if (abs(measuredDcOffsetPct) < 0.1f) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondary,
                         modifier = Modifier.testTag("txt_dc_offset_detected")
-                    )
-                    EffectPresetDropdown(
-                        effectId = "ws_dc_offset",
-                        effectTitle = "DC Offset",
-                        currentValues = EffectPanelPresetsCatalog.DcOffsetParams(dcAutoZero, dcBiasShift),
-                        presets = EffectPanelPresetsCatalog.dcOffsetPresets,
-                        defaultOption = EffectPanelPresetsCatalog.dcOffsetDefault,
-                        valuesEqual = { a, b -> a.removeDetected == b.removeDetected && EffectPresetResolver.approxEqual(a.customShiftPct, b.customShiftPct, 0.008f) },
-                        onApplyPreset = { p -> dcAutoZero = p.removeDetected; dcBiasShift = p.customShiftPct }
                     )
                     Row(
                         modifier = Modifier
@@ -571,6 +587,23 @@ internal fun CategoryUtilitySingleEffectPanel(
                     PreviewEffectButton(activePreviewKey == "repair_dc_offset", "DC Offset", "btn_fx_preview_dc_offset") {
                         onTogglePreview("repair_dc_offset", "DC Offset", runDcOffset)
                     }
+                    EffectPresetDropdown(
+                        effectId = "ws_dc_offset",
+                        effectTitle = "DC Offset",
+                        currentValues = EffectPanelPresetsCatalog.DcOffsetParams(dcAutoZero, dcBiasShift),
+                        presets = EffectPanelPresetsCatalog.dcOffsetPresets,
+                        defaultOption = EffectPanelPresetsCatalog.dcOffsetDefault,
+                        valuesEqual = { a, b -> a.removeDetected == b.removeDetected && EffectPresetResolver.approxEqual(a.customShiftPct, b.customShiftPct, 0.008f) },
+                        onApplyPreset = { p -> dcAutoZero = p.removeDetected; dcBiasShift = p.customShiftPct }
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            val p = EffectPanelPresetsCatalog.dcOffsetDefault.values
+                            dcAutoZero = p.removeDetected; dcBiasShift = p.customShiftPct
+                            AccessibilityHelper.announceAction(view, message = "DC Offset reset to its defaults.")
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_reset_ws_dc_offset")
+                    ) { Text("Reset sliders", fontWeight = FontWeight.Bold) }
                     Button(
                         onClick = { applyScopedAndClose("Applied DC Offset Correction", runDcOffset) },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_dc_offset")
@@ -578,23 +611,6 @@ internal fun CategoryUtilitySingleEffectPanel(
                 }
 
                 CategoryUtilityEffectKey.DOPPLER -> {
-                    EffectPresetDropdown(
-                        effectId = "ws_doppler",
-                        effectTitle = "Doppler",
-                        currentValues = EffectPanelPresetsCatalog.DopplerParams(dopplerIntensity, dopplerProximity, dopplerPasses),
-                        presets = EffectPanelPresetsCatalog.dopplerPresets,
-                        defaultOption = EffectPanelPresetsCatalog.dopplerDefault,
-                        valuesEqual = { a, b ->
-                            EffectPresetResolver.approxEqual(a.intensity, b.intensity) &&
-                                EffectPresetResolver.approxEqual(a.proximityDepth, b.proximityDepth) &&
-                                a.passes == b.passes
-                        },
-                        onApplyPreset = { p ->
-                            dopplerIntensity = p.intensity
-                            dopplerProximity = p.proximityDepth
-                            dopplerPasses = p.passes
-                        }
-                    )
                     AccessibleEffectSlider(
                         title = "Doppler Intensity / Speed",
                         value = dopplerIntensity,
@@ -637,6 +653,33 @@ internal fun CategoryUtilitySingleEffectPanel(
                     PreviewEffectButton(activePreviewKey == "creative_doppler", "Doppler", "btn_fx_preview_doppler") {
                         onTogglePreview("creative_doppler", "Doppler", runDoppler)
                     }
+                    EffectPresetDropdown(
+                        effectId = "ws_doppler",
+                        effectTitle = "Doppler",
+                        currentValues = EffectPanelPresetsCatalog.DopplerParams(dopplerIntensity, dopplerProximity, dopplerPasses),
+                        presets = EffectPanelPresetsCatalog.dopplerPresets,
+                        defaultOption = EffectPanelPresetsCatalog.dopplerDefault,
+                        valuesEqual = { a, b ->
+                            EffectPresetResolver.approxEqual(a.intensity, b.intensity) &&
+                                EffectPresetResolver.approxEqual(a.proximityDepth, b.proximityDepth) &&
+                                a.passes == b.passes
+                        },
+                        onApplyPreset = { p ->
+                            dopplerIntensity = p.intensity
+                            dopplerProximity = p.proximityDepth
+                            dopplerPasses = p.passes
+                        }
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            val p = EffectPanelPresetsCatalog.dopplerDefault.values
+                            dopplerIntensity = p.intensity
+                            dopplerProximity = p.proximityDepth
+                            dopplerPasses = p.passes
+                            AccessibilityHelper.announceAction(view, message = "Doppler reset to its defaults.")
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_reset_ws_doppler")
+                    ) { Text("Reset sliders", fontWeight = FontWeight.Bold) }
                     Button(
                         onClick = { applyScopedAndClose("Applied Doppler (${(dopplerIntensity * 100).roundToInt()}%)", runDoppler) },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_apply_doppler")
@@ -644,19 +687,6 @@ internal fun CategoryUtilitySingleEffectPanel(
                 }
 
                 CategoryUtilityEffectKey.AUTO_GAIN -> {
-                    EffectPresetDropdown(
-                        effectId = "ws_pro_volume",
-                        effectTitle = "Volume & Loudness",
-                        currentValues = EffectPanelPresetsCatalog.ProVolumeParams(targetDbFs, loudnessBoostDb, shapeType.ordinal.coerceAtMost(1)),
-                        presets = EffectPanelPresetsCatalog.proVolumePresets,
-                        defaultOption = EffectPanelPresetsCatalog.proVolumeDefault,
-                        valuesEqual = { a, b -> EffectPresetResolver.approxEqual(a.matchTargetDb, b.matchTargetDb, 0.5f) && EffectPresetResolver.approxEqual(a.loudnessBoostDb, b.loudnessBoostDb, 0.3f) },
-                        onApplyPreset = { p ->
-                            targetDbFs = p.matchTargetDb
-                            loudnessBoostDb = p.loudnessBoostDb
-                            shapeType = AudioEffectsProEngine.VolumeShapeType.entries.getOrElse(p.shapeOrdinal) { AudioEffectsProEngine.VolumeShapeType.BELL_BOOST }
-                        }
-                    )
                     AccessibleEffectSlider(
                         title = "Target Loudness / Match Level",
                         value = targetDbFs,
@@ -696,6 +726,29 @@ internal fun CategoryUtilitySingleEffectPanel(
                         val t = targetDbFs
                         onTogglePreview("volume_match", "Auto Gain") { src -> StudioAudioProcessor.applyAutoGain(src, targetRmsDb = t, sampleRate = sampleRate) }
                     }
+                    EffectPresetDropdown(
+                        effectId = "ws_pro_volume",
+                        effectTitle = "Volume & Loudness",
+                        currentValues = EffectPanelPresetsCatalog.ProVolumeParams(targetDbFs, loudnessBoostDb, shapeType.ordinal.coerceAtMost(1)),
+                        presets = EffectPanelPresetsCatalog.proVolumePresets,
+                        defaultOption = EffectPanelPresetsCatalog.proVolumeDefault,
+                        valuesEqual = { a, b -> EffectPresetResolver.approxEqual(a.matchTargetDb, b.matchTargetDb, 0.5f) && EffectPresetResolver.approxEqual(a.loudnessBoostDb, b.loudnessBoostDb, 0.3f) },
+                        onApplyPreset = { p ->
+                            targetDbFs = p.matchTargetDb
+                            loudnessBoostDb = p.loudnessBoostDb
+                            shapeType = AudioEffectsProEngine.VolumeShapeType.entries.getOrElse(p.shapeOrdinal) { AudioEffectsProEngine.VolumeShapeType.BELL_BOOST }
+                        }
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            val p = EffectPanelPresetsCatalog.proVolumeDefault.values
+                            targetDbFs = p.matchTargetDb
+                            loudnessBoostDb = p.loudnessBoostDb
+                            shapeType = AudioEffectsProEngine.VolumeShapeType.entries.getOrElse(p.shapeOrdinal) { AudioEffectsProEngine.VolumeShapeType.BELL_BOOST }
+                            AccessibilityHelper.announceAction(view, message = "Volume & Loudness reset to its defaults.")
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_reset_ws_pro_volume")
+                    ) { Text("Reset sliders", fontWeight = FontWeight.Bold) }
                     Button(
                         onClick = {
                             val t = targetDbFs
@@ -740,15 +793,6 @@ internal fun CategoryUtilitySingleEffectPanel(
                 }
 
                 CategoryUtilityEffectKey.EXPANDER -> {
-                    EffectPresetDropdown(
-                        effectId = "ws_expander",
-                        effectTitle = "Expander",
-                        currentValues = EffectPanelPresetsCatalog.ExpanderParams(expanderThreshDb, expanderRatio),
-                        presets = EffectPanelPresetsCatalog.expanderPresets,
-                        defaultOption = EffectPanelPresetsCatalog.expanderDefault,
-                        valuesEqual = { a, b -> EffectPresetResolver.approxEqual(a.thresholdDb, b.thresholdDb, 1f) && EffectPresetResolver.approxEqual(a.ratio, b.ratio, 0.1f) },
-                        onApplyPreset = { p -> expanderThreshDb = p.thresholdDb; expanderRatio = p.ratio }
-                    )
                     AccessibleEffectSlider(
                         title = "Expander Threshold",
                         value = expanderThreshDb,
@@ -773,6 +817,23 @@ internal fun CategoryUtilitySingleEffectPanel(
                         val t = expanderThreshDb; val r = expanderRatio
                         onTogglePreview("volume_expander", "Expander") { src -> StudioAudioProcessor.applyExpander(src, t, r) }
                     }
+                    EffectPresetDropdown(
+                        effectId = "ws_expander",
+                        effectTitle = "Expander",
+                        currentValues = EffectPanelPresetsCatalog.ExpanderParams(expanderThreshDb, expanderRatio),
+                        presets = EffectPanelPresetsCatalog.expanderPresets,
+                        defaultOption = EffectPanelPresetsCatalog.expanderDefault,
+                        valuesEqual = { a, b -> EffectPresetResolver.approxEqual(a.thresholdDb, b.thresholdDb, 1f) && EffectPresetResolver.approxEqual(a.ratio, b.ratio, 0.1f) },
+                        onApplyPreset = { p -> expanderThreshDb = p.thresholdDb; expanderRatio = p.ratio }
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            val p = EffectPanelPresetsCatalog.expanderDefault.values
+                            expanderThreshDb = p.thresholdDb; expanderRatio = p.ratio
+                            AccessibilityHelper.announceAction(view, message = "Expander reset to its defaults.")
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_reset_ws_expander")
+                    ) { Text("Reset sliders", fontWeight = FontWeight.Bold) }
                     Button(
                         onClick = {
                             val t = expanderThreshDb; val r = expanderRatio
@@ -876,20 +937,6 @@ internal fun CategoryUtilitySingleEffectPanel(
                 }
 
                 CategoryUtilityEffectKey.TONE_EQ -> {
-                    EffectPresetDropdown(
-                        effectId = "ws_tone_eq",
-                        effectTitle = "Tone & EQ",
-                        currentValues = ToneEqParams(editSettings.bassBoost, editSettings.trebleBoost, selectedEq),
-                        presets = EffectPanelPresetsCatalog.toneEqPresets,
-                        defaultOption = EffectPanelPresetsCatalog.toneEqDefault,
-                        valuesEqual = { a, b ->
-                            a.eqPreset == b.eqPreset && EffectPresetResolver.approxEqual(a.bassBoost, b.bassBoost) && EffectPresetResolver.approxEqual(a.trebleBoost, b.trebleBoost)
-                        },
-                        onApplyPreset = { p ->
-                            onSelectEq(p.eqPreset)
-                            onUpdateEditSettings(editSettings.copy(bassBoost = p.bassBoost, trebleBoost = p.trebleBoost, eqPreset = p.eqPreset))
-                        }
-                    )
                     AccessibleEffectSlider(
                         title = "Warm Bass Boost",
                         value = editSettings.bassBoost,
@@ -937,6 +984,29 @@ internal fun CategoryUtilitySingleEffectPanel(
                     PreviewEffectButton(activePreviewKey == "eq_tone", "Tone & EQ", "btn_fx_preview_tone_eq") {
                         onTogglePreview("eq_tone", "Tone & EQ", applyToneEq)
                     }
+                    EffectPresetDropdown(
+                        effectId = "ws_tone_eq",
+                        effectTitle = "Tone & EQ",
+                        currentValues = ToneEqParams(editSettings.bassBoost, editSettings.trebleBoost, selectedEq),
+                        presets = EffectPanelPresetsCatalog.toneEqPresets,
+                        defaultOption = EffectPanelPresetsCatalog.toneEqDefault,
+                        valuesEqual = { a, b ->
+                            a.eqPreset == b.eqPreset && EffectPresetResolver.approxEqual(a.bassBoost, b.bassBoost) && EffectPresetResolver.approxEqual(a.trebleBoost, b.trebleBoost)
+                        },
+                        onApplyPreset = { p ->
+                            onSelectEq(p.eqPreset)
+                            onUpdateEditSettings(editSettings.copy(bassBoost = p.bassBoost, trebleBoost = p.trebleBoost, eqPreset = p.eqPreset))
+                        }
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            val p = EffectPanelPresetsCatalog.toneEqDefault.values
+                            onSelectEq(p.eqPreset)
+                            onUpdateEditSettings(editSettings.copy(bassBoost = p.bassBoost, trebleBoost = p.trebleBoost, eqPreset = p.eqPreset))
+                            AccessibilityHelper.announceAction(view, message = "Tone & EQ reset to its defaults.")
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_reset_ws_tone_eq")
+                    ) { Text("Reset sliders", fontWeight = FontWeight.Bold) }
                     Button(
                         onClick = { applyScopedAndClose("Applied EQ Preset ${selectedEq.name}", applyToneEq) },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_apply_eq_preset")
@@ -944,6 +1014,13 @@ internal fun CategoryUtilitySingleEffectPanel(
                 }
 
                 CategoryUtilityEffectKey.PARAMETRIC_EQ -> {
+                    AccessibleEffectSlider("Center Frequency", paramHz, { paramHz = it }, 60f..12000f, 50f, "${paramHz.roundToInt()} Hz", "${paramHz.roundToInt()} Hertz center frequency", "slider_fx_param_eq_hz")
+                    AccessibleEffectSlider("Bandwidth Q", paramQ, { paramQ = it }, 0.5f..5.0f, 0.1f, "%.1f Q".format(paramQ), "%.1f Q bandwidth".format(paramQ), "slider_fx_param_eq_q")
+                    AccessibleEffectSlider("Band Gain", paramGainDb, { paramGainDb = it }, -12f..12f, 0.5f, "%+.1f dB".format(paramGainDb), "%+.1f decibels gain".format(paramGainDb), "slider_fx_param_eq_gain")
+                    PreviewEffectButton(activePreviewKey == "eq_parametric", "Parametric EQ", "btn_fx_preview_parametric_eq") {
+                        val h = paramHz; val q = paramQ; val g = paramGainDb
+                        onTogglePreview("eq_parametric", "Parametric EQ") { src -> AudioEffectsProEngine.applySingleBandParametricEq(src, h, q, g, sampleRate) }
+                    }
                     EffectPresetDropdown(
                         effectId = "ws_parametric_eq",
                         effectTitle = "Parametric EQ",
@@ -953,13 +1030,14 @@ internal fun CategoryUtilitySingleEffectPanel(
                         valuesEqual = { a, b -> EffectPresetResolver.approxEqual(a.hz, b.hz, 25f) && EffectPresetResolver.approxEqual(a.q, b.q, 0.1f) && EffectPresetResolver.approxEqual(a.gainDb, b.gainDb, 0.3f) },
                         onApplyPreset = { p -> paramHz = p.hz; paramQ = p.q; paramGainDb = p.gainDb }
                     )
-                    AccessibleEffectSlider("Center Frequency", paramHz, { paramHz = it }, 60f..12000f, 50f, "${paramHz.roundToInt()} Hz", "${paramHz.roundToInt()} Hertz center frequency", "slider_fx_param_eq_hz")
-                    AccessibleEffectSlider("Bandwidth Q", paramQ, { paramQ = it }, 0.5f..5.0f, 0.1f, "%.1f Q".format(paramQ), "%.1f Q bandwidth".format(paramQ), "slider_fx_param_eq_q")
-                    AccessibleEffectSlider("Band Gain", paramGainDb, { paramGainDb = it }, -12f..12f, 0.5f, "%+.1f dB".format(paramGainDb), "%+.1f decibels gain".format(paramGainDb), "slider_fx_param_eq_gain")
-                    PreviewEffectButton(activePreviewKey == "eq_parametric", "Parametric EQ", "btn_fx_preview_parametric_eq") {
-                        val h = paramHz; val q = paramQ; val g = paramGainDb
-                        onTogglePreview("eq_parametric", "Parametric EQ") { src -> AudioEffectsProEngine.applySingleBandParametricEq(src, h, q, g, sampleRate) }
-                    }
+                    OutlinedButton(
+                        onClick = {
+                            val p = EffectPanelPresetsCatalog.parametricEqDefault.values
+                            paramHz = p.hz; paramQ = p.q; paramGainDb = p.gainDb
+                            AccessibilityHelper.announceAction(view, message = "Parametric EQ reset to its defaults.")
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_reset_ws_parametric_eq")
+                    ) { Text("Reset sliders", fontWeight = FontWeight.Bold) }
                     Button(
                         onClick = {
                             val h = paramHz; val q = paramQ; val g = paramGainDb
@@ -970,15 +1048,6 @@ internal fun CategoryUtilitySingleEffectPanel(
                 }
 
                 CategoryUtilityEffectKey.FILTER_SWEEP -> {
-                    EffectPresetDropdown(
-                        effectId = "ws_filter_sweep",
-                        effectTitle = "Filter Sweep",
-                        currentValues = EffectPanelPresetsCatalog.ProFilterSweepParams(isBandStop, bandCenterHz, hpCutoffHz, lpCutoffHz, 0f),
-                        presets = EffectPanelPresetsCatalog.proFilterSweepPresets,
-                        defaultOption = EffectPanelPresetsCatalog.proFilterSweepDefault,
-                        valuesEqual = { a, b -> a.isBandStop == b.isBandStop && EffectPresetResolver.approxEqual(a.hpCutoffHz, b.hpCutoffHz, 20f) && EffectPresetResolver.approxEqual(a.lpCutoffHz, b.lpCutoffHz, 150f) },
-                        onApplyPreset = { p -> isBandStop = p.isBandStop; bandCenterHz = p.bandCenterHz; hpCutoffHz = p.hpCutoffHz; lpCutoffHz = p.lpCutoffHz }
-                    )
                     Row(
                         modifier = Modifier.fillMaxWidth().accessibleToggleRow(view, "Band-Stop Notch Mode", isBandStop) { isBandStop = it },
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -994,6 +1063,23 @@ internal fun CategoryUtilitySingleEffectPanel(
                         val bs = isBandStop; val bc = bandCenterHz; val hp = hpCutoffHz; val lp = lpCutoffHz
                         onTogglePreview("eq_filter_sweep", "Filter Sweep") { src -> AudioEffectsProEngine.applyFilterSweep(src, bs, bc, hp, lp, sampleRate) }
                     }
+                    EffectPresetDropdown(
+                        effectId = "ws_filter_sweep",
+                        effectTitle = "Filter Sweep",
+                        currentValues = EffectPanelPresetsCatalog.ProFilterSweepParams(isBandStop, bandCenterHz, hpCutoffHz, lpCutoffHz, 0f),
+                        presets = EffectPanelPresetsCatalog.proFilterSweepPresets,
+                        defaultOption = EffectPanelPresetsCatalog.proFilterSweepDefault,
+                        valuesEqual = { a, b -> a.isBandStop == b.isBandStop && EffectPresetResolver.approxEqual(a.hpCutoffHz, b.hpCutoffHz, 20f) && EffectPresetResolver.approxEqual(a.lpCutoffHz, b.lpCutoffHz, 150f) },
+                        onApplyPreset = { p -> isBandStop = p.isBandStop; bandCenterHz = p.bandCenterHz; hpCutoffHz = p.hpCutoffHz; lpCutoffHz = p.lpCutoffHz }
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            val p = EffectPanelPresetsCatalog.proFilterSweepDefault.values
+                            isBandStop = p.isBandStop; bandCenterHz = p.bandCenterHz; hpCutoffHz = p.hpCutoffHz; lpCutoffHz = p.lpCutoffHz
+                            AccessibilityHelper.announceAction(view, message = "Filter Sweep reset to its defaults.")
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_reset_ws_filter_sweep")
+                    ) { Text("Reset sliders", fontWeight = FontWeight.Bold) }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
                             onClick = { val hp = hpCutoffHz; applyScopedAndClose("Applied High-Pass ${hp.roundToInt()} Hz") { StudioAudioProcessor.applyHighPassFilter(it, hp, sampleRate) } },
@@ -1018,15 +1104,6 @@ internal fun CategoryUtilitySingleEffectPanel(
                 }
 
                 CategoryUtilityEffectKey.TIME_STRETCH_PITCH -> {
-                    EffectPresetDropdown(
-                        effectId = "ws_pro_pitch_time",
-                        effectTitle = "Time & Pitch",
-                        currentValues = EffectPanelPresetsCatalog.ProPitchTimeParams(voicePitchSt.toFloat(), timeStretchRate, sampleRate, 1.0f),
-                        presets = EffectPanelPresetsCatalog.proPitchTimePresets,
-                        defaultOption = EffectPanelPresetsCatalog.proPitchTimeDefault,
-                        valuesEqual = { a, b -> EffectPresetResolver.approxEqual(a.pitchSt, b.pitchSt, 0.3f) && EffectPresetResolver.approxEqual(a.timeRate, b.timeRate, 0.03f) },
-                        onApplyPreset = { p -> voicePitchSt = p.pitchSt.roundToInt(); timeStretchRate = p.timeRate }
-                    )
                     AccessibleEffectSlider("Time Stretch Rate", timeStretchRate, { timeStretchRate = it }, 0.5f..2.0f, 0.05f, "%.2fx".format(timeStretchRate), "Time stretch %.2f times".format(timeStretchRate), "slider_fx_time_stretch_rate")
                     AccessibleEffectSlider("Pitch Offset (Semitones)", voicePitchSt.toFloat(), { voicePitchSt = it.roundToInt() }, -12f..12f, 1f, "%+d st".format(voicePitchSt), "%+d semitones pitch".format(voicePitchSt), "slider_fx_voice_pitch_st")
                     val runTimePitch: (ShortArray) -> ShortArray = { src ->
@@ -1037,6 +1114,23 @@ internal fun CategoryUtilitySingleEffectPanel(
                     PreviewEffectButton(activePreviewKey == "voice_time_pitch", "Time & Pitch", "btn_fx_preview_time_stretch") {
                         onTogglePreview("voice_time_pitch", "Time & Pitch", runTimePitch)
                     }
+                    EffectPresetDropdown(
+                        effectId = "ws_pro_pitch_time",
+                        effectTitle = "Time & Pitch",
+                        currentValues = EffectPanelPresetsCatalog.ProPitchTimeParams(voicePitchSt.toFloat(), timeStretchRate, sampleRate, 1.0f),
+                        presets = EffectPanelPresetsCatalog.proPitchTimePresets,
+                        defaultOption = EffectPanelPresetsCatalog.proPitchTimeDefault,
+                        valuesEqual = { a, b -> EffectPresetResolver.approxEqual(a.pitchSt, b.pitchSt, 0.3f) && EffectPresetResolver.approxEqual(a.timeRate, b.timeRate, 0.03f) },
+                        onApplyPreset = { p -> voicePitchSt = p.pitchSt.roundToInt(); timeStretchRate = p.timeRate }
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            val p = EffectPanelPresetsCatalog.proPitchTimeDefault.values
+                            voicePitchSt = p.pitchSt.roundToInt(); timeStretchRate = p.timeRate
+                            AccessibilityHelper.announceAction(view, message = "Time & Pitch reset to its defaults.")
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_reset_ws_pro_pitch_time")
+                    ) { Text("Reset sliders", fontWeight = FontWeight.Bold) }
                     Button(
                         onClick = { applyScopedAndClose("Applied Time Stretch & Pitch", runTimePitch) },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_apply_time_stretch")
@@ -1044,6 +1138,12 @@ internal fun CategoryUtilitySingleEffectPanel(
                 }
 
                 CategoryUtilityEffectKey.MECHANIZE -> {
+                    AccessibleEffectSlider("Carrier Frequency", mechanizeHz, { mechanizeHz = it }, 40f..400f, 10f, "${mechanizeHz.roundToInt()} Hz", "${mechanizeHz.roundToInt()} Hertz robot carrier", "slider_fx_mechanize_hz")
+                    AccessibleEffectSlider("Modulation Depth", mechanizeDepth, { mechanizeDepth = it }, 0.1f..1.0f, 0.05f, "${(mechanizeDepth * 100).roundToInt()}%", "${(mechanizeDepth * 100).roundToInt()} percent modulation", "slider_fx_mechanize_depth")
+                    PreviewEffectButton(activePreviewKey == "voice_mechanize", "Mechanize", "btn_fx_preview_mechanize") {
+                        val hz = mechanizeHz; val d = mechanizeDepth
+                        onTogglePreview("voice_mechanize", "Mechanize") { src -> StudioAudioProcessor.applyMechanize(src, hz, d, sampleRate) }
+                    }
                     EffectPresetDropdown(
                         effectId = "ws_mechanize",
                         effectTitle = "Mechanize",
@@ -1053,12 +1153,14 @@ internal fun CategoryUtilitySingleEffectPanel(
                         valuesEqual = { a, b -> EffectPresetResolver.approxEqual(a.carrierHz, b.carrierHz, 5f) && EffectPresetResolver.approxEqual(a.depth, b.depth) },
                         onApplyPreset = { p -> mechanizeHz = p.carrierHz; mechanizeDepth = p.depth }
                     )
-                    AccessibleEffectSlider("Carrier Frequency", mechanizeHz, { mechanizeHz = it }, 40f..400f, 10f, "${mechanizeHz.roundToInt()} Hz", "${mechanizeHz.roundToInt()} Hertz robot carrier", "slider_fx_mechanize_hz")
-                    AccessibleEffectSlider("Modulation Depth", mechanizeDepth, { mechanizeDepth = it }, 0.1f..1.0f, 0.05f, "${(mechanizeDepth * 100).roundToInt()}%", "${(mechanizeDepth * 100).roundToInt()} percent modulation", "slider_fx_mechanize_depth")
-                    PreviewEffectButton(activePreviewKey == "voice_mechanize", "Mechanize", "btn_fx_preview_mechanize") {
-                        val hz = mechanizeHz; val d = mechanizeDepth
-                        onTogglePreview("voice_mechanize", "Mechanize") { src -> StudioAudioProcessor.applyMechanize(src, hz, d, sampleRate) }
-                    }
+                    OutlinedButton(
+                        onClick = {
+                            val p = EffectPanelPresetsCatalog.mechanizeDefault.values
+                            mechanizeHz = p.carrierHz; mechanizeDepth = p.depth
+                            AccessibilityHelper.announceAction(view, message = "Mechanize reset to its defaults.")
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_reset_ws_mechanize")
+                    ) { Text("Reset sliders", fontWeight = FontWeight.Bold) }
                     Button(
                         onClick = {
                             val hz = mechanizeHz; val d = mechanizeDepth
@@ -1069,15 +1171,6 @@ internal fun CategoryUtilitySingleEffectPanel(
                 }
 
                 CategoryUtilityEffectKey.SPEED_REVERSE -> {
-                    EffectPresetDropdown(
-                        effectId = "ws_speed_reverse",
-                        effectTitle = "Speed & Reverse",
-                        currentValues = com.example.ui.components.SpeedReverseParams(customSpeed, reverseToggle),
-                        presets = EffectPanelPresetsCatalog.speedReversePresets,
-                        defaultOption = EffectPanelPresetsCatalog.speedReverseDefault,
-                        valuesEqual = { a, b -> a.isReversed == b.isReversed && EffectPresetResolver.approxEqual(a.speedMultiplier, b.speedMultiplier) },
-                        onApplyPreset = { p -> customSpeed = p.speedMultiplier; reverseToggle = p.isReversed }
-                    )
                     AccessibleEffectSlider(
                         title = "Speed / Time Stretch",
                         value = customSpeed,
@@ -1106,6 +1199,23 @@ internal fun CategoryUtilitySingleEffectPanel(
                             if (rev) StudioAudioProcessor.reverseAudio(s) else s
                         }
                     }
+                    EffectPresetDropdown(
+                        effectId = "ws_speed_reverse",
+                        effectTitle = "Speed & Reverse",
+                        currentValues = com.example.ui.components.SpeedReverseParams(customSpeed, reverseToggle),
+                        presets = EffectPanelPresetsCatalog.speedReversePresets,
+                        defaultOption = EffectPanelPresetsCatalog.speedReverseDefault,
+                        valuesEqual = { a, b -> a.isReversed == b.isReversed && EffectPresetResolver.approxEqual(a.speedMultiplier, b.speedMultiplier) },
+                        onApplyPreset = { p -> customSpeed = p.speedMultiplier; reverseToggle = p.isReversed }
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            val p = EffectPanelPresetsCatalog.speedReverseDefault.values
+                            customSpeed = p.speedMultiplier; reverseToggle = p.isReversed
+                            AccessibilityHelper.announceAction(view, message = "Speed & Reverse reset to its defaults.")
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_reset_ws_speed_reverse")
+                    ) { Text("Reset sliders", fontWeight = FontWeight.Bold) }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         Button(
                             onClick = { val spd = customSpeed; applyScopedAndClose("Applied ${"%.2fx".format(spd)} Speed") { audioProcessor.applySpeed(it, spd) } },
@@ -1121,15 +1231,6 @@ internal fun CategoryUtilitySingleEffectPanel(
                 }
 
                 CategoryUtilityEffectKey.CHANNELS_PAN -> {
-                    EffectPresetDropdown(
-                        effectId = "ws_pro_channels",
-                        effectTitle = "Channels & Stereo",
-                        currentValues = EffectPanelPresetsCatalog.ProChannelsParams(panLeftGain, panRightGain, stereoPan, stereoWidth, 1.0f, 0.8f),
-                        presets = EffectPanelPresetsCatalog.proChannelsPresets,
-                        defaultOption = EffectPanelPresetsCatalog.proChannelsDefault,
-                        valuesEqual = { a, b -> EffectPresetResolver.approxEqual(a.leftGain, b.leftGain) && EffectPresetResolver.approxEqual(a.rightGain, b.rightGain) && EffectPresetResolver.approxEqual(a.pan, b.pan) && EffectPresetResolver.approxEqual(a.centerWidth, b.centerWidth) },
-                        onApplyPreset = { p -> panLeftGain = p.leftGain; panRightGain = p.rightGain; stereoPan = p.pan; stereoWidth = p.centerWidth }
-                    )
                     AccessibleEffectSlider("Left Channel Gain", panLeftGain, { panLeftGain = it }, 0f..2.0f, 0.05f, "${(panLeftGain * 100).roundToInt()}%", "${(panLeftGain * 100).roundToInt()} percent left gain", "slider_fx_channel_left")
                     AccessibleEffectSlider("Right Channel Gain", panRightGain, { panRightGain = it }, 0f..2.0f, 0.05f, "${(panRightGain * 100).roundToInt()}%", "${(panRightGain * 100).roundToInt()} percent right gain", "slider_fx_channel_right")
                     AccessibleEffectSlider("Stereo Pan Balance", stereoPan, { stereoPan = it }, -1f..1f, 0.1f, "${(stereoPan * 100).roundToInt()}%", "Stereo pan ${(stereoPan * 100).roundToInt()} percent", "slider_fx_stereo_pan")
@@ -1141,6 +1242,23 @@ internal fun CategoryUtilitySingleEffectPanel(
                     PreviewEffectButton(activePreviewKey == "creative_channels", "Channels & Pan", "btn_fx_preview_channels") {
                         onTogglePreview("creative_channels", "Channels & Pan", runChannels)
                     }
+                    EffectPresetDropdown(
+                        effectId = "ws_pro_channels",
+                        effectTitle = "Channels & Stereo",
+                        currentValues = EffectPanelPresetsCatalog.ProChannelsParams(panLeftGain, panRightGain, stereoPan, stereoWidth, 1.0f, 0.8f),
+                        presets = EffectPanelPresetsCatalog.proChannelsPresets,
+                        defaultOption = EffectPanelPresetsCatalog.proChannelsDefault,
+                        valuesEqual = { a, b -> EffectPresetResolver.approxEqual(a.leftGain, b.leftGain) && EffectPresetResolver.approxEqual(a.rightGain, b.rightGain) && EffectPresetResolver.approxEqual(a.pan, b.pan) && EffectPresetResolver.approxEqual(a.centerWidth, b.centerWidth) },
+                        onApplyPreset = { p -> panLeftGain = p.leftGain; panRightGain = p.rightGain; stereoPan = p.pan; stereoWidth = p.centerWidth }
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            val p = EffectPanelPresetsCatalog.proChannelsDefault.values
+                            panLeftGain = p.leftGain; panRightGain = p.rightGain; stereoPan = p.pan; stereoWidth = p.centerWidth
+                            AccessibilityHelper.announceAction(view, message = "Channels & Stereo reset to its defaults.")
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_reset_ws_pro_channels")
+                    ) { Text("Reset sliders", fontWeight = FontWeight.Bold) }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         Button(
                             onClick = { applyScopedAndClose("Applied Channel & Stereo Balance", runChannels) },
@@ -1154,6 +1272,11 @@ internal fun CategoryUtilitySingleEffectPanel(
                 }
 
                 CategoryUtilityEffectKey.CENSOR -> {
+                    AccessibleEffectSlider("Bleep Tone Frequency", censorHz, { censorHz = it }, 400f..2500f, 50f, "${censorHz.roundToInt()} Hz", "${censorHz.roundToInt()} Hertz bleep tone", "slider_fx_censor_hz")
+                    PreviewEffectButton(activePreviewKey == "creative_censor", "Censor Tool", "btn_fx_preview_censor") {
+                        val m = censorMode; val f = censorHz
+                        onTogglePreview("creative_censor", "Censor") { src -> AudioEffectsProEngine.applyCensorEffect(src, m, f, sampleRate) }
+                    }
                     EffectPresetDropdown(
                         effectId = "ws_censor",
                         effectTitle = "Censor Tool",
@@ -1163,11 +1286,14 @@ internal fun CategoryUtilitySingleEffectPanel(
                         valuesEqual = { a, b -> a == b },
                         onApplyPreset = { censorMode = it }
                     )
-                    AccessibleEffectSlider("Bleep Tone Frequency", censorHz, { censorHz = it }, 400f..2500f, 50f, "${censorHz.roundToInt()} Hz", "${censorHz.roundToInt()} Hertz bleep tone", "slider_fx_censor_hz")
-                    PreviewEffectButton(activePreviewKey == "creative_censor", "Censor Tool", "btn_fx_preview_censor") {
-                        val m = censorMode; val f = censorHz
-                        onTogglePreview("creative_censor", "Censor") { src -> AudioEffectsProEngine.applyCensorEffect(src, m, f, sampleRate) }
-                    }
+                    OutlinedButton(
+                        onClick = {
+                            val it = EffectPanelPresetsCatalog.censorDefault.values
+                            censorMode = it
+                            AccessibilityHelper.announceAction(view, message = "Censor Tool reset to its defaults.")
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_reset_ws_censor")
+                    ) { Text("Reset sliders", fontWeight = FontWeight.Bold) }
                     Button(
                         onClick = {
                             val m = censorMode; val f = censorHz

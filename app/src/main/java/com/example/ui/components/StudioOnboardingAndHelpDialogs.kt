@@ -58,6 +58,8 @@ object StudioUserGuideContent {
     val HELP_ENGLISH_OVERVIEW =
         """
 Accessible Studio is a free audio and video editor for Android, made to be used with TalkBack. It works entirely on the phone: no account, no sign-in, no advertising, no tracking, and no internet needed to edit or export. Every control is a button, a switch or a slider with a spoken label and a spoken value, and nothing has to be dragged.
+
+Accessible Studio gives you 56 features, 38 for video and 18 for audio, and every one of them is built to work with TalkBack.
 """.trimIndent()
 
     val HELP_ENGLISH_GUIDE =

@@ -82,6 +82,7 @@ import com.example.data.StudioProjectStorage
 import com.example.ui.components.AccessibleExportDialog
 import com.example.ui.components.FeatureGuideTopic
 import com.example.ui.components.SectionToolCard
+import com.example.util.StudioErrorReport
 import com.example.ui.components.SingleFeatureGuideDialog
 import com.example.ui.components.AccessibleVideoPickerDialog
 import com.example.ui.components.VideoAudioMusicPanel
@@ -187,6 +188,13 @@ fun VideoFeatureWorkspaceScreen(
         if (pending != null) {
             captionStatus = "The last caption run stopped: $pending"
             AccessibilityHelper.announceAction(view, captionStatus)
+            StudioErrorReport.report(
+                context,
+                "Automatic captions, previous run",
+                null,
+                detail = "The app stopped inside a caption run, so nothing could be caught. The marker " +
+                    "file left behind says: " + pending
+            )
             CaptionEngine.clearPendingFailure(context)
         }
     }
@@ -1005,6 +1013,62 @@ fun VideoFeatureWorkspaceScreen(
                                     }
                                 },
                                 onPlaySelection = { s, e -> videoPlayer.play(startMs = s, endLimitMs = e) },
+                                onSaveSelectionAsFile = {
+                                    val source = draft.sourceUri
+                                    val start = draft.trimStartMs.coerceAtLeast(0L)
+                                    val end = draft.trimEndMs.coerceAtMost(effectiveDurationMs.coerceAtLeast(0L))
+                                    if (source == null) {
+                                        AccessibilityHelper.announceAction(
+                                            view,
+                                            "Open a video first, then save a selection from it."
+                                        )
+                                    } else if (end <= start) {
+                                        AccessibilityHelper.announceAction(
+                                            view,
+                                            "Nothing to save. Set Start and Finish around the part you want."
+                                        )
+                                    } else {
+                                        scope.launch {
+                                            try {
+                                                val stamp = java.text.SimpleDateFormat(
+                                                    "yyyyMMdd_HHmmss",
+                                                    java.util.Locale.US
+                                                ).format(java.util.Date())
+                                                val base = draft.title.ifBlank { "Video" }.replace(' ', '_')
+                                                val outName = base + "_selection_" + stamp + ".mp4"
+                                                val file = toolkit.exportStreamCopyRanges(
+                                                    sourceUri = source,
+                                                    keepRangesMs = listOf(
+                                                        com.example.video.VideoCutSegment(
+                                                            startMs = start,
+                                                            endMs = end
+                                                        )
+                                                    ),
+                                                    outputFileName = outName,
+                                                    onProgress = { }
+                                                )
+                                                mediaRepository.refreshExports()
+                                                AccessibilityHelper.announceAction(
+                                                    view,
+                                                    "Saved the selection as " + file.name + " in " +
+                                                        (file.parentFile?.name ?: "the export folder") + "."
+                                                )
+                                            } catch (t: Throwable) {
+                                                if (t is kotlinx.coroutines.CancellationException) throw t
+                                                StudioErrorReport.report(
+                                                    context,
+                                                    "Video save selection as new file",
+                                                    t,
+                                                    detail = "Writing the trimmed range to a new video file."
+                                                )
+                                                AccessibilityHelper.announceAction(
+                                                    view,
+                                                    "The selection could not be saved. Copy Error copies the details."
+                                                )
+                                            }
+                                        }
+                                    }
+                                },
                                 currentPositionMsProvider = { videoPlayer.currentPositionMs.value },
                                 onScrubPreview = { pos -> videoPlayer.scrubPreviewAt(pos, 110L) },
                                 showTrimExtraControls = showTrimExtraControls

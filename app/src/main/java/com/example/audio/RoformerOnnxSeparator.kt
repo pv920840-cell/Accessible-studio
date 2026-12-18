@@ -1083,16 +1083,22 @@ object RoformerOnnxSeparator {
 }
 
 fun showAiErrorDialog(ctx: android.content.Context, t: Throwable) {
-    var msg = "AI separation failed. " + t.javaClass.name + ": " + (t.message ?: "?")
-    if (t.cause != null) msg = msg + " / " + t.cause!!.javaClass.name + ": " + (t.cause!!.message ?: "")
+    // Every failure goes through the one reporter, so the copied text carries the step, the exception,
+    // the device and the app version, and the Copy Error bar offers the same text as well.
+    val failure = com.example.util.StudioErrorReport.report(
+        ctx,
+        "Stem separation",
+        t,
+        detail = "The stem model ran on this phone and stopped. Engine: " +
+            com.example.audio.MdxOnnxSeparator.lastEngineSpoken
+    )
     android.os.Handler(android.os.Looper.getMainLooper()).post {
         try {
             val d = android.app.AlertDialog.Builder(ctx)
-            d.setTitle("AI separation failed")
-            d.setMessage(msg)
-            d.setPositiveButton("Copy error") { _, _ ->
-                val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                cm.setPrimaryClip(android.content.ClipData.newPlainText("AI error", msg))
+            d.setTitle("Stem separation failed")
+            d.setMessage(failure.full)
+            d.setPositiveButton("Copy Error") { _, _ ->
+                com.example.util.StudioErrorReport.copy(ctx, failure)
             }
             d.setNegativeButton("Close", null)
             d.show()

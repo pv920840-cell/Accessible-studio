@@ -173,6 +173,38 @@ fun VideoTimelineHubToolSections(
                     spokenDescription = "Open Silence Trimmer and Strip Silence scanner.",
                     icon = Icons.Default.VolumeOff,
                     onClick = { onOpenToolShortcut(VideoStudioFeatureButton.SILENCE_REMOVER) }
+                ),
+                TimelineHubToolAction(
+                    label = "Non-Destructive Cutter",
+                    subtitle = "Cut without re-encoding",
+                    tag = "btn_hub_shortcut_cutter",
+                    spokenDescription = "Open Non-Destructive Cutter. After Apply to Queue Edits you return to Multi-Track Timeline.",
+                    icon = Icons.Default.ContentCut,
+                    onClick = { onOpenToolShortcut(VideoStudioFeatureButton.CUTTER) }
+                ),
+                TimelineHubToolAction(
+                    label = "Snapshot & Glimpse",
+                    subtitle = "Still frame or short clip",
+                    tag = "btn_hub_shortcut_snapshot",
+                    spokenDescription = "Open Snapshot and Glimpse to save a still frame or a short clip.",
+                    icon = Icons.Default.AutoAwesome,
+                    onClick = { onOpenToolShortcut(VideoStudioFeatureButton.SNAPSHOT_GLIMPSE) }
+                ),
+                TimelineHubToolAction(
+                    label = "Video Merger",
+                    subtitle = "Join clips into one",
+                    tag = "btn_hub_shortcut_merger",
+                    spokenDescription = "Open Video Merger to join clips into one file.",
+                    icon = Icons.Default.Animation,
+                    onClick = { onOpenToolShortcut(VideoStudioFeatureButton.MERGER) }
+                ),
+                TimelineHubToolAction(
+                    label = "Slideshow & Blank Clip",
+                    subtitle = "Build a clip from pictures",
+                    tag = "btn_hub_shortcut_slideshow",
+                    spokenDescription = "Open Slideshow and Blank Clip to build a clip from pictures or from nothing.",
+                    icon = Icons.Default.ViewAgenda,
+                    onClick = { onOpenToolShortcut(VideoStudioFeatureButton.SLIDESHOW_BLANK) }
                 )
             )
         )
@@ -224,6 +256,14 @@ fun VideoTimelineHubToolSections(
                     spokenDescription = "Open Sound Effects overlay tool.",
                     icon = Icons.Default.LibraryMusic,
                     onClick = { onOpenToolShortcut(VideoStudioFeatureButton.SOUND_EFFECTS) }
+                ),
+                TimelineHubToolAction(
+                    label = "Video to Audio",
+                    subtitle = "Take the sound out",
+                    tag = "btn_hub_shortcut_video_to_audio",
+                    spokenDescription = "Open Video to Audio to save the video's sound as an audio file.",
+                    icon = Icons.Default.AudioFile,
+                    onClick = { onOpenToolShortcut(VideoStudioFeatureButton.VIDEO_TO_AUDIO) }
                 )
             )
         )
@@ -463,6 +503,119 @@ fun VideoTimelineHubToolSections(
                 }
             }
         }
+
+        // Overlays and text: one step from the timeline, so nothing needs the project screen
+        CollapsibleTimelineHubGroup(
+            title = "Overlays and Text",
+            subtitle = "Text, blur and burned in subtitles, without leaving the timeline",
+            sectionTag = "section_timeline_hub_overlays_text",
+            toggleTag = "btn_toggle_timeline_group_overlays_text",
+            isHighContrast = isHighContrast,
+            actions = listOf(
+                TimelineHubToolAction(
+                    label = "Text Overlay Studio",
+                    subtitle = "Words over the picture",
+                    tag = "btn_hub_shortcut_text_overlay",
+                    spokenDescription = "Open Text Overlay Studio to put words over the picture.",
+                    icon = Icons.Default.Tune,
+                    onClick = { onOpenToolShortcut(VideoStudioFeatureButton.TEXT_OVERLAY) }
+                ),
+                TimelineHubToolAction(
+                    label = "Blur & Mosaic",
+                    subtitle = "Hide a face or a detail",
+                    tag = "btn_hub_shortcut_blur_mosaic",
+                    spokenDescription = "Open Blur and Mosaic to hide part of the picture.",
+                    icon = Icons.Default.ColorLens,
+                    onClick = { onOpenToolShortcut(VideoStudioFeatureButton.BLUR_MOSAIC) }
+                ),
+                TimelineHubToolAction(
+                    label = "Burn Subtitles",
+                    subtitle = "Words into the file",
+                    tag = "btn_hub_shortcut_burn_subtitles",
+                    spokenDescription = "Open Burn Subtitles to write the caption words into the video file.",
+                    icon = Icons.Default.ViewAgenda,
+                    onClick = { onOpenToolShortcut(VideoStudioFeatureButton.SUBTITLES) }
+                )
+            )
+        )
+
+        // Transform: size, shape and orientation
+        CollapsibleTimelineHubGroup(
+            title = "Transform",
+            subtitle = "Resize, aspect ratio, and rotate, flip or reverse a clip",
+            sectionTag = "section_timeline_hub_transform",
+            toggleTag = "btn_toggle_timeline_group_transform",
+            isHighContrast = isHighContrast,
+            actions = listOf(
+                TimelineHubToolAction(
+                    label = "Resize & Resolution",
+                    subtitle = "Pick the output size",
+                    tag = "btn_hub_shortcut_resize",
+                    spokenDescription = "Open Resize and Resolution to choose the size of the exported video.",
+                    icon = Icons.Default.Tune,
+                    onClick = { onOpenToolShortcut(VideoStudioFeatureButton.RESIZE_RESOLUTION) }
+                ),
+                TimelineHubToolAction(
+                    label = "Aspect Ratio",
+                    subtitle = "Fit or fill the frame",
+                    tag = "btn_hub_shortcut_aspect_ratio",
+                    spokenDescription = "Open Aspect Ratio to fit or fill the frame.",
+                    icon = Icons.Default.ViewAgenda,
+                    onClick = { onOpenToolShortcut(VideoStudioFeatureButton.ASPECT_RATIO) }
+                ),
+                TimelineHubToolAction(
+                    label = "Rotate, Flip & Reverse",
+                    subtitle = "Turn a clip around",
+                    tag = "btn_hub_shortcut_rotate_flip",
+                    spokenDescription = "Open Rotate, Flip and Reverse.",
+                    icon = Icons.Default.Animation,
+                    onClick = { onOpenToolShortcut(VideoStudioFeatureButton.ROTATE_FLIP_REVERSE) }
+                )
+            )
+        )
+
+        // Convert and Export: output jobs, kept together
+        CollapsibleTimelineHubGroup(
+            title = "Convert and Export",
+            subtitle = "Compress, convert, pull frames out, and read or write the file's tags",
+            sectionTag = "section_timeline_hub_convert_export",
+            toggleTag = "btn_toggle_timeline_group_convert_export",
+            isHighContrast = isHighContrast,
+            actions = listOf(
+                TimelineHubToolAction(
+                    label = "Video Compressor",
+                    subtitle = "Smaller file",
+                    tag = "btn_hub_shortcut_video_compressor",
+                    spokenDescription = "Open Video Compressor to make a smaller file.",
+                    icon = Icons.Default.Download,
+                    onClick = { onOpenToolShortcut(VideoStudioFeatureButton.VIDEO_COMPRESSOR) }
+                ),
+                TimelineHubToolAction(
+                    label = "Format Converter",
+                    subtitle = "MP4 and others",
+                    tag = "btn_hub_shortcut_format_converter",
+                    spokenDescription = "Open Format Converter to change the file format.",
+                    icon = Icons.Default.Download,
+                    onClick = { onOpenToolShortcut(VideoStudioFeatureButton.FORMAT_CONVERTER) }
+                ),
+                TimelineHubToolAction(
+                    label = "GIF & Frame Extractor",
+                    subtitle = "GIF or still frames",
+                    tag = "btn_hub_shortcut_gif_frames",
+                    spokenDescription = "Open GIF and Frame Extractor.",
+                    icon = Icons.Default.Download,
+                    onClick = { onOpenToolShortcut(VideoStudioFeatureButton.GIF_FRAME_EXTRACTOR) }
+                ),
+                TimelineHubToolAction(
+                    label = "Metadata & Tags",
+                    subtitle = "Title, artist, album",
+                    tag = "btn_hub_shortcut_metadata",
+                    spokenDescription = "Open Metadata and Tags to read or change the title, artist and album.",
+                    icon = Icons.Default.Tune,
+                    onClick = { onOpenToolShortcut(VideoStudioFeatureButton.METADATA_TAGS) }
+                )
+            )
+        )
     }
 }
 

@@ -57,6 +57,7 @@ fun VideoTrimmerPrecisionPanel(
     streamCopyTrim: Boolean,
     onUpdateTrim: (Long, Long, Boolean) -> Unit,
     onPlaySelection: (Long, Long) -> Unit,
+    onSaveSelectionAsFile: (() -> Unit)? = null,
     currentPositionMsProvider: (() -> Long)? = null,
     onScrubPreview: ((Long) -> Unit)? = null,
     onOpenFeatureGuide: (() -> Unit)? = null,
@@ -316,6 +317,27 @@ fun VideoTrimmerPrecisionPanel(
             Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
             Text("Preview Selection", fontWeight = FontWeight.Bold)
+        }
+
+        if (onSaveSelectionAsFile != null) {
+            OutlinedButton(
+                onClick = {
+                    AccessibilityHelper.announceAction(view, "Saving the selection as a new file.")
+                    onSaveSelectionAsFile.invoke()
+                },
+                enabled = trimEndMs > trimStartMs,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("btn_video_save_selection_as_file")
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        contentDescription =
+                            "Save selection as new file. Writes Start to Finish as its own video file, then says the file name and the folder it went to."
+                    }
+            ) {
+                Text("Save selection as new file", fontWeight = FontWeight.Bold)
+            }
         }
 
         Row(

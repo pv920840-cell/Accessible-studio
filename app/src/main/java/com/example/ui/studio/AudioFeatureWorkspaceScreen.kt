@@ -877,6 +877,63 @@ fun AudioFeatureWorkspaceScreen(
                 isPlaying = isPlaying,
                 onTogglePlayPause = { if (isPlaying) playerManager.pause() else playerManager.play(startFromMs = playerManager.currentPositionMs.value) },
                 onPlayFromCursor = { playerManager.play(startFromMs = playerManager.currentPositionMs.value) },
+                onSaveSelectionAsFile = {
+                    val start = trimStartMs.coerceIn(0L, initialDurationMs.coerceAtLeast(0L))
+                    val end = trimEndMs.coerceIn(start, initialDurationMs.coerceAtLeast(0L))
+                    if (workingPcm.isEmpty() || end <= start) {
+                        AccessibilityHelper.announceAction(
+                            view,
+                            "Nothing to save. Set Start and Finish around the part you want."
+                        )
+                    } else {
+                        val selection = StudioAudioProcessor.cropToSelection(
+                            workingPcm,
+                            start,
+                            end,
+                            workingSampleRate
+                        )
+                        if (selection.isEmpty()) {
+                            AccessibilityHelper.announceAction(
+                                view,
+                                "Nothing to save. Set Start and Finish around the part you want."
+                            )
+                        } else {
+                            val folder = com.example.storage.StorageExportManager.getAudioExportDirectory(context)
+                            runCatching { folder.mkdirs() }
+                            val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US)
+                                .format(java.util.Date())
+                            val base = workingTitle.ifBlank { "Selection" }.replace(' ', '_')
+                            val target = java.io.File(folder, base + "_selection_" + stamp + ".wav")
+                            scope.launch {
+                                try {
+                                    withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                        audioProcessor.writeWavFile(
+                                            target,
+                                            selection,
+                                            workingSampleRate
+                                        )
+                                    }
+                                    runCatching { mediaRepository.refreshExports() }
+                                    AccessibilityHelper.announceAction(
+                                        view,
+                                        "Saved the selection as " + target.name + " in " + folder.name + "."
+                                    )
+                                } catch (t: Throwable) {
+                                    com.example.util.StudioErrorReport.report(
+                                        context,
+                                        "Save selection as new file",
+                                        t,
+                                        detail = "Writing the marked range to " + target.absolutePath
+                                    )
+                                    AccessibilityHelper.announceAction(
+                                        view,
+                                        "The selection could not be saved. Copy Error copies the details."
+                                    )
+                                }
+                            }
+                        }
+                    }
+                },
                 onApplyTrim = {
                     val trimS = trimStartMs
                     val trimE = trimEndMs

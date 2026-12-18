@@ -88,6 +88,7 @@ import com.example.accessibility.AccessibilityHelper
 import com.example.accessibility.VibrationType
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.util.StudioErrorReport
 import com.example.data.MediaRepository
 import com.example.data.StudioPreferences
 import com.example.data.StudioSettingsState
@@ -100,6 +101,7 @@ import com.example.ui.components.InAppUpdateFlowState
 import com.example.ui.components.RecordingSettingsDialog
 import com.example.ui.components.StorageAccessPromptDialog
 import com.example.ui.components.StudioDawTopBar
+import com.example.ui.components.StudioErrorCopyBar
 import com.example.ui.components.StudioHelpUserGuideDialog
 import com.example.ui.components.StudioWelcomeDialog
 import com.example.ui.components.StudioWhatsNewDialog
@@ -372,6 +374,29 @@ class MainActivity : ComponentActivity() {
                         activityContext,
                         "Storage access granted. Exports will be saved directly to Accessible Studio folders."
                     )
+                } else {
+                    val refused = permissionsMap.entries
+                        .filter { !it.value }
+                        .joinToString(", ") { it.key }
+                    val failure = StudioErrorReport.report(
+                        activityContext,
+                        "Storage permission",
+                        null,
+                        "Permission refused: " + refused + ". Android " + android.os.Build.VERSION.RELEASE +
+                            ", SDK " + android.os.Build.VERSION.SDK_INT + ". The prompt is marked done, so it " +
+                            "will not be asked again on launch. Settings, Grant Media Folder Access asks again."
+                    )
+                    AccessibilityHelper.announceForAccessibility(
+                        activityContext,
+                        "Storage access was not given, so exports go to the app's own folder instead of " +
+                            "your Music and Movies folders. Nothing else is affected. Settings, Grant Media " +
+                            "Folder Access asks again, and Copy Error copies the details."
+                    )
+                    android.widget.Toast.makeText(
+                        activityContext,
+                        failure.spoken,
+                        android.widget.Toast.LENGTH_LONG
+                    ).show()
                 }
             }
 
@@ -393,6 +418,21 @@ class MainActivity : ComponentActivity() {
                     }
                     AccessibilityHelper.announceForAccessibility(activityContext, msg)
                     android.widget.Toast.makeText(activityContext, msg, android.widget.Toast.LENGTH_SHORT).show()
+                } else {
+                    StudioErrorReport.report(
+                        activityContext,
+                        "Media folder access",
+                        null,
+                        "The folder picker was closed without choosing a folder. Android " +
+                            android.os.Build.VERSION.RELEASE + ", SDK " + android.os.Build.VERSION.SDK_INT +
+                            ". Picker opened from the storage access prompt after a launch or after clearing data."
+                    )
+                    AccessibilityHelper.announceForAccessibility(
+                        activityContext,
+                        "No folder was chosen, so the app keeps its own folder for exports. Nothing is " +
+                            "broken. Settings, Grant Media Folder Access lets you choose one later, and " +
+                            "Copy Error copies the details."
+                    )
                 }
             }
 
@@ -488,6 +528,10 @@ class MainActivity : ComponentActivity() {
                         AccessibilityHelper.announceForAccessibility(activityContext, "Opening Batch Processing Studio")
                     }
                 )
+
+                // The one Copy Error surface. It follows the newest failure recorded through
+                // StudioErrorReport, so no screen can report a failure without offering the button.
+                StudioErrorCopyBar()
 
                 if (showSettingsSheet) {
                     AccessibilitySettingsSheet(
@@ -645,6 +689,19 @@ class MainActivity : ComponentActivity() {
                         lastUpdateCheckMs = lastUpdateCheckMs,
                         githubOwner = githubOwner,
                         githubRepo = githubRepo,
+                        updateProvider = updateProvider,
+                        onSetUpdateProvider = { newProvider ->
+                            val cleanProvider = StudioPreferences.normalizeUpdateProvider(newProvider)
+                            updateProvider = cleanProvider
+                            studioSettings = studioSettings.copy(updateProvider = cleanProvider)
+                            StudioPreferences.saveGitHubUpdateSource(
+                                applicationContext,
+                                cleanProvider,
+                                githubOwner,
+                                githubRepo
+                            )
+                            if (isHapticsEnabled) AccessibilityHelper.vibrate(activityContext, VibrationType.CLICK)
+                        },
                         onToggleAutoCheckUpdates = { enabled ->
                             autoCheckUpdates = enabled
                             studioSettings = studioSettings.copy(autoCheckUpdates = enabled)
@@ -746,6 +803,12 @@ class MainActivity : ComponentActivity() {
                         onGrantStorageAccess = {
                             showStorageAccessDialog = false
                             if (isLegacyStorage) {
+                                AccessibilityHelper.announceForAccessibility(
+                                    activityContext,
+                                    "Android will now ask for permission to write to your Music and Movies " +
+                                        "folders. Allow it so exports land there. If you refuse, the app keeps " +
+                                        "its own folder and everything else still works."
+                                )
                                 storagePermissionLauncher.launch(storagePermissions.toTypedArray())
                             } else {
                                 StudioPreferences.setStorageAccessPromptDone(applicationContext, true)

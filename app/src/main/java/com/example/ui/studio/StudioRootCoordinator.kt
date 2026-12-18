@@ -1574,6 +1574,12 @@ fun StudioRootCoordinator(
                         } else {
                             "Export error: ${t.localizedMessage ?: "Storage or encoding error"}"
                         }
+                        com.example.util.StudioErrorReport.report(
+                            context,
+                            "Export",
+                            t,
+                            detail = "The timeline export stopped. " + msg
+                        )
                         AccessibilityHelper.announceForAccessibility(context, msg)
                         Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                     }
@@ -1636,7 +1642,14 @@ fun StudioRootCoordinator(
                     } catch (t: Throwable) {
                         if (t is CancellationException) throw t
                         isHubExporting = false
-                        Toast.makeText(context, "Export error: ${t.localizedMessage ?: "Storage or encoding error"}", Toast.LENGTH_LONG).show()
+                        val failure = com.example.util.StudioErrorReport.report(
+                            context,
+                            "Export",
+                            t,
+                            detail = "Export stopped while writing the file. ${if (t is OutOfMemoryError) "The phone ran out of memory." else "Storage or encoding error."}"
+                        )
+                        AccessibilityHelper.announceForAccessibility(context, failure.spoken)
+                        Toast.makeText(context, failure.spoken, Toast.LENGTH_LONG).show()
                     }
                 }
             },
@@ -1673,7 +1686,14 @@ fun StudioRootCoordinator(
                     } catch (t: Throwable) {
                         if (t is CancellationException) throw t
                         isHubExporting = false
-                        Toast.makeText(context, "Export error: ${t.localizedMessage ?: "Storage or encoding error"}", Toast.LENGTH_LONG).show()
+                        val failure = com.example.util.StudioErrorReport.report(
+                            context,
+                            "Export",
+                            t,
+                            detail = "Export stopped while writing the file. ${if (t is OutOfMemoryError) "The phone ran out of memory." else "Storage or encoding error."}"
+                        )
+                        AccessibilityHelper.announceForAccessibility(context, failure.spoken)
+                        Toast.makeText(context, failure.spoken, Toast.LENGTH_LONG).show()
                     }
                 }
             },

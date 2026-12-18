@@ -1,5 +1,13 @@
 {
   "en": [
+    "Accessible Studio now names its licence: it is free software under the GNU General Public License version 3 or later, with the full text in the repository, and it will stay free.",
+    "Use GitHub Source is back, inside About, beside the other update controls.",
+    "The User Guide is rewritten for TalkBack and covers everything the app does now: captions and their review, speaking a narration, stabilisation, picture in picture, the speed ramp, the video clip model, the stem models, the splitter, trim, and the one file export rule.",
+    "Copy User Guide sits under the guide text and puts the whole guide on the clipboard, so it can be pasted into a message.",
+    "Any failure can be copied now: wherever the app reports a problem there is a Copy Error button, and the copied report carries the step, the error type and message, the device, the Android version and the app version.",
+    "Settings is shorter: the update buttons, the guide buttons and the automatic update switch live in About now, and Settings keeps the export format, contrast, haptics, the speeds, Recordings and the media folder.",
+    "All the app's text is English now, including the What's New heading and card and the first-launch welcome, so TalkBack reads one language throughout.",
+    "A refused folder permission is explained out loud instead of being silent, a reason is spoken before Android asks on older phones, and the welcome message now has a plainly labelled Turn Off This Welcome button.",
     "Captioning now runs its model the way the stem separator does on this phone: one session opened at the start of a run and kept open, with the settings already proven here, instead of loading and closing a thirty megabyte model for every thirty second chunk.",
     "Captions no longer take the app down with them: every step is wrapped, and a failure now speaks one plain sentence instead of closing the app.",
     "If the app did stop during captions, the next launch says so in the caption card and names the reason it recorded before it stopped.",

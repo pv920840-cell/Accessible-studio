@@ -209,6 +209,12 @@ object CaptionEngine {
             if (t is CancellationException) throw t
             val reason = t.message?.takeIf { it.isNotBlank() } ?: t.javaClass.simpleName
             writeAttemptReason(context, reason)
+            com.example.util.StudioErrorReport.report(
+                context,
+                "Automatic captions",
+                t,
+                detail = "The caption run stopped. The marker file holds: " + reason
+            )
             throw IllegalStateException("Captions stopped: $reason")
         } finally {
             runCatching { encoder?.close() }

@@ -26,6 +26,17 @@ an editor that does not fight them, and anyone who wants a free editor that work
 - Credits, licenses and the AI models it uses: [CREDITS.md](CREDITS.md)
 - Full license texts: [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)
 
+## Licence
+
+Accessible Studio is free software, licensed under the GNU General Public License, version 3 or any
+later version (GPL-3.0-or-later). The full licence text is in [LICENSE](LICENSE).
+
+That means the app is and will stay free: anyone may use it, study it, change it and share it, and
+anyone who shares a changed version must share its source under the same licence.
+
+The AI models and libraries it uses keep their own licences, which are compatible with this one and
+are named in [CREDITS.md](CREDITS.md) with their full texts in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+
 The app is built and published by its own GitHub Actions workflows. Every AI model it uses is named
 in [CREDITS.md](CREDITS.md) with its developer, its license and its source page, and the same list is
 inside the app at Settings > About > Credits and licenses.

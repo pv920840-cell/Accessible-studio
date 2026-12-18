@@ -71,6 +71,7 @@ import com.example.accessibility.AccessibilityHelper
 import com.example.accessibility.accessibleToggleRow
 import com.example.audio.AndroidRecordingCapabilityProbe
 import com.example.audio.RecordingCapabilityProbe
+import com.example.data.StudioPreferences
 import com.example.data.StudioSettingsState
 import com.example.update.AppUpdateChecker
 import com.example.update.UpdateCheckState
@@ -193,6 +194,8 @@ fun AboutAccessibleStudioDialog(
     lastUpdateCheckMs: Long,
     githubOwner: String,
     githubRepo: String,
+    updateProvider: String = StudioPreferences.UPDATE_PROVIDER_AUTO,
+    onSetUpdateProvider: (String) -> Unit = {},
     onToggleAutoCheckUpdates: (Boolean) -> Unit,
     onCheckForUpdates: () -> Unit,
     onDownloadUpdate: (String) -> Unit,
@@ -340,6 +343,46 @@ fun AboutAccessibleStudioDialog(
                                     checkedThumbColor = Color.Black,
                                     checkedTrackColor = MaterialTheme.colorScheme.secondary
                                 )
+                            )
+                        }
+
+                        val usingGithubSource =
+                            StudioPreferences.normalizeUpdateProvider(updateProvider) ==
+                                StudioPreferences.UPDATE_PROVIDER_GITHUB
+                        OutlinedButton(
+                            onClick = {
+                                val next = if (usingGithubSource) {
+                                    StudioPreferences.UPDATE_PROVIDER_AUTO
+                                } else {
+                                    StudioPreferences.UPDATE_PROVIDER_GITHUB
+                                }
+                                AccessibilityHelper.announceAction(
+                                    view,
+                                    if (next == StudioPreferences.UPDATE_PROVIDER_GITHUB) {
+                                        "Update source set to GitHub. Checks read the GitHub releases page."
+                                    } else {
+                                        "Update source set back to automatic."
+                                    }
+                                )
+                                onSetUpdateProvider(next)
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("btn_about_update_source_github")
+                                .semantics {
+                                    role = Role.Button
+                                    contentDescription = if (usingGithubSource) {
+                                        "GitHub Source is active. Activate to go back to the automatic source."
+                                    } else {
+                                        "Use GitHub Source. Checks for updates on the GitHub releases page."
+                                    }
+                                },
+                            shape = RoundedCornerShape(10.dp)
+                        ) {
+                            Text(
+                                text = if (usingGithubSource) "GitHub Source (Active)" else "Use GitHub Source",
+                                fontWeight = FontWeight.Bold
                             )
                         }
 

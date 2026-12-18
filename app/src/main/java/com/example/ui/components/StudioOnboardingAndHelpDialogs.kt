@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import android.content.Context
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -18,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Help
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.NewReleases
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -53,79 +55,89 @@ import com.example.ui.theme.LocalHighContrast
 import org.json.JSONObject
 
 object StudioUserGuideContent {
-    const val HELP_ENGLISH_OVERVIEW =
-        "Accessible Studio is a 100% offline, TalkBack-friendly Audio & Video Editing Studio. Edit voice recordings, songs, podcasts, and videos directly on your phone without internet."
+    val HELP_ENGLISH_OVERVIEW =
+        """
+Accessible Studio is a free audio and video editor for Android, made to be used with TalkBack. It works entirely on the phone: no account, no sign-in, no advertising, no tracking, and no internet needed to edit or export. Every control is a button, a switch or a slider with a spoken label and a spoken value, and nothing has to be dragged.
+""".trimIndent()
 
-    const val HELP_ENGLISH_GUIDE =
-        "1. Home, Open Files, Voice Recorder & Blank Projects:\n" +
-            "• From Home, create an Audio or Video Project, open Recent Projects, browse Exported Files, or launch a tool directly.\n" +
-            "• Use File -> Open Audio File to load tracks from your device, or File -> New Blank Project for a clean canvas.\n" +
-            "• Switch between multiple open project tabs anytime, or tap Record / Punch-In on the transport bar to record voice.\n" +
-            "• Open Settings -> Recording Settings to configure microphone source, sample rate, live monitor, and Pause/Resume behavior.\n\n" +
-            "2. Precision Cutting, Cue Points, Silence Trimmer & Editing:\n" +
-            "• Mark [ Start and ] End points (from 0ms step presets up to 60m) to define your working range.\n" +
-            "• Use Trim, Multi Trim, Delete Part, Multi Delete, Splitter, Auto Splitter, Join/Merge, Copy, Cut, Mute Selection, Paste, Ripple Delete, Undo, and Redo.\n" +
-            "• Silence Trimmer includes Edges Only (trim leading/trailing silence) and Strip Pauses (truncate long internal pauses while preserving natural gaps).\n" +
-            "• Cue Points & Bookmarks includes unified Play/Pause right beside Previous Cue, Next Cue, and Drop Cue Marker so you can listen live and place markers effortlessly.\n\n" +
-            "3. Smart Zoom, Dedicated Preview & Scrubbing:\n" +
-            "• Play 1 auditions only your marked Start-End selection; Play 2 plays continuously across the track.\n" +
-            "• Smart Zoom scales step size smoothly and announces zoom level, window span, and cursor position via TalkBack without unwanted auto-play.\n" +
-            "• Tap Preview around cursor/selection, or use -5s / +5s audible Rewind/Forward scrubbing (customize speeds in Settings).\n\n" +
-            "4. Mix Audio, Voiceover, Repeat Loop & Auto-Ducking:\n" +
-            "• Open Mix Audio or Voice Over to blend clipboard audio, open tabs, or music files.\n" +
-            "• Adjust Main & Background volumes live during preview.\n" +
-            "• Enable Repeat Loop to extend shorter background music cleanly to exact video/track duration and stop cleanly at the end.\n" +
-            "• Enable Auto-Ducking (Smart Ducking) to automatically lower background music whenever speech or narration occurs.\n\n" +
-            "5. 20 Pro Mastering & Vocal DSP Effects + Noise Reduction:\n" +
-            "• Effect tools process your marked Start-End selection or the full track if unselected.\n" +
-            "• Run Adaptive Noise Reduction with separate Learn Noise Profile, Live Preview, and A/B Compare, plus Repair (DC Offset / De-Click) and Auto Gain.\n" +
-            "• Individual cards and Presets cover Parametric EQ, Multiband EQ, Dynamic EQ, 7-Band Graphic EQ, De-Esser, Compressor, Noise Gate, Multiband Compressor, Peak Limiter, Maximizer, Transient Shaper, Delay/Echo, Reverb, Steady Pitch Shift, Pitch Shifter & Polarity, Vocal Harmonizer, Vocal Doubler, Stereo Imager, Distortion/Saturation, Harmonic Exciter, Flanger, and Chorus.\n" +
-            "• Stem Extractor splits a track into two stems, Vocals and Instruments, with the small on-phone model, and saves both as WAV files.\n\n" +
-            "6. Video Studio Unified Multi-Track Timeline Hub:\n" +
-            "• Open Multi-Track Timeline to work from a single central hub with visual 5-track lanes (Video, Original Audio, Narration Voice, Background Music, Sound Effects), active playhead cursor, and Quick Jump controls.\n" +
-            "• Navigate by speech or silence (Next Speech / Next Silence), -1s/+1s, Lock/Unlock tracks, Mute/Solo tracks, or toggle Ripple Edit Mode (Mark Start, Mark End, Ripple Delete).\n" +
-            "• Grouped shortcut sections launch every video tool: Cut/Trim/Split (Trimmer, Multi Trim, Delete Part, Multi Delete, Splitter, Auto Splitter, Silence Trimmer), Audio/Music/Voice (Multi Music & Repeat Loop, Voiceover & Auto-Ducking, Audio Track Manager, Noise Reducer, Video to Audio), Navigation & Markers (Bookmarks & Chapters), and Visual & Output (Color Filters, Speed & Transform, Transitions & Keyframes).\n" +
-            "• Inside any hub-launched tool, tap Apply to Queue Edits to increment pending edits and automatically return to the Timeline Hub, then tap Apply to All -> Export (with Quality Selection).\n\n" +
-            "7. Batch Processing, Save, Exports & Settings:\n" +
-            "• Use Tools -> Batch Processing to normalize, de-click, denoise, strip silence, and convert multiple audio files together.\n" +
-            "• Saving keeps your original opened filename cleanly; outputs save 100% offline into Music/Audio Studio/ and Movies/Accessible Studio/.\n" +
-            "• Open Settings anytime for Export Format (WAV, MP3, FLAC, M4A), High Contrast OLED mode, Haptic Feedback, What's New, Check for Updates, and Share APK."
+    val HELP_ENGLISH_GUIDE =
+        """
+1. Starting a project
+• From Home you can make an Audio project, make a Video project, open a recent project, open an exported file, or go straight into a tool.
+• File then Open Audio File loads a track from your phone. File then New Blank Project starts an empty project.
+• You can keep more than one project open and switch between them.
+• Record, or Punch-In, records your voice from the transport bar.
+• Settings then Recordings sets the microphone, the sample rate, the input gain, and whether recording pauses and resumes.
 
-    const val HELP_HINDI_OVERVIEW =
-        "Accessible Studio एक 100% ऑफ़लाइन, TalkBack और टच-फ्रेंडली ऑडियो और वीडियो एडिटिंग स्टूडियो ऐप है। बिना इंटरनेट के आप अपने फ़ोन पर ही आवाज़, गाने, पॉडकास्ट और वीडियो एडिट कर सकते हैं।"
+2. Marking a range and cutting
+• Mark Start and Mark End set the part you are working on, and the step size can be changed from very small to very large.
+• Trim, Multi Trim, Delete Part, Multi Delete, Splitter, Auto Splitter, Join, Copy, Cut, Mute Selection, Paste, Ripple Delete, Undo and Redo all use the marked range, or the whole track when nothing is marked.
+• The Splitter cuts at the points you set. Auto Splitter cuts every so many seconds, into a number of equal parts, or at about a size per file.
+• Silence Trimmer has Edges Only, which removes the silence at the start and the end, and Strip Pauses, which shortens long gaps in the middle and keeps a natural pause.
+• Cue Points and Bookmarks has one Play and Pause button beside Previous Cue, Next Cue and Drop Cue Marker, so you can listen and place a marker without stopping.
 
-    const val HELP_HINDI_GUIDE =
-        "1. होम, फ़ाइल खोलें, वॉइस रिकॉर्डर और ब्लैंक प्रोजेक्ट:\n" +
-            "• Home स्क्रीन से नया Audio या Video प्रोजेक्ट बनाएं, Recent Projects खोलें, Exported Files देखें या किसी भी टूल को सीधे खोलें।\n" +
-            "• File -> Open Audio File से फ़ोन से ऑडियो खोलें, या File -> New Blank Project से नया खाली प्रोजेक्ट बनाएं।\n" +
-            "• कई फ़ाइलें अलग-अलग टैब्स में खोलकर स्विच करें, या Record / Punch-In से माइक्रोफ़ोन रिकॉर्डिंग करें।\n" +
-            "• Settings -> Recording Settings में माइक सोर्स, सैंपल रेट और Pause/Resume विकल्प सेट करें।\n\n" +
-            "2. सटीक कटिंग, Cue Points, Silence Trimmer और एडिटिंग:\n" +
-            "• [ Start और ] End मार्कर (0ms से 60m स्टेप्स तक) से अपना रेंज चुनें।\n" +
-            "• Trim, Multi Trim, Delete Part, Multi Delete, Splitter, Auto Splitter, Join/Merge, Copy, Cut, Mute Selection, Paste, Ripple Delete, Undo और Redo का उपयोग करें।\n" +
-            "• Silence Trimmer में Edges Only (शुरुआत और अंत का सन्नाटा हटाएं) और Strip Pauses (बीच की लंबी चुप्पी छोटा करें) दोनों विकल्प मिलते हैं।\n" +
-            "• Cue Points & Bookmarks में Previous Cue, Next Cue और Drop Marker के साथ एक ही Play/Pause बटन है, ताकि आप सुनते हुए सटीक मार्कर लगा सकें।\n\n" +
-            "3. Smart Zoom, Preview और स्क्रबिंग:\n" +
-            "• Play 1 केवल चुनी हुई रेंज बजाता है और Play 2 लगातार प्ले करता है।\n" +
-            "• Smart Zoom बिना auto-play के TalkBack पर ज़ूम लेवल, विंडो समय और कर्सर पोज़िशन बताता है।\n" +
-            "• Preview बटन या -5s / +5s से ऑडिबल Rewind/Forward स्क्रबिंग करें (स्पीड Settings में बदलें)।\n\n" +
-            "4. Audio Mix, Voiceover, Repeat Loop और Auto-Ducking:\n" +
-            "• Mix Audio या Voice Over में क्लिपबोर्ड, खुले टैब या म्यूज़िक फ़ाइल को लाइव वॉल्यूम कंट्रोल के साथ मिलाएं।\n" +
-            "• Repeat Loop चालू करने पर छोटा म्यूज़िक पूरे वीडियो या ऑडियो के बराबर दोहराया जाता है और अंत में बिल्कुल साफ़ रुकता है।\n" +
-            "• Auto-Ducking (Smart Ducking) बोलने या नरेशन के समय बैकग्राउंड म्यूज़िक को अपने आप धीमा कर देता है।\n\n" +
-            "5. 20 प्रो मास्टरिंग व वोकल DSP इफ़ेक्ट्स और Noise Reduction:\n" +
-            "• सभी इफ़ेक्ट्स चुने हुए Start-End हिस्से पर (या रेंज न चुनने पर पूरे ट्रैक पर) लागू होते हैं।\n" +
-            "• Adaptive Noise Reduction में अलग Learn Noise Profile, Live Preview और A/B Compare के साथ Repair (DC Offset / De-Click) व Auto Gain शामिल हैं।\n" +
-            "• हर इफ़ेक्ट कार्ड (Parametric/Multiband/Dynamic/7-Band EQ, De-Esser, Compressor, Peak Limiter, Maximizer, Delay/Echo, Reverb, Steady Pitch Shift/Shifter, Vocal Harmonizer/Doubler, Stereo Imager, Saturation/Distortion, Chorus, Flanger आदि) में Presets और स्लाइडर दिए गए हैं।\n" +
-            "• Stem Extractor छोटे ऑन-फ़ोन मॉडल से ट्रैक को दो स्टेम, Vocals और Instruments, में बाँटता है और दोनों को WAV फ़ाइलों के रूप में सेव करता है।\n\n" +
-            "6. Video Studio Unified Multi-Track Timeline Hub:\n" +
-            "• Multi-Track Timeline सीधे एक सेंट्रल हब के रूप में काम करता है जहाँ Video, Original Audio, Narration Voice, Background Music और Sound Effects की 5 विज़ुअल ट्रैक्स, प्लेहेड और Quick Jump बटन दिखते हैं।\n" +
-            "• Next Speech, Next Silence, -1s/+1s, Track Lock/Mute/Solo और Ripple Edit Mode (Mark Start / Mark End / Ripple Delete) का उपयोग करें।\n" +
-            "• हब से ही Cut/Trim/Split, Audio/Music/Voice, Bookmarks/Chapters और Visual/Effects/Queue टूल्स खोलें।\n" +
-            "• किसी टूल में Apply to Queue Edits दबाने पर एडिट पेंडिंग क्यू में जुड़ता है और ऐप अपने आप Timeline Hub पर लौट आता है — जहाँ से Apply to All और Quality Export करें।\n\n" +
-            "7. बैच प्रोसेसिंग, सेव और सेटिंग्स:\n" +
-            "• Tools -> Batch Processing से कई फ़ाइलें एक साथ नॉर्मलाइज़, डीनॉइज़ और कन्वर्ट करें।\n" +
-            "• फ़ाइलें मूल नाम के साथ Music/Audio Studio/ और Movies/Accessible Studio/ में 100% ऑफ़लाइन सेव होती हैं।"
+3. Listening and moving around
+• Play 1 plays only the marked range. Play 2 plays the whole track.
+• Smart Zoom changes the step size as you zoom, and speaks the zoom level, the window and the cursor position. It never starts playing by itself.
+• Preview plays around the cursor. Rewind and Forward move in audible steps, and their size is set in Settings.
+
+4. Mixing, narration and ducking
+• Mix Audio and Voice Over blend clipboard audio, another open project, or a music file into the track.
+• Main and Background volume can be changed while you listen.
+• Repeat Loop repeats a short piece of music until it fills the track, and it stops cleanly at the end.
+• Auto-Ducking lowers the music whenever speech or narration is present.
+
+5. Cleaning up a recording
+• Every effect works on the marked range, or on the whole track when nothing is marked.
+• Adaptive Noise Reduction has Learn Noise Profile, Live Preview, and A and B Compare. Repair fixes DC offset and clicks, and Auto Gain evens out the level.
+• Voice Cleaner is trained on speech for the hardest recordings. There is also a noise gate, a de-esser, a click repair, and Pro Tone, which checks the balance of a take and says what it changed.
+• The effect cards and presets cover parametric EQ, multiband EQ, dynamic EQ, the 7-band and 10-band graphic equalisers, compressor, multiband compressor, peak limiter, maximiser, transient shaper, delay and echo, reverb, pitch shift that keeps the length, the vocal harmoniser, the vocal doubler, the stereo imager, saturation, the harmonic exciter, flanger and chorus.
+• A 20-tool mastering rack adds loudness targets for YouTube, Reels and podcasts.
+
+6. Splitting a song into parts
+• Stem Extractor splits a track into Vocals and Instruments with the models that live on the phone, and saves both as WAV files.
+• The card on that screen chooses which model it uses, and says plainly when a model is missing or incomplete instead of splitting anyway.
+• Nothing is uploaded. The models run on the phone.
+
+7. Video
+• The Multi-Track Timeline is the hub for video. It lists every clip on five rows: Video, Original Audio, Narration, Music and Sound Effects. Each row has Select, Duplicate, Move and Delete, and the music and sound effect rows have a Volume slider.
+• Set A and Set B loop a stretch of the timeline. Snap makes a move land on a clip edge, a marker or the playhead, and says which one.
+• The cut tools are Trimmer, Multi Trim, Delete Part, Multi Delete, Splitter, Auto Splitter and the video Silence Trimmer.
+• A project can hold more than one video clip. Add a clip, move it earlier or later, duplicate it or delete it, and the export joins the clips in order without re-encoding. When two clips cannot join, the app says which property differs: resolution, frame rate, audio sample rate or channel count.
+• Speed runs a clip from 0.25 times to 4 times with the pitch kept. A speed ramp runs a clip from one speed to another, and the single speed is used when no ramp is set.
+• Picture in Picture plays a second video small over the picture, in the corner you choose, with its own size and its own start and end.
+• Stabilisation smooths hand shake at four strengths, and crops the edges a little to hide the movement.
+• Brightness, contrast and saturation each have a slider and a Back to normal button, and the export uses them.
+• Colour filters, transitions, keyframes, rotate and flip, resolution and aspect ratio presets, overlays, a music track, bookmarks and chapters are in the visual and output group.
+• Apply to Queue Edits adds the edit and returns you to the timeline. Apply to All then Export writes the file, with a choice of quality.
+
+8. Automatic captions
+• Captions are written from the video's own sound, on the phone. The speech model ships inside the app, so nothing is downloaded and no network is used.
+• The Automatic captions card sits on the Multi-Track Timeline and at the top of the Full Video Workspace, and Captions also has its own entry on the video project screen.
+• Every caption can be read back, checked, edited, moved, stretched or deleted without seeing it. Words the model was unsure of arrive in square brackets.
+• Captions never take the app down. A failure speaks one plain sentence. If the app did stop, the next launch says what happened and why.
+• One tap shortcuts to Picture in Picture, Speed Ramp and Stabilisation sit beside the caption card.
+
+9. Speaking a narration
+• Speak words into a narration: type what should be said, pick one of the phone's own voices, set the rate and the pitch, and it lands on the narration row. Nothing is downloaded.
+
+10. Saving, exporting and files
+• Saving keeps the name of the file you opened.
+• Exports are written on the phone, audio into Music/Audio Studio and video into Movies/Accessible Studio, and both appear in Exported Files.
+• Audio export formats are WAV, 32-bit float WAV, AIFF, MP3, FLAC, M4A, AAC and Opus, each with a real encoder.
+• One export writes one finished file for the whole project. A video project joins its clips and mixes its tracks into that single file, and captions, when you add them, are part of that same file's work.
+• Tools then Batch Processing normalises, de-clicks, denoises, strips silence and converts several audio files at once.
+
+11. Settings, About and the User Guide
+• Settings holds the export format, High Contrast mode, haptic feedback, the Rewind and Forward speed, the playback speed, Recordings, and the media folder.
+• About Accessible Studio holds the version, updates, the WhatsApp group, Credits and Licenses, the full User Guide, What's New, and Copy User Guide, which puts this whole guide on the clipboard so it can be pasted into a message.
+• Nothing leaves the phone. There is no account and nothing is uploaded.
+""".trimIndent()
+
+    /** The whole guide as one block of text, for the clipboard. */
+    val FULL_GUIDE_TEXT: String =
+        "Accessible Studio User Guide\n\n" +
+            HELP_ENGLISH_OVERVIEW + "\n\n" + HELP_ENGLISH_GUIDE
 
     const val WELCOME_ENGLISH =
         "Welcome to Accessible Studio — a fast, 100% offline Audio & Video Editor built for everyone with full TalkBack support.\n\n" +
@@ -135,15 +147,6 @@ object StudioUserGuideContent {
             "• Open Effect for Noise Reduction and 20 Pro DSP tools with built-in Presets & sliders.\n" +
             "• Open Video Studio Multi-Track Timeline Hub to edit parallel tracks, queue edits, and export MP4 with Quality Selection.\n" +
             "• Open Settings -> About Accessible Studio anytime for the full User Guide and What's New."
-
-    const val WELCOME_HINDI =
-        "Accessible Studio में आपका स्वागत है! यह एक 100% ऑफ़लाइन और TalkBack-फ्रेंडली ऑडियो-वीडियो एडिटिंग ऐप है।\n\n" +
-            "कैसे इस्तेमाल करें:\n" +
-            "• ऊपर File मेनू से ऑडियो फ़ाइल खोलें, आवाज़ रिकॉर्ड करें या New Blank Project बनाएं।\n" +
-            "• Edit और Selection से ऑडियो काटें, Paste करें या Repeat Loop व Auto-Ducking के साथ Mix Audio करें।\n" +
-            "• Effect मेनू में Noise Reduction और 20 प्रो DSP इफ़ेक्ट्स के Presets व स्लाइडर्स उपयोग करें।\n" +
-            "• Video Studio Multi-Track Timeline Hub से सभी ट्रैक्स एडिट करें, Queue Edits जोड़ें और Quality Export करें।\n" +
-            "• पूरी User Guide और What's New देखने के लिए Settings -> About खोलें।"
 
     fun whatsNewEnglish(
         versionName: String = BuildConfig.VERSION_NAME,
@@ -159,30 +162,16 @@ object StudioUserGuideContent {
             "3. Cue Points Playback, Memory Hardening & TalkBack Polish:\n" +
             "• Integrated Play/Pause inside Cue Points & Bookmarks, eliminated duplicate large buffer allocations, fixed clipped buttons/headers, and expanded the in-app User Guide."
 
-    fun whatsNewHindi(
-        versionName: String = BuildConfig.VERSION_NAME,
-        versionCode: Int = BuildConfig.VERSION_CODE
-    ): String =
-        "Version $versionName (Build $versionCode) में नया क्या है — Stem Extractor, Timeline Hub और बेहतर मेमोरी:\n\n" +
-            "1. Stem Extractor:\n" +
-            "• Music Rebalance टूल अब Stem Extractor है और एक ही काम करता है: छोटे ऑन-फ़ोन मॉडल से ट्रैक को दो स्टेम, Vocals और Instruments, में बाँटता है और दोनों सेव करता है।\n" +
-            "• उस स्क्रीन से पुराना बड़ा AI मॉडल और उसका डाउनलोड कार्ड हटा दिया गया है, और DSP सेपरेटर तथा चार रीबैलेंस स्लाइडर भी। छोटा मॉडल न होने या अधूरा होने पर स्क्रीन साफ़ बताती है और अलग नहीं करती।\n\n" +
-            "2. Unified Multi-Track Timeline Hub और 5-ट्रैक विज़ुअल स्ट्रिप:\n" +
-            "• Multi-Track Timeline अब सीधे सेंट्रल हब है, जिसमें 5 पैरेलल ट्रैक लेन्स, प्लेहेड कर्सर, ग्रुप्ड शॉर्टकट बटन और Apply to Queue Edits के बाद ऑटो-रिटर्न मिलता है।\n\n" +
-            "3. Cue Points Play/Pause, कम मेमोरी और संपूर्ण गाइड:\n" +
-            "• Cue Points में Play/Pause बटन, कम मेमोरी प्रोसेसिंग, साफ बटन/हेडर लेआउट और अपडेटेड English/हिंदी User Guide शामिल हैं।"
-
     val WHATS_NEW_ENGLISH: String
         get() = whatsNewEnglish()
 
-    val WHATS_NEW_HINDI: String
-        get() = whatsNewHindi()
 }
 
 @Composable
 fun StudioHelpUserGuideDialog(
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
     val view = LocalView.current
     var showWhatsNewDialog by remember { mutableStateOf(false) }
 
@@ -197,7 +186,7 @@ fun StudioHelpUserGuideDialog(
         },
         title = {
             Text(
-                text = "User Guide (English & हिंदी)",
+                text = "User Guide",
                 fontWeight = FontWeight.Black,
                 modifier = Modifier.testTag("help_dialog_title")
             )
@@ -220,7 +209,7 @@ fun StudioHelpUserGuideDialog(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = "User Guide (English)",
+                            text = "Overview",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Black,
                             color = MaterialTheme.colorScheme.onPrimaryContainer
@@ -248,43 +237,47 @@ fun StudioHelpUserGuideDialog(
                     )
                 }
 
-                // Hindi User Guide Section (Second)
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
-                    modifier = Modifier.fillMaxWidth()
+                Button(
+                    onClick = {
+                        val clipboard = context.getSystemService(
+                            android.content.Context.CLIPBOARD_SERVICE
+                        ) as? android.content.ClipboardManager
+                        if (clipboard != null) {
+                            clipboard.setPrimaryClip(
+                                android.content.ClipData.newPlainText(
+                                    "Accessible Studio User Guide",
+                                    StudioUserGuideContent.FULL_GUIDE_TEXT
+                                )
+                            )
+                            AccessibilityHelper.announceAction(
+                                view,
+                                "The whole User Guide is on the clipboard. Paste it into a message to send it."
+                            )
+                            Toast.makeText(context, "User Guide copied.", Toast.LENGTH_SHORT).show()
+                        } else {
+                            AccessibilityHelper.announceAction(
+                                view,
+                                "The User Guide could not be copied. Please try again."
+                            )
+                            Toast.makeText(context, "Could not copy the User Guide.", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 52.dp)
+                        .testTag("btn_copy_user_guide")
+                        .semantics {
+                            role = Role.Button
+                            contentDescription =
+                                "Copy User Guide, copies the whole guide to the clipboard so it can be pasted into a message"
+                        },
+                    shape = RoundedCornerShape(12.dp)
                 ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = "यूज़र गाइड (हिंदी)",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Black,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer
-                        )
-                        Text(
-                            text = StudioUserGuideContent.HELP_HINDI_OVERVIEW,
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer
-                        )
-                    }
+                    Icon(Icons.Default.Share, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Copy User Guide", fontWeight = FontWeight.Black)
                 }
 
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = StudioUserGuideContent.HELP_HINDI_GUIDE,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .padding(12.dp)
-                            .testTag("help_guide_hindi")
-                    )
-                }
             }
         },
         confirmButton = {
@@ -315,9 +308,7 @@ fun StudioHelpUserGuideDialog(
  * something.
  */
 private data class GeneratedWhatsNew(
-    val english: List<String>,
-    val hindi: List<String>,
-    val hasHindi: Boolean
+    val english: List<String>
 )
 
 private fun loadGeneratedWhatsNew(context: Context): GeneratedWhatsNew? {
@@ -329,8 +320,7 @@ private fun loadGeneratedWhatsNew(context: Context): GeneratedWhatsNew? {
     return try {
         val json = JSONObject(text)
         val english = generatedBullets(json, "en")
-        val hindi = generatedBullets(json, "hi")
-        if (english.isEmpty()) null else GeneratedWhatsNew(english, hindi, hindi.isNotEmpty())
+        if (english.isEmpty()) null else GeneratedWhatsNew(english)
     } catch (broken: Exception) {
         null
     }
@@ -349,16 +339,12 @@ private fun generatedBullets(json: JSONObject, key: String): List<String> {
 private fun whatsNewEnglishText(generated: GeneratedWhatsNew?): String =
     generated?.english?.joinToString("\n") { "• $it" } ?: StudioUserGuideContent.WHATS_NEW_ENGLISH
 
-private fun whatsNewHindiText(generated: GeneratedWhatsNew?): String =
-    generated?.hindi?.joinToString("\n") { "• $it" } ?: StudioUserGuideContent.WHATS_NEW_HINDI
-
 @Composable
 fun StudioWhatsNewDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
     val generated = remember { loadGeneratedWhatsNew(context) }
-    val showHindi = generated == null || generated.hasHindi
     val view = LocalView.current
     val isHighContrast = LocalHighContrast.current
     val cardBorder = if (isHighContrast) BorderStroke(1.5.dp, Color.White) else null
@@ -378,7 +364,7 @@ fun StudioWhatsNewDialog(
         },
         title = {
             Text(
-                text = "What's New (नया क्या है)",
+                text = "What's New",
                 fontWeight = FontWeight.Black,
                 modifier = Modifier
                     .testTag("whats_new_dialog_title")
@@ -423,7 +409,7 @@ fun StudioWhatsNewDialog(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = "What's New in Version ${com.example.BuildConfig.VERSION_NAME} (English)",
+                            text = "What's New in Version ${com.example.BuildConfig.VERSION_NAME}",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Black,
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -438,30 +424,6 @@ fun StudioWhatsNewDialog(
                     }
                 }
 
-                if (showHindi) Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
-                    border = cardBorder,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = "Version ${com.example.BuildConfig.VERSION_NAME} में नया क्या है (हिंदी)",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Black,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.semantics { heading() }
-                        )
-                        Text(
-                            text = whatsNewHindiText(generated),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.testTag("whats_new_hindi")
-                        )
-                    }
-                }
             }
         },
         confirmButton = {
@@ -527,7 +489,7 @@ fun StudioWelcomeDialog(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = "How It Works (English)",
+                            text = "How It Works",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Black,
                             color = MaterialTheme.colorScheme.onPrimaryContainer
@@ -540,35 +502,12 @@ fun StudioWelcomeDialog(
                         )
                     }
                 }
-
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = "कैसे उपयोग करें (हिंदी)",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Black,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer
-                        )
-                        Text(
-                            text = StudioUserGuideContent.WELCOME_HINDI,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            modifier = Modifier.testTag("welcome_text_hindi")
-                        )
-                    }
-                }
             }
         },
         dismissButton = {
             OutlinedButton(
                 onClick = {
-                    AccessibilityHelper.announceAction(view, "Welcome dialog hidden for future launches")
+                    AccessibilityHelper.announceAction(view, "Welcome message turned off. It will not appear again when the app opens.")
                     onDontShowAgain()
                 },
                 modifier = Modifier
@@ -576,10 +515,11 @@ fun StudioWelcomeDialog(
                     .testTag("btn_welcome_dont_show")
                     .semantics {
                         role = Role.Button
-                        contentDescription = "Don't Show Again. Hide this welcome message on future launches."
+                        contentDescription =
+                            "Welcome message is on. Turn it off so this welcome does not appear again when the app opens."
                     }
             ) {
-                Text("Don't Show Again", fontWeight = FontWeight.Bold)
+                Text("Turn Off This Welcome", fontWeight = FontWeight.Bold)
             }
         },
         confirmButton = {

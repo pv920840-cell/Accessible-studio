@@ -885,53 +885,6 @@ fun AccessibilitySettingsSheet(
                             fontWeight = FontWeight.Black
                         )
 
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .accessibleToggleRow(
-                                    view = view,
-                                    label = "Automatic Check for Updates",
-                                    checked = autoCheckUpdates
-                                ) { onToggleAutoCheckUpdates(it) },
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                modifier = Modifier.weight(1f),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(Icons.Default.SystemUpdate, contentDescription = null, modifier = Modifier.size(20.dp))
-                                Text("Automatic Check for Updates", fontWeight = FontWeight.SemiBold)
-                            }
-                            Switch(
-                                checked = autoCheckUpdates,
-                                onCheckedChange = { onToggleAutoCheckUpdates(it) },
-                                modifier = Modifier.testTag("switch_auto_check_updates")
-                            )
-                        }
-
-                        val isChecking = updateCheckState is UpdateCheckState.Checking
-                        Button(
-                            onClick = onCheckForUpdates,
-                            enabled = !isChecking,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp)
-                                .testTag("btn_about_check_updates"),
-                            shape = RoundedCornerShape(10.dp)
-                        ) {
-                            if (isChecking) {
-                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                                Spacer(Modifier.width(8.dp))
-                                Text("Checking for Updates...", fontWeight = FontWeight.Bold)
-                            } else {
-                                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text("Check for Updates", fontWeight = FontWeight.Bold)
-                            }
-                        }
-
                         val statusText = when (updateCheckState) {
                             is UpdateCheckState.Checking -> "Checking GitHub Releases..."
                             is UpdateCheckState.UpToDate -> "You are up to date (v${updateCheckState.currentVersion})."
@@ -966,45 +919,6 @@ fun AccessibilitySettingsSheet(
                                 Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text("Download Update (v${updateCheckState.latestVersion})", fontWeight = FontWeight.Black)
-                            }
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = {
-                                    selectedProvider = if (selectedProvider == StudioPreferences.UPDATE_PROVIDER_GITHUB) {
-                                        StudioPreferences.UPDATE_PROVIDER_AUTO
-                                    } else {
-                                        StudioPreferences.UPDATE_PROVIDER_GITHUB
-                                    }
-                                },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 48.dp)
-                                    .testTag("btn_update_source_github"),
-                                shape = RoundedCornerShape(10.dp)
-                            ) {
-                                Text(
-                                    text = if (selectedProvider == StudioPreferences.UPDATE_PROVIDER_GITHUB) "GitHub Source (Active)" else "Use GitHub Source",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-
-                            OutlinedButton(
-                                onClick = onShareApkLink,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 48.dp)
-                                    .testTag("btn_about_share_apk_link"),
-                                shape = RoundedCornerShape(10.dp)
-                            ) {
-                                Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Share APK Link", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             }
                         }
 
@@ -1046,32 +960,6 @@ fun AccessibilitySettingsSheet(
                                 Text("Save GitHub Update Source", fontWeight = FontWeight.Bold)
                             }
                         }
-                    }
-                }
-
-                HorizontalDivider()
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = onOpenUserGuide,
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp)
-                            .testTag("btn_settings_user_guide")
-                    ) {
-                        Text("User Guide", fontWeight = FontWeight.Bold)
-                    }
-                    OutlinedButton(
-                        onClick = onOpenWhatsNew,
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp)
-                            .testTag("btn_settings_whats_new")
-                    ) {
-                        Text("What's New", fontWeight = FontWeight.Bold)
                     }
                 }
 

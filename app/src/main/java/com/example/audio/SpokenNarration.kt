@@ -27,6 +27,92 @@ object SpokenNarration {
 
     class SpokenNarrationException(message: String) : Exception(message)
 
+    private const val PREFS = "spoken_narration"
+    private const val VOICE_KEY = "voice_name"
+
+    /** The voice he chose last time, so the app opens on it instead of on whatever comes first. */
+    fun savedVoiceName(context: Context): String? =
+        runCatching {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(VOICE_KEY, null)
+        }.getOrNull()?.takeIf { it.isNotBlank() }
+
+    fun rememberVoice(context: Context, voiceName: String?) {
+        runCatching {
+            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putString(VOICE_KEY, voiceName)
+                .apply()
+        }
+    }
+
+    /** True when the list has a voice for this language, whatever the region. */
+    fun hasLanguage(voices: List<VoiceChoice>, languageCode: String): Boolean =
+        voices.any { choice ->
+            choice.locale.substringBefore('-').equals(languageCode, ignoreCase = true)
+        }
+
+    /** Opens the phone's own text to speech settings, where a missing language is installed. */
+    fun openTtsSettings(context: Context): Boolean {
+        val tries = listOf(
+            android.content.Intent("com.android.settings.TTS_SETTINGS"),
+            android.content.Intent(android.provider.Settings.ACTION_SETTINGS)
+        )
+        for (intent in tries) {
+            intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+            val opened = runCatching { context.startActivity(intent) }.isSuccess
+            if (opened) return true
+        }
+        return false
+    }
+
+    /**
+     * Speaks a short sample with one voice and writes nothing, so a voice can be judged by ear.
+     */
+    suspend fun previewVoice(context: Context, voiceName: String, sample: String): Unit = withContext(Dispatchers.IO) {
+        var engine: TextToSpeech? = null
+        try {
+            val ready = CountDownLatch(1)
+            var status = TextToSpeech.ERROR
+            engine = TextToSpeech(context.applicationContext) { result ->
+                status = result
+                ready.countDown()
+            }
+            if (!ready.await(12, TimeUnit.SECONDS)) {
+                throw SpokenNarrationException("The phone's text to speech engine did not start.")
+            }
+            if (status != TextToSpeech.SUCCESS) {
+                throw SpokenNarrationException("This phone has no text to speech engine installed.")
+            }
+            val voice = engine.voices?.firstOrNull { it.name == voiceName }
+                ?: throw SpokenNarrationException("That voice is no longer installed on this phone.")
+            engine.voice = voice
+            engine.language = voice.locale
+            val done = CountDownLatch(1)
+            engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) {}
+                override fun onDone(utteranceId: String?) {
+                    done.countDown()
+                }
+
+                @Deprecated("Deprecated in Java")
+                override fun onError(utteranceId: String?) {
+                    done.countDown()
+                }
+
+                override fun onError(utteranceId: String?, errorCode: Int) {
+                    done.countDown()
+                }
+            })
+            engine.speak(sample, TextToSpeech.QUEUE_FLUSH, null, "voice_preview")
+            if (!done.await(30, TimeUnit.SECONDS)) {
+                throw SpokenNarrationException("The phone's speech engine did not finish the sample.")
+            }
+        } finally {
+            runCatching { engine?.stop() }
+            runCatching { engine?.shutdown() }
+        }
+    }
+
     /** Opens the engine, reports what it has, and closes it again. */
     suspend fun listVoices(context: Context): List<VoiceChoice> = withContext(Dispatchers.IO) {
         var engine: TextToSpeech? = null

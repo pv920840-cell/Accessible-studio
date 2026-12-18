@@ -168,7 +168,12 @@ fun VideoCaptionPanel(
             Column(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
                 Text(
                     "Caption ${index + 1}, at ${AccessibilityHelper.formatTimeSpoken(cue.startMs)}, " +
-                        "${((cue.endMs - cue.startMs) / 1000L).coerceAtLeast(1L)} seconds long: ${cue.text}",
+                        "${((cue.endMs - cue.startMs) / 1000L).coerceAtLeast(1L)} seconds long: ${cue.text}" +
+                        (if (cue.uncertainWords.isNotEmpty()) {
+                            ". One word was unsure: ${cue.uncertainWords.joinToString(", ")}"
+                        } else {
+                            ""
+                        }),
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.fillMaxWidth()
                 )

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Animation
+import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.AudioFile
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bookmarks
@@ -232,6 +233,22 @@ fun VideoTimelineHubToolSections(
                     spokenDescription = "Open Voiceover Narration Recorder and Auto-Ducking.",
                     icon = Icons.Default.RecordVoiceOver,
                     onClick = { onOpenToolShortcut(VideoStudioFeatureButton.NARRATION) }
+                ),
+                TimelineHubToolAction(
+                    label = "Text to Speech",
+                    subtitle = "Type words, pick a voice",
+                    tag = "btn_hub_shortcut_text_to_speech",
+                    spokenDescription = "Open Text to Speech. Type the words, choose any voice on this phone, hear it, then add it to its own track.",
+                    icon = Icons.Default.RecordVoiceOver,
+                    onClick = { onOpenToolShortcut(VideoStudioFeatureButton.TEXT_TO_SPEECH) }
+                ),
+                TimelineHubToolAction(
+                    label = "Automatic Captions",
+                    subtitle = "Words from the sound",
+                    tag = "btn_hub_shortcut_captions",
+                    spokenDescription = "Open Automatic Captions. Write captions from the video's own sound and review every one.",
+                    icon = Icons.Default.Subtitles,
+                    onClick = { onOpenToolShortcut(VideoStudioFeatureButton.CAPTIONS) }
                 ),
                 TimelineHubToolAction(
                     label = "Mix & Audio Levels",

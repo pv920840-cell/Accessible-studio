@@ -209,7 +209,7 @@ fun VideoFeatureWorkspaceScreen(
         }
     }
     var ttsVoices by remember { mutableStateOf<List<SpokenNarration.VoiceChoice>>(emptyList()) }
-    var ttsVoice by remember { mutableStateOf<String?>(null) }
+    var ttsVoice by remember { mutableStateOf<String?>(SpokenNarration.savedVoiceName(context)) }
     var ttsRate by remember { mutableStateOf(1.0f) }
     var ttsPitch by remember { mutableStateOf(1.0f) }
     var ttsText by remember { mutableStateOf("") }
@@ -323,6 +323,11 @@ fun VideoFeatureWorkspaceScreen(
         if (uri != null && videoPlayer.currentLoadedUri() != uri) {
             videoPlayer.loadUri(uri, autoPlay = false)
         }
+    }
+
+    // Opening a tool never starts the video. Playback only ever comes from a Play press.
+    LaunchedEffect(session.projectId) {
+        videoPlayer.pause()
     }
 
     LaunchedEffect(draft.selectedSpeed) {
@@ -497,6 +502,19 @@ fun VideoFeatureWorkspaceScreen(
         }
     }
 
+    // Playback is refused while captions run: reading the sound and decoding pictures at the same
+    // time doubles the load, and that is the crash he hit on an earlier build.
+    val playForCaptionRun: () -> Unit = {
+        if (captionWorking) {
+            AccessibilityHelper.announceAction(
+                view,
+                "Captions are running, so playback stays paused until they finish."
+            )
+        } else {
+            videoPlayer.play()
+        }
+    }
+
     val captionCard: @Composable () -> Unit = {
         VideoCaptionPanel(
             cues = draft.subtitleCues,
@@ -563,6 +581,9 @@ fun VideoFeatureWorkspaceScreen(
                 // engine is going to be tried, a phone that is short of memory still gets captions.
                 } else if (!captionWorking && ((useSystemCaptionEngine && systemCaptionEngineReady) || captionCapabilityAllows())) {
                     captionWorking = true
+                    if (isPlaying) videoPlayer.pause()
+                    val pausedForRun = "Playback paused for the caption run. It stays paused until captions finish."
+                    AccessibilityHelper.announceAction(view, pausedForRun)
                     val trySystemFirst = useSystemCaptionEngine && systemCaptionEngineReady
                     captionStatus = if (trySystemFirst) {
                         "Asking the phone's own speech engine first."
@@ -650,7 +671,7 @@ fun VideoFeatureWorkspaceScreen(
                             } finally {
                                 heartbeat.cancel()
                             }
-                            val uncertain = made.count { it.text.contains("[") }
+                            val uncertain = made.count { it.uncertainWords.isNotEmpty() }
                             captionStatus = buildString {
                                 append("${made.size} captions")
                                 if (made.isNotEmpty()) {
@@ -659,7 +680,7 @@ fun VideoFeatureWorkspaceScreen(
                                 }
                                 append(".")
                                 if (uncertain > 0) {
-                                    append(" $uncertain captions have a word the model was unsure of, marked in square brackets.")
+                                    append(" $uncertain captions have a word the model was unsure of. The review list names it.")
                                 }
                             }
                             AccessibilityHelper.announceAction(view, captionStatus)
@@ -682,7 +703,41 @@ fun VideoFeatureWorkspaceScreen(
         VideoVoiceTypingPanel(
             voices = ttsVoices,
             selectedVoice = ttsVoice,
-            onSelectVoice = { ttsVoice = it },
+            hindiVoiceCount = ttsVoices.count {
+                it.locale.substringBefore('-').equals("hi", ignoreCase = true)
+            },
+            onPreviewVoice = { voiceName ->
+                val label = ttsVoices.firstOrNull { it.name == voiceName }?.label ?: voiceName
+                ttsStatus = "Hearing $label."
+                AccessibilityHelper.announceAction(view, ttsStatus)
+                scope.launch {
+                    try {
+                        val sample = if (ttsText.isNotBlank()) {
+                            ttsText.take(120)
+                        } else {
+                            "This is the voice. This is how your words will sound."
+                        }
+                        SpokenNarration.previewVoice(context, voiceName, sample)
+                    } catch (t: Throwable) {
+                        if (t is CancellationException) throw t
+                        ttsStatus = t.localizedMessage ?: "That voice could not be heard."
+                        AccessibilityHelper.announceAction(view, ttsStatus)
+                    }
+                }
+            },
+            onOpenVoiceSettings = {
+                val opened = SpokenNarration.openTtsSettings(context)
+                ttsStatus = if (opened) {
+                    "Opened the phone's text to speech settings. Install a Hindi voice there, then come back and press Refresh voices."
+                } else {
+                    "This phone did not open its text to speech settings. Look for Text to speech in the phone's Settings."
+                }
+                AccessibilityHelper.announceAction(view, ttsStatus)
+            },
+            onSelectVoice = {
+                ttsVoice = it
+                SpokenNarration.rememberVoice(context, it)
+            },
             rate = ttsRate,
             onRateChange = { ttsRate = it },
             pitch = ttsPitch,
@@ -782,7 +837,9 @@ fun VideoFeatureWorkspaceScreen(
             onToggleRippleEdit = { draft = draft.copy(rippleEditEnabled = it) },
             onRippleDeleteRange = { s, e -> performRippleDelete(s, e) },
             onSeekTo = { videoPlayer.seekTo(it) },
-            onTogglePlayPause = { if (isPlaying) videoPlayer.pause() else videoPlayer.play() },
+            onTogglePlayPause = {
+                if (isPlaying) videoPlayer.pause() else playForCaptionRun()
+            },
             onJumpNextSpeech = { jumpNextSpeechOrSilence(seekSpeech = true) },
             onJumpNextSilence = { jumpNextSpeechOrSilence(seekSpeech = false) },
             onChangeSpeed = {
@@ -1338,6 +1395,12 @@ fun VideoFeatureWorkspaceScreen(
                             currentPositionMsProvider = { videoPlayer.currentPositionMs.value }
                         )
                     }
+                    VideoStudioFeatureButton.CAPTIONS -> {
+                        captionCard()
+                    }
+                    VideoStudioFeatureButton.TEXT_TO_SPEECH -> {
+                        voiceCard()
+                    }
                     VideoStudioFeatureButton.MULTI_TRACK_TIMELINE -> {
                         RenderMultiTrackPanel()
                     }
@@ -1350,7 +1413,6 @@ fun VideoFeatureWorkspaceScreen(
                     else -> {
                         when (tool) {
                             VideoFeatureTool.TRIM_TIMELINE, VideoFeatureTool.FULL_VIDEO_STUDIO -> {
-                                captionCard()
                                 VideoTimelineToolsPanel(
                                     currentPositionMs = playerPosMs,
                                     durationMs = effectiveDurationMs,
@@ -1574,7 +1636,6 @@ fun VideoFeatureWorkspaceScreen(
                             }
 
                             VideoFeatureTool.AUDIO_MUSIC -> {
-                                voiceCard()
                                 VideoAudioMusicPanel(
                                     currentPositionMs = playerPosMs,
                                     isRecordingNarration = isRecording,
@@ -1765,8 +1826,6 @@ fun VideoFeatureWorkspaceScreen(
                                 captionCard()
                             }
                             VideoFeatureTool.OVERLAYS_VFX -> {
-                                captionCard()
-
                                 VideoOverlaysVfxPanel(
                                     durationMs = effectiveDurationMs,
                                     textOverlay = draft.textOverlay,

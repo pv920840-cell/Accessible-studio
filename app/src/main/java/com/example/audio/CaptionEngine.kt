@@ -198,6 +198,7 @@ object CaptionEngine {
                     decoderPastNames = decoder!!.inputNames.filter { it.startsWith("past_key_values") }
                 }
                 markStage(context, "reading chunk " + (chunk + 1) + " of " + chunkCount)
+                markStage(context, "sound for chunk " + (chunk + 1) + " of " + chunkCount + ": " + describeSound(slice))
                 val features = logMel(slice, melFilters, chirp, chirpSpectrum)
                 val encoderInput = OnnxTensor.createTensor(
                     env,
@@ -340,6 +341,10 @@ object CaptionEngine {
         // One buffer reused for every step instead of a fresh array per step.
         var logitsBuffer: FloatArray? = null
         var tokenScores: FloatArray? = null
+        // Every three word run already produced. A candidate that would repeat one is blocked,
+        // which is what stops the same phrase being chanted for a whole piece of sound.
+        val seenTrigrams = HashSet<Long>()
+        var blockedInARow = 0
         val zeroPast = pastNames.associateWith { name ->
             OnnxTensor.createTensor(env, FloatBuffer.allocate(0), longArrayOf(1L, 6L, 0L, 64L))
         }
@@ -383,13 +388,30 @@ object CaptionEngine {
                         scores
                     }
                     logits[TOKEN_NO_TIMESTAMPS.toInt()] = -1e9f
-                    var best = 0
-                    for (i in logits.indices) if (logits[i] > logits[best]) best = i
+                    val blocked = blockedCandidates(tokens, seenTrigrams)
+                    var best = -1
+                    for (i in logits.indices) {
+                        if (blocked.contains(i.toLong())) continue
+                        if (best < 0 || logits[i] > logits[best]) best = i
+                    }
+                    if (best < 0) {
+                        for (i in logits.indices) if (best < 0 || logits[i] > logits[best]) best = i
+                    }
+                    blockedInARow = if (blocked.contains(best.toLong())) blockedInARow + 1 else 0
                     val softmax = softmaxAt(logits, best)
                     probabilities.add(softmax)
                     val next = best.toLong()
                     if (next == TOKEN_EOT) break
                     tokens.add(next)
+                    if (tokens.size >= 3) {
+                        seenTrigrams.add(
+                            trigramKey(tokens[tokens.size - 3], tokens[tokens.size - 2], tokens[tokens.size - 1])
+                        )
+                    }
+                    if (blockedInARow >= 8) {
+                        onStage("stopped a repeated phrase at step " + (step + 1))
+                        break
+                    }
                     // Whisper can settle on one word and repeat it for ever. Twelve in a row is not
                     // speech, so the piece ends here instead of running to the step limit.
                     if (tokens.size >= 12) {
@@ -411,7 +433,7 @@ object CaptionEngine {
         } finally {
             zeroPast.values.forEach { runCatching { it.close() } }
         }
-        return buildCues(tokens, probabilities, vocab, chunkOffsetMs)
+        return dropRepeatedCues(buildCues(tokens, probabilities, vocab, chunkOffsetMs))
     }
 
     private fun softmaxAt(logits: FloatArray, index: Int): Float {
@@ -420,6 +442,52 @@ object CaptionEngine {
         var sum = 0.0
         for (value in logits) sum += exp((value - maxLogit).toDouble())
         return (exp((logits[index] - maxLogit).toDouble()) / sum).toFloat()
+    }
+
+    /** The candidates that would repeat a three word run already produced. */
+    private fun blockedCandidates(tokens: List<Long>, seen: Set<Long>): Set<Long> {
+        if (tokens.size < 2 || seen.isEmpty()) return emptySet()
+        val a = tokens[tokens.size - 2]
+        val b = tokens[tokens.size - 1]
+        val out = HashSet<Long>()
+        seen.forEach { key ->
+            if ((key ushr 40) == a && ((key ushr 20) and 0xFFFFF) == b) {
+                out.add(key and 0xFFFFF)
+            }
+        }
+        return out
+    }
+
+    private fun trigramKey(a: Long, b: Long, c: Long): Long =
+        ((a and 0xFFFFF) shl 40) or ((b and 0xFFFFF) shl 20) or (c and 0xFFFFF)
+
+    /** Peak, level and the first few samples, so a silent decode is named instead of guessed at. */
+    private fun describeSound(pcm: ShortArray): String {
+        if (pcm.isEmpty()) return "no samples at all"
+        var peak = 0
+        var sumSquares = 0.0
+        for (value in pcm) {
+            val magnitude = kotlin.math.abs(value.toInt())
+            if (magnitude > peak) peak = magnitude
+            sumSquares += value.toDouble() * value.toDouble()
+        }
+        val rms = kotlin.math.sqrt(sumSquares / pcm.size)
+        val head = pcm.take(4).joinToString(",")
+        return pcm.size.toString() + " samples, peak " + peak + ", rms " +
+            String.format(java.util.Locale.US, "%.1f", rms) + ", first " + head
+    }
+
+    /** A piece that says the same line again and again keeps only the first one. */
+    private fun dropRepeatedCues(cues: List<SubtitleCue>): List<SubtitleCue> {
+        if (cues.size < 2) return cues
+        val out = mutableListOf<SubtitleCue>()
+        for (cue in cues) {
+            val words = cue.text.trim().lowercase()
+            val previous = out.lastOrNull()?.text?.trim()?.lowercase()
+            if (words.isNotEmpty() && words == previous) continue
+            out.add(cue)
+        }
+        return out
     }
 
     /** Turns the token stream into cues: text between one timestamp token and the next. */
@@ -551,14 +619,14 @@ object CaptionEngine {
         for ((index, piece) in pieces.withIndex()) {
             val share = if (index == pieces.lastIndex) endMs - cursor else (span * piece.size) / words.size
             val pieceEnd = if (index == pieces.lastIndex) endMs else cursor + share.coerceAtLeast(400L)
-            val text = piece.joinToString(" ") { word ->
-                if (word.second < UNCERTAIN_PROBABILITY) "[" + word.first + "]" else word.first
-            }
+            val unsure = piece.filter { it.second < UNCERTAIN_PROBABILITY }.map { it.first }
+            val text = piece.joinToString(" ") { word -> word.first }
             result.add(
                 SubtitleCue(
                     startMs = chunkOffsetMs + cursor,
                     endMs = chunkOffsetMs + pieceEnd,
-                    text = text
+                    text = text,
+                    uncertainWords = unsure
                 )
             )
             cursor = pieceEnd

@@ -555,6 +555,8 @@ fun buildQueuedVideoEditFromDraft(
                 VideoStudioFeatureButton.BLUR_MOSAIC -> target.copy(blurConfig = captured.blurConfig)
                 VideoStudioFeatureButton.IMAGE_OVERLAY -> target.copy(imageOverlay = captured.imageOverlay)
                 VideoStudioFeatureButton.SUBTITLES -> target.copy(subtitleCues = captured.subtitleCues)
+                VideoStudioFeatureButton.CAPTIONS -> target.copy(subtitleCues = captured.subtitleCues)
+                VideoStudioFeatureButton.TEXT_TO_SPEECH -> target.copy(narrations = captured.narrations)
                 VideoStudioFeatureButton.COLOR_FILTERS -> target.copy(selectedFilter = captured.selectedFilter)
                 VideoStudioFeatureButton.VFX_EFFECTS -> target.copy(selectedVfx = captured.selectedVfx)
                 VideoStudioFeatureButton.SPEED_CHANGER -> target.copy(
@@ -682,6 +684,7 @@ fun buildQueuedVideoEditFromDraft(
                         cutSegments = captured.cutSegments
                     )
                     VideoFeatureTool.FULL_VIDEO_STUDIO -> captured.copy(queuedEdits = target.queuedEdits)
+                    VideoFeatureTool.CAPTIONS -> target.copy(subtitleCues = captured.subtitleCues)
                 }
             }
         }

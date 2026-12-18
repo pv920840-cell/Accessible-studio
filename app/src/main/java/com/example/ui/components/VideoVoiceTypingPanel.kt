@@ -4,6 +4,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -46,7 +49,10 @@ fun VideoVoiceTypingPanel(
     isWorking: Boolean,
     statusText: String,
     onSpeak: () -> Unit,
-    onLoadVoices: () -> Unit
+    onLoadVoices: () -> Unit,
+    onPreviewVoice: (String) -> Unit = {},
+    onOpenVoiceSettings: () -> Unit = {},
+    hindiVoiceCount: Int = 0
 ) {
     val view = LocalView.current
 
@@ -112,18 +118,73 @@ fun VideoVoiceTypingPanel(
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold
             )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                voices.take(12).forEach { voice ->
+            Text(
+                "Each voice can be heard before it is chosen. Pick one, hear it, then speak your words with it.",
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (hindiVoiceCount == 0 && voices.isNotEmpty()) {
+                Text(
+                    "There is no Hindi voice on this phone. Open the phone's text to speech settings and install a Hindi voice, then press Refresh voices.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("text_no_hindi_voice")
+                )
+                OutlinedButton(
+                    onClick = onOpenVoiceSettings,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("btn_open_tts_settings")
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            contentDescription = "Open the phone's text to speech settings to install a Hindi voice"
+                        }
+                ) {
+                    Text("Open phone speech settings", fontWeight = FontWeight.Bold)
+                }
+            } else if (hindiVoiceCount > 0) {
+                Text(
+                    "$hindiVoiceCount Hindi " + (if (hindiVoiceCount == 1) "voice" else "voices") + " on this phone.",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                voices.forEach { voice ->
                     val selected = selectedVoice == voice.name
-                    FilterChip(
-                        selected = selected,
-                        onClick = {
-                            onSelectVoice(voice.name)
-                            AccessibilityHelper.announceSelection(view, "Voice", voice.label)
-                        },
-                        label = { Text(voice.label, fontWeight = FontWeight.Bold) },
-                        modifier = Modifier.accessibleChipSemantics("Voice ${voice.label}", selected)
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilterChip(
+                            selected = selected,
+                            onClick = {
+                                onSelectVoice(voice.name)
+                                AccessibilityHelper.announceSelection(view, "Voice", voice.label)
+                            },
+                            label = { Text(voice.label, fontWeight = FontWeight.Bold) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .accessibleChipSemantics("Voice ${voice.label}", selected)
+                        )
+                        OutlinedButton(
+                            onClick = { onPreviewVoice(voice.name) },
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("btn_hear_voice_${voice.name}")
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    contentDescription = "Hear ${voice.label}"
+                                }
+                        ) {
+                            Text("Hear")
+                        }
+                    }
                 }
             }
         }

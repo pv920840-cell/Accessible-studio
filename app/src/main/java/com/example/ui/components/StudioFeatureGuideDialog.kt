@@ -208,6 +208,8 @@ enum class FeatureGuideTopic {
     VIDEO_BLUR_MOSAIC,
     VIDEO_IMAGE_OVERLAY,
     VIDEO_SUBTITLES,
+    VIDEO_CAPTIONS,
+    VIDEO_TEXT_TO_SPEECH,
     VIDEO_COLOR_FILTERS,
     VIDEO_VFX_EFFECTS,
 
@@ -294,6 +296,8 @@ object FeatureGuideCatalog {
         VideoStudioFeatureButton.BLUR_MOSAIC -> FeatureGuideTopic.VIDEO_BLUR_MOSAIC
         VideoStudioFeatureButton.IMAGE_OVERLAY -> FeatureGuideTopic.VIDEO_IMAGE_OVERLAY
         VideoStudioFeatureButton.SUBTITLES -> FeatureGuideTopic.VIDEO_SUBTITLES
+        VideoStudioFeatureButton.CAPTIONS -> FeatureGuideTopic.VIDEO_CAPTIONS
+        VideoStudioFeatureButton.TEXT_TO_SPEECH -> FeatureGuideTopic.VIDEO_TEXT_TO_SPEECH
         VideoStudioFeatureButton.COLOR_FILTERS -> FeatureGuideTopic.VIDEO_COLOR_FILTERS
         VideoStudioFeatureButton.VFX_EFFECTS -> FeatureGuideTopic.VIDEO_VFX_EFFECTS
         VideoStudioFeatureButton.SPEED_CHANGER -> FeatureGuideTopic.VIDEO_SPEED_CHANGER
@@ -580,6 +584,29 @@ object FeatureGuideCatalog {
             studioTip = "A 20%–35% size logo at 65%–80% opacity keeps branding visible without distracting viewers."
         )
 
+        FeatureGuideTopic.VIDEO_CAPTIONS -> SingleFeatureGuideContent(
+            title = "Automatic Captions",
+            overview = "The app listens to the video's own sound and writes captions, on the phone, with no account and no network.",
+            steps = listOf(
+                "Open the project, then Automatic Captions.",
+                "Press Make captions. The app asks the phone's own speech engine first, and falls back to its own model.",
+                "Every caption can be read back, edited, moved, stretched or deleted without seeing it."
+            ),
+            keyControls = "Make captions, Stop captions, and the caption list itself. Each caption is a button that speaks its time and its words.",
+            studioTip = "If the phone's engine has no voice for this language, the app says so in one sentence and uses its own model instead."
+        )
+        FeatureGuideTopic.VIDEO_TEXT_TO_SPEECH -> SingleFeatureGuideContent(
+            title = "Text to Speech",
+            overview = "Type words, choose any voice this phone has, hear it first, and drop it on its own track.",
+            steps = listOf(
+                "Open the project, then Text to Speech.",
+                "Press Refresh voices to list every voice on this phone, each read out with its language and voice name.",
+                "Press Hear beside a voice to judge it, then pick it and type your words.",
+                "Press Speak into a new track and the words are written to a file and placed on their own track."
+            ),
+            keyControls = "Refresh voices, Hear, the voice list, speaking rate and pitch, and Speak into a new track.",
+            studioTip = "The voice you pick is remembered, so the next visit opens on it. If there is no Hindi voice, the app says so and offers the phone's speech settings."
+        )
         FeatureGuideTopic.VIDEO_SUBTITLES -> SingleFeatureGuideContent(
             title = "Burn Subtitles",
             overview = "Imports an SRT/VTT subtitle file or pasted timed cues and burns accessible captions directly onto exported video frames.",

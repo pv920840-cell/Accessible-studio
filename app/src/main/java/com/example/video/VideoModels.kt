@@ -96,6 +96,12 @@ enum class VideoStudioFeatureButton(
         tag = "narration",
         shortDescription = "Record microphone voiceover segments synced directly to the video playhead."
     ),
+    TEXT_TO_SPEECH(
+        section = VideoToolSection.AUDIO_MUSIC,
+        title = "Text to Speech",
+        tag = "text_to_speech",
+        shortDescription = "Type words, pick any voice this phone has, hear it first, and drop it on its own track."
+    ),
     MULTI_MUSIC(
         section = VideoToolSection.AUDIO_MUSIC,
         title = "Multi Music & Ducking",
@@ -144,6 +150,12 @@ enum class VideoStudioFeatureButton(
         title = "Image Overlay",
         tag = "image_overlay",
         shortDescription = "Overlay a logo, watermark, or photo onto the video frame with timing control."
+    ),
+    CAPTIONS(
+        section = VideoToolSection.OVERLAYS,
+        title = "Automatic Captions",
+        tag = "captions",
+        shortDescription = "Write captions from the video's own sound, using the phone's speech engine or the app's model, and review every one."
     ),
     SUBTITLES(
         section = VideoToolSection.OVERLAYS,
@@ -382,7 +394,10 @@ enum class VideoFormatOption(val extension: String, val label: String, val mimeT
 data class SubtitleCue(
     val startMs: Long,
     val endMs: Long,
-    val text: String
+    val text: String,
+    /** Words the model was unsure of. Kept beside the words, never inside them, so nothing
+     *  drawn into the video or read aloud can ever contain a bracket. */
+    val uncertainWords: List<String> = emptyList()
 )
 
 data class VideoMetadataDetails(

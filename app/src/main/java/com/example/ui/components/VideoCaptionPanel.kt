@@ -10,12 +10,14 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -23,9 +25,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.accessibility.AccessibilityHelper
+import com.example.accessibility.accessibleToggleRow
 import com.example.video.SubtitleCue
 
 /**
@@ -45,7 +49,10 @@ fun VideoCaptionPanel(
     onPrepareModel: () -> Unit,
     onUpdateCues: (List<SubtitleCue>) -> Unit,
     onPlayFrom: (Long) -> Unit,
-    currentPositionMs: Long
+    currentPositionMs: Long,
+    useSystemEngine: Boolean = true,
+    systemEngineReady: Boolean = false,
+    onToggleUseSystemEngine: (Boolean) -> Unit = {}
 ) {
     val view = LocalView.current
     var editingIndex by remember { mutableStateOf(-1) }
@@ -56,6 +63,40 @@ fun VideoCaptionPanel(
         subtitle = "Makes captions from the video's own sound, on the phone, then lets you check every one of them",
         isHighContrast = false
     ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .accessibleToggleRow(view, "Use the phone's own speech engine", useSystemEngine) {
+                    onToggleUseSystemEngine(it)
+                },
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Use the phone's own speech engine", fontWeight = FontWeight.Bold)
+                Text(
+                    text = if (!systemEngineReady) {
+                        "This phone has no on-device speech engine, so the app's own model is used."
+                    } else if (useSystemEngine) {
+                        "On. Captions ask the phone first, then fall back to the app's own model."
+                    } else {
+                        "Off. Captions use the app's own model."
+                    },
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            Switch(
+                checked = useSystemEngine,
+                onCheckedChange = { onToggleUseSystemEngine(it) },
+                modifier = Modifier
+                    .testTag("switch_use_system_caption_engine")
+                    .semantics {
+                        contentDescription = "Use the phone's own speech engine"
+                        stateDescription = if (useSystemEngine) "On" else "Off"
+                    }
+            )
+        }
+
         if (!modelReady) {
             Button(
                 onClick = onPrepareModel,

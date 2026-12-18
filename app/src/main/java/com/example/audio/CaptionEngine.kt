@@ -161,9 +161,11 @@ object CaptionEngine {
                 // tearing down a thirty megabyte native session per chunk is what the last build did, and that
                 // churn is the shape of a native abort.
                 if (encoder == null) {
+                    markStage(context, "opening the listening model")
                     encoder = env.createSession(File(dir, ENCODER_FILE).absolutePath, options)
                 }
                 if (decoder == null) {
+                    markStage(context, "opening the writing model")
                     decoder = env.createSession(File(dir, DECODER_FILE).absolutePath, options)
                     decoderPastNames = decoder!!.inputNames.filter { it.startsWith("past_key_values") }
                 }
@@ -173,6 +175,7 @@ object CaptionEngine {
                     FloatBuffer.wrap(features),
                     longArrayOf(1L, N_MEL.toLong(), MAX_FRAMES.toLong())
                 )
+                markStage(context, "listening to chunk " + (chunk + 1) + " of " + chunkCount)
                 val hidden = encoderInput.use { tensor ->
                     encoder!!.run(mapOf("input_features" to tensor)).use { result ->
                         val out = result.get(0) as OnnxTensor
@@ -190,6 +193,7 @@ object CaptionEngine {
                         decoder = decoder!!,
                         encoderHidden = hiddenTensor,
                         pastNames = decoderPastNames,
+                        onStage = { stage -> markStage(context, stage) },
                         vocab = vocab,
                         languageToken = languageToken,
                         chunkOffsetMs = chunkOffsetMs
@@ -237,6 +241,11 @@ object CaptionEngine {
 
     private fun markerFile(context: Context): File = File(context.filesDir, "caption_attempt.txt")
 
+    /** Records how far the run got, so an abort that cannot be caught still says where it happened. */
+    private fun markStage(context: Context, stage: String) {
+        runCatching { markerFile(context).writeText("stage: " + stage) }
+    }
+
     private fun markAttempt(context: Context) {
         runCatching { markerFile(context).writeText("Captions were running when the app stopped.") }
     }
@@ -270,7 +279,8 @@ object CaptionEngine {
         pastNames: List<String>,
         vocab: Map<Long, String>,
         languageToken: Long,
-        chunkOffsetMs: Long
+        chunkOffsetMs: Long,
+        onStage: (String) -> Unit = {}
     ): List<SubtitleCue> {
         val tokens = mutableListOf(TOKEN_SOT, languageToken, TOKEN_TRANSCRIBE)
         val probabilities = mutableListOf<Float>()
@@ -298,6 +308,7 @@ object CaptionEngine {
                     inputs["encoder_hidden_states"] = encoderHidden
                     inputs["use_cache_branch"] = cacheFlag
                     zeroPast.forEach { (name, tensor) -> inputs[name] = tensor }
+                    onStage("writing the words, step " + (step + 1))
                     val logits = decoder.run(inputs).use { result ->
                         val out = result.get(0) as OnnxTensor
                         val shape = out.info.shape
@@ -388,6 +399,52 @@ object CaptionEngine {
             if (words.isNotEmpty()) cues.addAll(splitSegment(segmentStartMs!!, end, words, chunkOffsetMs))
         }
         return cues.filter { it.text.isNotBlank() && it.endMs > it.startMs }
+    }
+
+    /**
+     * Cues from a segment of text with its own time window, used when the words come from the
+     * phone's speech engine rather than this model: the words are known, the word times are not,
+     * so the window is shared out by word count and long segments are split the same way.
+     */
+    fun cuesFromSegments(segments: List<Pair<Pair<Long, Long>, String>>): List<SubtitleCue> {
+        val out = mutableListOf<SubtitleCue>()
+        for ((window, text) in segments) {
+            val startMs = window.first
+            val endMs = window.second
+            val cleaned = text.trim()
+            if (cleaned.isEmpty() || endMs <= startMs) continue
+            val words = cleaned.split(' ').filter { it.isNotBlank() }
+            if (words.isEmpty()) continue
+            val pieces = mutableListOf<MutableList<String>>()
+            var current = mutableListOf<String>()
+            var chars = 0
+            for (word in words) {
+                current.add(word)
+                chars += word.length + 1
+                if (chars >= 42) {
+                    pieces.add(current)
+                    current = mutableListOf()
+                    chars = 0
+                }
+            }
+            if (current.isNotEmpty()) pieces.add(current)
+            if (pieces.isEmpty()) continue
+            val span = (endMs - startMs).coerceAtLeast(500L)
+            var cursor = startMs
+            for ((index, piece) in pieces.withIndex()) {
+                val share = if (index == pieces.lastIndex) endMs - cursor else (span * piece.size) / words.size
+                val pieceEnd = if (index == pieces.lastIndex) endMs else cursor + share.coerceAtLeast(400L)
+                out.add(
+                    SubtitleCue(
+                        startMs = cursor,
+                        endMs = pieceEnd,
+                        text = piece.joinToString(" ")
+                    )
+                )
+                cursor = pieceEnd
+            }
+        }
+        return out.filter { it.text.isNotBlank() && it.endMs > it.startMs }
     }
 
     /** A caption that runs too long is split by its words, so each line stays readable. */

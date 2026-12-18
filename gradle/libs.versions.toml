@@ -50,7 +50,7 @@ firebase-auth={ module = "com.google.firebase:firebase-auth" }
 androidx-credentials="androidx.credentials:credentials:1.5.0"
 androidx-credentials-play-services="androidx.credentials:credentials-play-services-auth:1.5.0"
 googleid="com.google.android.libraries.identity.googleid:googleid:1.1.1"
-onnxruntime-android="com.microsoft.onnxruntime:onnxruntime-android:1.23.2"
+onnxruntime-android="com.microsoft.onnxruntime:onnxruntime-android:1.32.0"
 
 [plugins]
 android-application={ id = "com.android.application", version = "9.1.1" }

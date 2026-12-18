@@ -96,6 +96,8 @@ import com.example.ui.components.VideoMetadataBanner
 import com.example.ui.components.VideoMultiDeletePanel
 import com.example.ui.components.VideoMultiTrackTimelinePanel
 import com.example.ui.components.VideoMultiTrimPanel
+import com.example.audio.CaptionCapability
+import com.example.audio.SystemCaptionRecognizer
 import com.example.audio.CaptionEngine
 import com.example.audio.SpokenNarration
 import com.example.audio.WavAudioProcessor
@@ -176,6 +178,29 @@ fun VideoFeatureWorkspaceScreen(
     var captionModelReady by remember { mutableStateOf(CaptionEngine.isModelReady(context)) }
     var captionWorking by remember { mutableStateOf(false) }
     var captionStatus by remember { mutableStateOf("") }
+    var useSystemCaptionEngine by remember { mutableStateOf(true) }
+    val systemCaptionEngineReady = remember { SystemCaptionRecognizer.isOnDeviceAvailable(context) }
+    // Before any model work, check that this phone can plausibly run it. Captions are the only
+    // feature this refuses; a refusal is spoken and nothing else changes.
+    val captionCapabilityAllows: () -> Boolean = {
+        val verdict = CaptionCapability.check(context)
+        StudioErrorReport.report(
+            context,
+            "Caption capability check",
+            null,
+            detail = verdict.detail
+        )
+        if (!verdict.canRun) {
+            captionStatus = verdict.spoken
+            AccessibilityHelper.announceAction(view, verdict.spoken)
+            false
+        } else {
+            if (verdict.tight) {
+                AccessibilityHelper.announceAction(view, verdict.spoken)
+            }
+            true
+        }
+    }
     var ttsVoices by remember { mutableStateOf<List<SpokenNarration.VoiceChoice>>(emptyList()) }
     var ttsVoice by remember { mutableStateOf<String?>(null) }
     var ttsRate by remember { mutableStateOf(1.0f) }
@@ -472,6 +497,19 @@ fun VideoFeatureWorkspaceScreen(
             isWorking = captionWorking,
             statusText = captionStatus,
             currentPositionMs = playerPosMs,
+            useSystemEngine = useSystemCaptionEngine,
+            systemEngineReady = systemCaptionEngineReady,
+            onToggleUseSystemEngine = { enabled ->
+                useSystemCaptionEngine = enabled
+                AccessibilityHelper.announceAction(
+                    view,
+                    if (enabled) {
+                        "Captions will ask the phone's own speech engine first, then use the app's model."
+                    } else {
+                        "Captions will use the app's own model."
+                    }
+                )
+            },
             onUpdateCues = { next ->
                 draft = draft.copy(subtitleCues = next, hasUnsavedChanges = true)
             },
@@ -507,25 +545,62 @@ fun VideoFeatureWorkspaceScreen(
                 val source = draft.sourceUri
                 if (source == null) {
                     AccessibilityHelper.announceAction(view, "There is no video to caption yet")
-                } else if (!captionWorking) {
+                } else if (!captionWorking && captionCapabilityAllows()) {
                     captionWorking = true
-                    captionStatus = "Listening to the video's own sound. This takes about as long as the video."
+                    val trySystemFirst = useSystemCaptionEngine && systemCaptionEngineReady
+                    captionStatus = if (trySystemFirst) {
+                        "Asking the phone's own speech engine first."
+                    } else {
+                        "Listening with the app's own model. This takes about as long as the video."
+                    }
                     AccessibilityHelper.announceAction(view, captionStatus)
                     scope.launch {
                         try {
                             val pcm = withContext(Dispatchers.IO) {
                                 WavAudioProcessor(context).decodeUriToPcm(source, CaptionEngine.SAMPLE_RATE)
                             }
-                            val made = CaptionEngine.transcribe(
-                                context = context,
-                                pcm16k = pcm,
-                                onProgress = { progress ->
-                                    captionStatus = "Listening, ${(progress * 100).toInt()} percent"
-                                },
-                                onCue = { cue ->
+                            var fromSystem: List<com.example.video.SubtitleCue>? = null
+                            if (trySystemFirst) {
+                                when (val outcome = SystemCaptionRecognizer.transcribe(context, pcm)) {
+                                    is SystemCaptionRecognizer.Outcome.Success -> {
+                                        fromSystem = CaptionEngine.cuesFromSegments(
+                                            outcome.segments.map { it.startMs to it.endMs to it.text }
+                                        )
+                                        captionStatus = "Captions came from " + outcome.engine + "."
+                                        AccessibilityHelper.announceAction(view, captionStatus)
+                                    }
+                                    is SystemCaptionRecognizer.Outcome.Unavailable -> {
+                                        StudioErrorReport.report(
+                                            context,
+                                            "Captions, phone speech engine",
+                                            null,
+                                            detail = outcome.detail
+                                        )
+                                        AccessibilityHelper.announceAction(view, outcome.spoken)
+                                    }
+                                }
+                            }
+                            val made = if (fromSystem != null) {
+                                fromSystem.forEach { cue ->
                                     draft = draft.copy(subtitleCues = draft.subtitleCues + cue, hasUnsavedChanges = true)
                                 }
-                            )
+                                fromSystem
+                            } else {
+                                if (!captionCapabilityAllows()) {
+                                    captionWorking = false
+                                    return@launch
+                                }
+                                CaptionEngine.transcribe(
+                                    context = context,
+                                    pcm16k = pcm,
+                                    onProgress = { progress ->
+                                        captionStatus = "Listening, ${(progress * 100).toInt()} percent"
+                                    },
+                                    onCue = { cue ->
+                                        draft = draft.copy(subtitleCues = draft.subtitleCues + cue, hasUnsavedChanges = true)
+                                    }
+                                )
+                            }
                             val uncertain = made.count { it.text.contains("[") }
                             captionStatus = buildString {
                                 append("${made.size} captions")

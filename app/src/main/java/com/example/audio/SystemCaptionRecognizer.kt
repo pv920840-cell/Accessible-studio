@@ -1,0 +1,252 @@
+package com.example.audio
+
+import android.content.Context
+import android.content.Intent
+import android.media.AudioFormat
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.ParcelFileDescriptor
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
+
+/**
+ * Captions from the phone's own speech engine, before the app's own model is tried.
+ *
+ * Android has an official way to hand a recogniser an audio file instead of the microphone:
+ * RecognizerIntent.EXTRA_AUDIO_SOURCE, from Android 13, with the channel count, the encoding and
+ * the sample rate beside it. From Android 16 the system also carries an on-device speech engine
+ * with its own models in the system partition, so nothing is downloaded.
+ *
+ * Two things this refuses to do:
+ *  - It never runs when on-device recognition is not genuinely available. The platform warns that
+ *    a recogniser which does not support the audio source extra will quietly open the microphone
+ *    instead, and a caption run that listens to the room is worse than no captions at all.
+ *  - It never guesses. Every failure comes back as Unavailable with a plain reason, and the caller
+ *    then uses the app's own model.
+ */
+object SystemCaptionRecognizer {
+
+    data class Segment(val startMs: Long, val endMs: Long, val text: String)
+
+    sealed class Outcome {
+        data class Success(val segments: List<Segment>, val engine: String) : Outcome()
+        data class Unavailable(val spoken: String, val detail: String) : Outcome()
+    }
+
+    /** The system engine is built for utterances, not half hour files, so the audio is fed in pieces. */
+    const val SEGMENT_MS = 15_000L
+
+    private const val SAMPLE_RATE = 16_000
+
+    fun isOnDeviceAvailable(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < 33) return false
+        return try {
+            SpeechRecognizer.isOnDeviceRecognitionAvailable(context)
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun describe(context: Context): String {
+        val sdk = Build.VERSION.SDK_INT
+        val recognition = try {
+            SpeechRecognizer.isRecognitionAvailable(context)
+        } catch (_: Throwable) {
+            false
+        }
+        val onDevice = isOnDeviceAvailable(context)
+        return "Android SDK " + sdk + ", any recogniser: " + recognition + ", on device recogniser: " + onDevice
+    }
+
+    suspend fun transcribe(
+        context: Context,
+        pcm16k: ShortArray,
+        languageTag: String? = null,
+        onProgress: (Float) -> Unit = {}
+    ): Outcome {
+        if (Build.VERSION.SDK_INT < 33) {
+            return Outcome.Unavailable(
+                spoken = "This Android version cannot hand a sound file to its speech engine, so the app's own model is used.",
+                detail = describe(context)
+            )
+        }
+        if (!isOnDeviceAvailable(context)) {
+            return Outcome.Unavailable(
+                spoken = "This phone has no speech engine of its own that works without the network, so the app's own model is used.",
+                detail = describe(context)
+            )
+        }
+        if (pcm16k.isEmpty()) {
+            return Outcome.Unavailable(
+                spoken = "There is no sound in this video to caption.",
+                detail = "The decoded audio was empty."
+            )
+        }
+        val windows = windowsFor(pcm16k.size)
+        val segments = mutableListOf<Segment>()
+        var index = 0
+        while (index < windows.size) {
+            val window = windows[index]
+            val slice = pcm16k.copyOfRange(window.first, window.second)
+            val startMs = (window.first.toLong() * 1000L) / SAMPLE_RATE.toLong()
+            val endMs = (window.second.toLong() * 1000L) / SAMPLE_RATE.toLong()
+            when (val one = runOne(context, slice, languageTag)) {
+                is One.Failed -> return Outcome.Unavailable(one.spoken, one.detail + " | " + describe(context))
+                is One.Ok -> if (one.text.isNotBlank()) {
+                    segments.add(Segment(startMs, endMs, one.text))
+                }
+            }
+            index++
+            onProgress(index.toFloat() / windows.size.toFloat())
+        }
+        if (segments.isEmpty()) {
+            return Outcome.Unavailable(
+                spoken = "The phone's speech engine heard no words, so the app's own model is used.",
+                detail = "On device recognition ran over " + windows.size + " pieces and returned no text. " + describe(context)
+            )
+        }
+        return Outcome.Success(segments, "the phone's own speech engine")
+    }
+
+    private fun windowsFor(sampleCount: Int): List<Pair<Int, Int>> {
+        val per = (SEGMENT_MS * SAMPLE_RATE / 1000L).toInt()
+        val out = mutableListOf<Pair<Int, Int>>()
+        var from = 0
+        while (from < sampleCount) {
+            val to = minOf(sampleCount, from + per)
+            if (to - from > SAMPLE_RATE / 4) out.add(from to to)
+            from = to
+        }
+        return out
+    }
+
+    private sealed class One {
+        data class Ok(val text: String) : One()
+        data class Failed(val spoken: String, val detail: String) : One()
+    }
+
+    private suspend fun runOne(
+        context: Context,
+        pcm: ShortArray,
+        languageTag: String?
+    ): One = withContext(Dispatchers.Main) {
+        val file = File(context.cacheDir, "caption_seg_" + System.currentTimeMillis() + ".pcm")
+        try {
+            withContext(Dispatchers.IO) { writePcm(file, pcm) }
+        } catch (t: Throwable) {
+            return@withContext One.Failed(
+                "The sound could not be prepared for the phone's speech engine.",
+                "Writing the segment failed: " + t.javaClass.name + ": " + (t.message ?: "")
+            )
+        }
+        var descriptor: ParcelFileDescriptor? = null
+        var recognizer: SpeechRecognizer? = null
+        try {
+            descriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                if (!languageTag.isNullOrBlank()) putExtra(RecognizerIntent.EXTRA_LANGUAGE, languageTag)
+                putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, descriptor)
+                putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
+                putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
+                putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, SAMPLE_RATE)
+            }
+            val done = CompletableDeferred<One>()
+            val created = SpeechRecognizer.createSpeechRecognizer(context)
+            recognizer = created
+            created.setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) {}
+                override fun onBeginningOfSpeech() {}
+                override fun onRmsChanged(rmsdB: Float) {}
+                override fun onBufferReceived(buffer: ByteArray?) {}
+                override fun onEndOfSpeech() {}
+                override fun onEvent(eventType: Int, params: Bundle?) {}
+                override fun onPartialResults(partialResults: Bundle?) {}
+                override fun onResults(results: Bundle?) {
+                    val words = results
+                        ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.joinToString(" ")
+                        ?.trim()
+                        .orEmpty()
+                    done.complete(One.Ok(words))
+                }
+
+                override fun onError(error: Int) {
+                    done.complete(One.Failed(spokenFor(error), "Recogniser error code " + error + " (" + nameFor(error) + ")"))
+                }
+            })
+            created.startListening(intent)
+            val timeoutMs = SEGMENT_MS + 30_000L
+            val outcome = withTimeoutOrNull(timeoutMs) { done.await() }
+            if (outcome == null) {
+                One.Failed(
+                    "The phone's speech engine did not answer in time, so the app's own model is used.",
+                    "No result and no error within " + timeoutMs + " milliseconds."
+                )
+            } else {
+                outcome
+            }
+        } catch (t: Throwable) {
+            One.Failed(
+                "The phone's speech engine could not be used, so the app's own model is used.",
+                "Starting the recogniser failed: " + t.javaClass.name + ": " + (t.message ?: "")
+            )
+        } finally {
+            runCatching { recognizer?.stopListening() }
+            runCatching { recognizer?.destroy() }
+            runCatching { descriptor?.close() }
+            runCatching { file.delete() }
+        }
+    }
+
+    private fun writePcm(file: File, pcm: ShortArray) {
+        file.outputStream().use { out ->
+            val buffer = ByteArray(pcm.size * 2)
+            var index = 0
+            for (sample in pcm) {
+                buffer[index] = (sample.toInt() and 0xFF).toByte()
+                buffer[index + 1] = ((sample.toInt() shr 8) and 0xFF).toByte()
+                index += 2
+            }
+            out.write(buffer)
+        }
+    }
+
+    private fun spokenFor(error: Int): String = when (error) {
+        SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
+            "The phone's speech engine wanted the network, so the app's own model is used instead."
+        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
+            "The phone's speech engine needs the microphone permission, so the app's own model is used."
+        SpeechRecognizer.ERROR_AUDIO ->
+            "The phone's speech engine could not read the sound, so the app's own model is used."
+        SpeechRecognizer.ERROR_SPEECH_TIMEOUT, SpeechRecognizer.ERROR_NO_MATCH ->
+            "The phone's speech engine heard no words, so the app's own model is used."
+        SpeechRecognizer.ERROR_SERVER, SpeechRecognizer.ERROR_CLIENT ->
+            "The phone's speech engine failed, so the app's own model is used."
+        else -> "The phone's speech engine could not be used, so the app's own model is used."
+    }
+
+    private fun nameFor(error: Int): String = when (error) {
+        SpeechRecognizer.ERROR_AUDIO -> "ERROR_AUDIO"
+        SpeechRecognizer.ERROR_CLIENT -> "ERROR_CLIENT"
+        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "ERROR_INSUFFICIENT_PERMISSIONS"
+        SpeechRecognizer.ERROR_NETWORK -> "ERROR_NETWORK"
+        SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "ERROR_NETWORK_TIMEOUT"
+        SpeechRecognizer.ERROR_NO_MATCH -> "ERROR_NO_MATCH"
+        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "ERROR_RECOGNIZER_BUSY"
+        SpeechRecognizer.ERROR_SERVER -> "ERROR_SERVER"
+        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "ERROR_SPEECH_TIMEOUT"
+        SpeechRecognizer.ERROR_TOO_MANY_REQUESTS -> "ERROR_TOO_MANY_REQUESTS"
+        else -> "error " + error
+    }
+}

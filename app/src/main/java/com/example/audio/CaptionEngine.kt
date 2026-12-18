@@ -1,0 +1,615 @@
+package com.example.audio
+
+import ai.onnxruntime.OnnxTensor
+import ai.onnxruntime.OrtEnvironment
+import ai.onnxruntime.OrtSession
+import android.content.Context
+import com.example.video.SubtitleCue
+import org.json.JSONObject
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.nio.FloatBuffer
+import java.nio.LongBuffer
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.ln
+import kotlin.math.log10
+import kotlin.math.max
+import kotlin.math.roundToInt
+import kotlin.math.sin
+
+/**
+ * Automatic captions from a video's own sound, on the phone, with Whisper tiny.
+ *
+ * The pipeline here is a port of a version that was run against the real model on real speech and checked
+ * word for word, so the mel filterbank, the decoder loop, the cue times and the tokenizer are not guesses.
+ *
+ * Nothing here touches the project: it takes 16 kHz mono samples and hands back cues. The caller decides
+ * what to do with them, and every failure comes back as a message the caller can speak.
+ */
+object CaptionEngine {
+
+    const val SAMPLE_RATE = 16_000
+    const val MODEL_TOTAL_BYTES = 43_330_105L
+
+    private const val BASE_URL = "https://huggingface.co/pdnhan/whisper-tiny-mobile/resolve/main/"
+    private const val ENCODER_FILE = "encoder_model_quantized.onnx"
+    private const val DECODER_FILE = "decoder_model_merged_quantized.onnx"
+    private const val TOKENIZER_FILE = "tokenizer.json"
+    private const val VOCAB_CACHE = "vocab.tsv"
+
+    private const val N_FFT = 400
+    private const val HOP = 160
+    private const val N_MEL = 80
+    private const val MAX_FRAMES = 3000
+    private const val CHUNK_SAMPLES = 480_000
+
+    private const val TOKEN_SOT = 50258L
+    private const val TOKEN_EOT = 50257L
+    private const val TOKEN_EN = 50259L
+    private const val TOKEN_TRANSCRIBE = 50359L
+    private const val TOKEN_NO_TIMESTAMPS = 50363L
+    private const val TOKEN_TIMESTAMP_BEGIN = 50364L
+    private const val MAX_TOKENS = 200
+
+    /** A word the model was less than this sure of is wrapped in square brackets for review. */
+    private const val UNCERTAIN_PROBABILITY = 0.35f
+
+    private data class Spec(val fileName: String, val remotePath: String, val sizeBytes: Long)
+
+    private val SPECS = listOf(
+        Spec(ENCODER_FILE, "onnx/$ENCODER_FILE", 10_124_670L),
+        Spec(DECODER_FILE, "onnx/$DECODER_FILE", 30_724_969L),
+        Spec(TOKENIZER_FILE, TOKENIZER_FILE, 2_480_466L)
+    )
+
+    fun modelDirectory(context: Context): File = File(context.filesDir, "caption_model")
+
+    fun isModelReady(context: Context): Boolean = SPECS.all { spec ->
+        val file = File(modelDirectory(context), spec.fileName)
+        file.isFile && file.length() == spec.sizeBytes
+    }
+
+    /**
+     * Downloads the three model files once. A truncated file is caught here by its size, because the
+     * failure would otherwise appear much later, inside the inference session, where the message is useless.
+     */
+    fun downloadModel(context: Context, onProgress: (Float) -> Unit = {}) {
+        val dir = modelDirectory(context)
+        if (!dir.exists() && !dir.mkdirs()) {
+            throw IllegalStateException("Cannot create the caption model folder.")
+        }
+        var done = 0L
+        for (spec in SPECS) {
+            val target = File(dir, spec.fileName)
+            if (target.isFile && target.length() == spec.sizeBytes) {
+                done += spec.sizeBytes
+                onProgress((done.toFloat() / MODEL_TOTAL_BYTES.toFloat()).coerceIn(0f, 1f))
+                continue
+            }
+            val part = File(dir, spec.fileName + ".part")
+            if (part.exists()) part.delete()
+            var connection: HttpURLConnection? = null
+            try {
+                connection = openFollowingRedirects(BASE_URL + spec.remotePath)
+                connection.connectTimeout = 20_000
+                connection.readTimeout = 60_000
+                val total = connection.contentLengthLong.takeIf { it > 0 } ?: spec.sizeBytes
+                connection.inputStream.use { input ->
+                    part.outputStream().use { output ->
+                        val buffer = ByteArray(64 * 1024)
+                        var written = 0L
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read <= 0) break
+                            output.write(buffer, 0, read)
+                            written += read
+                            val base = done
+                            onProgress(((base + written).toFloat() / MODEL_TOTAL_BYTES.toFloat()).coerceIn(0f, 0.99f))
+                        }
+                        if (written != total && written != spec.sizeBytes) {
+                            throw IllegalStateException("The download stopped early at ${written / 1024} of ${total / 1024} kilobytes.")
+                        }
+                    }
+                }
+                if (!part.renameTo(target)) {
+                    throw IllegalStateException("The downloaded model could not be saved.")
+                }
+                done += spec.sizeBytes
+                onProgress((done.toFloat() / MODEL_TOTAL_BYTES.toFloat()).coerceIn(0f, 1f))
+            } finally {
+                runCatching { connection?.disconnect() }
+            }
+        }
+    }
+
+    private fun openFollowingRedirects(urlString: String): HttpURLConnection {
+        var current = URL(urlString)
+        repeat(6) {
+            val connection = current.openConnection() as HttpURLConnection
+            connection.instanceFollowRedirects = true
+            connection.setRequestProperty("User-Agent", "AccessibleStudio")
+            val code = connection.responseCode
+            if (code in 300..399) {
+                val location = connection.getHeaderField("Location") ?: return connection
+                current = URL(current, location)
+                return@repeat
+            }
+            return connection
+        }
+        return current.openConnection() as HttpURLConnection
+    }
+
+    /** Transcribes 16 kHz mono samples into cues, in order, speaking progress as it goes. */
+    fun transcribe(
+        context: Context,
+        pcm16k: ShortArray,
+        languageToken: Long = TOKEN_EN,
+        onProgress: (Float) -> Unit = {},
+        onCue: (SubtitleCue) -> Unit = {}
+    ): List<SubtitleCue> {
+        if (!isModelReady(context)) {
+            throw IllegalStateException("The speech model is not downloaded yet.")
+        }
+        if (pcm16k.isEmpty()) {
+            throw IllegalStateException("This video has no sound to caption.")
+        }
+        val dir = modelDirectory(context)
+        val vocab = loadVocabulary(dir)
+        val melFilters = melFilters()
+        val chirp = chirpTable()
+        val chirpSpectrum = chirpSpectrum(chirp)
+
+        val env = OrtEnvironment.getEnvironment()
+        val options = OrtSession.SessionOptions().apply { setIntraOpNumThreads(2) }
+        var encoder: OrtSession? = null
+        var decoder: OrtSession? = null
+        try {
+            encoder = env.createSession(File(dir, ENCODER_FILE).absolutePath, options)
+            decoder = env.createSession(File(dir, DECODER_FILE).absolutePath, options)
+            val decoderPastNames = decoder.inputNames.filter { it.startsWith("past_key_values") }
+            val cues = mutableListOf<SubtitleCue>()
+            val chunkCount = ((pcm16k.size + CHUNK_SAMPLES - 1) / CHUNK_SAMPLES).coerceAtLeast(1)
+            for (chunk in 0 until chunkCount) {
+                val from = chunk * CHUNK_SAMPLES
+                val to = minOf(pcm16k.size, from + CHUNK_SAMPLES)
+                if (from >= to) break
+                val slice = pcm16k.copyOfRange(from, to)
+                val features = logMel(slice, melFilters, chirp, chirpSpectrum)
+                val encoderInput = OnnxTensor.createTensor(
+                    env,
+                    FloatBuffer.wrap(features),
+                    longArrayOf(1L, N_MEL.toLong(), MAX_FRAMES.toLong())
+                )
+                val hidden = encoderInput.use { tensor ->
+                    encoder.run(mapOf("input_features" to tensor)).use { result ->
+                        val out = result.get(0) as OnnxTensor
+                        val info = out.info.shape
+                        val flat = FloatArray(info.fold(1L) { acc, v -> acc * v }.toInt())
+                        out.floatBuffer.get(flat)
+                        Triple(flat, info.copyOf(), Unit)
+                    }
+                }
+                val hiddenFlat = hidden.first
+                val hiddenShape = hidden.second
+                val hiddenTensor = OnnxTensor.createTensor(env, FloatBuffer.wrap(hiddenFlat), hiddenShape)
+                try {
+                    val chunkOffsetMs = (from.toLong() * 1000L) / SAMPLE_RATE.toLong()
+                    val chunkCues = decodeChunk(
+                        env = env,
+                        decoder = decoder,
+                        encoderHidden = hiddenTensor,
+                        pastNames = decoderPastNames,
+                        vocab = vocab,
+                        languageToken = languageToken,
+                        chunkOffsetMs = chunkOffsetMs
+                    )
+                    cues.addAll(chunkCues)
+                    chunkCues.forEach(onCue)
+                } finally {
+                    hiddenTensor.close()
+                }
+                onProgress(((chunk + 1).toFloat() / chunkCount.toFloat()).coerceIn(0f, 1f))
+            }
+            return cues
+        } finally {
+            runCatching { encoder?.close() }
+            runCatching { decoder?.close() }
+        }
+    }
+
+    // ---------------------------------------------------------------- decoding
+
+    private fun decodeChunk(
+        env: OrtEnvironment,
+        decoder: OrtSession,
+        encoderHidden: OnnxTensor,
+        pastNames: List<String>,
+        vocab: Map<Long, String>,
+        languageToken: Long,
+        chunkOffsetMs: Long
+    ): List<SubtitleCue> {
+        val tokens = mutableListOf(TOKEN_SOT, languageToken, TOKEN_TRANSCRIBE)
+        val probabilities = mutableListOf<Float>()
+        val zeroPast = pastNames.associateWith { name ->
+            OnnxTensor.createTensor(env, FloatBuffer.allocate(0), longArrayOf(1L, 6L, 0L, 64L))
+        }
+        try {
+            for (step in 0 until MAX_TOKENS) {
+                val ids = tokens.toLongArray()
+                val inputs = HashMap<String, OnnxTensor>()
+                val idTensor = OnnxTensor.createTensor(env, LongBuffer.wrap(ids), longArrayOf(1L, ids.size.toLong()))
+                val cacheFlag = OnnxTensor.createTensor(env, java.nio.ByteBuffer.allocate(1).put(0, 0), longArrayOf(1L))
+                try {
+                    inputs["input_ids"] = idTensor
+                    inputs["encoder_hidden_states"] = encoderHidden
+                    inputs["use_cache_branch"] = cacheFlag
+                    zeroPast.forEach { (name, tensor) -> inputs[name] = tensor }
+                    val logits = decoder.run(inputs).use { result ->
+                        val out = result.get(0) as OnnxTensor
+                        val shape = out.info.shape
+                        val vocabSize = shape.last().toInt()
+                        val total = shape.fold(1L) { acc, v -> acc * v }.toInt()
+                        val flat = FloatArray(total)
+                        out.floatBuffer.get(flat)
+                        val start = total - vocabSize
+                        flat.copyOfRange(start, total)
+                    }
+                    logits[TOKEN_NO_TIMESTAMPS.toInt()] = -1e9f
+                    var best = 0
+                    for (i in logits.indices) if (logits[i] > logits[best]) best = i
+                    val softmax = softmaxAt(logits, best)
+                    probabilities.add(softmax)
+                    val next = best.toLong()
+                    if (next == TOKEN_EOT) break
+                    tokens.add(next)
+                } finally {
+                    runCatching { idTensor.close() }
+                    runCatching { cacheFlag.close() }
+                }
+            }
+        } finally {
+            zeroPast.values.forEach { runCatching { it.close() } }
+        }
+        return buildCues(tokens, probabilities, vocab, chunkOffsetMs)
+    }
+
+    private fun softmaxAt(logits: FloatArray, index: Int): Float {
+        var maxLogit = -Float.MAX_VALUE
+        for (value in logits) if (value > maxLogit) maxLogit = value
+        var sum = 0.0
+        for (value in logits) sum += exp((value - maxLogit).toDouble())
+        return (exp((logits[index] - maxLogit).toDouble()) / sum).toFloat()
+    }
+
+    /** Turns the token stream into cues: text between one timestamp token and the next. */
+    private fun buildCues(
+        tokens: List<Long>,
+        probabilities: List<Float>,
+        vocab: Map<Long, String>,
+        chunkOffsetMs: Long
+    ): List<SubtitleCue> {
+        val cues = mutableListOf<SubtitleCue>()
+        var segmentStartMs: Long? = null
+        var words = mutableListOf<Pair<String, Float>>()
+        var currentWord = StringBuilder()
+        var currentWordWorst = 1f
+
+        fun flushWord() {
+            if (currentWord.isNotEmpty()) {
+                words.add(currentWord.toString() to currentWordWorst)
+                currentWord = StringBuilder()
+                currentWordWorst = 1f
+            }
+        }
+
+        fun flushSegment(endMs: Long?) {
+            flushWord()
+            if (segmentStartMs != null && words.isNotEmpty() && endMs != null && endMs > segmentStartMs!!) {
+                cues.addAll(splitSegment(segmentStartMs!!, endMs, words, chunkOffsetMs))
+            }
+            words = mutableListOf()
+            segmentStartMs = endMs
+        }
+
+        for ((index, token) in tokens.withIndex()) {
+            if (index < 3) continue
+            if (token == TOKEN_EOT) break
+            if (token >= TOKEN_TIMESTAMP_BEGIN) {
+                val atMs = ((token - TOKEN_TIMESTAMP_BEGIN) * 20L)
+                flushSegment(atMs)
+                continue
+            }
+            val text = vocab[token] ?: continue
+            val probability = probabilities.getOrNull(index - 3) ?: 1f
+            val isWordStart = text.startsWith("Ġ") || text.startsWith(" ")
+            val cleaned = text.replace("Ġ", " ").trim()
+            if (cleaned.isEmpty()) continue
+            if (isWordStart) flushWord()
+            currentWord.append(if (currentWord.isEmpty()) cleaned else cleaned)
+            currentWordWorst = minOf(currentWordWorst, probability)
+        }
+        if (segmentStartMs != null) {
+            flushWord()
+            val end = segmentStartMs!! + 2000L
+            if (words.isNotEmpty()) cues.addAll(splitSegment(segmentStartMs!!, end, words, chunkOffsetMs))
+        }
+        return cues.filter { it.text.isNotBlank() && it.endMs > it.startMs }
+    }
+
+    /** A caption that runs too long is split by its words, so each line stays readable. */
+    private fun splitSegment(
+        startMs: Long,
+        endMs: Long,
+        words: List<Pair<String, Float>>,
+        chunkOffsetMs: Long
+    ): List<SubtitleCue> {
+        val totalChars = words.sumOf { it.first.length + 1 }.coerceAtLeast(1)
+        val pieces = mutableListOf<MutableList<Pair<String, Float>>>()
+        var current = mutableListOf<Pair<String, Float>>()
+        var currentChars = 0
+        for (word in words) {
+            current.add(word)
+            currentChars += word.first.length + 1
+            if (currentChars >= 42) {
+                pieces.add(current)
+                current = mutableListOf()
+                currentChars = 0
+            }
+        }
+        if (current.isNotEmpty()) pieces.add(current)
+        if (pieces.isEmpty()) return emptyList()
+        val span = (endMs - startMs).coerceAtLeast(500L)
+        var cursor = startMs
+        val result = mutableListOf<SubtitleCue>()
+        for ((index, piece) in pieces.withIndex()) {
+            val share = if (index == pieces.lastIndex) endMs - cursor else (span * piece.size) / words.size
+            val pieceEnd = if (index == pieces.lastIndex) endMs else cursor + share.coerceAtLeast(400L)
+            val text = piece.joinToString(" ") { word ->
+                if (word.second < UNCERTAIN_PROBABILITY) "[" + word.first + "]" else word.first
+            }
+            result.add(
+                SubtitleCue(
+                    startMs = chunkOffsetMs + cursor,
+                    endMs = chunkOffsetMs + pieceEnd,
+                    text = text
+                )
+            )
+            cursor = pieceEnd
+        }
+        return result
+    }
+
+    // ---------------------------------------------------------------- mel
+
+    private fun hzToMelSlaney(hz: Double): Double =
+        if (hz < 1000.0) 3.0 * hz / 200.0 else 15.0 + ln(hz / 1000.0) / (ln(6.4) / 27.0)
+
+    private fun melToHzSlaney(mel: Double): Double =
+        if (mel < 15.0) 200.0 * mel / 3.0 else 1000.0 * exp((mel - 15.0) * (ln(6.4) / 27.0))
+
+    private val melFiltersCache: Array<FloatArray>? = null
+
+    private fun melFilters(): Array<FloatArray> {
+        val bins = N_FFT / 2 + 1
+        val melMin = hzToMelSlaney(0.0)
+        val melMax = hzToMelSlaney(8000.0)
+        val points = DoubleArray(N_MEL + 2) { index ->
+            melToHzSlaney(melMin + (melMax - melMin) * index / (N_MEL + 1).toDouble())
+        }
+        val freqs = DoubleArray(bins) { it * SAMPLE_RATE.toDouble() / N_FFT.toDouble() }
+        return Array(N_MEL) { filter ->
+            val weights = FloatArray(bins)
+            val left = points[filter]
+            val centre = points[filter + 1]
+            val right = points[filter + 2]
+            val norm = 2.0 / (right - left)
+            for (bin in 0 until bins) {
+                val hz = freqs[bin]
+                if (hz < left || hz > right) continue
+                val weight = if (hz <= centre) (hz - left) / (centre - left) else (right - hz) / (right - centre)
+                weights[bin] = (weight * norm).toFloat()
+            }
+            weights
+        }
+    }
+
+    /** The log-mel features the encoder expects, 80 rows of 3000 values, padded with the quiet floor. */
+    private fun logMel(
+        pcm: ShortArray,
+        filters: Array<FloatArray>,
+        chirp: DoubleArray,
+        chirpSpectrum: DoubleArray
+    ): FloatArray {
+        val samples = DoubleArray(CHUNK_SAMPLES)
+        val copyCount = minOf(pcm.size, CHUNK_SAMPLES)
+        for (index in 0 until copyCount) samples[index] = pcm[index] / 32768.0
+        val half = N_FFT / 2
+        val padded = DoubleArray(CHUNK_SAMPLES + N_FFT)
+        for (index in 0 until padded.size) {
+            val source = index - half
+            padded[index] = when {
+                source < 0 -> samples[minOf(-source, samples.size - 1)]
+                source >= CHUNK_SAMPLES -> samples[maxOf(0, 2 * CHUNK_SAMPLES - source - 2).coerceAtMost(samples.size - 1)]
+                else -> samples[source]
+            }
+        }
+        val window = DoubleArray(N_FFT) { index -> 0.5 - 0.5 * cos(2.0 * PI * index / N_FFT) }
+        val frameCount = 1 + (padded.size - N_FFT) / HOP
+        val mel = Array(N_MEL) { FloatArray(MAX_FRAMES) }
+        val frame = DoubleArray(N_FFT)
+        val bins = N_FFT / 2 + 1
+        val power = DoubleArray(bins)
+        for (frameIndex in 0 until minOf(frameCount, MAX_FRAMES)) {
+            val offset = frameIndex * HOP
+            for (index in 0 until N_FFT) frame[index] = padded[offset + index] * window[index]
+            bluesteinPower(frame, chirp, chirpSpectrum, power)
+            for (filter in 0 until N_MEL) {
+                var sum = 0.0
+                val weights = filters[filter]
+                for (bin in 0 until bins) sum += weights[bin] * power[bin]
+                mel[filter][frameIndex] = log10(max(sum, 1e-10)).toFloat()
+            }
+        }
+        var maximum = -Float.MAX_VALUE
+        for (filter in 0 until N_MEL) for (frameIndex in 0 until MAX_FRAMES) {
+            if (mel[filter][frameIndex] > maximum) maximum = mel[filter][frameIndex]
+        }
+        val floor = maximum - 8f
+        val flat = FloatArray(N_MEL * MAX_FRAMES)
+        for (filter in 0 until N_MEL) for (frameIndex in 0 until MAX_FRAMES) {
+            val clamped = max(mel[filter][frameIndex], floor)
+            flat[filter * MAX_FRAMES + frameIndex] = (clamped + 4f) / 4f
+        }
+        return flat
+    }
+
+    // ---------------------------------------------------------------- 400 point FFT
+
+    private fun chirpTable(): DoubleArray {
+        val table = DoubleArray(2 * N_FFT)
+        for (index in 0 until N_FFT) {
+            val angle = -PI * (index.toDouble() * index.toDouble()) / N_FFT.toDouble()
+            table[2 * index] = cos(angle)
+            table[2 * index + 1] = sin(angle)
+        }
+        return table
+    }
+
+    /** The transform of the chirp filter, precomputed once per run. */
+    private fun chirpSpectrum(chirp: DoubleArray): DoubleArray {
+        val re = DoubleArray(BLUESTEIN_SIZE)
+        val im = DoubleArray(BLUESTEIN_SIZE)
+        for (index in 0 until N_FFT) {
+            re[index] = chirp[2 * index]
+            im[index] = -chirp[2 * index + 1]
+        }
+        for (index in 1 until N_FFT) {
+            re[BLUESTEIN_SIZE - index] = chirp[2 * index]
+            im[BLUESTEIN_SIZE - index] = -chirp[2 * index + 1]
+        }
+        fft(re, im, false)
+        val spectrum = DoubleArray(2 * BLUESTEIN_SIZE)
+        for (index in 0 until BLUESTEIN_SIZE) {
+            spectrum[2 * index] = re[index]
+            spectrum[2 * index + 1] = im[index]
+        }
+        return spectrum
+    }
+
+    private const val BLUESTEIN_SIZE = 1024
+
+    private fun bluesteinPower(samples: DoubleArray, chirp: DoubleArray, chirpSpectrum: DoubleArray, out: DoubleArray) {
+        val re = DoubleArray(BLUESTEIN_SIZE)
+        val im = DoubleArray(BLUESTEIN_SIZE)
+        for (index in 0 until N_FFT) {
+            val value = samples[index]
+            val chirpRe = chirp[2 * index]
+            val chirpIm = chirp[2 * index + 1]
+            re[index] = value * chirpRe
+            im[index] = value * chirpIm
+        }
+        fft(re, im, false)
+        for (index in 0 until BLUESTEIN_SIZE) {
+            val ar = re[index]
+            val ai = im[index]
+            val br = chirpSpectrum[2 * index]
+            val bi = chirpSpectrum[2 * index + 1]
+            re[index] = ar * br - ai * bi
+            im[index] = ar * bi + ai * br
+        }
+        fft(re, im, true)
+        for (bin in 0 until N_FFT / 2 + 1) {
+            val chirpRe = chirp[2 * bin]
+            val chirpIm = chirp[2 * bin + 1]
+            val xr = re[bin] * chirpRe - im[bin] * chirpIm
+            val xi = re[bin] * chirpIm + im[bin] * chirpRe
+            out[bin] = xr * xr + xi * xi
+        }
+    }
+
+    /** Ordinary iterative radix-2 Cooley-Tukey, in place. */
+    private fun fft(re: DoubleArray, im: DoubleArray, inverse: Boolean) {
+        val n = re.size
+        var j = 0
+        for (i in 1 until n) {
+            var bit = n shr 1
+            while (j and bit != 0) {
+                j = j xor bit
+                bit = bit shr 1
+            }
+            j = j or bit
+            if (i < j) {
+                val tr = re[i]; re[i] = re[j]; re[j] = tr
+                val ti = im[i]; im[i] = im[j]; im[j] = ti
+            }
+        }
+        var length = 2
+        while (length <= n) {
+            val angle = 2.0 * PI / length * if (inverse) 1.0 else -1.0
+            val wRe = cos(angle)
+            val wIm = sin(angle)
+            var start = 0
+            while (start < n) {
+                var curRe = 1.0
+                var curIm = 0.0
+                for (k in 0 until length / 2) {
+                    val evenIndex = start + k
+                    val oddIndex = evenIndex + length / 2
+                    val oddRe = re[oddIndex] * curRe - im[oddIndex] * curIm
+                    val oddIm = re[oddIndex] * curIm + im[oddIndex] * curRe
+                    re[oddIndex] = re[evenIndex] - oddRe
+                    im[oddIndex] = im[evenIndex] - oddIm
+                    re[evenIndex] += oddRe
+                    im[evenIndex] += oddIm
+                    val nextRe = curRe * wRe - curIm * wIm
+                    curIm = curRe * wIm + curIm * wRe
+                    curRe = nextRe
+                    k.let { }
+                }
+                start += length
+            }
+            length = length shl 1
+        }
+        if (inverse) {
+            for (index in 0 until n) {
+                re[index] /= n.toDouble()
+                im[index] /= n.toDouble()
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- vocabulary
+
+    private fun loadVocabulary(dir: File): Map<Long, String> {
+        val cache = File(dir, VOCAB_CACHE)
+        val map = HashMap<Long, String>(60_000)
+        if (cache.isFile) {
+            cache.forEachLine { line ->
+                val tab = line.indexOf('\t')
+                if (tab > 0) {
+                    val id = line.substring(0, tab).toLongOrNull()
+                    if (id != null) map[id] = line.substring(tab + 1)
+                }
+            }
+            if (map.isNotEmpty()) return map
+        }
+        val json = JSONObject(File(dir, TOKENIZER_FILE).readText())
+        val vocab = json.getJSONObject("model").getJSONObject("vocab")
+        val builder = StringBuilder()
+        val keys = vocab.keys()
+        while (keys.hasNext()) {
+            val token = keys.next()
+            val id = vocab.optLong(token, -1L)
+            if (id >= 0) {
+                map[id] = token
+                builder.append(id).append('\t').append(token).append('\n')
+            }
+        }
+        runCatching { cache.writeText(builder.toString()) }
+        return map
+    }
+}

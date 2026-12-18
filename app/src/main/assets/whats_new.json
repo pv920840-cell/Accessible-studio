@@ -1,5 +1,9 @@
 {
   "en": [
+    "Automatic captions: the app listens to the video's own sound, on the phone, and writes captions with their times, without sending anything anywhere.",
+    "Every caption can be checked without sight: each one is a row that says its number, its start time, its length and its words, with Play, Speak, Edit, Earlier, Later, Longer, Shorter, Retire to now playing and Delete.",
+    "Words the speech model was unsure of arrive in square brackets, so a word by word swipe lands on exactly those, and the summary says how many captions hold one.",
+    "The speech model is a one time 43 megabyte download, the first time captions are used; the rest of the app never needs it.",
     "Stabilisation has four settings, Off, Low, Medium and High. It measures how far the picture moves between frames and pulls the frames back toward a steady path, which takes the shake out of a hand-held shot.",
     "It crops the edges a little to hide the movement, 4 percent on Low, 8 on Medium and 12 on High, and the panel says which before you export.",
     "The setting is saved with the project, so it is still there when you reopen it.",

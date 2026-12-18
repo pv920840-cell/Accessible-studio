@@ -1592,6 +1592,64 @@ object StudioAudioProcessor {
     }
 
     /**
+     * Interpolate: fills a marked range by drawing between the samples on either side of it, so a
+     * cough, a door or a dropped packet can be replaced by a smooth line instead of silence.
+     * smooth = true uses an S curve so the joins are not audible.
+     */
+    fun interpolateSelection(
+        input: ShortArray,
+        startMs: Long,
+        endMs: Long,
+        smooth: Boolean = false,
+        sampleRate: Int = SAMPLE_RATE
+    ): ShortArray {
+        if (input.size < 4) return input
+        val sr = sampleRate.coerceAtLeast(8000)
+        val start = ((startMs.toDouble() / 1000.0) * sr).toInt().coerceIn(1, input.size - 2)
+        val end = ((endMs.toDouble() / 1000.0) * sr).toInt().coerceIn(start + 1, input.size - 1)
+        val first = input[start - 1].toDouble()
+        val last = input[end].toDouble()
+        val span = (end - start).coerceAtLeast(1).toDouble()
+        val out = input.copyOf()
+        for (i in start until end) {
+            val t0 = (i - start) / span
+            val t = if (smooth) 0.5 - 0.5 * Math.cos(Math.PI * t0) else t0
+            out[i] = (first + (last - first) * t).toInt().coerceIn(-32767, 32767).toShort()
+        }
+        return out
+    }
+
+    /**
+     * Smoother: softens hard edges only where they exist. Each sample is compared with the
+     * average of its two neighbours; where that jump exceeds the threshold the sample is pulled
+     * towards the average by the amount chosen. Below the threshold the audio is untouched, so a
+     * quiet recording is not dulled.
+     */
+    fun applySmoother(
+        input: ShortArray,
+        amount: Float = 0.6f,
+        threshold: Float = 0.15f,
+        sampleRate: Int = SAMPLE_RATE
+    ): ShortArray {
+        if (input.size < 3 || amount <= 0f) return input
+        val mix = amount.coerceIn(0f, 1f)
+        val gate = (threshold.coerceIn(0f, 1f) * 32767f).coerceAtLeast(50f)
+        val out = input.copyOf()
+        for (i in 1 until out.size - 1) {
+            val prev = input[i - 1].toFloat()
+            val curr = input[i].toFloat()
+            val next = input[i + 1].toFloat()
+            val average = (prev + next) / 2f
+            val jump = abs(curr - average)
+            if (jump > gate) {
+                val softened = curr + (average - curr) * mix
+                out[i] = softened.toInt().coerceIn(-32767, 32767).toShort()
+            }
+        }
+        return out
+    }
+
+    /**
      * True Peak Limiter (-1.0 dBFS ceiling):
      * Prevents any clipping or inter-sample digital distortion.
      * Peak maximum ceiling = 32767 * 10^(-1/20) = ~29205.

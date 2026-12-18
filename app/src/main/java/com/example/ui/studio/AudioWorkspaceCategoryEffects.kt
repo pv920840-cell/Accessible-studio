@@ -82,6 +82,8 @@ enum class CategoryUtilityEffectKey(
     PARAMETRIC_EQ("parametric_eq", "Parametric EQ Band", "Parametric EQ Band", EffectsWorkspaceCategory.EQ),
     FILTER_SWEEP("filter_sweep", "Filter Sweep (HP / LP / Band)", "Filter Sweep", EffectsWorkspaceCategory.EQ),
     SPECTRUM_FILTER("spectrum_filter", "Spectrum Filter (Aimed Band Cut)", "Spectrum Filter", EffectsWorkspaceCategory.EQ),
+    SMOOTHER("smoother", "Smoother (Softens Hard Edges)", "Smoother", EffectsWorkspaceCategory.EQ),
+    INTERPOLATE("interpolate", "Interpolate (Fill a Marked Range)", "Interpolate", EffectsWorkspaceCategory.REPAIR),
 
     // Voice & Pitch
     TIME_STRETCH_PITCH("time_stretch", "Time Stretch & Voice Pitch", "Time Stretch & Pitch", EffectsWorkspaceCategory.VOICE),
@@ -195,6 +197,9 @@ internal fun CategoryUtilitySingleEffectPanel(
     var spectrumCentreHz by remember { mutableFloatStateOf(1000f) }
     var spectrumWidthOct by remember { mutableFloatStateOf(1.0f) }
     var spectrumDepthDb by remember { mutableFloatStateOf(12.0f) }
+    var smootherAmount by remember { mutableFloatStateOf(0.6f) }
+    var smootherThreshold by remember { mutableFloatStateOf(0.15f) }
+    var interpolateSmooth by remember { mutableStateOf(false) }
 
     // Voice & Creative states
     var timeStretchRate by remember { mutableFloatStateOf(1.0f) }
@@ -244,6 +249,9 @@ internal fun CategoryUtilitySingleEffectPanel(
         spectrumCentreHz,
         spectrumWidthOct,
         spectrumDepthDb,
+        smootherAmount,
+        smootherThreshold,
+        interpolateSmooth,
         timeStretchRate,
         voicePitchSt,
         mechanizeHz,
@@ -275,6 +283,23 @@ internal fun CategoryUtilitySingleEffectPanel(
                 val sens = deClickSens
                 onQueueScopedEffect("Pop/Click Repair ($sens)", false) { src, _ ->
                     StudioAudioProcessor.deClickDeCrackle(src, sens)
+                }
+            }
+            CategoryUtilityEffectKey.INTERPOLATE -> {
+                if (isSubRange) {
+                    val sm = interpolateSmooth
+                    val a = trimStartMs; val b = trimEndMs
+                    onQueueScopedEffect("Interpolate (${((b - a) / 1000.0).coerceAtLeast(0.0).let { "%.2f".format(it) }} s)", false) { src, sr ->
+                        StudioAudioProcessor.interpolateSelection(src, a, b, sm, sr)
+                    }
+                }
+            }
+            CategoryUtilityEffectKey.SMOOTHER -> {
+                val a = smootherAmount; val t = smootherThreshold
+                if (a > 0.01f) {
+                    onQueueScopedEffect("Smoother (${(a * 100).roundToInt()}% at ${(t * 100).roundToInt()}%)", false) { src, _ ->
+                        StudioAudioProcessor.applySmoother(src, a, t)
+                    }
                 }
             }
             CategoryUtilityEffectKey.SPECTRUM_FILTER -> {
@@ -521,7 +546,7 @@ internal fun CategoryUtilitySingleEffectPanel(
                         valueRange = 1500f..8000f,
                         step = 250f,
                         displayValue = "$deClickSens",
-                        spokenDescription = "Pop and click sensitivity threshold $deClickSens",
+                        spokenDescription = "Pop and click sensitivity $deClickSens, lower removes more clicks, higher removes fewer",
                         testTag = "slider_fx_declick_sens"
                     )
                     PreviewEffectButton(activePreviewKey == "repair_de_click", "Pop/Click", "btn_fx_preview_de_click") {
@@ -1184,6 +1209,113 @@ internal fun CategoryUtilitySingleEffectPanel(
                         },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_apply_spectrum_filter")
                     ) { Text("Apply Spectrum Cut", fontWeight = FontWeight.Bold) }
+                }
+
+                CategoryUtilityEffectKey.SMOOTHER -> {
+                    AccessibleEffectSlider(
+                        title = "Smoothing Amount",
+                        value = smootherAmount,
+                        onValueChange = { smootherAmount = it },
+                        valueRange = 0f..1f,
+                        step = 0.05f,
+                        displayValue = "${(smootherAmount * 100).roundToInt()}%",
+                        spokenDescription = "${(smootherAmount * 100).roundToInt()} percent smoothing, zero leaves it alone",
+                        testTag = "slider_fx_smoother_amount"
+                    )
+                    AccessibleEffectSlider(
+                        title = "Smoothing Threshold",
+                        value = smootherThreshold,
+                        onValueChange = { smootherThreshold = it },
+                        valueRange = 0.02f..0.6f,
+                        step = 0.01f,
+                        displayValue = "${(smootherThreshold * 100).roundToInt()}%",
+                        spokenDescription = "${(smootherThreshold * 100).roundToInt()} percent, lower smooths more of the sound",
+                        testTag = "slider_fx_smoother_threshold"
+                    )
+                    PreviewEffectButton(activePreviewKey == "eq_smoother", "Smoother", "btn_fx_preview_smoother") {
+                        val a = smootherAmount; val t = smootherThreshold
+                        onTogglePreview("eq_smoother", "Smoother") { src -> StudioAudioProcessor.applySmoother(src, a, t) }
+                    }
+                    EffectPresetDropdown(
+                        effectId = "ws_smoother",
+                        effectTitle = "Smoother",
+                        currentValues = EffectPanelPresetsCatalog.SmootherParams(smootherAmount, smootherThreshold),
+                        presets = EffectPanelPresetsCatalog.smootherPresets,
+                        defaultOption = EffectPanelPresetsCatalog.smootherDefault,
+                        valuesEqual = { a, b ->
+                            EffectPresetResolver.approxEqual(a.amount, b.amount, 0.03f) &&
+                                EffectPresetResolver.approxEqual(a.threshold, b.threshold, 0.02f)
+                        },
+                        onApplyPreset = { p -> smootherAmount = p.amount; smootherThreshold = p.threshold }
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            val p = EffectPanelPresetsCatalog.smootherDefault.values
+                            smootherAmount = p.amount; smootherThreshold = p.threshold
+                            AccessibilityHelper.announceAction(view, message = "Smoother reset to its defaults.")
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_reset_ws_smoother")
+                    ) { Text("Reset sliders", fontWeight = FontWeight.Bold) }
+                    Button(
+                        onClick = {
+                            val a = smootherAmount; val t = smootherThreshold
+                            val summary = "Smoother: ${(a * 100).roundToInt()} percent smoothing above ${(t * 100).roundToInt()} percent variation"
+                            applyScopedAndClose(summary) { src -> StudioAudioProcessor.applySmoother(src, a, t) }
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_apply_smoother")
+                    ) { Text("Apply Smoother", fontWeight = FontWeight.Bold) }
+                }
+
+                CategoryUtilityEffectKey.INTERPOLATE -> {
+                    Text(
+                        "Mark a start and end first, then this fills that whole range with a line drawn between the sound on either side of it.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().accessibleToggleRow(view, "Smooth curve", interpolateSmooth) { interpolateSmooth = it },
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Smooth curve (S shape)", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        Switch(checked = interpolateSmooth, onCheckedChange = { interpolateSmooth = it }, modifier = Modifier.testTag("switch_fx_interpolate_smooth"))
+                    }
+                    PreviewEffectButton(activePreviewKey == "repair_interpolate", "Interpolate", "btn_fx_preview_interpolate") {
+                        val sm = interpolateSmooth; val a = trimStartMs; val b = trimEndMs
+                        onTogglePreview("repair_interpolate", "Interpolate") { src ->
+                            StudioAudioProcessor.interpolateSelection(src, a, b, sm, sampleRate)
+                        }
+                    }
+                    EffectPresetDropdown(
+                        effectId = "ws_interpolate",
+                        effectTitle = "Interpolate",
+                        currentValues = interpolateSmooth,
+                        presets = EffectPanelPresetsCatalog.interpolatePresets,
+                        defaultOption = EffectPanelPresetsCatalog.interpolateDefault,
+                        valuesEqual = { a, b -> a == b },
+                        onApplyPreset = { smooth -> interpolateSmooth = smooth }
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            interpolateSmooth = EffectPanelPresetsCatalog.interpolateDefault.values
+                            AccessibilityHelper.announceAction(view, message = "Interpolate reset to its defaults.")
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_reset_ws_interpolate")
+                    ) { Text("Reset sliders", fontWeight = FontWeight.Bold) }
+                    Button(
+                        onClick = {
+                            if (!isSubRange) {
+                                AccessibilityHelper.announceAction(view, message = "Mark a start and an end first, then press Apply Interpolate.")
+                            } else {
+                                val sm = interpolateSmooth; val a = trimStartMs; val b = trimEndMs
+                                val seconds = "%.2f".format(((b - a) / 1000.0).coerceAtLeast(0.0))
+                                val summary = "Interpolate: filled $seconds seconds between ${a / 1000.0} and ${b / 1000.0}, ${if (sm) "smooth curve" else "straight line"}"
+                                applyScopedAndClose(summary) { src ->
+                                    StudioAudioProcessor.interpolateSelection(src, a, b, sm, sampleRate)
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_apply_interpolate")
+                    ) { Text("Apply Interpolate", fontWeight = FontWeight.Bold) }
                 }
 
                 CategoryUtilityEffectKey.TIME_STRETCH_PITCH -> {

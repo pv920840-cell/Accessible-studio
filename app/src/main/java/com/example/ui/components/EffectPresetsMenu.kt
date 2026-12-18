@@ -505,6 +505,20 @@ object EffectPanelPresetsCatalog {
         PanelPresetOption("warm_rolloff", "Warm Hi-Fi Roll-Off", "Band-Pass 1200Hz • HP 60Hz • LP 5200Hz • -3dB", ProFilterSweepParams(false, 1200f, 60f, 5200f, -3f))
     )
 
+    val interpolateDefault = PanelPresetOption("default_reset", "Default / Reset (Straight Line)", "Fills the marked range with a straight line", false)
+    val interpolatePresets = listOf(
+        PanelPresetOption("straight_line", "Straight Line", "A straight line between the two edges", false),
+        PanelPresetOption("smooth_curve", "Smooth Curve", "An S curve so the joins are not heard", true)
+    )
+
+    data class SmootherParams(val amount: Float, val threshold: Float)
+    val smootherDefault = PanelPresetOption("default_reset", "Default / Reset", "Amount 60% • Threshold 15%", SmootherParams(0.6f, 0.15f))
+    val smootherPresets = listOf(
+        PanelPresetOption("light_smooth", "Light Smooth", "Amount 35% • Threshold 25%", SmootherParams(0.35f, 0.25f)),
+        PanelPresetOption("voice_soften", "Voice Soften", "Amount 60% • Threshold 15%", SmootherParams(0.6f, 0.15f)),
+        PanelPresetOption("hard_edge_repair", "Hard Edge Repair", "Amount 85% • Threshold 6%", SmootherParams(0.85f, 0.06f))
+    )
+
     data class ProVolumeParams(val matchTargetDb: Float, val loudnessBoostDb: Float, val shapeOrdinal: Int)
     val proVolumeDefault = PanelPresetOption("default_reset", "Default / Reset", "Target -16 dBFS • Boost +4.0 dB", ProVolumeParams(-16f, 4.0f, 0))
     val proVolumePresets = listOf(

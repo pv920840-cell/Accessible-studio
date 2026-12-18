@@ -1,5 +1,6 @@
 {
   "en": [
+    "Smoother is new: it softens hard edges with two sliders, amount and threshold. Interpolate is new: it fills a marked range with a line drawn between the sound on either side. The Pop/Click slider now says out loud that a lower number removes more clicks.",
     "Spectrum Filter is new: cut a band of noise with three sliders, centre frequency, width and depth, with a Hear button and a spoken summary of what changed.",
     "The User Guide now states the count: 56 features, 38 for video and 18 for audio.",
     "Effect panels open slider-first now, and every one of them has a Reset button that puts all of that panel's sliders back to their defaults and says so out loud.",

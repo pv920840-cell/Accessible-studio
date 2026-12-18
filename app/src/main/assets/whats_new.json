@@ -1,5 +1,6 @@
 {
   "en": [
+    "Spectrum Filter is new: cut a band of noise with three sliders, centre frequency, width and depth, with a Hear button and a spoken summary of what changed.",
     "The User Guide now states the count: 56 features, 38 for video and 18 for audio.",
     "Effect panels open slider-first now, and every one of them has a Reset button that puts all of that panel's sliders back to their defaults and says so out loud.",
     "Auto-Duck is its own tool now. It lowers the music under the voice using the voice's own measured level, says how many decibels it will drop, and works for a recorded voiceover as well as the video's own audio. The old ducking switches are gone.",

@@ -1967,6 +1967,35 @@ object StudioAudioProcessor {
     }
 
     /**
+     * Spectrum Cut: a band-stop the listener aims with three numbers instead of drawing a curve.
+     * centreHz is where the band sits, widthOctaves is how wide it is, and depthDb is how far the
+     * band is pulled down. A depth of zero returns the audio unchanged.
+     */
+    fun applySpectrumCut(
+        input: ShortArray,
+        centreHz: Float = 1000f,
+        widthOctaves: Float = 1f,
+        depthDb: Float = 12f,
+        sampleRate: Int = SAMPLE_RATE
+    ): ShortArray {
+        if (input.isEmpty() || depthDb <= 0.1f) return input
+        val sr = sampleRate.coerceIn(8000, 96000).toDouble()
+        val centre = centreHz.coerceIn(20f, 20000f).toDouble()
+        val octaves = widthOctaves.coerceIn(0.1f, 8f).toDouble()
+        val ratio = Math.pow(2.0, octaves)
+        val q = (Math.sqrt(ratio) / (ratio - 1.0)).coerceIn(0.2, 30.0)
+        val notched = DoubleArray(input.size) { input[it].toDouble() }
+        notchBiquadInPlace(notched, centre, q, sr)
+        val mix = (1.0 - Math.pow(10.0, -depthDb.toDouble() / 20.0)).coerceIn(0.0, 1.0)
+        val out = ShortArray(input.size)
+        for (i in out.indices) {
+            val dry = input[i].toDouble()
+            out[i] = (dry * (1.0 - mix) + notched[i] * mix).toInt().coerceIn(-32767, 32767).toShort()
+        }
+        return out
+    }
+
+    /**
      * Aggressive Hum Removal: Cleans 50Hz/60Hz electrical ground loop hum and harmonics
      */
     fun removeMainsHum(

@@ -81,6 +81,7 @@ enum class CategoryUtilityEffectKey(
     TONE_EQ("tone_eq", "Tone & EQ Presets", "Tone & EQ Presets", EffectsWorkspaceCategory.EQ),
     PARAMETRIC_EQ("parametric_eq", "Parametric EQ Band", "Parametric EQ Band", EffectsWorkspaceCategory.EQ),
     FILTER_SWEEP("filter_sweep", "Filter Sweep (HP / LP / Band)", "Filter Sweep", EffectsWorkspaceCategory.EQ),
+    SPECTRUM_FILTER("spectrum_filter", "Spectrum Filter (Aimed Band Cut)", "Spectrum Filter", EffectsWorkspaceCategory.EQ),
 
     // Voice & Pitch
     TIME_STRETCH_PITCH("time_stretch", "Time Stretch & Voice Pitch", "Time Stretch & Pitch", EffectsWorkspaceCategory.VOICE),
@@ -191,6 +192,9 @@ internal fun CategoryUtilitySingleEffectPanel(
     var hpCutoffHz by remember { mutableFloatStateOf(120f) }
     var lpCutoffHz by remember { mutableFloatStateOf(6500f) }
     var bandCenterHz by remember { mutableFloatStateOf(1500f) }
+    var spectrumCentreHz by remember { mutableFloatStateOf(1000f) }
+    var spectrumWidthOct by remember { mutableFloatStateOf(1.0f) }
+    var spectrumDepthDb by remember { mutableFloatStateOf(12.0f) }
 
     // Voice & Creative states
     var timeStretchRate by remember { mutableFloatStateOf(1.0f) }
@@ -237,6 +241,9 @@ internal fun CategoryUtilitySingleEffectPanel(
         hpCutoffHz,
         lpCutoffHz,
         bandCenterHz,
+        spectrumCentreHz,
+        spectrumWidthOct,
+        spectrumDepthDb,
         timeStretchRate,
         voicePitchSt,
         mechanizeHz,
@@ -268,6 +275,14 @@ internal fun CategoryUtilitySingleEffectPanel(
                 val sens = deClickSens
                 onQueueScopedEffect("Pop/Click Repair ($sens)", false) { src, _ ->
                     StudioAudioProcessor.deClickDeCrackle(src, sens)
+                }
+            }
+            CategoryUtilityEffectKey.SPECTRUM_FILTER -> {
+                val c = spectrumCentreHz; val w = spectrumWidthOct; val d = spectrumDepthDb
+                if (d > 0.1f) {
+                    onQueueScopedEffect("Spectrum Cut (${d.roundToInt()} dB at ${c.roundToInt()} Hz)", false) { src, sr ->
+                        StudioAudioProcessor.applySpectrumCut(src, c, w, d, sr)
+                    }
                 }
             }
             CategoryUtilityEffectKey.DC_OFFSET -> {
@@ -1101,6 +1116,74 @@ internal fun CategoryUtilitySingleEffectPanel(
                             modifier = Modifier.heightIn(min = 48.dp).testTag("btn_fx_apply_filter_sweep")
                         ) { Text("Apply Sweep", fontWeight = FontWeight.Bold) }
                     }
+                }
+
+                CategoryUtilityEffectKey.SPECTRUM_FILTER -> {
+                    AccessibleEffectSlider(
+                        title = "Cut Centre Frequency",
+                        value = spectrumCentreHz,
+                        onValueChange = { spectrumCentreHz = it },
+                        valueRange = 40f..12000f,
+                        step = 10f,
+                        displayValue = "${spectrumCentreHz.roundToInt()} Hz",
+                        spokenDescription = "${spectrumCentreHz.roundToInt()} Hertz, centre of the cut",
+                        testTag = "slider_fx_spectrum_centre"
+                    )
+                    AccessibleEffectSlider(
+                        title = "Cut Width",
+                        value = spectrumWidthOct,
+                        onValueChange = { spectrumWidthOct = it },
+                        valueRange = 0.25f..4f,
+                        step = 0.25f,
+                        displayValue = "%.2f octaves".format(spectrumWidthOct),
+                        spokenDescription = "%.2f octaves wide".format(spectrumWidthOct),
+                        testTag = "slider_fx_spectrum_width"
+                    )
+                    AccessibleEffectSlider(
+                        title = "Cut Depth",
+                        value = spectrumDepthDb,
+                        onValueChange = { spectrumDepthDb = it },
+                        valueRange = 0f..40f,
+                        step = 1f,
+                        displayValue = "${spectrumDepthDb.roundToInt()} dB",
+                        spokenDescription = "${spectrumDepthDb.roundToInt()} decibels of cut, zero leaves it alone",
+                        testTag = "slider_fx_spectrum_depth"
+                    )
+                    PreviewEffectButton(activePreviewKey == "eq_spectrum_cut", "Spectrum Filter", "btn_fx_preview_spectrum") {
+                        val c = spectrumCentreHz; val w = spectrumWidthOct; val d = spectrumDepthDb
+                        onTogglePreview("eq_spectrum_cut", "Spectrum Filter") { src -> StudioAudioProcessor.applySpectrumCut(src, c, w, d, sampleRate) }
+                    }
+                    EffectPresetDropdown(
+                        effectId = "ws_spectrum_filter",
+                        effectTitle = "Spectrum Filter",
+                        currentValues = EffectPanelPresetsCatalog.SpectrumCutParams(spectrumCentreHz, spectrumWidthOct, spectrumDepthDb),
+                        presets = EffectPanelPresetsCatalog.spectrumCutPresets,
+                        defaultOption = EffectPanelPresetsCatalog.spectrumCutDefault,
+                        valuesEqual = { a, b ->
+                            EffectPresetResolver.approxEqual(a.centreHz, b.centreHz, 10f) &&
+                                EffectPresetResolver.approxEqual(a.widthOctaves, b.widthOctaves, 0.05f) &&
+                                EffectPresetResolver.approxEqual(a.depthDb, b.depthDb, 0.5f)
+                        },
+                        onApplyPreset = { p ->
+                            spectrumCentreHz = p.centreHz; spectrumWidthOct = p.widthOctaves; spectrumDepthDb = p.depthDb
+                        }
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            val p = EffectPanelPresetsCatalog.spectrumCutDefault.values
+                            spectrumCentreHz = p.centreHz; spectrumWidthOct = p.widthOctaves; spectrumDepthDb = p.depthDb
+                            AccessibilityHelper.announceAction(view, message = "Spectrum Filter reset to its defaults.")
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_reset_ws_spectrum_filter")
+                    ) { Text("Reset sliders", fontWeight = FontWeight.Bold) }
+                    Button(
+                        onClick = {
+                            val c = spectrumCentreHz; val w = spectrumWidthOct; val d = spectrumDepthDb
+                            val summary = "Spectrum Filter: cut ${d.roundToInt()} decibels at ${c.roundToInt()} hertz, ${ "%.2f".format(w) } octaves wide"
+                            applyScopedAndClose(summary) { src -> StudioAudioProcessor.applySpectrumCut(src, c, w, d, sampleRate) }
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_apply_spectrum_filter")
+                    ) { Text("Apply Spectrum Cut", fontWeight = FontWeight.Bold) }
                 }
 
                 CategoryUtilityEffectKey.TIME_STRETCH_PITCH -> {

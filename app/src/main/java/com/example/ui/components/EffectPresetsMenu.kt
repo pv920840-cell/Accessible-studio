@@ -529,6 +529,15 @@ object EffectPanelPresetsCatalog {
         PanelPresetOption("heavy_pop", "Strong Vinyl Pop/Click Repair (2000)", "Deep impulse suppression", 2000)
     )
 
+    data class SpectrumCutParams(val centreHz: Float, val widthOctaves: Float, val depthDb: Float)
+    val spectrumCutDefault = PanelPresetOption("default_reset", "Default / Reset", "1 kHz • 1 octave • 12 dB cut", SpectrumCutParams(1000f, 1f, 12f))
+    val spectrumCutPresets = listOf(
+        PanelPresetOption("bus_rumble_80", "Bus Rumble (80 Hz)", "80 Hz • 2 octaves • 18 dB cut", SpectrumCutParams(80f, 2f, 18f)),
+        PanelPresetOption("fan_whine_400", "Fan Whine (400 Hz)", "400 Hz • 0.5 octave • 20 dB cut", SpectrumCutParams(400f, 0.5f, 20f)),
+        PanelPresetOption("hiss_6k", "Hiss (6 kHz)", "6 kHz • 2 octaves • 14 dB cut", SpectrumCutParams(6000f, 2f, 14f)),
+        PanelPresetOption("mains_120", "Mains Buzz (120 Hz)", "120 Hz • 0.25 octave • 24 dB cut", SpectrumCutParams(120f, 0.25f, 24f))
+    )
+
     data class ExpanderParams(val thresholdDb: Float, val ratio: Float)
     val expanderDefault = PanelPresetOption("default_reset", "Default / Reset", "Threshold -28 dB • 2.0:1", ExpanderParams(-28f, 2.0f))
     val expanderPresets = listOf(

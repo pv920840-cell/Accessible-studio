@@ -52,7 +52,7 @@ object CaptionEngine {
     private const val TOKEN_TRANSCRIBE = 50359L
     private const val TOKEN_NO_TIMESTAMPS = 50363L
     private const val TOKEN_TIMESTAMP_BEGIN = 50364L
-    private const val MAX_TOKENS = 200
+    private const val MAX_TOKENS = 80
 
     /** A run that has gone on this long is not going to finish usefully; stop and say so. */
     private const val MAX_RUN_MS = 10L * 60L * 1000L
@@ -197,6 +197,7 @@ object CaptionEngine {
                     decoder = env.createSession(File(dir, DECODER_FILE).absolutePath, options)
                     decoderPastNames = decoder!!.inputNames.filter { it.startsWith("past_key_values") }
                 }
+                markStage(context, "reading chunk " + (chunk + 1) + " of " + chunkCount)
                 val features = logMel(slice, melFilters, chirp, chirpSpectrum)
                 val encoderInput = OnnxTensor.createTensor(
                     env,
@@ -274,13 +275,27 @@ object CaptionEngine {
     fun writeHeartbeat(context: Context, stage: String) {
         runCatching {
             val stamp = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
-            markerFile(context).writeText("stage: " + stage + " at " + stamp)
+            markerFile(context).writeText("stage: " + stage + " at " + stamp + ", " + memoryLine())
         }
+    }
+
+    /** Heap, native heap and total process memory, in megabytes, for the marker file. */
+    fun memoryLine(): String {
+        val runtime = Runtime.getRuntime()
+        val usedHeap = (runtime.totalMemory() - runtime.freeMemory()) / (1024L * 1024L)
+        val maxHeap = runtime.maxMemory() / (1024L * 1024L)
+        val nativeMb = runCatching { android.os.Debug.getNativeHeapAllocatedSize() / (1024L * 1024L) }.getOrDefault(-1L)
+        val rssMb = runCatching {
+            val statm = java.io.File("/proc/self/statm").readText().trim().split(" ")
+            val pages = statm[1].toLong()
+            pages * 4096L / (1024L * 1024L)
+        }.getOrDefault(-1L)
+        return "heap " + usedHeap + " of " + maxHeap + " MB, native " + nativeMb + " MB, process " + rssMb + " MB"
     }
 
     /** Records how far the run got, so an abort that cannot be caught still says where it happened. */
     private fun markStage(context: Context, stage: String) {
-        runCatching { markerFile(context).writeText("stage: " + stage) }
+        runCatching { markerFile(context).writeText("stage: " + stage + ", " + memoryLine()) }
     }
 
     private fun markAttempt(context: Context) {
@@ -322,6 +337,9 @@ object CaptionEngine {
     ): List<SubtitleCue> {
         val tokens = mutableListOf(TOKEN_SOT, languageToken, TOKEN_TRANSCRIBE)
         val probabilities = mutableListOf<Float>()
+        // One buffer reused for every step instead of a fresh array per step.
+        var logitsBuffer: FloatArray? = null
+        var tokenScores: FloatArray? = null
         val zeroPast = pastNames.associateWith { name ->
             OnnxTensor.createTensor(env, FloatBuffer.allocate(0), longArrayOf(1L, 6L, 0L, 64L))
         }
@@ -347,16 +365,22 @@ object CaptionEngine {
                     inputs["encoder_hidden_states"] = encoderHidden
                     inputs["use_cache_branch"] = cacheFlag
                     zeroPast.forEach { (name, tensor) -> inputs[name] = tensor }
-                    onStage("writing the words, step " + (step + 1))
-                    val logits = decoder.run(inputs).use { result ->
+                    onStage("writing the words, step " + (step + 1) + ", last token " + tokens.last())
+                    // Only the logits are asked for. The merged decoder also returns sixteen cache
+                    // tensors per step, about nineteen megabytes in total at this model's fixed
+                    // window, and fetching them every step is what grew the process until Android
+                    // closed it. They are not needed on this path, so they are not collected.
+                    val logits = decoder.run(inputs, setOf("logits")).use { result ->
                         val out = result.get(0) as OnnxTensor
                         val shape = out.info.shape
                         val vocabSize = shape.last().toInt()
                         val total = shape.fold(1L) { acc, v -> acc * v }.toInt()
-                        val flat = FloatArray(total)
+                        val flat = logitsBuffer?.takeIf { it.size == total } ?: FloatArray(total).also { logitsBuffer = it }
                         out.floatBuffer.get(flat)
                         val start = total - vocabSize
-                        flat.copyOfRange(start, total)
+                        val scores = tokenScores?.takeIf { it.size == vocabSize } ?: FloatArray(vocabSize).also { tokenScores = it }
+                        System.arraycopy(flat, start, scores, 0, vocabSize)
+                        scores
                     }
                     logits[TOKEN_NO_TIMESTAMPS.toInt()] = -1e9f
                     var best = 0
@@ -366,6 +390,19 @@ object CaptionEngine {
                     val next = best.toLong()
                     if (next == TOKEN_EOT) break
                     tokens.add(next)
+                    // Whisper can settle on one word and repeat it for ever. Twelve in a row is not
+                    // speech, so the piece ends here instead of running to the step limit.
+                    if (tokens.size >= 12) {
+                        val tail = tokens.subList(tokens.size - 12, tokens.size)
+                        if (tail.all { it == next }) {
+                            onStage("stopped repeating the same word at step " + (step + 1))
+                            break
+                        }
+                    }
+                } catch (oom: OutOfMemoryError) {
+                    // Better a short caption with a spoken reason than a process that vanishes.
+                    onStage("out of memory at step " + (step + 1) + ", " + memoryLine())
+                    break
                 } finally {
                     runCatching { idTensor.close() }
                     runCatching { cacheFlag.close() }

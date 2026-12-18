@@ -371,6 +371,30 @@ fun StudioRootCoordinator(
         Toast.makeText(context, "Removed ${project.title}", Toast.LENGTH_SHORT).show()
     }
 
+    fun deleteProjectsItems(projects: List<StudioProjectSummary>) {
+        if (projects.isEmpty()) return
+        val ids = projects.map { it.id }.toSet()
+        sessionProjects.removeAll { it.id in ids }
+        projects.forEach { StudioProjectStorage.deleteProject(context, it.id) }
+        val activeId = activeProject?.id
+        if (activeId != null && activeId in ids) {
+            audioPlayer.stop()
+            videoMultiMusicPreview.stopAll()
+            videoPlayer.pause()
+            activeProject = null
+            activeAudioSession = null
+            activeVideoSession = null
+        }
+        scope.launch {
+            val exported = mediaRepository.exportedFiles.value.filter { it.id in ids }
+            exported.forEach { item -> mediaRepository.deleteExport(item) }
+        }
+        if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.CLICK)
+        val message = if (projects.size == 1) "Removed 1 project" else "Removed ${projects.size} projects"
+        AccessibilityHelper.announceAction(view, context, message)
+        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+    }
+
     fun shareProjectItem(project: StudioProjectSummary) {
         try {
             val exportedItem = mediaRepository.exportedFiles.value.find {
@@ -944,6 +968,7 @@ fun StudioRootCoordinator(
                         onRenameProject = { proj, newName -> renameProjectItem(proj, newName) },
                         onChangeProjectType = { proj, newType -> changeProjectItemType(proj, newType) },
                         onDeleteProject = { proj -> deleteProjectItem(proj) },
+                        onDeleteProjects = { items -> deleteProjectsItems(items) },
                         onShareProject = { proj -> shareProjectItem(proj) }
                     )
                 }

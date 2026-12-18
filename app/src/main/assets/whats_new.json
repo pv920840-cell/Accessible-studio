@@ -1,5 +1,11 @@
 {
   "en": [
+    "The projects list can now delete several projects at once. Select projects turns the list into checkboxes, Select all picks every project, and Delete selected asks once, naming how many will go and that it cannot be undone.",
+    "In selection mode each project row is a checkbox that TalkBack announces as selected or not selected, and the count of selected projects is spoken every time you change it.",
+    "Delete selected removes the app's own project records and their files, the same way the single delete already did.",
+    "Captions now ask the speech model for the words only, instead of also collecting the sixteen working tensors it hands back after every step, so each step does less work.",
+    "The record captions keep while they run now names the step, the last word the model chose and the memory in use, so a run that stops can be traced to its exact step instead of to a guess.",
+    "Caption runs stop writing after eighty words in one piece of sound, and stop if the model settles on the same word twelve times in a row.",
     "Captions no longer freeze the app. All the caption work now runs away from the part of the app that keeps the screen and TalkBack alive, so swiping, reading and every button keep working while captions are being made.",
     "Every step of captions has a time limit now. If the phone's speech engine does not answer within twelve seconds, or the sound cannot be read from the video within three minutes, the app says which step and stops that step instead of waiting.",
     "There is a Stop captions button on the captions panel while a run is going, so a long video can be stopped at once without waiting for it to finish.",

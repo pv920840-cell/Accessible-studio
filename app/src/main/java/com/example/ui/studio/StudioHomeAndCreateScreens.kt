@@ -3,6 +3,7 @@ package com.example.ui.studio
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -49,6 +50,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -66,6 +68,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -76,6 +79,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
@@ -112,6 +116,7 @@ fun StudioHomeScreen(
     onRenameProject: (StudioProjectSummary, String) -> Unit = { _, _ -> },
     onChangeProjectType: (StudioProjectSummary, ProjectMediaType) -> Unit = { _, _ -> },
     onDeleteProject: (StudioProjectSummary) -> Unit = {},
+    onDeleteProjects: (List<StudioProjectSummary>) -> Unit = {},
     onShareProject: ((StudioProjectSummary) -> Unit)? = null
 ) {
     val isHighContrast = LocalHighContrast.current
@@ -122,6 +127,9 @@ fun StudioHomeScreen(
     var typeTarget by remember { mutableStateOf<StudioProjectSummary?>(null) }
     var renameTarget by remember { mutableStateOf<StudioProjectSummary?>(null) }
     var deleteTarget by remember { mutableStateOf<StudioProjectSummary?>(null) }
+    var selectMode by remember { mutableStateOf(false) }
+    val selectedProjectIds = remember { mutableStateListOf<String>() }
+    var bulkDeleteTargets by remember { mutableStateOf<List<StudioProjectSummary>?>(null) }
 
     LaunchedEffect(Unit) {
         AccessibilityHelper.announceForAccessibility(
@@ -391,6 +399,101 @@ fun StudioHomeScreen(
             }
 
             if (showExistingProjects) {
+                if (projects.isNotEmpty()) {
+                    item(key = "home_project_selection_controls") {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (!selectMode) {
+                                OutlinedButton(
+                                    onClick = {
+                                        selectMode = true
+                                        selectedProjectIds.clear()
+                                        AccessibilityHelper.announceAction(
+                                            view,
+                                            message = "Selection mode on. ${projects.size} projects. Each project is now a checkbox. " +
+                                                "Choose the projects to delete, then press Delete selected."
+                                        )
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .testTag("btn_select_projects")
+                                ) {
+                                    Text("Select projects", fontWeight = FontWeight.Bold)
+                                }
+                            } else {
+                                Text(
+                                    text = "${selectedProjectIds.size} of ${projects.size} selected",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isHighContrast) Color.White else MaterialTheme.colorScheme.onBackground,
+                                    modifier = Modifier.semantics { contentDescription = "${selectedProjectIds.size} of ${projects.size} projects selected" }
+                                )
+                                OutlinedButton(
+                                    onClick = {
+                                        selectedProjectIds.clear()
+                                        selectedProjectIds.addAll(projects.map { it.id })
+                                        AccessibilityHelper.announceAction(
+                                            view,
+                                            message = "All ${projects.size} projects selected. Press Delete selected to delete them."
+                                        )
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .testTag("btn_select_all_projects")
+                                ) {
+                                    Text("Select all")
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        selectedProjectIds.clear()
+                                        AccessibilityHelper.announceAction(view, message = "Selection cleared. Nothing is selected.")
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .testTag("btn_clear_project_selection")
+                                ) {
+                                    Text("Clear selection")
+                                }
+                                Button(
+                                    onClick = {
+                                        val chosen = projects.filter { it.id in selectedProjectIds }
+                                        if (chosen.isNotEmpty()) {
+                                            bulkDeleteTargets = chosen
+                                        }
+                                    },
+                                    enabled = selectedProjectIds.isNotEmpty(),
+                                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .testTag("btn_delete_selected_projects")
+                                ) {
+                                    Text("Delete selected (${selectedProjectIds.size})", fontWeight = FontWeight.Bold)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        selectMode = false
+                                        selectedProjectIds.clear()
+                                        AccessibilityHelper.announceAction(view, message = "Selection cancelled. The projects are unchanged.")
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .testTag("btn_cancel_project_selection")
+                                ) {
+                                    Text("Cancel selection")
+                                }
+                            }
+                        }
+                    }
+                }
                 if (projects.isEmpty()) {
                     item(key = "home_empty_projects") {
                         Card(
@@ -437,6 +540,21 @@ fun StudioHomeScreen(
                         ProjectSummaryCard(
                             project = project,
                             isHighContrast = isHighContrast,
+                            selectMode = selectMode,
+                            selected = selectedProjectIds.contains(project.id),
+                            onToggleSelected = {
+                                if (selectedProjectIds.contains(project.id)) {
+                                    selectedProjectIds.remove(project.id)
+                                } else {
+                                    selectedProjectIds.add(project.id)
+                                }
+                                val nowSelected = selectedProjectIds.contains(project.id)
+                                AccessibilityHelper.announceAction(
+                                    view,
+                                    message = "${project.title} " + (if (nowSelected) "selected" else "not selected") +
+                                        ", ${selectedProjectIds.size} of ${projects.size} selected"
+                                )
+                            },
                             onClick = { onOpenExistingProject(project) },
                             onOpenDetails = { detailsTarget = project },
                             onOpenType = { typeTarget = project },
@@ -487,6 +605,69 @@ fun StudioHomeScreen(
         onConfirmDelete = { proj ->
             onDeleteProject(proj)
             deleteTarget = null
+        }
+    )
+
+    bulkDeleteTargets?.let { targets ->
+        BulkDeleteProjectsDialog(
+            projects = targets,
+            onDismiss = { bulkDeleteTargets = null },
+            onConfirm = {
+                onDeleteProjects(targets)
+                selectMode = false
+                selectedProjectIds.clear()
+                bulkDeleteTargets = null
+            }
+        )
+    }
+}
+
+@Composable
+private fun BulkDeleteProjectsDialog(
+    projects: List<StudioProjectSummary>,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    val view = LocalView.current
+    val noun = if (projects.size == 1) "project" else "projects"
+    val names = buildString {
+        append(projects.take(5).joinToString(", ") { it.title })
+        if (projects.size > 5) {
+            append(" and ")
+            append(projects.size - 5)
+            append(" more")
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.testTag("dialog_bulk_delete_projects"),
+        title = { Text("Delete ${projects.size} $noun?", fontWeight = FontWeight.Black) },
+        text = {
+            Text(
+                text = "This deletes ${projects.size} saved $noun and the files behind them: $names. " +
+                    "This cannot be undone. Delete them, or keep them?",
+                style = MaterialTheme.typography.bodyMedium
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    AccessibilityHelper.announceAction(view, message = "Deleted ${projects.size} $noun")
+                    onConfirm()
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                modifier = Modifier.heightIn(min = 48.dp).testTag("btn_confirm_bulk_delete_projects")
+            ) {
+                Text("Delete ${projects.size} $noun")
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.heightIn(min = 48.dp).testTag("btn_keep_bulk_delete_projects")
+            ) {
+                Text("Keep them")
+            }
         }
     )
 }
@@ -620,6 +801,9 @@ private fun HomeSecondaryNavButton(
 private fun ProjectSummaryCard(
     project: StudioProjectSummary,
     isHighContrast: Boolean,
+    selectMode: Boolean = false,
+    selected: Boolean = false,
+    onToggleSelected: () -> Unit = {},
     onClick: () -> Unit,
     onOpenDetails: () -> Unit = {},
     onOpenType: () -> Unit = {},
@@ -656,18 +840,41 @@ private fun ProjectSummaryCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
+            if (selectMode) {
+                Checkbox(
+                    checked = selected,
+                    onCheckedChange = null,
+                    modifier = Modifier.clearAndSetSemantics { }
+                )
+            }
             Row(
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 52.dp)
                     .testTag("project_card_${project.id}")
-                    .clickable(role = Role.Button, onClickLabel = "Load project ${project.title}") {
-                        AccessibilityHelper.announceAction(view, message = "Selected ${project.title}")
-                        onClick()
-                    }
+                    .then(
+                        if (selectMode) {
+                            Modifier.toggleable(
+                                value = selected,
+                                role = Role.Checkbox,
+                                onValueChange = { onToggleSelected() }
+                            )
+                        } else {
+                            Modifier.clickable(role = Role.Button, onClickLabel = "Load project ${project.title}") {
+                                AccessibilityHelper.announceAction(view, message = "Selected ${project.title}")
+                                onClick()
+                            }
+                        }
+                    )
                     .semantics(mergeDescendants = true) {
-                        role = Role.Button
-                        contentDescription = "${project.title}, ${project.mediaType.label} project, duration $formattedDur, status ${project.statusBadge}. Double tap to load."
+                        role = if (selectMode) Role.Checkbox else Role.Button
+                        if (selectMode) {
+                            stateDescription = if (selected) "Selected" else "Not selected"
+                            contentDescription = "${project.title}, ${project.mediaType.label} project, $formattedDur. " +
+                                (if (selected) "Selected. Double tap to remove it from the selection." else "Not selected. Double tap to add it to the selection.")
+                        } else {
+                            contentDescription = "${project.title}, ${project.mediaType.label} project, duration $formattedDur, status ${project.statusBadge}. Double tap to load."
+                        }
                     },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -737,14 +944,16 @@ private fun ProjectSummaryCard(
                 }
             }
 
-            ProjectItemMenuButton(
-                project = project,
-                onProjectDetails = onOpenDetails,
-                onProjectType = onOpenType,
-                onRename = onOpenRename,
-                onDelete = onOpenDelete,
-                onShare = onShareProject
-            )
+            if (!selectMode) {
+                ProjectItemMenuButton(
+                    project = project,
+                    onProjectDetails = onOpenDetails,
+                    onProjectType = onOpenType,
+                    onRename = onOpenRename,
+                    onDelete = onOpenDelete,
+                    onShare = onShareProject
+                )
+            }
         }
     }
 }

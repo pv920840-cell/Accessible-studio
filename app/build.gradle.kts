@@ -1,4 +1,10 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import java.io.File as DownloadFile
+import java.net.HttpURLConnection as DownloadConnection
+import java.net.URI as DownloadUri
+import java.nio.file.Files as DownloadFiles
+import java.nio.file.StandardCopyOption as DownloadCopyOption
+import java.security.MessageDigest as DownloadDigest
 
 plugins {
   alias(libs.plugins.android.application)
@@ -75,6 +81,9 @@ android {
   packaging {
     jniLibs {
       useLegacyPackaging = true
+      // The APK already ships only these two ARM ABIs. Drop x86 inputs before the
+      // merge: Sherpa's x86 variants also bundle libonnxruntime.so.
+      excludes += setOf("lib/x86/**", "lib/x86_64/**")
     }
   }
   testOptions {
@@ -112,9 +121,9 @@ abstract class FetchSherpaCaptionAar : DefaultTask() {
   @get:OutputFile abstract val archive: RegularFileProperty
   @get:Input abstract val offline: Property<Boolean>
 
-  private fun matches(file: java.io.File): Boolean {
+  private fun matches(file: DownloadFile): Boolean {
     if (file.length() != 42_076_452L) return false
-    val digest = java.security.MessageDigest.getInstance("SHA-256")
+    val digest = DownloadDigest.getInstance("SHA-256")
     file.inputStream().buffered().use { stream ->
       val buf = ByteArray(64 * 1024)
       while (true) {
@@ -133,9 +142,9 @@ abstract class FetchSherpaCaptionAar : DefaultTask() {
     if (matches(dest)) return
     check(!offline.get()) { "Run one online build to fetch the verified sherpa-onnx caption runtime." }
     dest.parentFile.mkdirs()
-    val partial = java.io.File.createTempFile("sherpa-caption-", ".aar.part", dest.parentFile)
-    val url = java.net.URI.create("https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-static-link-onnxruntime-2.0.4.aar").toURL()
-    val connection = url.openConnection() as java.net.HttpURLConnection
+    val partial = DownloadFile.createTempFile("sherpa-caption-", ".aar.part", dest.parentFile)
+    val url = DownloadUri.create("https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-static-link-onnxruntime-2.0.4.aar").toURL()
+    val connection = url.openConnection() as DownloadConnection
     try {
       connection.connectTimeout = 15_000
       connection.readTimeout = 30_000
@@ -154,7 +163,7 @@ abstract class FetchSherpaCaptionAar : DefaultTask() {
         }
       }
       check(matches(partial)) { "The sherpa-onnx AAR failed its size or SHA-256 check." }
-      java.nio.file.Files.move(partial.toPath(), dest.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+      DownloadFiles.move(partial.toPath(), dest.toPath(), DownloadCopyOption.REPLACE_EXISTING)
     } finally {
       connection.disconnect()
       partial.delete()

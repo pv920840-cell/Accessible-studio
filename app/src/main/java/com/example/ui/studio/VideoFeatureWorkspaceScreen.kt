@@ -49,6 +49,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberUpdatedState
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -179,7 +180,13 @@ fun VideoFeatureWorkspaceScreen(
     var captionWorking by remember { mutableStateOf(false) }
     var captionStatus by remember { mutableStateOf("") }
     var useSystemCaptionEngine by remember { mutableStateOf(true) }
-    val systemCaptionEngineReady = remember { SystemCaptionRecognizer.isOnDeviceAvailable(context) }
+    var captionJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var systemCaptionEngineReady by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        systemCaptionEngineReady = withContext(Dispatchers.IO) {
+            SystemCaptionRecognizer.isOnDeviceAvailable(context)
+        }
+    }
     // Before any model work, check that this phone can plausibly run it. Captions are the only
     // feature this refuses; a refusal is spoken and nothing else changes.
     val captionCapabilityAllows: () -> Boolean = {
@@ -499,6 +506,13 @@ fun VideoFeatureWorkspaceScreen(
             currentPositionMs = playerPosMs,
             useSystemEngine = useSystemCaptionEngine,
             systemEngineReady = systemCaptionEngineReady,
+            onStopCaptions = {
+                captionJob?.cancel()
+                captionJob = null
+                captionWorking = false
+                captionStatus = "Captions stopped."
+                AccessibilityHelper.announceAction(view, "Captions stopped.")
+            },
             onToggleUseSystemEngine = { enabled ->
                 useSystemCaptionEngine = enabled
                 AccessibilityHelper.announceAction(
@@ -545,7 +559,9 @@ fun VideoFeatureWorkspaceScreen(
                 val source = draft.sourceUri
                 if (source == null) {
                     AccessibilityHelper.announceAction(view, "There is no video to caption yet")
-                } else if (!captionWorking && captionCapabilityAllows()) {
+                // The memory and build check only gates the app's own model. When the phone's own
+                // engine is going to be tried, a phone that is short of memory still gets captions.
+                } else if (!captionWorking && ((useSystemCaptionEngine && systemCaptionEngineReady) || captionCapabilityAllows())) {
                     captionWorking = true
                     val trySystemFirst = useSystemCaptionEngine && systemCaptionEngineReady
                     captionStatus = if (trySystemFirst) {
@@ -554,11 +570,29 @@ fun VideoFeatureWorkspaceScreen(
                         "Listening with the app's own model. This takes about as long as the video."
                     }
                     AccessibilityHelper.announceAction(view, captionStatus)
-                    scope.launch {
+                    val started = scope.launch {
                         try {
+                            CaptionEngine.writeHeartbeat(context, "reading the sound out of the video")
                             val pcm = withContext(Dispatchers.IO) {
-                                WavAudioProcessor(context).decodeUriToPcm(source, CaptionEngine.SAMPLE_RATE)
+                                kotlinx.coroutines.withTimeoutOrNull(180_000L) {
+                                    WavAudioProcessor(context).decodeUriToPcm(source, CaptionEngine.SAMPLE_RATE)
+                                }
+                            } ?: run {
+                                val message = "Reading the sound from this video took too long, so captions were not made."
+                                CaptionEngine.writeHeartbeat(context, "the sound read timed out")
+                                captionStatus = message
+                                AccessibilityHelper.announceAction(view, message)
+                                return@launch
                             }
+                            val heartbeat = launch(Dispatchers.IO) {
+                                while (isActive) {
+                                    CaptionEngine.writeHeartbeat(context, captionStatus.ifBlank { "captions starting" })
+                                    delay(2000L)
+                                }
+                            }
+                            val selfJob = kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]
+                            var made: List<com.example.video.SubtitleCue> = emptyList()
+                            try {
                             var fromSystem: List<com.example.video.SubtitleCue>? = null
                             if (trySystemFirst) {
                                 when (val outcome = SystemCaptionRecognizer.transcribe(context, pcm)) {
@@ -580,7 +614,7 @@ fun VideoFeatureWorkspaceScreen(
                                     }
                                 }
                             }
-                            val made = if (fromSystem != null) {
+                            made = if (fromSystem != null) {
                                 fromSystem.forEach { cue ->
                                     draft = draft.copy(subtitleCues = draft.subtitleCues + cue, hasUnsavedChanges = true)
                                 }
@@ -590,16 +624,31 @@ fun VideoFeatureWorkspaceScreen(
                                     captionWorking = false
                                     return@launch
                                 }
-                                CaptionEngine.transcribe(
-                                    context = context,
-                                    pcm16k = pcm,
-                                    onProgress = { progress ->
-                                        captionStatus = "Listening, ${(progress * 100).toInt()} percent"
-                                    },
-                                    onCue = { cue ->
-                                        draft = draft.copy(subtitleCues = draft.subtitleCues + cue, hasUnsavedChanges = true)
-                                    }
-                                )
+                                // The model runs off the UI thread inside CaptionEngine.transcribe.
+                                // Its two callbacks arrive on that thread, so they are posted back.
+                                val mainThread = android.os.Handler(android.os.Looper.getMainLooper())
+                                try {
+                                    CaptionEngine.transcribe(
+                                        context = context,
+                                        pcm16k = pcm,
+                                        shouldStop = { selfJob?.isActive == false },
+                                        onProgress = { progress ->
+                                            mainThread.post {
+                                                captionStatus = "Listening, ${(progress * 100).toInt()} percent"
+                                            }
+                                        },
+                                        onCue = { cue ->
+                                            mainThread.post {
+                                                draft = draft.copy(subtitleCues = draft.subtitleCues + cue, hasUnsavedChanges = true)
+                                            }
+                                        }
+                                    )
+                                } finally {
+                                    Unit
+                                }
+                            }
+                            } finally {
+                                heartbeat.cancel()
                             }
                             val uncertain = made.count { it.text.contains("[") }
                             captionStatus = buildString {
@@ -620,8 +669,10 @@ fun VideoFeatureWorkspaceScreen(
                             AccessibilityHelper.announceAction(view, captionStatus)
                         } finally {
                             captionWorking = false
+                            captionJob = null
                         }
                     }
+                    captionJob = started
                 }
             }
         )

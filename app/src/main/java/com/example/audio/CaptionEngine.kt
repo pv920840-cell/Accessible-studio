@@ -54,6 +54,9 @@ object CaptionEngine {
     private const val TOKEN_TIMESTAMP_BEGIN = 50364L
     private const val MAX_TOKENS = 200
 
+    /** A run that has gone on this long is not going to finish usefully; stop and say so. */
+    private const val MAX_RUN_MS = 10L * 60L * 1000L
+
     /** A word the model was less than this sure of is wrapped in square brackets for review. */
     private const val UNCERTAIN_PROBABILITY = 0.35f
 
@@ -124,12 +127,29 @@ object CaptionEngine {
     }
 
     /** Transcribes 16 kHz mono samples into cues, in order, speaking progress as it goes. */
-    fun transcribe(
+    /**
+     * Runs the model off the UI thread, always. The work below is minutes of native calls, and
+     * running it on the main thread is what froze the app on the first phone that got this far.
+     */
+    suspend fun transcribe(
         context: Context,
         pcm16k: ShortArray,
         languageToken: Long = TOKEN_EN,
         onProgress: (Float) -> Unit = {},
-        onCue: (SubtitleCue) -> Unit = {}
+        onCue: (SubtitleCue) -> Unit = {},
+        shouldStop: () -> Boolean = { false }
+    ): List<SubtitleCue> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+        transcribeBlocking(context, pcm16k, languageToken, onProgress, onCue, shouldStop)
+    }
+
+    /** The blocking body. Only called from [transcribe], which moves it off the UI thread. */
+    fun transcribeBlocking(
+        context: Context,
+        pcm16k: ShortArray,
+        languageToken: Long = TOKEN_EN,
+        onProgress: (Float) -> Unit = {},
+        onCue: (SubtitleCue) -> Unit = {},
+        shouldStop: () -> Boolean = { false }
     ): List<SubtitleCue> {
         if (!isModelReady(context)) {
             throw IllegalStateException("The speech model is not ready in this app. Reinstall the app and try again.")
@@ -151,7 +171,15 @@ object CaptionEngine {
             var decoderPastNames: List<String> = emptyList()
             val cues = mutableListOf<SubtitleCue>()
             val chunkCount = ((pcm16k.size + CHUNK_SAMPLES - 1) / CHUNK_SAMPLES).coerceAtLeast(1)
+            val runStartedAt = System.currentTimeMillis()
             for (chunk in 0 until chunkCount) {
+                if (shouldStop()) throw CancellationException("Captions were stopped.")
+                if (System.currentTimeMillis() - runStartedAt > MAX_RUN_MS) {
+                    throw IllegalStateException(
+                        "Captions stopped after " + (MAX_RUN_MS / 60000L) + " minutes. " +
+                            "Caption the video in shorter pieces, or use a shorter clip."
+                    )
+                }
                 val from = chunk * CHUNK_SAMPLES
                 val to = minOf(pcm16k.size, from + CHUNK_SAMPLES)
                 if (from >= to) break
@@ -194,6 +222,7 @@ object CaptionEngine {
                         encoderHidden = hiddenTensor,
                         pastNames = decoderPastNames,
                         onStage = { stage -> markStage(context, stage) },
+                        shouldStop = shouldStop,
                         vocab = vocab,
                         languageToken = languageToken,
                         chunkOffsetMs = chunkOffsetMs
@@ -241,6 +270,14 @@ object CaptionEngine {
 
     private fun markerFile(context: Context): File = File(context.filesDir, "caption_attempt.txt")
 
+    /** Writes where the run is, with the time, so a frozen or killed run still says where it stopped. */
+    fun writeHeartbeat(context: Context, stage: String) {
+        runCatching {
+            val stamp = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
+            markerFile(context).writeText("stage: " + stage + " at " + stamp)
+        }
+    }
+
     /** Records how far the run got, so an abort that cannot be caught still says where it happened. */
     private fun markStage(context: Context, stage: String) {
         runCatching { markerFile(context).writeText("stage: " + stage) }
@@ -280,7 +317,8 @@ object CaptionEngine {
         vocab: Map<Long, String>,
         languageToken: Long,
         chunkOffsetMs: Long,
-        onStage: (String) -> Unit = {}
+        onStage: (String) -> Unit = {},
+        shouldStop: () -> Boolean = { false }
     ): List<SubtitleCue> {
         val tokens = mutableListOf(TOKEN_SOT, languageToken, TOKEN_TRANSCRIBE)
         val probabilities = mutableListOf<Float>()
@@ -289,6 +327,7 @@ object CaptionEngine {
         }
         try {
             for (step in 0 until MAX_TOKENS) {
+                if (shouldStop()) throw CancellationException("Captions were stopped.")
                 val ids = tokens.toLongArray()
                 val inputs = HashMap<String, OnnxTensor>()
                 val idTensor = OnnxTensor.createTensor(env, LongBuffer.wrap(ids), longArrayOf(1L, ids.size.toLong()))

@@ -93,15 +93,31 @@ object SystemCaptionRecognizer {
         val windows = windowsFor(pcm16k.size)
         val segments = mutableListOf<Segment>()
         var index = 0
+        // Each recogniser call hops to the main thread, which is where Android requires a
+        // SpeechRecognizer to live, and every wait in this loop suspends rather than blocks.
+        var timeouts = 0
         while (index < windows.size) {
             val window = windows[index]
             val slice = pcm16k.copyOfRange(window.first, window.second)
             val startMs = (window.first.toLong() * 1000L) / SAMPLE_RATE.toLong()
             val endMs = (window.second.toLong() * 1000L) / SAMPLE_RATE.toLong()
             when (val one = runOne(context, slice, languageTag)) {
-                is One.Failed -> return Outcome.Unavailable(one.spoken, one.detail + " | " + describe(context))
-                is One.Ok -> if (one.text.isNotBlank()) {
-                    segments.add(Segment(startMs, endMs, one.text))
+                is One.Failed -> {
+                    // One bad piece is not a reason to give up, but two in a row means this phone's
+                    // engine is not going to answer, so the app's own model takes over at once
+                    // instead of the user waiting out another timeout for every piece.
+                    timeouts++
+                    if (timeouts >= 2) {
+                        return Outcome.Unavailable(one.spoken, one.detail + " | " + describe(context))
+                    }
+                    index++
+                    continue
+                }
+                is One.Ok -> {
+                    timeouts = 0
+                    if (one.text.isNotBlank()) {
+                        segments.add(Segment(startMs, endMs, one.text))
+                    }
                 }
             }
             index++
@@ -150,7 +166,9 @@ object SystemCaptionRecognizer {
         var descriptor: ParcelFileDescriptor? = null
         var recognizer: SpeechRecognizer? = null
         try {
-            descriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+            descriptor = withContext(Dispatchers.IO) {
+                ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+            }
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
@@ -186,7 +204,9 @@ object SystemCaptionRecognizer {
                 }
             })
             created.startListening(intent)
-            val timeoutMs = SEGMENT_MS + 30_000L
+            // The engine is built for utterances. If it has not answered in twelve seconds it is
+            // not going to, and the model path is the honest next step rather than a long wait.
+            val timeoutMs = 12_000L
             val outcome = withTimeoutOrNull(timeoutMs) { done.await() }
             if (outcome == null) {
                 One.Failed(

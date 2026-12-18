@@ -52,7 +52,8 @@ fun VideoCaptionPanel(
     currentPositionMs: Long,
     useSystemEngine: Boolean = true,
     systemEngineReady: Boolean = false,
-    onToggleUseSystemEngine: (Boolean) -> Unit = {}
+    onToggleUseSystemEngine: (Boolean) -> Unit = {},
+    onStopCaptions: () -> Unit = {}
 ) {
     val view = LocalView.current
     var editingIndex by remember { mutableStateOf(-1) }
@@ -95,6 +96,22 @@ fun VideoCaptionPanel(
                         stateDescription = if (useSystemEngine) "On" else "Off"
                     }
             )
+        }
+
+        if (isWorking) {
+            OutlinedButton(
+                onClick = onStopCaptions,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("btn_stop_captions")
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        contentDescription = "Stop captions. The app stays responsive while captions run."
+                    }
+            ) {
+                Text("Stop captions", fontWeight = FontWeight.Bold)
+            }
         }
 
         if (!modelReady) {

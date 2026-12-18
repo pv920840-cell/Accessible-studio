@@ -100,6 +100,7 @@ import com.example.ui.components.VideoMultiTrimPanel
 import com.example.audio.CaptionCapability
 import com.example.audio.SystemCaptionRecognizer
 import com.example.audio.CaptionEngine
+import com.example.audio.SherpaHindiCaptions
 import com.example.audio.SpokenNarration
 import com.example.audio.WavAudioProcessor
 import com.example.ui.components.VideoOverlaysVfxPanel
@@ -524,15 +525,218 @@ fun VideoFeatureWorkspaceScreen(
     var captionLanguage by remember(context) { mutableStateOf(CaptionLanguage.load(context)) }
     var offlineLanguageSupport by remember { mutableStateOf<SystemCaptionRecognizer.OfflineLanguageSupport?>(null) }
     var offlineLanguageChecking by remember { mutableStateOf(false) }
+    var sherpaHindiReady by remember(context) { mutableStateOf(SherpaHindiCaptions.isReady(context)) }
+    var sherpaHindiDownload by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var sherpaHindiRemoving by remember { mutableStateOf(false) }
+    var selectedLocaleSupport by remember { mutableStateOf<SystemCaptionRecognizer.LocaleSupport?>(null) }
+    var selectedLocaleCheck by remember { mutableStateOf(false) }
+    val captionLanguages = remember(offlineLanguageSupport?.advertisedLocales, selectedLocaleSupport?.advertisedLocales) {
+        CaptionLanguage.catalog(offlineLanguageSupport?.advertisedLocales.orEmpty() + selectedLocaleSupport?.advertisedLocales.orEmpty())
+    }
+    LaunchedEffect(captionLanguage.tag) {
+        val language = captionLanguage
+        val tag = language.tag
+        selectedLocaleSupport = null
+        selectedLocaleCheck = tag != null
+        if (tag != null) {
+            try {
+                selectedLocaleSupport = SystemCaptionRecognizer.probeLocale(context, tag, language.label)
+            } finally {
+                selectedLocaleCheck = false
+            }
+        }
+    }
+    val selectedCaptionStatus = when {
+        captionLanguage.tag == null -> "Automatic listens for the language first. If that language is not available, captions stop without substituting English."
+        selectedLocaleCheck -> "Checking the phone for offline ${captionLanguage.label}."
+        selectedLocaleSupport?.installed == true && useSystemCaptionEngine -> "The phone reports offline support. No pack download is needed if it accepts this video."
+        captionLanguage.isHindi && sherpaHindiReady -> "The downloaded Hindi pack is available."
+        captionLanguage.isHindi -> "Optional offline Hindi pack, about 141 MB. Select Download optional Hindi model if you want it."
+        captionLanguage.isEnglish -> "The bundled English fallback is still available."
+        else -> "Not available on this device for offline captions."
+    }
     val captionCard: @Composable () -> Unit = {
         val dimensions = videoOutputDimensions(
             draft.metadata.width, draft.metadata.height, draft.resolutionPreset, draft.customWidth,
             draft.customHeight, draft.rotation, draft.aspectRatio
         )
+        val makeCaptions: (Boolean) -> Unit = { sherpaTrial ->
+            val source = draft.sourceUri
+            val chosenLanguage = captionLanguage
+            val explicitLocale = chosenLanguage.tag != null
+            if (source == null) {
+                AccessibilityHelper.announceAction(view, "There is no video to caption yet")
+            } else if (sherpaTrial && !sherpaHindiReady) {
+                captionStatus = "Download the optional offline Hindi caption model first."
+                AccessibilityHelper.announceAction(view, captionStatus)
+            } else if (!captionWorking && !offlineLanguageChecking && !selectedLocaleCheck && sherpaHindiDownload == null && !sherpaHindiRemoving &&
+                (sherpaTrial || explicitLocale || captionCapabilityAllows())) {
+                captionWorking = true
+                videoPlayer.pause()
+                captionStatus = when {
+                    sherpaTrial -> "Playback paused. Making Hindi captions with the optional offline model."
+                    explicitLocale -> "Playback paused. Checking the caption routes for ${chosenLanguage.label}."
+                    else -> "Playback paused. Detecting the video's spoken language."
+                }
+                AccessibilityHelper.announceAction(view, captionStatus)
+                captionJob = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+                    var heartbeat: kotlinx.coroutines.Job? = null
+                    var finished = false
+                    try {
+                        val job = kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]
+                        withContext(Dispatchers.IO) {
+                            val label = if (sherpaTrial) "Hindi, sherpa trial" else chosenLanguage.label
+                            CaptionEngine.writeHeartbeat(context, "reading the sound out of the video, language $label")
+                        }
+                        heartbeat = launch(Dispatchers.IO) {
+                            while (isActive) {
+                                delay(2000L)
+                                CaptionEngine.refreshHeartbeat(context)
+                            }
+                        }
+                        val pcm = kotlinx.coroutines.withTimeoutOrNull(180_000L) {
+                            WavAudioProcessor(context).decodeUriToPcm(source, CaptionEngine.SAMPLE_RATE)
+                        } ?: error("Reading the sound from this video took too long. Captions were not made.")
+                        if (pcm.isEmpty()) error("No sound could be read from this video.")
+
+                        suspend fun phoneCaptions(language: CaptionLanguage): List<SubtitleCue>? {
+                            if (!useSystemCaptionEngine || !systemCaptionEngineReady) return null
+                            val tag = requireNotNull(language.tag)
+                            withContext(Dispatchers.IO) {
+                                CaptionEngine.writeHeartbeat(context, "phone speech engine, language $tag")
+                            }
+                            return when (val outcome = SystemCaptionRecognizer.transcribe(context, pcm, languageTag = tag)) {
+                                is SystemCaptionRecognizer.Outcome.Success -> CaptionEngine.cuesFromSegments(
+                                    outcome.segments.map { it.startMs to it.endMs to it.text }
+                                )
+                                is SystemCaptionRecognizer.Outcome.Unavailable -> {
+                                    StudioErrorReport.report(context, "Captions, phone speech engine", null,
+                                        detail = outcome.detail + " | chosen language " + tag)
+                                    null
+                                }
+                            }
+                        }
+
+                        fun addCues(cues: List<SubtitleCue>): List<SubtitleCue> {
+                            if (cues.isNotEmpty()) draft = draft.copy(subtitleCues = draft.subtitleCues + cues, hasUnsavedChanges = true)
+                            return cues
+                        }
+                        val mainThread = android.os.Handler(android.os.Looper.getMainLooper())
+
+                        suspend fun sherpaHindi(): List<SubtitleCue> {
+                            captionStatus = "Listening with the downloaded offline Hindi pack."
+                            AccessibilityHelper.announceAction(view, captionStatus)
+                            return addCues(SherpaHindiCaptions.transcribe(context, pcm) { percentage ->
+                                mainThread.post {
+                                    if (job?.isActive != false && percentage < 100) captionStatus = "Offline Hindi captions, $percentage percent."
+                                }
+                            })
+                        }
+
+                        suspend fun bundledModel(language: CaptionLanguage): List<SubtitleCue> {
+                            check(language.tag == null || language.isEnglish)
+                            check(captionModelReady) { "Prepare the bundled speech model before using Automatic or the English fallback." }
+                            return CaptionEngine.transcribe(
+                                context = context,
+                                pcm16k = pcm,
+                                languageToken = language.token,
+                                onLanguage = { code ->
+                                    mainThread.post {
+                                        if (job?.isActive != false && language.tag == null && code == "en") {
+                                            captionStatus = "Detected spoken language: English."
+                                            AccessibilityHelper.announceAction(view, captionStatus)
+                                        }
+                                    }
+                                },
+                                shouldStop = { job?.isActive == false },
+                                onProgress = { progress -> mainThread.post {
+                                    if (job?.isActive != false) captionStatus = "Listening, ${(progress * 100).toInt()} percent"
+                                } },
+                                onCue = { cue -> mainThread.post {
+                                    if (job?.isActive != false) addCues(listOf(cue))
+                                } }
+                            )
+                        }
+
+                        suspend fun route(language: CaptionLanguage): List<SubtitleCue> {
+                            val local = phoneCaptions(language)
+                            if (!local.isNullOrEmpty()) {
+                                captionStatus = "Captions came from the phone's speech engine."
+                                AccessibilityHelper.announceAction(view, captionStatus)
+                                return addCues(local)
+                            }
+                            if (language.isHindi) {
+                                if (sherpaHindiReady) return sherpaHindi()
+                                error("The phone could not caption this Hindi audio. Download the optional Hindi pack, about 141 MB, or keep your existing captions.")
+                            }
+                            if (language.isEnglish) {
+                                if (!captionCapabilityAllows()) error(captionStatus)
+                                captionStatus = "Using the bundled English model for this English audio."
+                                AccessibilityHelper.announceAction(view, captionStatus)
+                                return bundledModel(language)
+                            }
+                            error("${language.label} is not available on this device for this video. This language is phone only; no other language was substituted.")
+                        }
+
+                        val made = when {
+                            sherpaTrial -> sherpaHindi()
+                            explicitLocale -> route(chosenLanguage)
+                            else -> try {
+                                bundledModel(CaptionLanguage.AUTOMATIC)
+                            } catch (redirect: CaptionEngine.UsePhoneForLanguage) {
+                                val found = when (redirect.code) {
+                                    "hi" -> CaptionLanguage.HINDI
+                                    "en" -> CaptionLanguage.ENGLISH
+                                    else -> CaptionLanguage.fromTag(redirect.code) ?: error("The video's spoken language could not be identified.")
+                                }
+                                captionStatus = "Detected spoken language: ${found.label}. Checking caption support."
+                                AccessibilityHelper.announceAction(view, captionStatus)
+                                route(found)
+                            }
+                        }
+                        finished = true
+                        val uncertain = made.count { it.uncertainWords.isNotEmpty() }
+                        captionStatus = buildString {
+                            if (sherpaTrial) append("Offline Hindi trial: ")
+                            append("${made.size} captions")
+                            if (made.isNotEmpty()) {
+                                append(", from ${AccessibilityHelper.formatTimeSpoken(made.first().startMs)}")
+                                append(" to ${AccessibilityHelper.formatTimeSpoken(made.last().endMs)}")
+                            }
+                            append(".")
+                            if (uncertain > 0) append(" $uncertain captions have words to review.")
+                        }
+                        AccessibilityHelper.announceAction(view, captionStatus)
+                    } catch (t: Throwable) {
+                        if (t is CancellationException) {
+                            finished = true
+                            captionStatus = "Captions stopped."
+                            AccessibilityHelper.announceAction(view, captionStatus)
+                            throw t
+                        }
+                        finished = true
+                        captionStatus = t.localizedMessage ?: "Captions could not be made"
+                        if (sherpaTrial) StudioErrorReport.report(context, "Hindi caption trial", t,
+                            detail = "Sherpa-onnx IndicConformer, language hi-IN. No partial trial captions were added.")
+                        AccessibilityHelper.announceAction(view, captionStatus)
+                    } finally {
+                        heartbeat?.cancel()
+                        if (finished) withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
+                            CaptionEngine.clearPendingFailure(context)
+                        }
+                        captionWorking = false
+                        captionJob = null
+                    }
+                }
+                captionJob?.start()
+            }
+        }
         VideoCaptionPanel(
             cues = draft.subtitleCues,
             captionStyle = captionStyle,
             captionLanguage = captionLanguage,
+            captionLanguages = captionLanguages,
+            selectedLanguageStatus = selectedCaptionStatus,
             onCaptionLanguageChange = { next ->
                 captionLanguage = next
                 next.save(context)
@@ -542,12 +746,12 @@ fun VideoFeatureWorkspaceScreen(
                 captionStyle = next
                 next.save(context)
             },
-            modelReady = captionModelReady || captionLanguage == CaptionLanguage.HINDI,
+            modelReady = captionModelReady || captionLanguage.tag != null,
             isWorking = captionWorking,
             offlineLanguageSupportStatus = offlineLanguageSupport?.spoken.orEmpty(),
-            offlineLanguageChecking = offlineLanguageChecking,
+            offlineLanguageChecking = offlineLanguageChecking || selectedLocaleCheck,
             onCheckOfflineLanguages = {
-                if (!offlineLanguageChecking && !captionWorking) {
+                if (!offlineLanguageChecking && !captionWorking && sherpaHindiDownload == null && !sherpaHindiRemoving) {
                     offlineLanguageChecking = true
                     AccessibilityHelper.announceAction(view, "Checking offline Hindi and English caption support.")
                     scope.launch {
@@ -582,9 +786,9 @@ fun VideoFeatureWorkspaceScreen(
                 AccessibilityHelper.announceAction(
                     view,
                     if (enabled) {
-                        "The phone's speech engine is enabled. Hindi captions require its offline Hindi support."
+                        "The phone's speech engine is enabled. It will be tried first for the selected language."
                     } else {
-                        "The phone's speech engine is off. Hindi captions will not run."
+                        "The phone's speech engine is off. Only the downloaded Hindi pack or bundled English model can be used."
                     }
                 )
             },
@@ -619,147 +823,64 @@ fun VideoFeatureWorkspaceScreen(
                     }
                 }
             },
-            onMakeCaptions = {
-                val source = draft.sourceUri
-                val chosenLanguage = captionLanguage
-                val chosenHindi = chosenLanguage == CaptionLanguage.HINDI
-                val trySystemFirst = useSystemCaptionEngine && systemCaptionEngineReady && chosenLanguage.tag != null
-                if (source == null) {
-                    AccessibilityHelper.announceAction(view, "There is no video to caption yet")
-                } else if (chosenHindi && !useSystemCaptionEngine) {
-                    captionStatus = "Hindi captions need the phone's speech engine. Turn it on, or check offline Hindi support first."
-                    AccessibilityHelper.announceAction(view, captionStatus)
-                } else if (!captionWorking && !offlineLanguageChecking && (chosenHindi || trySystemFirst || captionCapabilityAllows())) {
-                    captionWorking = true
-                    videoPlayer.pause()
-                    captionStatus = when {
-                        chosenHindi -> "Playback paused. Checking the phone's own speech engine for Hindi captions."
-                        trySystemFirst -> "Playback paused. Asking the phone's own speech engine first."
-                        chosenLanguage == CaptionLanguage.AUTOMATIC -> "Playback paused. Detecting the video's spoken language."
-                        else -> "Playback paused. Listening with the app's own model."
+            onMakeCaptions = { makeCaptions(false) },
+            onTrySherpa = { makeCaptions(true) },
+            sherpaHindiReady = sherpaHindiReady,
+            sherpaHindiDownloading = sherpaHindiDownload != null,
+            sherpaHindiRemoving = sherpaHindiRemoving,
+            onCancelSherpaDownload = { sherpaHindiDownload?.cancel() },
+            onRemoveSherpaPack = {
+                if (!captionWorking && sherpaHindiDownload == null && !sherpaHindiRemoving) {
+                    sherpaHindiRemoving = true
+                    scope.launch {
+                        try {
+                            SherpaHindiCaptions.removeDownloadedPack(context)
+                            sherpaHindiReady = false
+                            captionStatus = "The downloaded Hindi model was removed. Your projects and captions are unchanged."
+                            AccessibilityHelper.announceAction(view, captionStatus)
+                        } catch (failure: Exception) {
+                            if (failure is CancellationException) throw failure
+                            captionStatus = failure.localizedMessage ?: "Could not remove the Hindi model."
+                            AccessibilityHelper.announceAction(view, captionStatus)
+                        } finally {
+                            sherpaHindiRemoving = false
+                        }
                     }
+                }
+            },
+            onDownloadSherpa = {
+                if (!captionWorking && !offlineLanguageChecking && sherpaHindiDownload == null && !sherpaHindiRemoving) {
+                    captionStatus = "Downloading the optional Hindi model, about 141 megabytes."
                     AccessibilityHelper.announceAction(view, captionStatus)
-                    captionJob = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
-                        var heartbeat: kotlinx.coroutines.Job? = null
-                        var finished = false
+                    sherpaHindiDownload = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
                         try {
                             val job = kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]
-                            withContext(Dispatchers.IO) {
-                                CaptionEngine.writeHeartbeat(context, "reading the sound out of the video, language ${chosenLanguage.label}")
-                            }
-                            heartbeat = launch(Dispatchers.IO) {
-                                while (isActive) {
-                                    delay(2000L)
-                                    CaptionEngine.refreshHeartbeat(context)
-                                }
-                            }
-                            val pcm = kotlinx.coroutines.withTimeoutOrNull(180_000L) {
-                                WavAudioProcessor(context).decodeUriToPcm(source, CaptionEngine.SAMPLE_RATE)
-                            } ?: error("Reading the sound from this video took too long. Captions were not made.")
-                            if (pcm.isEmpty()) error("No sound could be read from this video.")
-
-                            suspend fun phoneCaptions(tag: String): List<SubtitleCue>? {
-                                withContext(Dispatchers.IO) {
-                                    CaptionEngine.writeHeartbeat(context, "phone speech engine, language $tag")
-                                }
-                                if (tag == SystemCaptionRecognizer.HINDI_LOCALE && !SystemCaptionRecognizer.isOnDeviceAvailable(context)) {
-                                    error("The phone does not provide an offline Hindi caption engine. No Hindi captions were added.")
-                                }
-                                return when (val outcome = SystemCaptionRecognizer.transcribe(context, pcm, languageTag = tag)) {
-                                    is SystemCaptionRecognizer.Outcome.Success -> CaptionEngine.cuesFromSegments(
-                                        outcome.segments.map { it.startMs to it.endMs to it.text }
-                                    )
-                                    is SystemCaptionRecognizer.Outcome.Unavailable -> {
-                                        StudioErrorReport.report(context, "Captions, phone speech engine", null,
-                                            detail = outcome.detail + " | chosen language " + tag)
-                                        if (tag == SystemCaptionRecognizer.HINDI_LOCALE) {
-                                            error(outcome.spoken + " No Hindi captions were added.")
-                                        }
-                                        AccessibilityHelper.announceAction(view, outcome.spoken)
-                                        null
+                            val mainThread = android.os.Handler(android.os.Looper.getMainLooper())
+                            SherpaHindiCaptions.download(context) { percent ->
+                                mainThread.post {
+                                    if (job?.isActive != false && percent < 100) {
+                                        captionStatus = "Hindi model download, $percent percent."
+                                        if (percent in setOf(25, 50, 75)) AccessibilityHelper.announceAction(view, captionStatus)
                                     }
                                 }
                             }
-
-                            fun addPhoneCues(cues: List<SubtitleCue>): List<SubtitleCue> {
-                                draft = draft.copy(subtitleCues = draft.subtitleCues + cues, hasUnsavedChanges = cues.isNotEmpty() || draft.hasUnsavedChanges)
-                                return cues
-                            }
-
-                            val fromSystem = when {
-                                chosenHindi -> phoneCaptions(SystemCaptionRecognizer.HINDI_LOCALE)
-                                trySystemFirst -> phoneCaptions(requireNotNull(chosenLanguage.tag))
-                                else -> null
-                            }
-                            val made = if (fromSystem != null) {
-                                addPhoneCues(fromSystem)
-                            } else {
-                                if (trySystemFirst && !captionCapabilityAllows()) {
-                                    finished = true
-                                    return@launch
-                                }
-                                val mainThread = android.os.Handler(android.os.Looper.getMainLooper())
-                                try {
-                                    CaptionEngine.transcribe(
-                                        context = context,
-                                        pcm16k = pcm,
-                                        languageToken = chosenLanguage.token,
-                                        onLanguage = { code ->
-                                            mainThread.post {
-                                                if (job?.isActive != false && chosenLanguage == CaptionLanguage.AUTOMATIC && code != "hi") {
-                                                    val name = java.util.Locale.forLanguageTag(code).getDisplayLanguage(java.util.Locale.ENGLISH).ifBlank { code }
-                                                    captionStatus = "Detected spoken language: $name."
-                                                    AccessibilityHelper.announceAction(view, captionStatus)
-                                                }
-                                            }
-                                        },
-                                        shouldStop = { job?.isActive == false },
-                                        onProgress = { progress -> mainThread.post {
-                                            if (job?.isActive != false) captionStatus = "Listening, ${(progress * 100).toInt()} percent"
-                                        } },
-                                        onCue = { cue -> mainThread.post {
-                                            if (job?.isActive != false) draft = draft.copy(subtitleCues = draft.subtitleCues + cue, hasUnsavedChanges = true)
-                                        } }
-                                    )
-                                } catch (_: CaptionEngine.UsePhoneForHindi) {
-                                    if (!useSystemCaptionEngine) error("Hindi was detected. Turn on the phone's speech engine or check offline Hindi support. No Hindi captions were added.")
-                                    captionStatus = "Hindi detected. Checking the phone's offline Hindi support."
-                                    AccessibilityHelper.announceAction(view, captionStatus)
-                                    addPhoneCues(requireNotNull(phoneCaptions(SystemCaptionRecognizer.HINDI_LOCALE)))
-                                }
-                            }
-                            finished = true
-                            val uncertain = made.count { it.uncertainWords.isNotEmpty() }
-                            captionStatus = buildString {
-                                append("${made.size} captions")
-                                if (made.isNotEmpty()) {
-                                    append(", from ${AccessibilityHelper.formatTimeSpoken(made.first().startMs)}")
-                                    append(" to ${AccessibilityHelper.formatTimeSpoken(made.last().endMs)}")
-                                }
-                                append(".")
-                                if (uncertain > 0) append(" $uncertain captions have words to review.")
-                            }
+                            sherpaHindiReady = true
+                            captionStatus = "Offline Hindi model ready. Use Try offline Hindi captions."
                             AccessibilityHelper.announceAction(view, captionStatus)
-                        } catch (t: Throwable) {
-                            if (t is CancellationException) {
-                                finished = true
-                                captionStatus = "Captions stopped."
+                        } catch (failure: Throwable) {
+                            if (failure is CancellationException) {
+                                captionStatus = "Hindi model download cancelled."
                                 AccessibilityHelper.announceAction(view, captionStatus)
-                                throw t
+                                throw failure
                             }
-                            finished = true
-                            captionStatus = t.localizedMessage ?: "Captions could not be made"
+                            captionStatus = failure.localizedMessage ?: "The offline Hindi model could not be downloaded."
+                            StudioErrorReport.report(context, "Download offline Hindi caption model", failure, detail = captionStatus)
                             AccessibilityHelper.announceAction(view, captionStatus)
                         } finally {
-                            heartbeat?.cancel()
-                            if (finished) withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
-                                CaptionEngine.clearPendingFailure(context)
-                            }
-                            captionWorking = false
-                            captionJob = null
+                            sherpaHindiDownload = null
                         }
                     }
-                    captionJob?.start()
+                    sherpaHindiDownload?.start()
                 }
             }
         )

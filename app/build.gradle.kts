@@ -106,6 +106,68 @@ secrets {
 
 googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }
 
+// Static ONNX Runtime keeps this recognizer separate from the existing ONNX Java runtime.
+// Keep the pinned archive out of git and fail the build if any downloaded byte differs.
+abstract class FetchSherpaCaptionAar : DefaultTask() {
+  @get:OutputFile abstract val archive: RegularFileProperty
+  @get:Input abstract val offline: Property<Boolean>
+
+  private fun matches(file: java.io.File): Boolean {
+    if (file.length() != 42_076_452L) return false
+    val digest = java.security.MessageDigest.getInstance("SHA-256")
+    file.inputStream().buffered().use { stream ->
+      val buf = ByteArray(64 * 1024)
+      while (true) {
+        val n = stream.read(buf)
+        if (n < 0) break
+        digest.update(buf, 0, n)
+      }
+    }
+    return digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) } ==
+      "0a8a733aeec4da28f0a22375606ee1c7d8b9c7125babd707a9a0d4e3a3975087"
+  }
+
+  @TaskAction
+  fun fetch() {
+    val dest = archive.get().asFile
+    if (matches(dest)) return
+    check(!offline.get()) { "Run one online build to fetch the verified sherpa-onnx caption runtime." }
+    dest.parentFile.mkdirs()
+    val partial = java.io.File.createTempFile("sherpa-caption-", ".aar.part", dest.parentFile)
+    val url = java.net.URI.create("https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-static-link-onnxruntime-2.0.4.aar").toURL()
+    val connection = url.openConnection() as java.net.HttpURLConnection
+    try {
+      connection.connectTimeout = 15_000
+      connection.readTimeout = 30_000
+      check(connection.responseCode == 200 && connection.url.protocol == "https") { "The pinned sherpa-onnx AAR is unavailable." }
+      connection.inputStream.use { input ->
+        partial.outputStream().buffered().use { output ->
+          val buf = ByteArray(64 * 1024)
+          var total = 0L
+          while (true) {
+            val n = input.read(buf)
+            if (n < 0) break
+            total += n
+            check(total <= 42_076_452L) { "The sherpa-onnx AAR exceeded its expected size." }
+            output.write(buf, 0, n)
+          }
+        }
+      }
+      check(matches(partial)) { "The sherpa-onnx AAR failed its size or SHA-256 check." }
+      java.nio.file.Files.move(partial.toPath(), dest.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+    } finally {
+      connection.disconnect()
+      partial.delete()
+    }
+  }
+}
+
+val fetchSherpaCaptionAar = tasks.register<FetchSherpaCaptionAar>("fetchSherpaCaptionAar") {
+  archive.set(layout.buildDirectory.file("verified-dependencies/sherpa-onnx-static-2.0.4.aar"))
+  offline.set(gradle.startParameter.isOffline)
+}
+val verifiedSherpaCaptionAar = files(fetchSherpaCaptionAar.flatMap { it.archive }).builtBy(fetchSherpaCaptionAar)
+
 // Some unused dependencies are commented out below instead of being removed.
 // This makes it easy to add them back in the future if needed.
 dependencies {
@@ -153,6 +215,7 @@ dependencies {
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
   implementation(libs.onnxruntime.android)
+  implementation(verifiedSherpaCaptionAar)
   // implementation(libs.logging.interceptor)
   // implementation(libs.moshi.kotlin)
   // implementation(libs.okhttp)

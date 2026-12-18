@@ -51,8 +51,8 @@ object SystemCaptionRecognizer {
     const val HINDI_LOCALE = "hi-IN"
     const val ENGLISH_LOCALE = "en-US"
 
-    data class LocaleSupport(val installed: Boolean, val spoken: String, val detail: String)
-    data class OfflineLanguageSupport(val spoken: String, val detail: String)
+    data class LocaleSupport(val installed: Boolean, val spoken: String, val detail: String, val advertisedLocales: List<String> = emptyList())
+    data class OfflineLanguageSupport(val spoken: String, val detail: String, val advertisedLocales: List<String> = emptyList())
 
     suspend fun probeOfflineLanguages(context: Context): OfflineLanguageSupport {
         val hindi = probeLocale(context, HINDI_LOCALE, "Hindi")
@@ -64,12 +64,13 @@ object SystemCaptionRecognizer {
         }
         return OfflineLanguageSupport(
             "${hindi.spoken} ${english.spoken} $removal",
-            "${hindi.detail}\n${english.detail}\n$removal\nInstalled support is reported by the phone and does not prove a video audio file will transcribe."
+            "${hindi.detail}\n${english.detail}\n$removal\nInstalled support is reported by the phone and does not prove a video audio file will transcribe.",
+            (hindi.advertisedLocales + english.advertisedLocales).distinct()
         )
     }
 
     /** Queries the recognizer with a silent file descriptor. It never starts recognition. */
-    private suspend fun probeLocale(context: Context, tag: String, language: String): LocaleSupport = withContext(Dispatchers.Main) {
+    suspend fun probeLocale(context: Context, tag: String, language: String): LocaleSupport = withContext(Dispatchers.Main) {
         if (!isOnDeviceAvailable(context)) return@withContext LocaleSupport(false,
             "No on-device recognizer was available to check $language.",
             "No on-device recognizer available for $tag on Android SDK ${Build.VERSION.SDK_INT}.")
@@ -141,7 +142,8 @@ object SystemCaptionRecognizer {
                 detail = "The decoded audio was empty."
             )
         }
-        val isHindi = languageTag == HINDI_LOCALE
+        val namedLocale = requireNotNull(languageTag) { "Select a spoken language before using the phone recognizer." }
+        val language = java.util.Locale.forLanguageTag(namedLocale).getDisplayName(java.util.Locale.ENGLISH)
         val windows = windowsFor(pcm16k.size)
         val segments = mutableListOf<Segment>()
         var index = 0
@@ -153,7 +155,7 @@ object SystemCaptionRecognizer {
             val slice = pcm16k.copyOfRange(window.first, window.second)
             val startMs = (window.first.toLong() * 1000L) / SAMPLE_RATE.toLong()
             val endMs = (window.second.toLong() * 1000L) / SAMPLE_RATE.toLong()
-            when (val one = runOne(context, slice, languageTag, verifyHindi = index == 0 && languageTag == HINDI_LOCALE)) {
+            when (val one = runOne(context, slice, namedLocale, language, verifySupport = index == 0)) {
                 is One.Failed -> {
                     if (one.supportRefusal) return Outcome.Unavailable(one.spoken, one.detail)
                     // One bad piece is not a reason to give up, but two in a row means this phone's
@@ -161,8 +163,7 @@ object SystemCaptionRecognizer {
                     // instead of the user waiting out another timeout for every piece.
                     timeouts++
                     if (timeouts >= 2) {
-                        val reason = if (isHindi) "The phone could not make offline Hindi captions from this video." else one.spoken
-                        return Outcome.Unavailable(reason, one.detail + " | " + describe(context))
+                        return Outcome.Unavailable("The phone could not make offline $language captions from this video.", one.detail + " | " + describe(context))
                     }
                     index++
                     continue
@@ -179,8 +180,7 @@ object SystemCaptionRecognizer {
         }
         if (segments.isEmpty()) {
             return Outcome.Unavailable(
-                spoken = if (isHindi) "The phone did not return Hindi captions from this video." else
-                    "The phone's speech engine heard no words, so the app's own model is used.",
+                spoken = "The phone did not return $language captions from this video.",
                 detail = "On device recognition ran over " + windows.size + " pieces and returned no text. " + describe(context)
             )
         }
@@ -207,8 +207,9 @@ object SystemCaptionRecognizer {
     private suspend fun runOne(
         context: Context,
         pcm: ShortArray,
-        languageTag: String?,
-        verifyHindi: Boolean
+        languageTag: String,
+        language: String,
+        verifySupport: Boolean
     ): One = withContext(Dispatchers.Main) {
         val file = File(context.cacheDir, "caption_seg_" + System.currentTimeMillis() + ".pcm")
         try {
@@ -228,13 +229,9 @@ object SystemCaptionRecognizer {
             }
             val intent = fileRequest(descriptor, languageTag)
             val done = CompletableDeferred<One>()
-            val created = if (languageTag == HINDI_LOCALE) {
-                SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
-            } else {
-                SpeechRecognizer.createSpeechRecognizer(context)
-            }
+            val created = SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
             recognizer = created
-            val hindiSegments = mutableListOf<String>()
+            val recognizedSegments = mutableListOf<String>()
             created.setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {}
                 override fun onBeginningOfSpeech() {}
@@ -244,37 +241,29 @@ object SystemCaptionRecognizer {
                 override fun onEvent(eventType: Int, params: Bundle?) {}
                 override fun onPartialResults(partialResults: Bundle?) {}
                 override fun onResults(results: Bundle?) {
-                    if (languageTag == HINDI_LOCALE) {
-                        done.complete(One.Failed(
-                            "The phone did not confirm that it used the video's audio for Hindi captions.",
-                            "The hi-IN recognizer returned ordinary results instead of the requested audio-source session.",
-                            supportRefusal = true
-                        ))
-                    } else {
-                        val words = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                            ?.joinToString(" ")?.trim().orEmpty()
-                        done.complete(One.Ok(words))
-                    }
+                    done.complete(One.Failed(
+                        "The phone did not confirm that it used the video's audio.",
+                        "The $languageTag recognizer returned ordinary results instead of the requested audio-source session.",
+                        supportRefusal = true
+                    ))
                 }
 
                 override fun onSegmentResults(segmentResults: Bundle) {
-                    if (languageTag == HINDI_LOCALE) {
-                        val line = segmentResults.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                            ?.firstOrNull()?.trim().orEmpty()
-                        if (line.isNotEmpty() && line != hindiSegments.lastOrNull()) hindiSegments.add(line)
-                    }
+                    val line = segmentResults.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull()?.trim().orEmpty()
+                    if (line.isNotEmpty() && line != recognizedSegments.lastOrNull()) recognizedSegments.add(line)
                 }
 
                 override fun onEndOfSegmentedSession() {
-                    if (languageTag == HINDI_LOCALE) done.complete(One.Ok(hindiSegments.joinToString(" ")))
+                    done.complete(One.Ok(recognizedSegments.joinToString(" ")))
                 }
 
                 override fun onError(error: Int) {
                     done.complete(One.Failed(spokenFor(error), "Recogniser error code " + error + " (" + nameFor(error) + ")"))
                 }
             })
-            if (verifyHindi) {
-                val support = checkLocaleSupport(context, created, intent, HINDI_LOCALE, "Hindi")
+            if (verifySupport) {
+                val support = checkLocaleSupport(context, created, intent, languageTag, language)
                 if (!support.installed) return@withContext One.Failed(support.spoken, support.detail, supportRefusal = true)
             }
             created.startListening(intent)
@@ -314,9 +303,7 @@ object SystemCaptionRecognizer {
             putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
             putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
             putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_SAMPLING_RATE, SAMPLE_RATE)
-            if (languageTag == HINDI_LOCALE) {
-                putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, RecognizerIntent.EXTRA_AUDIO_SOURCE)
-            }
+            putExtra(RecognizerIntent.EXTRA_SEGMENTED_SESSION, RecognizerIntent.EXTRA_AUDIO_SOURCE)
         }
 
     /** Check the same audio-source request on the actual recognizer, not a device-wide language list. */
@@ -348,17 +335,19 @@ object SystemCaptionRecognizer {
         )
         fun List<String>.matchesLocale() = any {
             val normalized = it.replace('_', '-')
-            normalized.equals(tag, ignoreCase = true) || normalized.equals(tag.substringBefore('-'), ignoreCase = true)
+            normalized.equals(tag, ignoreCase = true) || normalized.equals(tag.substringBefore('-'), ignoreCase = true) ||
+                ('-' !in tag && normalized.substringBefore('-').equals(tag, ignoreCase = true))
         }
         val installed = support.installedOnDeviceLanguages
         val supported = support.supportedOnDeviceLanguages
         val pending = support.pendingOnDeviceLanguages
         val detail = "Requested $tag. Installed offline: $installed; supported offline: $supported; pending: $pending."
+        val advertised = (installed + supported + pending).distinct()
         return when {
-            installed.matchesLocale() -> LocaleSupport(true, "The phone reports that offline $language is installed ($tag).", detail)
-            pending.matchesLocale() -> LocaleSupport(false, "The phone's offline $language speech model is still downloading ($tag).", detail)
-            supported.matchesLocale() -> LocaleSupport(false, "The phone supports offline $language, but its model is not installed ($tag).", detail)
-            else -> LocaleSupport(false, "The phone did not report offline $language support ($tag).", detail)
+            installed.matchesLocale() -> LocaleSupport(true, "The phone reports that offline $language is installed ($tag).", detail, advertised)
+            pending.matchesLocale() -> LocaleSupport(false, "The phone's offline $language speech model is still downloading ($tag).", detail, advertised)
+            supported.matchesLocale() -> LocaleSupport(false, "The phone supports offline $language, but its model is not installed ($tag).", detail, advertised)
+            else -> LocaleSupport(false, "The phone did not report offline $language support ($tag).", detail, advertised)
         }
     }
 

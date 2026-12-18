@@ -1,6 +1,11 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -30,7 +35,6 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.semantics.role
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.RadioButton
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -66,11 +70,20 @@ fun VideoCaptionPanel(
     currentPositionMs: Long,
     captionStyle: CaptionStyle = CaptionStyle(),
     captionLanguage: CaptionLanguage = CaptionLanguage.AUTOMATIC,
+    captionLanguages: List<CaptionLanguage> = listOf(CaptionLanguage.AUTOMATIC, CaptionLanguage.HINDI, CaptionLanguage.ENGLISH),
+    selectedLanguageStatus: String = "",
     onCaptionLanguageChange: (CaptionLanguage) -> Unit = {},
     offlineLanguageSupportStatus: String = "",
     offlineLanguageChecking: Boolean = false,
     onCheckOfflineLanguages: () -> Unit = {},
     onCopyOfflineLanguageSupport: (() -> Unit)? = null,
+    sherpaHindiReady: Boolean = false,
+    sherpaHindiDownloading: Boolean = false,
+    sherpaHindiRemoving: Boolean = false,
+    onDownloadSherpa: () -> Unit = {},
+    onCancelSherpaDownload: () -> Unit = {},
+    onRemoveSherpaPack: () -> Unit = {},
+    onTrySherpa: () -> Unit = {},
     frameDimensions: Pair<Int, Int> = 1280 to 720,
     onCaptionStyleChange: (CaptionStyle) -> Unit = {},
     useSystemEngine: Boolean = true,
@@ -79,6 +92,8 @@ fun VideoCaptionPanel(
     onStopCaptions: () -> Unit = {}
 ) {
     val view = LocalView.current
+    var showLanguagePicker by remember { mutableStateOf(false) }
+    var showRemovePackDialog by remember { mutableStateOf(false) }
     var editingIndex by remember { mutableStateOf(-1) }
     var editingText by remember { mutableStateOf("") }
 
@@ -129,18 +144,22 @@ fun VideoCaptionPanel(
             )
         }
 
-        CaptionChoices("Spoken language", CaptionLanguage.entries, captionLanguage, { it.label }, enabled = !isWorking && !offlineLanguageChecking) {
-            onCaptionLanguageChange(it)
-            AccessibilityHelper.announceSelection(view, "Spoken language", it.label)
+        OutlinedButton(
+            onClick = { showLanguagePicker = true },
+            enabled = !isWorking && !offlineLanguageChecking && !sherpaHindiDownloading && !sherpaHindiRemoving,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_spoken_caption_language")
+        ) { Text("Spoken language: ${captionLanguage.label}") }
+        if (selectedLanguageStatus.isNotBlank()) {
+            Text(selectedLanguageStatus, style = MaterialTheme.typography.bodySmall, modifier = Modifier.fillMaxWidth())
         }
-        if (captionLanguage == CaptionLanguage.AUTOMATIC) {
-            Text("Automatic detects the language from the video's sound. For Hindi, it then checks the phone's offline Hindi engine. Choose Hindi to skip detection.",
-                style = MaterialTheme.typography.bodySmall)
-        } else if (captionLanguage == CaptionLanguage.HINDI) {
-            Text("Hindi uses the phone's speech engine only. If offline Hindi is not confirmed, the app does not substitute English captions.",
-                style = MaterialTheme.typography.bodySmall)
+        if (showLanguagePicker) {
+            CaptionLanguagePicker(captionLanguages, captionLanguage, sherpaHindiReady, onDismiss = { showLanguagePicker = false }) { next ->
+                showLanguagePicker = false
+                onCaptionLanguageChange(next)
+                AccessibilityHelper.announceSelection(view, "Spoken language", next.label)
+            }
         }
-        OutlinedButton(onClick = onCheckOfflineLanguages, enabled = !isWorking && !offlineLanguageChecking,
+        OutlinedButton(onClick = onCheckOfflineLanguages, enabled = !isWorking && !offlineLanguageChecking && !sherpaHindiDownloading && !sherpaHindiRemoving,
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_check_offline_caption_languages")) {
             Text(if (offlineLanguageChecking) "Checking offline Hindi and English" else "Check offline Hindi and English")
         }
@@ -152,6 +171,33 @@ fun VideoCaptionPanel(
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_copy_offline_caption_languages")) {
                 Text("Copy caption language support result")
             }
+        }
+        Text("Optional offline Hindi trial. This model is for Hindi. Once downloaded, the trial works without the phone's speech engine or internet.",
+            style = MaterialTheme.typography.bodySmall)
+        OutlinedButton(
+            onClick = if (sherpaHindiDownloading) onCancelSherpaDownload else if (sherpaHindiReady) onTrySherpa else onDownloadSherpa,
+            enabled = !isWorking && !offlineLanguageChecking && !sherpaHindiRemoving,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_optional_sherpa_hindi")
+        ) {
+            Text(when {
+                sherpaHindiRemoving -> "Removing downloaded Hindi model"
+                sherpaHindiDownloading -> "Cancel Hindi model download"
+                sherpaHindiReady -> "Try offline Hindi captions"
+                else -> "Download optional Hindi model, about 141 MB"
+            })
+        }
+        if (sherpaHindiReady && !sherpaHindiDownloading && !sherpaHindiRemoving) {
+            OutlinedButton(onClick = { showRemovePackDialog = true }, enabled = !isWorking,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_remove_hindi_caption_pack")) {
+                Text("Remove downloaded Hindi model")
+            }
+        }
+        if (showRemovePackDialog) {
+            AlertDialog(onDismissRequest = { showRemovePackDialog = false },
+                title = { Text("Remove downloaded Hindi model?") },
+                text = { Text("This frees about 141 MB. Your projects and existing captions are kept. You can download the pack again later.") },
+                confirmButton = { TextButton(onClick = { showRemovePackDialog = false; onRemoveSherpaPack() }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Remove Hindi model") } },
+                dismissButton = { TextButton(onClick = { showRemovePackDialog = false }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Keep Hindi model") } })
         }
         CaptionChoices("Caption placement", CaptionPlacement.entries, captionStyle.placement, { it.label }) {
             onCaptionStyleChange(captionStyle.copy(placement = it))
@@ -181,6 +227,7 @@ fun VideoCaptionPanel(
         if (!modelReady) {
             Button(
                 onClick = onPrepareModel,
+                enabled = !sherpaHindiDownloading && !offlineLanguageChecking && !sherpaHindiRemoving,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp)
@@ -195,7 +242,7 @@ fun VideoCaptionPanel(
         } else {
             Button(
                 onClick = onMakeCaptions,
-                enabled = !isWorking && !offlineLanguageChecking,
+                enabled = !isWorking && !offlineLanguageChecking && !sherpaHindiDownloading && !sherpaHindiRemoving,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp)
@@ -394,4 +441,52 @@ private fun <T> CaptionChoices(
             }
         }
     }
+}
+
+@Composable
+private fun CaptionLanguagePicker(
+    options: List<CaptionLanguage>,
+    selected: CaptionLanguage,
+    hindiReady: Boolean,
+    onDismiss: () -> Unit,
+    onSelect: (CaptionLanguage) -> Unit
+) {
+    var query by remember { mutableStateOf("") }
+    val visible = remember(options, query) {
+        val needle = query.trim()
+        options.filter { needle.isEmpty() || it.label.contains(needle, ignoreCase = true) || it.tag?.contains(needle, ignoreCase = true) == true }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Spoken language") },
+        text = {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = query, onValueChange = { query = it }, singleLine = true,
+                    label = { Text("Search languages in English") }, modifier = Modifier.fillMaxWidth())
+                if (visible.isEmpty()) Text("No matching language")
+                LazyColumn(Modifier.fillMaxWidth().heightIn(max = 280.dp).selectableGroup()) {
+                    items(visible, key = { it.tag ?: "automatic" }) { language ->
+                        val route = when {
+                            language.tag == null -> "Detect the spoken language"
+                            language.isHindi && hindiReady -> "Phone first; downloaded Hindi pack available"
+                            language.isHindi -> "Phone first; optional Hindi pack, about 141 MB"
+                            language.isEnglish -> "Phone first; bundled English fallback"
+                            else -> "Phone only, if supported"
+                        }
+                        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                            .selectable(language == selected, role = Role.RadioButton, onClick = { onSelect(language) })
+                            .semantics { contentDescription = "${language.label}. $route" },
+                            verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected = language == selected, onClick = null)
+                            Column(Modifier.padding(start = 8.dp)) {
+                                Text(language.label, fontWeight = FontWeight.Bold)
+                                Text(route, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) { Text("Close language picker") } }
+    )
 }

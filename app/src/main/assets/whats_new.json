@@ -1,5 +1,8 @@
 {
   "en": [
+    "The spoken-language picker is searchable. It lists languages by their English names and checks whether your phone can make offline captions in the language you pick.",
+    "Captions try the phone first for the selected language when its engine is on. If Hindi is not available from the phone, you can download an optional offline Hindi caption pack, about 141 MB, and keep it for later.",
+    "The Hindi pack downloads only when you ask. You can remove it without deleting projects or captions. Existing English captions and the bundled English fallback remain available in this build.",
     "Long captions wrap instead of getting cut off. Choose Top, Middle or Bottom and Small, Medium or Large. The app remembers your choices and uses the same line breaks in caption review.",
     "Choose the video’s spoken language: Automatic, Hindi or English. Automatic listens for the source language. Hindi captions use the phone’s offline Hindi engine; the app does not substitute English if it cannot confirm Hindi support.",
     "Check offline Hindi and English tests what the phone reports, without starting the microphone or making captions. The result is spoken and can be copied separately.",

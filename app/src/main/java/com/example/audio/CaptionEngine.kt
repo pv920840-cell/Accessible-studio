@@ -32,8 +32,7 @@ import kotlin.math.sin
 object CaptionEngine {
 
     const val SAMPLE_RATE = 16_000
-    class UsePhoneForHindi : Exception()
-    private const val HINDI_TOKEN = 50276L
+    class UsePhoneForLanguage(val code: String) : Exception()
     const val MODEL_TOTAL_BYTES = 43_330_105L
 
     private const val BASE_URL = "https://huggingface.co/pdnhan/whisper-tiny-mobile/resolve/main/"
@@ -248,7 +247,9 @@ object CaptionEngine {
                         stage("spoken language detected")
                         onLanguage(languageCodes[(requireNotNull(resolvedLanguage) - FIRST_LANGUAGE_TOKEN).toInt()])
                     }
-                    if (resolvedLanguage == HINDI_TOKEN) throw UsePhoneForHindi()
+                    val sourceCode = languageCodes[(requireNotNull(resolvedLanguage) - FIRST_LANGUAGE_TOKEN).toInt()]
+                    // Automatic selects a route before this bundled model emits any text.
+                    if (languageToken == null || sourceCode != "en") throw UsePhoneForLanguage(sourceCode)
                     val chunkCues = decodeChunk(
                         env = env,
                         decoder = decoder!!,
@@ -273,7 +274,7 @@ object CaptionEngine {
         } catch (t: Throwable) {
             // A native abort cannot be caught, but everything that can be caught is turned into one plain
             // sentence, and the marker file stays behind so the next launch can speak what happened.
-            if (t is CancellationException || t is UsePhoneForHindi) throw t
+            if (t is CancellationException || t is UsePhoneForLanguage) throw t
             val reason = t.message?.takeIf { it.isNotBlank() } ?: t.javaClass.simpleName
             writeAttemptReason(context, "$reason, ${languageDetail()}")
             com.example.util.StudioErrorReport.report(

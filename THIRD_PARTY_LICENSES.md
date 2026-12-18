@@ -424,3 +424,9 @@ https://datatracker.ietf.org/ipr/1914/
 
 Broadcom Corporation:
 https://datatracker.ietf.org/ipr/1526/
+
+
+## Optional sherpa-onnx Hindi caption trial
+
+- Runtime: [sherpa-onnx 2.0.4](https://github.com/k2-fsa/sherpa-onnx/releases/tag/v2.0.4), Apache-2.0. The official static-runtime Android AAR is pinned and verified in the build.
+- Optional model: [IndicConformer Hindi INT8](https://huggingface.co/ngiftsun/indicconformer-hi-int8-sherpa/tree/7c3806fe01eb9b50784f09fe22cfeabf642c218e), CC BY 4.0. AI4Bharat created the [original Hindi model](https://huggingface.co/ai4bharat/indicconformer_stt_hi_hybrid_ctc_rnnt_large); trysem provided the [CTC ONNX export](https://huggingface.co/trysem/indicconformer-120m-onnx); ngiftsun repackaged and quantized it for sherpa-onnx. Accessible Studio does not modify the weights. The download is optional and not bundled.

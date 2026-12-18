@@ -1,8 +1,8 @@
 {
   "en": [
+    "Captioning now runs its model the way the stem separator does on this phone: one session opened at the start of a run and kept open, with the settings already proven here, instead of loading and closing a thirty megabyte model for every thirty second chunk.",
     "Captions no longer take the app down with them: every step is wrapped, and a failure now speaks one plain sentence instead of closing the app.",
     "If the app did stop during captions, the next launch says so in the caption card and names the reason it recorded before it stopped.",
-    "Captioning uses far less memory: the encoder is closed before the decoder opens, one thread instead of two, and the inference memory reuse is switched off, so a thirty megabyte decoder is never loaded beside the encoder.",
     "The Automatic captions card is now on the Multi-Track Timeline as well, with one tap shortcuts to Picture in Picture, Speed Ramp and Stabilisation beside it.",
     "Speak words into a narration: type what should be said, pick one of the phone's own voices, set the rate and pitch, and it lands on the narration track with nothing downloaded.",
     "Captions now has its own entry on the video project screen, so it is one tap from the project instead of inside another tool.",

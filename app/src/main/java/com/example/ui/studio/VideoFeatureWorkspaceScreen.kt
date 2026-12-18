@@ -617,6 +617,7 @@ fun VideoFeatureWorkspaceScreen(
         )
     }
 
+    @Composable
     fun RenderMultiTrackPanel() {
         val invokeTimelineShortcut: ((VideoStudioFeatureButton) -> Unit)? = if (onOpenTimelineShortcut != null) {
             { targetFeature ->

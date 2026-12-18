@@ -147,6 +147,8 @@ object CaptionEngine {
             val chirp = chirpTable()
             val chirpSpectrum = chirpSpectrum(chirp)
             val env = OrtEnvironment.getEnvironment()
+            val options = sessionOptions()
+            var decoderPastNames: List<String> = emptyList()
             val cues = mutableListOf<SubtitleCue>()
             val chunkCount = ((pcm16k.size + CHUNK_SAMPLES - 1) / CHUNK_SAMPLES).coerceAtLeast(1)
             for (chunk in 0 until chunkCount) {
@@ -155,46 +157,39 @@ object CaptionEngine {
                 if (from >= to) break
                 val slice = pcm16k.copyOfRange(from, to)
 
-                // The encoder and the decoder are never open at the same time: on a phone the decoder alone is
-                // thirty megabytes, and holding both while decoding is what turns a slow caption run into a
-                // process death. The encoder's output is copied out before its session is closed.
-                val features = logMel(slice, melFilters, chirp, chirpSpectrum)
-                val hidden = try {
-                    encoder = env.createSession(
-                        File(dir, ENCODER_FILE).absolutePath,
-                        sessionOptions()
-                    )
-                    val encoderInput = OnnxTensor.createTensor(
-                        env,
-                        FloatBuffer.wrap(features),
-                        longArrayOf(1L, N_MEL.toLong(), MAX_FRAMES.toLong())
-                    )
-                    encoderInput.use { tensor ->
-                        encoder!!.run(mapOf("input_features" to tensor)).use { result ->
-                            val out = result.get(0) as OnnxTensor
-                            val shape = out.info.shape.copyOf()
-                            val flat = FloatArray(shape.fold(1L) { acc, v -> acc * v }.toInt())
-                            out.floatBuffer.get(flat)
-                            flat to shape
-                        }
-                    }
-                } finally {
-                    runCatching { encoder?.close() }
-                    encoder = null
+                // One session per run, opened once and kept open, the way the stem separator does it. Loading and
+                // tearing down a thirty megabyte native session per chunk is what the last build did, and that
+                // churn is the shape of a native abort.
+                if (encoder == null) {
+                    encoder = env.createSession(File(dir, ENCODER_FILE).absolutePath, options)
                 }
-
+                if (decoder == null) {
+                    decoder = env.createSession(File(dir, DECODER_FILE).absolutePath, options)
+                    decoderPastNames = decoder!!.inputNames.filter { it.startsWith("past_key_values") }
+                }
+                val features = logMel(slice, melFilters, chirp, chirpSpectrum)
+                val encoderInput = OnnxTensor.createTensor(
+                    env,
+                    FloatBuffer.wrap(features),
+                    longArrayOf(1L, N_MEL.toLong(), MAX_FRAMES.toLong())
+                )
+                val hidden = encoderInput.use { tensor ->
+                    encoder!!.run(mapOf("input_features" to tensor)).use { result ->
+                        val out = result.get(0) as OnnxTensor
+                        val shape = out.info.shape.copyOf()
+                        val flat = FloatArray(shape.fold(1L) { acc, v -> acc * v }.toInt())
+                        out.floatBuffer.get(flat)
+                        flat to shape
+                    }
+                }
                 val hiddenTensor = OnnxTensor.createTensor(env, FloatBuffer.wrap(hidden.first), hidden.second)
                 try {
-                    decoder = env.createSession(
-                        File(dir, DECODER_FILE).absolutePath,
-                        sessionOptions()
-                    )
                     val chunkOffsetMs = (from.toLong() * 1000L) / SAMPLE_RATE.toLong()
                     val chunkCues = decodeChunk(
                         env = env,
                         decoder = decoder!!,
                         encoderHidden = hiddenTensor,
-                        pastNames = decoder!!.inputNames.filter { it.startsWith("past_key_values") },
+                        pastNames = decoderPastNames,
                         vocab = vocab,
                         languageToken = languageToken,
                         chunkOffsetMs = chunkOffsetMs
@@ -202,8 +197,6 @@ object CaptionEngine {
                     cues.addAll(chunkCues)
                     chunkCues.forEach(onCue)
                 } finally {
-                    runCatching { decoder?.close() }
-                    decoder = null
                     hiddenTensor.close()
                 }
                 onProgress(((chunk + 1).toFloat() / chunkCount.toFloat()).coerceIn(0f, 1f))
@@ -223,11 +216,15 @@ object CaptionEngine {
         }
     }
 
+    /**
+     * The same options the stem separator uses, because that path is the one already proven on this phone:
+     * intra-op threads from the processor count clamped between two and four, one inter-op thread, and no
+     * graph optimisation, which skips the rewrites that hold extra copies of the weights.
+     */
     private fun sessionOptions(): OrtSession.SessionOptions = OrtSession.SessionOptions().apply {
-        setIntraOpNumThreads(1)
-        setOptimizationLevel(OrtSession.SessionOptions.OptLevel.BASIC_OPT)
-        runCatching { setMemoryPatternOptimization(false) }
-        runCatching { setCPUArenaAllocator(false) }
+        setIntraOpNumThreads(Runtime.getRuntime().availableProcessors().coerceIn(2, 4))
+        setInterOpNumThreads(1)
+        setOptimizationLevel(OrtSession.SessionOptions.OptLevel.NO_OPT)
     }
 
     // ---------------------------------------------------------------- crash marker

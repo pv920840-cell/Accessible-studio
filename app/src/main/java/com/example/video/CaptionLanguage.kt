@@ -8,16 +8,12 @@ data class CaptionLanguage(val label: String, val tag: String?) {
     val base: String? get() = tag?.let { Locale.forLanguageTag(it).language }
     val isHindi: Boolean get() = base == "hi"
     val isEnglish: Boolean get() = base == "en"
-    val token: Long? get() = when (base) {
-        "en" -> 50259L
-        else -> null
-    }
-
     fun save(context: Context) = preferences(context).edit()
         .putString("source_language", tag ?: "AUTOMATIC").apply()
 
     companion object {
-        val AUTOMATIC = CaptionLanguage("Automatic", null)
+        // Old Automatic selections migrate to no language chosen, never to English.
+        val AUTOMATIC = CaptionLanguage("Choose spoken language", null)
         val HINDI = CaptionLanguage("Hindi, India", "hi-IN")
         val ENGLISH = CaptionLanguage("English, United States", "en-US")
 
@@ -31,7 +27,7 @@ data class CaptionLanguage(val label: String, val tag: String?) {
         }
 
         fun catalog(additional: List<String> = emptyList()): List<CaptionLanguage> =
-            listOf(AUTOMATIC, HINDI, ENGLISH) +
+            listOf(HINDI, ENGLISH) +
                 (Locale.getAvailableLocales().map { it.toLanguageTag() } + additional)
                     .mapNotNull(::fromTag).distinctBy { it.tag }
                     .filter { it != HINDI && it != ENGLISH }.sortedBy { it.label.lowercase(Locale.ROOT) }

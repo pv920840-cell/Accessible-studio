@@ -60,17 +60,15 @@ import kotlinx.coroutines.withContext
 @Composable
 fun VideoCaptionPanel(
     cues: List<SubtitleCue>,
-    modelReady: Boolean,
     isWorking: Boolean,
     statusText: String,
     onMakeCaptions: () -> Unit,
-    onPrepareModel: () -> Unit,
     onUpdateCues: (List<SubtitleCue>) -> Unit,
     onPlayFrom: (Long) -> Unit,
     currentPositionMs: Long,
     captionStyle: CaptionStyle = CaptionStyle(),
     captionLanguage: CaptionLanguage = CaptionLanguage.AUTOMATIC,
-    captionLanguages: List<CaptionLanguage> = listOf(CaptionLanguage.AUTOMATIC, CaptionLanguage.HINDI, CaptionLanguage.ENGLISH),
+    captionLanguages: List<CaptionLanguage> = listOf(CaptionLanguage.HINDI, CaptionLanguage.ENGLISH),
     selectedLanguageStatus: String = "",
     onCaptionLanguageChange: (CaptionLanguage) -> Unit = {},
     offlineLanguageSupportStatus: String = "",
@@ -123,11 +121,11 @@ fun VideoCaptionPanel(
                 Text("Use the phone's own speech engine", fontWeight = FontWeight.Bold)
                 Text(
                     text = if (!systemEngineReady) {
-                        "No phone speech engine was found. The app's own model is available for English, but not Hindi."
+                        "No phone speech engine was found. Hindi can use the optional downloaded pack. Other languages stay unavailable on this phone."
                     } else if (useSystemEngine) {
                         "On. Hindi captions use the phone's offline Hindi engine if it is installed."
                     } else {
-                        "Off. English can use the app's own model. Hindi needs the phone's engine."
+                        "Off. Captions require the downloaded Hindi pack. Other languages use the phone's engine only."
                     },
                     style = MaterialTheme.typography.bodySmall
                 )
@@ -148,7 +146,7 @@ fun VideoCaptionPanel(
             onClick = { showLanguagePicker = true },
             enabled = !isWorking && !offlineLanguageChecking && !sherpaHindiDownloading && !sherpaHindiRemoving,
             modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_spoken_caption_language")
-        ) { Text("Spoken language: ${captionLanguage.label}") }
+        ) { Text(if (captionLanguage.tag == null) "Choose spoken language" else "Spoken language: ${captionLanguage.label}") }
         if (selectedLanguageStatus.isNotBlank()) {
             Text(selectedLanguageStatus, style = MaterialTheme.typography.bodySmall, modifier = Modifier.fillMaxWidth())
         }
@@ -224,36 +222,19 @@ fun VideoCaptionPanel(
             }
         }
 
-        if (!modelReady) {
-            Button(
-                onClick = onPrepareModel,
-                enabled = !sherpaHindiDownloading && !offlineLanguageChecking && !sherpaHindiRemoving,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .testTag("btn_download_caption_model")
-                    .semantics(mergeDescendants = true) {
-                        role = Role.Button
-                        contentDescription = "Prepare the speech model, one time, from inside the app"
-                    }
-            ) {
-                Text("Prepare captions, one time", fontWeight = FontWeight.Bold)
-            }
-        } else {
-            Button(
-                onClick = onMakeCaptions,
-                enabled = !isWorking && !offlineLanguageChecking && !sherpaHindiDownloading && !sherpaHindiRemoving,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .testTag("btn_make_captions")
-                    .semantics(mergeDescendants = true) {
-                        role = Role.Button
-                        contentDescription = if (isWorking) "Making captions, please wait" else "Make captions from the video's sound"
-                    }
-            ) {
-                Text(if (isWorking) "Working..." else "Make captions", fontWeight = FontWeight.Bold)
-            }
+        Button(
+            onClick = onMakeCaptions,
+            enabled = !isWorking && !offlineLanguageChecking && !sherpaHindiDownloading && !sherpaHindiRemoving,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .testTag("btn_make_captions")
+                .semantics(mergeDescendants = true) {
+                    role = Role.Button
+                    contentDescription = if (isWorking) "Making captions, please wait" else "Make captions from the video's sound"
+                }
+        ) {
+            Text(if (isWorking) "Working..." else "Make captions", fontWeight = FontWeight.Bold)
         }
 
         if (statusText.isNotBlank()) {
@@ -467,10 +448,9 @@ private fun CaptionLanguagePicker(
                 LazyColumn(Modifier.fillMaxWidth().heightIn(max = 280.dp).selectableGroup()) {
                     items(visible, key = { it.tag ?: "automatic" }) { language ->
                         val route = when {
-                            language.tag == null -> "Detect the spoken language"
                             language.isHindi && hindiReady -> "Phone first; downloaded Hindi pack available"
                             language.isHindi -> "Phone first; optional Hindi pack, about 141 MB"
-                            language.isEnglish -> "Phone first; bundled English fallback"
+                            language.isEnglish -> "Phone only in this build, if supported"
                             else -> "Phone only, if supported"
                         }
                         Row(Modifier.fillMaxWidth().heightIn(min = 56.dp)

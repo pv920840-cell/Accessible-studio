@@ -1,5 +1,7 @@
 {
   "en": [
+    "The app no longer bundles the Whisper caption model. Choose the language spoken in the video. The phone’s offline engine is tried first, and Hindi can use the optional downloaded pack if needed.",
+    "If the phone cannot caption the clip and no pack is available or installed for that language, no captions are added. The app says so instead of substituting English. Existing captions and projects stay as they were.",
     "The offline Hindi trial now builds for the app’s existing Android phone types. No caption behavior or download size changed.",
     "The spoken-language picker is searchable. It lists languages by their English names and checks whether your phone can make offline captions in the language you pick.",
     "Captions try the phone first for the selected language when its engine is on. If Hindi is not available from the phone, you can download an optional offline Hindi caption pack, about 141 MB, and keep it for later.",

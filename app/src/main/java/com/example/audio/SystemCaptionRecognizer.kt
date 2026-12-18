@@ -58,9 +58,9 @@ object SystemCaptionRecognizer {
         val hindi = probeLocale(context, HINDI_LOCALE, "Hindi")
         val english = probeLocale(context, ENGLISH_LOCALE, "English")
         val removal = if (english.installed) {
-            "Without the bundled model, English would rely on the phone and would be unavailable for clips it cannot transcribe."
+            "English uses the phone engine only in this build. If it cannot read the video, no English captions are added."
         } else {
-            "Without the bundled model or another English fallback, English captions could be unavailable on this phone."
+            "The bundled model is no longer part of the app. Without confirmed phone support, English captions may be unavailable here."
         }
         return OfflineLanguageSupport(
             "${hindi.spoken} ${english.spoken} $removal",
@@ -126,13 +126,13 @@ object SystemCaptionRecognizer {
     ): Outcome {
         if (Build.VERSION.SDK_INT < 33) {
             return Outcome.Unavailable(
-                spoken = "This Android version cannot hand a sound file to its speech engine, so the app's own model is used.",
+                spoken = "This Android version cannot hand a sound file to its speech engine, so no captions came from the phone's engine.",
                 detail = describe(context)
             )
         }
         if (!isOnDeviceAvailable(context)) {
             return Outcome.Unavailable(
-                spoken = "This phone has no speech engine of its own that works without the network, so the app's own model is used.",
+                spoken = "This phone has no speech engine of its own that works without the network, so no captions came from the phone's engine.",
                 detail = describe(context)
             )
         }
@@ -273,7 +273,7 @@ object SystemCaptionRecognizer {
             val outcome = withTimeoutOrNull(timeoutMs) { done.await() }
             if (outcome == null) {
                 One.Failed(
-                    "The phone's speech engine did not answer in time, so the app's own model is used.",
+                    "The phone's speech engine did not answer in time, so no captions came from the phone's engine.",
                     "No result and no error within " + timeoutMs + " milliseconds."
                 )
             } else {
@@ -282,7 +282,7 @@ object SystemCaptionRecognizer {
         } catch (t: Throwable) {
             if (t is CancellationException) throw t
             One.Failed(
-                "The phone's speech engine could not be used, so the app's own model is used.",
+                "The phone's speech engine could not be used, so no captions came from the phone's engine.",
                 "Starting the recogniser failed: " + t.javaClass.name + ": " + (t.message ?: "")
             )
         } finally {
@@ -366,16 +366,16 @@ object SystemCaptionRecognizer {
 
     private fun spokenFor(error: Int): String = when (error) {
         SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT ->
-            "The phone's speech engine wanted the network, so the app's own model is used instead."
+            "The phone's speech engine wanted the network, and is not being used for this clip."
         SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
-            "The phone's speech engine needs the microphone permission, so the app's own model is used."
+            "The phone's speech engine needs the microphone permission, so no captions came from the phone's engine."
         SpeechRecognizer.ERROR_AUDIO ->
-            "The phone's speech engine could not read the sound, so the app's own model is used."
+            "The phone's speech engine could not read the sound, so no captions came from the phone's engine."
         SpeechRecognizer.ERROR_SPEECH_TIMEOUT, SpeechRecognizer.ERROR_NO_MATCH ->
-            "The phone's speech engine heard no words, so the app's own model is used."
+            "The phone's speech engine heard no words, so no captions came from the phone's engine."
         SpeechRecognizer.ERROR_SERVER, SpeechRecognizer.ERROR_CLIENT ->
-            "The phone's speech engine failed, so the app's own model is used."
-        else -> "The phone's speech engine could not be used, so the app's own model is used."
+            "The phone's speech engine failed, so no captions came from the phone's engine."
+        else -> "The phone's speech engine could not be used, so no captions came from the phone's engine."
     }
 
     private fun nameFor(error: Int): String = when (error) {

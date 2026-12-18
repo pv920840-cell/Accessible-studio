@@ -589,11 +589,11 @@ object FeatureGuideCatalog {
             overview = "The app listens to the video's own sound and writes captions, on the phone, with no account and no network.",
             steps = listOf(
                 "Open the project, then Automatic Captions.",
-                "Press Make captions. The app asks the phone's own speech engine first, and falls back to its own model.",
+                "Choose the language spoken in the video, then press Make captions. The app checks the phone's offline speech engine first.",
                 "Every caption can be read back, edited, moved, stretched or deleted without seeing it."
             ),
             keyControls = "Make captions, Stop captions, and the caption list itself. Each caption is a button that speaks its time and its words.",
-            studioTip = "If the phone's engine has no voice for this language, the app says so in one sentence and uses its own model instead."
+            studioTip = "If the phone cannot caption Hindi, choose Download optional Hindi model to use the offline Hindi pack. If no route is available for the language, no new captions are added."
         )
         FeatureGuideTopic.VIDEO_TEXT_TO_SPEECH -> SingleFeatureGuideContent(
             title = "Text to Speech",

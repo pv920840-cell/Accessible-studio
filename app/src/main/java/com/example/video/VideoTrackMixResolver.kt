@@ -145,7 +145,8 @@ fun canStreamCopySession(session: VideoProjectSessionState): Boolean {
 fun buildFullRenderRequestFromSession(
     session: VideoProjectSessionState,
     keepSegments: List<VideoCutSegment>,
-    captionStyle: CaptionStyle = CaptionStyle()
+    captionStyle: CaptionStyle = CaptionStyle(),
+    loudnessTargetLufs: Float? = null
 ): FullRenderRequest {
     val mix = resolveTimelineAudioMix(session)
     return FullRenderRequest(
@@ -189,6 +190,7 @@ fun buildFullRenderRequestFromSession(
         replacedAudioUri = if (mix.isOriginalAudioMuted) null else session.replacedAudioUri,
         loopReplacedAudio = session.loopReplacedAudio,
         audioVolume = if (mix.isOriginalAudioMuted) 0f else session.audioVolume,
+        loudnessTargetLufs = loudnessTargetLufs,
         noiseReductionEnabled = session.noiseReduceEnabled && !mix.isOriginalAudioMuted,
         noiseReductionStrength = session.noiseReduceStrength,
         keyframes = session.keyframes,

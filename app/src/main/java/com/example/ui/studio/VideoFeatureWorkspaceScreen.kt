@@ -82,6 +82,7 @@ import com.example.data.MediaRepository
 import com.example.data.StudioProjectStorage
 import com.example.ui.components.AccessibleExportDialog
 import com.example.ui.components.FeatureGuideTopic
+import com.example.ui.components.CaptionTranscriptPanel
 import com.example.ui.components.SectionToolCard
 import com.example.util.StudioErrorReport
 import com.example.ui.components.SingleFeatureGuideDialog
@@ -116,6 +117,8 @@ import com.example.video.MultiMusicPreviewController
 import com.example.video.NarrationSegment
 import com.example.video.SoundEffectOverlay
 import com.example.video.CaptionStyle
+import com.example.video.CaptionTranscript
+import com.example.video.VideoExportReport
 import com.example.video.CaptionLanguage
 import com.example.video.videoOutputDimensions
 import com.example.video.SubtitleCue
@@ -282,6 +285,8 @@ fun VideoFeatureWorkspaceScreen(
     var isLocalExporting by remember { mutableStateOf(false) }
     var localExportProgress by remember { mutableFloatStateOf(0f) }
     var localExportedFile by remember { mutableStateOf<File?>(null) }
+    var exportLoudnessTarget by remember { mutableStateOf<Float?>(null) }
+    var loudnessStatus by remember { mutableStateOf("") }
     var draftSavedLocally by remember(draft.projectId, hasSavedDraft) {
         mutableStateOf(hasSavedDraft || StudioProjectStorage.hasVideoProjectDraft(context, draft.projectId))
     }
@@ -440,6 +445,58 @@ fun VideoFeatureWorkspaceScreen(
         if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.SUCCESS)
     }
 
+    fun cutTranscriptCaption(index: Int) {
+        val cue = draft.subtitleCues.getOrNull(index)
+        if (cue == null) {
+            AccessibilityHelper.announceAction(view, "That caption is no longer in the list.")
+            return
+        }
+        val start = cue.startMs.coerceIn(0L, effectiveDurationMs)
+        val end = cue.endMs.coerceIn(start, effectiveDurationMs)
+        if (end - start <= 0L) {
+            AccessibilityHelper.announceAction(view, "Caption ${index + 1} has no time range to cut.")
+            return
+        }
+        draft = draft.copy(
+            cutSegments = (draft.cutSegments + VideoCutSegment(startMs = start, endMs = end)).sortedBy { it.startMs },
+            subtitleCues = draft.subtitleCues.filterIndexed { i, _ -> i != index },
+            hasUnsavedChanges = true
+        )
+        AccessibilityHelper.announceAction(
+            view,
+            "Cut caption ${index + 1} out of the video, ${AccessibilityHelper.formatTimeSpoken(start)} to " +
+                "${AccessibilityHelper.formatTimeSpoken(end)}. Its words are gone from the transcript and the export will skip them."
+        )
+    }
+
+    fun cutTranscriptWord(captionIndex: Int, wordIndex: Int) {
+        val cue = draft.subtitleCues.getOrNull(captionIndex)
+        val range = cue?.let { CaptionTranscript.wordRange(it, wordIndex) }
+        val word = cue?.wordTimings?.getOrNull(wordIndex)
+        if (cue == null || range == null || word == null) {
+            AccessibilityHelper.announceAction(view, "That word has no measured times, so it cannot be cut on its own.")
+            return
+        }
+        val start = range.first.coerceIn(0L, effectiveDurationMs)
+        val end = range.second.coerceIn(start, effectiveDurationMs)
+        if (end - start <= 0L) {
+            AccessibilityHelper.announceAction(view, "That word's times are too short to cut.")
+            return
+        }
+        val next = draft.subtitleCues.toMutableList()
+        next[captionIndex] = CaptionTranscript.withoutWord(cue, wordIndex)
+        draft = draft.copy(
+            cutSegments = (draft.cutSegments + VideoCutSegment(startMs = start, endMs = end)).sortedBy { it.startMs },
+            subtitleCues = next,
+            hasUnsavedChanges = true
+        )
+        AccessibilityHelper.announceAction(
+            view,
+            "Cut the word ${word.text} at ${AccessibilityHelper.formatTimeSpoken(start)} out of the video. " +
+                "The rest of caption ${captionIndex + 1} stays."
+        )
+    }
+
     fun jumpNextSpeechOrSilence(seekSpeech: Boolean) {
         scope.launch {
             val nowMs = videoPlayer.currentPositionMs.value
@@ -530,6 +587,30 @@ fun VideoFeatureWorkspaceScreen(
         captionLanguage.isEnglish -> "English is phone only in this build. No English captions are made if the phone cannot read the clip."
         else -> "Not available on this device for offline captions."
     }
+    val transcriptCard: @Composable () -> Unit = {
+        SectionToolCard(
+            title = "Transcript & SRT",
+            subtitle = "The caption words as a transcript. Cutting a caption cuts that part out of the video.",
+            isHighContrast = false
+        ) {
+            if (draft.subtitleCues.isEmpty()) {
+                Text(
+                    "There are no captions yet. Make captions in Captions first, or import an SRT or VTT file below.",
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+            CaptionTranscriptPanel(
+                cues = draft.subtitleCues,
+                isWorking = captionWorking,
+                exportFileName = (draft.baseFileName ?: "captions").substringBeforeLast('.') + "_captions.srt",
+                onCutCaption = { index -> cutTranscriptCaption(index) },
+                onCutWord = { index, wordIndex -> cutTranscriptWord(index, wordIndex) },
+                onUpdateCues = { next -> draft = draft.copy(subtitleCues = next, hasUnsavedChanges = true) }
+            )
+        }
+    }
+
     val captionCard: @Composable () -> Unit = {
         val dimensions = videoOutputDimensions(
             draft.metadata.width, draft.metadata.height, draft.resolutionPreset, draft.customWidth,
@@ -1918,6 +1999,9 @@ fun VideoFeatureWorkspaceScreen(
                             VideoFeatureTool.CAPTIONS -> {
                                 captionCard()
                             }
+                            VideoFeatureTool.TRANSCRIPT -> {
+                                transcriptCard()
+                            }
                             VideoFeatureTool.OVERLAYS_VFX -> {
                                 VideoOverlaysVfxPanel(
                                     durationMs = effectiveDurationMs,
@@ -2503,11 +2587,45 @@ fun VideoFeatureWorkspaceScreen(
             initialVideoQualityPreset = draft.resolutionPreset,
             initialCompressorQuality = draft.compressorQuality,
             videoSessionSummary = draft,
+            initialLoudnessTarget = exportLoudnessTarget,
+            loudnessStatus = loudnessStatus,
+            onMeasureLoudness = {
+                val src = draft.sourceUri
+                if (src == null) {
+                    loudnessStatus = "Choose a video first, then measure its loudness."
+                    AccessibilityHelper.announceAction(view, loudnessStatus)
+                } else {
+                    loudnessStatus = "Measuring the video's loudness."
+                    AccessibilityHelper.announceAction(view, loudnessStatus)
+                    scope.launch {
+                        try {
+                            val pcm = withContext(Dispatchers.IO) {
+                                com.example.video.VideoAudioMixer(context).decodeUriToPcm(src)
+                            }
+                            loudnessStatus = if (pcm.isEmpty()) {
+                                "This video has no sound to measure."
+                            } else {
+                                val lufs = withContext(Dispatchers.Default) {
+                                    com.example.audio.StudioAudioProcessor.computeIntegratedLufs(
+                                        pcm,
+                                        com.example.audio.StudioAudioProcessor.SAMPLE_RATE
+                                    )
+                                }
+                                "This video's integrated loudness is %.1f LUFS.".format(lufs)
+                            }
+                        } catch (t: Throwable) {
+                            if (t is CancellationException) throw t
+                            loudnessStatus = "The loudness could not be measured: ${t.localizedMessage ?: "unknown reason"}"
+                        }
+                        AccessibilityHelper.announceAction(view, loudnessStatus)
+                    }
+                }
+            },
             onDismiss = {
                 if (!isLocalExporting) showLocalQualityExportDialog = false
             },
             onConfirmExport = { _, _ -> },
-            onConfirmVideoExport = { chosenName, vidFmt, vidRes, vidQual ->
+            onConfirmVideoExport = { chosenName, vidFmt, vidRes, vidQual, loudnessTarget ->
                 val src = draft.sourceUri
                 if (src == null) {
                     Toast.makeText(context, "Select or generate a video clip before rendering.", Toast.LENGTH_SHORT).show()
@@ -2519,6 +2637,7 @@ fun VideoFeatureWorkspaceScreen(
                     compressorQuality = vidQual
                 )
                 draft = updated
+                exportLoudnessTarget = loudnessTarget
                 isLocalExporting = true
                 localExportProgress = 0.05f
                 scope.launch {
@@ -2530,7 +2649,7 @@ fun VideoFeatureWorkspaceScreen(
                             fallbackEndMs = updated.trimEndMs
                         )
                         val keepSegments = keepRanges.map { VideoCutSegment(startMs = it.first, endMs = it.second) }
-                        val outFile = if (canStreamCopySession(updated)) {
+                        val outFile = if (loudnessTarget == null && canStreamCopySession(updated)) {
                             toolkit.exportStreamCopyRanges(
                                 sourceUri = src,
                                 keepRangesMs = keepSegments,
@@ -2539,13 +2658,15 @@ fun VideoFeatureWorkspaceScreen(
                                 onProgress = { localExportProgress = it }
                             )
                         } else {
-                            val req = buildFullRenderRequestFromSession(updated, keepSegments, CaptionStyle.load(context))
+                            val req = buildFullRenderRequestFromSession(
+                                updated, keepSegments, CaptionStyle.load(context), loudnessTarget
+                            )
                             renderEngine.renderVideo(req, chosenName) { localExportProgress = it }
                         }
                         localExportedFile = outFile
                         isLocalExporting = false
                         mediaRepository.refreshExports()
-                        AccessibilityHelper.announceAction(view, message = "Export finished. Saved ${outFile.name}")
+                        AccessibilityHelper.announceAction(view, message = VideoExportReport.describe(context, outFile))
                     } catch (t: Throwable) {
                         if (t is CancellationException) throw t
                         isLocalExporting = false

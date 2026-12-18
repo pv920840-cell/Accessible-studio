@@ -89,6 +89,7 @@ import com.example.video.VideoFormatOption
 import com.example.video.VideoPlayerManager
 import com.example.video.VideoProcessor
 import com.example.video.VideoRenderEngine
+import com.example.video.VideoExportReport
 import com.example.video.VideoResolutionPreset
 import com.example.video.VideoRotation
 import com.example.video.VideoStudioFeatureButton
@@ -213,6 +214,8 @@ fun StudioRootCoordinator(
     var isHubExporting by remember { mutableStateOf(false) }
     var hubExportProgress by remember { mutableFloatStateOf(0f) }
     var hubExportedFile by remember { mutableStateOf<File?>(null) }
+    var hubLoudnessTarget by remember { mutableStateOf<Float?>(null) }
+    var hubLoudnessStatus by remember { mutableStateOf("") }
 
     val audioIsPlaying by audioPlayer.isPlaying.collectAsState()
     val audioDurationMs by audioPlayer.durationMs.collectAsState()
@@ -1547,8 +1550,44 @@ fun StudioRootCoordinator(
             initialVideoQualityPreset = activeVideoSession?.resolutionPreset ?: VideoResolutionPreset.ORIGINAL,
             initialCompressorQuality = activeVideoSession?.compressorQuality ?: CompressorQuality.HIGH,
             videoSessionSummary = if (isVideo) activeVideoSession else null,
+            initialLoudnessTarget = hubLoudnessTarget,
+            loudnessStatus = hubLoudnessStatus,
+            onMeasureLoudness = if (isVideo) {
+                {
+                    val src = activeVideoSession?.sourceUri
+                    if (src == null) {
+                        hubLoudnessStatus = "Choose a video first, then measure its loudness."
+                        AccessibilityHelper.announceForAccessibility(context, hubLoudnessStatus)
+                    } else {
+                        hubLoudnessStatus = "Measuring the video's loudness."
+                        AccessibilityHelper.announceForAccessibility(context, hubLoudnessStatus)
+                        scope.launch {
+                            try {
+                                val pcm = withContext(Dispatchers.IO) {
+                                    com.example.video.VideoAudioMixer(context).decodeUriToPcm(src)
+                                }
+                                hubLoudnessStatus = if (pcm.isEmpty()) {
+                                    "This video has no sound to measure."
+                                } else {
+                                    val lufs = withContext(Dispatchers.Default) {
+                                        com.example.audio.StudioAudioProcessor.computeIntegratedLufs(
+                                            pcm,
+                                            com.example.audio.StudioAudioProcessor.SAMPLE_RATE
+                                        )
+                                    }
+                                    "This video's integrated loudness is %.1f LUFS.".format(lufs)
+                                }
+                            } catch (t: Throwable) {
+                                if (t is CancellationException) throw t
+                                hubLoudnessStatus = "The loudness could not be measured: ${t.localizedMessage ?: "unknown reason"}"
+                            }
+                            AccessibilityHelper.announceForAccessibility(context, hubLoudnessStatus)
+                        }
+                    }
+                }
+            } else null,
             onDismiss = { showHubExportDialog = false; isHubExporting = false; hubExportProgress = 0f },
-            onConfirmVideoExport = { chosenName, vidFmt, vidRes, vidQual ->
+            onConfirmVideoExport = { chosenName, vidFmt, vidRes, vidQual, loudnessTarget ->
                 val vs = activeVideoSession
                 if (vs == null) {
                     Toast.makeText(context, "No active video project to export.", Toast.LENGTH_LONG).show()
@@ -1560,6 +1599,7 @@ fun StudioRootCoordinator(
                     compressorQuality = vidQual
                 )
                 activeVideoSession = updatedVs
+                hubLoudnessTarget = loudnessTarget
                 isHubExporting = true
                 hubExportProgress = 0.05f
                 scope.launch {
@@ -1572,7 +1612,7 @@ fun StudioRootCoordinator(
                             fallbackEndMs = updatedVs.trimEndMs
                         )
                         val keepSegments = keepRanges.map { VideoCutSegment(startMs = it.first, endMs = it.second) }
-                        val outFile = if (canStreamCopySession(updatedVs)) {
+                        val outFile = if (loudnessTarget == null && canStreamCopySession(updatedVs)) {
                             videoToolkit.exportStreamCopyRanges(
                                 sourceUri = sourceUri,
                                 keepRangesMs = keepSegments,
@@ -1581,7 +1621,9 @@ fun StudioRootCoordinator(
                                 onProgress = { hubExportProgress = it }
                             )
                         } else {
-                            val req = buildFullRenderRequestFromSession(updatedVs, keepSegments, CaptionStyle.load(context))
+                            val req = buildFullRenderRequestFromSession(
+                                updatedVs, keepSegments, CaptionStyle.load(context), loudnessTarget
+                            )
                             videoRenderEngine.renderVideo(req, chosenName) { hubExportProgress = it }
                         }
                         hubExportedFile = outFile
@@ -1591,7 +1633,7 @@ fun StudioRootCoordinator(
                             upsertSessionProject(cur.copy(title = outFile.name, filePath = outFile.absolutePath, statusBadge = "Exported"))
                         }
                         if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.SUCCESS)
-                        AccessibilityHelper.announceForAccessibility(context, "Export finished. Saved ${outFile.name}")
+                        AccessibilityHelper.announceForAccessibility(context, VideoExportReport.describe(context, outFile))
                     } catch (t: Throwable) {
                         if (t is CancellationException) throw t
                         isHubExporting = false

@@ -91,6 +91,14 @@ import com.example.video.VideoFormatOption
 import com.example.video.VideoResolutionPreset
 import java.io.File
 
+/** Null means the level is left alone. The numbers are the usual published targets. */
+private val LOUDNESS_TARGETS: List<Pair<Float?, String>> = listOf(
+    null to "Off",
+    -14f to "-14 LUFS, YouTube and Reels",
+    -16f to "-16 LUFS, Podcast",
+    -23f to "-23 LUFS, Broadcast"
+)
+
 fun createWhatsAppGroupInviteIntent(): Intent {
     return Intent(Intent.ACTION_VIEW, Uri.parse(AppUpdateChecker.WHATSAPP_INVITE_URL)).apply {
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -113,7 +121,10 @@ fun AccessibleExportDialog(
     onDismiss: () -> Unit,
     onConfirmExport: (chosenName: String, format: String) -> Unit,
     onConfirmAudioExportExtended: ((chosenName: String, format: String, options: AudioExportOptions) -> Unit)? = null,
-    onConfirmVideoExport: ((chosenName: String, format: VideoFormatOption, resolution: VideoResolutionPreset, quality: CompressorQuality) -> Unit)? = null,
+    onConfirmVideoExport: ((chosenName: String, format: VideoFormatOption, resolution: VideoResolutionPreset, quality: CompressorQuality, loudnessTargetLufs: Float?) -> Unit)? = null,
+    initialLoudnessTarget: Float? = null,
+    loudnessStatus: String = "",
+    onMeasureLoudness: (() -> Unit)? = null,
     onPlayExported: (File) -> Unit,
     onShareExported: (File) -> Unit,
     onExportOriginal: (() -> Unit)? = null
@@ -131,6 +142,7 @@ fun AccessibleExportDialog(
     var selectedVideoFormat by remember(initialVideoFormat) { mutableStateOf(initialVideoFormat) }
     var selectedVideoPreset by remember(initialVideoQualityPreset) { mutableStateOf(initialVideoQualityPreset) }
     var selectedQuality by remember(initialCompressorQuality) { mutableStateOf(initialCompressorQuality) }
+    var selectedLoudnessTarget by remember(initialLoudnessTarget) { mutableStateOf(initialLoudnessTarget) }
 
     // The body scrolls inside a capped box so the action button below it is always on screen.
     val exportWindowHeightDp = LocalConfiguration.current.screenHeightDp.dp
@@ -323,6 +335,48 @@ fun AccessibleExportDialog(
                         }
                     }
 
+                    Text("Loudness target (optional):", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        LOUDNESS_TARGETS.forEach { (target, label) ->
+                            val selected = selectedLoudnessTarget == target
+                            FilterChip(
+                                selected = selected,
+                                onClick = {
+                                    selectedLoudnessTarget = target
+                                    AccessibilityHelper.announceSelection(
+                                        view,
+                                        "Loudness target",
+                                        if (target == null) "Off, the level is not changed" else label
+                                    )
+                                },
+                                label = { Text(label, fontWeight = FontWeight.Bold) },
+                                modifier = Modifier
+                                    .testTag("btn_loudness_${target?.toInt() ?: "off"}")
+                                    .accessibleChipSemantics("Loudness target $label", selected)
+                            )
+                        }
+                    }
+                    if (onMeasureLoudness != null) {
+                        OutlinedButton(
+                            onClick = onMeasureLoudness,
+                            enabled = !isExporting,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("btn_measure_loudness")
+                        ) { Text("Measure the video's loudness now", fontWeight = FontWeight.Bold) }
+                    }
+                    if (loudnessStatus.isNotBlank()) {
+                        Text(
+                            loudnessStatus,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+
                     if (videoSessionSummary != null) {
                         VideoExportPreFlightSummaryCard(
                             videoSession = videoSessionSummary,
@@ -444,7 +498,7 @@ fun AccessibleExportDialog(
                             val cleanName = fileName.trim().ifBlank { defaultFileName }
                             if (isVideo) {
                                 if (onConfirmVideoExport != null) {
-                                    onConfirmVideoExport(cleanName, selectedVideoFormat, selectedVideoPreset, selectedQuality)
+                                    onConfirmVideoExport(cleanName, selectedVideoFormat, selectedVideoPreset, selectedQuality, selectedLoudnessTarget)
                                 } else {
                                     onConfirmExport(cleanName, selectedVideoFormat.extension.uppercase())
                                 }

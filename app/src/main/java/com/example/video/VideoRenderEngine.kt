@@ -73,6 +73,8 @@ data class FullRenderRequest(
     val replacedAudioUri: Uri? = null,
     val loopReplacedAudio: Boolean = false,
     val audioVolume: Float = 1.0f,
+    /** Optional integrated loudness target in LUFS. Null keeps the mix as it is. */
+    val loudnessTargetLufs: Float? = null,
     val noiseReductionEnabled: Boolean = false,
     val noiseReductionStrength: Float = 0.75f,
     val outputFormat: VideoFormatOption = VideoFormatOption.MP4,
@@ -143,6 +145,7 @@ class VideoRenderEngine(private val context: Context) {
             request.narrations.isNotEmpty() ||
             request.soundEffects.isNotEmpty() ||
             request.noiseReductionEnabled ||
+            request.loudnessTargetLufs != null ||
             abs(request.audioVolume - 1.0f) >= 0.02f ||
             abs(request.speed - 1.0f) >= 0.03f ||
             request.hasSpeedRamp ||
@@ -275,8 +278,14 @@ class VideoRenderEngine(private val context: Context) {
             reverse = request.reverseVideo,
             loopReplacedAudio = request.loopReplacedAudio
         )
-        return if (mixedPcm.isNotEmpty()) {
-            audioMixer.encodePcmToM4a(mixedPcm, tempMixedAudioFile)
+        val target = request.loudnessTargetLufs
+        val masteredPcm = if (target != null && mixedPcm.isNotEmpty()) {
+            com.example.audio.StudioAudioProcessor.normalizeLufs(mixedPcm, target, audioMixer.sampleRate)
+        } else {
+            mixedPcm
+        }
+        return if (masteredPcm.isNotEmpty()) {
+            audioMixer.encodePcmToM4a(masteredPcm, tempMixedAudioFile)
         } else {
             false
         }

@@ -391,10 +391,20 @@ enum class VideoFormatOption(val extension: String, val label: String, val mimeT
     WEBM("webm", "WEBM (Web)", "video/webm")
 }
 
+/** One spoken word with times the recognizer actually measured for it. */
+data class CaptionWord(
+    val text: String,
+    val startMs: Long,
+    val endMs: Long
+)
+
 data class SubtitleCue(
     val startMs: Long,
     val endMs: Long,
     val text: String,
+    /** Word times, present only when the engine that made this caption measured them. Empty for
+     *  captions that carry one time range for the whole line, so a word cut is never guessed. */
+    val wordTimings: List<CaptionWord> = emptyList(),
     /** Words the model was unsure of. Kept beside the words, never inside them, so nothing
      *  drawn into the video or read aloud can ever contain a bracket. */
     val uncertainWords: List<String> = emptyList()

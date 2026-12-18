@@ -1,5 +1,8 @@
 {
   "en": [
+    "The caption words now open in their own Transcript & SRT tool. Cutting a caption cuts that part out of the video when you export, and one word can be cut on its own when the phone measured that word's times.",
+    "Transcript & SRT imports an SRT or VTT file and exports your captions as an SRT file.",
+    "Video export can now aim at a loudness target (-14, -16 or -23 LUFS), measures the video's current loudness out loud, and speaks what it actually built: length, file size, picture size and whether the file has sound.",
     "The app no longer bundles the Whisper caption model. Choose the language spoken in the video. The phone’s offline engine is tried first, and Hindi can use the optional downloaded pack if needed.",
     "If the phone cannot caption the clip and no pack is available or installed for that language, no captions are added. The app says so instead of substituting English. Existing captions and projects stay as they were.",
     "The offline Hindi trial now builds for the app’s existing Android phone types. No caption behavior or download size changed.",

@@ -199,6 +199,11 @@ enum class VideoFeatureTool(
         subtitle = "Automatic captions from the video's own sound, and a review of every one",
         tag = "hub_feature_video_captions"
     ),
+    TRANSCRIPT(
+        title = "Transcript & SRT",
+        subtitle = "Edit the caption words, cut what you delete out of the video, import or export SRT",
+        tag = "hub_feature_video_transcript"
+    ),
     TRANSFORM_SPEED(
         title = "Transform & Speed",
         subtitle = "Speed multiplier, pitch lock, rotate, flip, aspect & reverse",
@@ -221,6 +226,7 @@ fun accessibleVideoTools(): List<VideoFeatureTool> = listOf(
     VideoFeatureTool.AUDIO_MUSIC,
     VideoFeatureTool.OVERLAYS_VFX,
     VideoFeatureTool.CAPTIONS,
+    VideoFeatureTool.TRANSCRIPT,
     VideoFeatureTool.TRANSFORM_SPEED,
     VideoFeatureTool.CONVERT_TOOLS
 )
@@ -659,7 +665,7 @@ fun buildQueuedVideoEditFromDraft(
                         keyframes = captured.keyframes,
                         transitionSpec = captured.transitionSpec
                     )
-                    VideoFeatureTool.CAPTIONS -> target.copy(
+                    VideoFeatureTool.CAPTIONS, VideoFeatureTool.TRANSCRIPT -> target.copy(
                         subtitleCues = captured.subtitleCues
                     )
                     VideoFeatureTool.TRANSFORM_SPEED -> target.copy(
@@ -684,7 +690,7 @@ fun buildQueuedVideoEditFromDraft(
                         cutSegments = captured.cutSegments
                     )
                     VideoFeatureTool.FULL_VIDEO_STUDIO -> captured.copy(queuedEdits = target.queuedEdits)
-                    VideoFeatureTool.CAPTIONS -> target.copy(subtitleCues = captured.subtitleCues)
+                    VideoFeatureTool.CAPTIONS, VideoFeatureTool.TRANSCRIPT -> target.copy(subtitleCues = captured.subtitleCues)
                 }
             }
         }

@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Layers
@@ -420,6 +421,44 @@ fun ProjectHubScreen(
                 }
 
                 if (isVideo) {
+                    item(key = "vid_tool_transcript_srt") {
+                        OutlinedButton(
+                            onClick = {
+                                AccessibilityHelper.announceAction(view, message = "Transcript and SRT")
+                                onOpenVideoTool(VideoFeatureTool.TRANSCRIPT)
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(
+                                if (isHighContrast) 2.dp else 1.dp,
+                                if (isHighContrast) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                            ),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 68.dp)
+                                .testTag("hub_video_tool_transcript")
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    contentDescription = "Transcript and SRT. Edit the caption words, cut what you delete out of the video, import or export an SRT file."
+                                }
+                        ) {
+                            Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = VideoFeatureTool.TRANSCRIPT.title,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = VideoFeatureTool.TRANSCRIPT.subtitle,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
                     items(VideoStudioFeatureButton.entries, key = { "vid_feat_${it.name}" }) { feat ->
                         OutlinedButton(
                             onClick = {
@@ -751,6 +790,7 @@ private fun videoToolIcon(tool: VideoFeatureTool): ImageVector = when (tool) {
     VideoFeatureTool.AUDIO_MUSIC -> Icons.Default.Mic
     VideoFeatureTool.OVERLAYS_VFX -> Icons.Default.AutoAwesome
     VideoFeatureTool.CAPTIONS -> Icons.Default.Subtitles
+    VideoFeatureTool.TRANSCRIPT -> Icons.Default.Edit
     VideoFeatureTool.TRANSFORM_SPEED -> Icons.Default.Speed
     VideoFeatureTool.CONVERT_TOOLS -> Icons.Default.Transform
     VideoFeatureTool.FULL_VIDEO_STUDIO -> Icons.Default.Movie

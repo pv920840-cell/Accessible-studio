@@ -199,6 +199,11 @@ enum class VideoFeatureTool(
         subtitle = "Automatic captions from the video's own sound, and a review of every one",
         tag = "hub_feature_video_captions"
     ),
+    AUTO_DUCK(
+        title = "Auto-Duck",
+        subtitle = "Lower the music under the voice, using the voice's own measured level",
+        tag = "hub_feature_video_autoduck"
+    ),
     TRANSCRIPT(
         title = "Transcript & SRT",
         subtitle = "Edit the caption words, cut what you delete out of the video, import or export SRT",
@@ -226,6 +231,7 @@ fun accessibleVideoTools(): List<VideoFeatureTool> = listOf(
     VideoFeatureTool.AUDIO_MUSIC,
     VideoFeatureTool.OVERLAYS_VFX,
     VideoFeatureTool.CAPTIONS,
+    VideoFeatureTool.AUTO_DUCK,
     VideoFeatureTool.TRANSCRIPT,
     VideoFeatureTool.TRANSFORM_SPEED,
     VideoFeatureTool.CONVERT_TOOLS
@@ -326,6 +332,8 @@ data class VideoProjectSessionState(
     val narrations: List<NarrationSegment> = emptyList(),
     val musicTracks: List<MusicLayerTrack> = emptyList(),
     val smartDucking: Boolean = true,
+    /** How far Auto-Duck takes the music down under the voice. */
+    val autoDuckDepth: Float = 0.25f,
     val defaultLoopMusicTracks: Boolean = true,
     val soundEffects: List<SoundEffectOverlay> = emptyList(),
     val audioOption: VideoAudioOption = VideoAudioOption.ORIGINAL_AUDIO,
@@ -668,6 +676,10 @@ fun buildQueuedVideoEditFromDraft(
                     VideoFeatureTool.CAPTIONS, VideoFeatureTool.TRANSCRIPT -> target.copy(
                         subtitleCues = captured.subtitleCues
                     )
+                    VideoFeatureTool.AUTO_DUCK -> target.copy(
+                        smartDucking = captured.smartDucking,
+                        autoDuckDepth = captured.autoDuckDepth
+                    )
                     VideoFeatureTool.TRANSFORM_SPEED -> target.copy(
                         selectedSpeed = captured.selectedSpeed,
                         pitchCorrect = captured.pitchCorrect,
@@ -691,6 +703,7 @@ fun buildQueuedVideoEditFromDraft(
                     )
                     VideoFeatureTool.FULL_VIDEO_STUDIO -> captured.copy(queuedEdits = target.queuedEdits)
                     VideoFeatureTool.CAPTIONS, VideoFeatureTool.TRANSCRIPT -> target.copy(subtitleCues = captured.subtitleCues)
+                    VideoFeatureTool.AUTO_DUCK -> target.copy(smartDucking = captured.smartDucking, autoDuckDepth = captured.autoDuckDepth)
                 }
             }
         }

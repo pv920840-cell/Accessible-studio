@@ -362,40 +362,12 @@ fun VideoAudioMusicPanel(
                     )
                 }
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .accessibleToggleRow(
-                            view = view,
-                            label = "Auto Ducking",
-                            checked = smartDucking,
-                            summary = "Lowers looped music automatically whenever voiceover narration speaks"
-                        ) { onToggleSmartDucking(it) },
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Auto Ducking (Smart Ducking)", fontWeight = FontWeight.Bold)
-                        Text(
-                            "Lowers looped music automatically while voiceover or dialogue plays",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Switch(
-                        checked = smartDucking,
-                        onCheckedChange = { next ->
-                            onToggleSmartDucking(next)
-                            AccessibilityHelper.announceStateChange(view, "Auto Ducking", next)
-                        },
-                        modifier = Modifier
-                            .testTag("switch_narration_smart_ducking")
-                            .semantics {
-                                contentDescription = "Auto Ducking, smoothly lowers looped music during speech"
-                                stateDescription = if (smartDucking) "On" else "Off"
-                            }
-                    )
-                }
+                Text(
+                    "Ducking has its own tool now: open Auto-Duck to set how far the music drops under the voice " +
+                        "and to hear what it will do.",
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.fillMaxWidth()
+                )
 
                 musicTracks.forEach { track ->
                     val isPreviewing = previewingMusicTrackId == track.id
@@ -534,36 +506,12 @@ fun VideoAudioMusicPanel(
                 Text("+ Add Background Music Track (${musicTracks.size})", fontWeight = FontWeight.Bold)
             }
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .accessibleToggleRow(
-                        view = view,
-                        label = "Smart Ducking",
-                        checked = smartDucking,
-                        summary = "Auto-lowers music volume when voice or narration plays"
-                    ) { onToggleSmartDucking(it) },
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Smart Ducking", fontWeight = FontWeight.Bold)
-                    Text("Auto-lowers music volume when voice or narration plays", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                Switch(
-                    checked = smartDucking,
-                    onCheckedChange = { next ->
-                        onToggleSmartDucking(next)
-                        AccessibilityHelper.announceStateChange(view, "Smart Ducking", next)
-                    },
-                    modifier = Modifier
-                        .testTag("switch_smart_ducking")
-                        .semantics {
-                            contentDescription = "Smart Ducking, auto-lowers music volume during speech"
-                            stateDescription = if (smartDucking) "On" else "Off"
-                        }
-                )
-            }
+            Text(
+                "Ducking has its own tool now: open Auto-Duck to set how far the music drops under the voice " +
+                    "and to hear what it will do.",
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.fillMaxWidth()
+            )
 
             val multiVideoLengthSpoken = if (videoDurationMs > 0L) {
                 " (${AccessibilityHelper.formatTimeSpoken(videoDurationMs)})"

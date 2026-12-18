@@ -328,6 +328,7 @@ object StudioProjectStorage {
                 put("noiseReduceEnabled", session.noiseReduceEnabled)
                 put("noiseReduceStrength", session.noiseReduceStrength.toDouble())
                 put("smartDucking", session.smartDucking)
+                put("autoDuckDepth", session.autoDuckDepth.toDouble())
                 put("defaultLoopMusicTracks", session.defaultLoopMusicTracks)
                 put("transitionType", session.transitionSpec.type.name)
                 put("transitionDurationMs", session.transitionSpec.durationMs)
@@ -669,6 +670,7 @@ object StudioProjectStorage {
                 noiseReduceEnabled = obj.optBoolean("noiseReduceEnabled", baseSession.noiseReduceEnabled),
                 noiseReduceStrength = obj.optDouble("noiseReduceStrength", baseSession.noiseReduceStrength.toDouble()).toFloat(),
                 smartDucking = obj.optBoolean("smartDucking", baseSession.smartDucking),
+                autoDuckDepth = obj.optDouble("autoDuckDepth", baseSession.autoDuckDepth.toDouble()).toFloat(),
                 defaultLoopMusicTracks = obj.optBoolean("defaultLoopMusicTracks", baseSession.defaultLoopMusicTracks),
                 cutSegments = parseSegments(obj.optJSONArray("cutSegments")),
                 multiTrimClips = parseSegments(obj.optJSONArray("multiTrimClips")),

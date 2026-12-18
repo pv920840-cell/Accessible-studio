@@ -267,6 +267,7 @@ fun StudioRootCoordinator(
                     videoPositionMs = posMs,
                     musicTracks = mix.effectiveMusicTracks,
                     smartDucking = vs.smartDucking,
+                    duckDepth = vs.autoDuckDepth,
                     narrations = mix.effectiveNarrations,
                     audioOption = mix.effectiveAudioOption,
                     baseAudioActiveAtPlayhead = MultiMusicPreviewController.isBinActive(hubBaseSpeechBins, posMs),

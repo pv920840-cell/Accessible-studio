@@ -85,7 +85,7 @@ Accessible Studio is a free audio and video editor for Android, made to be used 
 • Mix Audio and Voice Over blend clipboard audio, another open project, or a music file into the track.
 • Main and Background volume can be changed while you listen.
 • Repeat Loop repeats a short piece of music until it fills the track, and it stops cleanly at the end.
-• Auto-Ducking lowers the music whenever speech or narration is present.
+• Auto-Duck has its own tool on the video project screen and in the video workspace. It lowers the music under the voice by the depth you choose (10, 25, 40 or 60 percent), works for a recorded voiceover as well as the video's own audio, and Check the duck says how many decibels it will drop and for how long. The same curve is used by the preview and the export, and the voice itself is never ducked.
 
 5. Cleaning up a recording
 • Every effect works on the marked range, or on the whole track when nothing is marked.
@@ -112,23 +112,31 @@ Accessible Studio is a free audio and video editor for Android, made to be used 
 • Apply to Queue Edits adds the edit and returns you to the timeline. Apply to All then Export writes the file, with a choice of quality.
 
 8. Automatic captions
-• Captions are written from the video's own sound, on the phone. The speech model ships inside the app, so nothing is downloaded and no network is used.
+• Captions are written from the video's own sound, on the phone. No speech model is bundled any more: choose the language spoken in the video from a searchable list of the phone's own languages, shown in English, and the phone's offline engine is tried first. Hindi can use an optional downloaded pack of about 141 MB, which is downloaded only when you press it and can be removed again. Nothing is uploaded and no network is used to make captions.
 • The Automatic captions card sits on the Multi-Track Timeline and at the top of the Full Video Workspace, and Captions also has its own entry on the video project screen.
 • Every caption can be read back, checked, edited, moved, stretched or deleted without seeing it. Words the model was unsure of are named separately in the review list. Choose a caption position and size; the app remembers both.
 • Captions never take the app down. A failure speaks one plain sentence. If the app did stop, the next launch says what happened and why.
 • One tap shortcuts to Picture in Picture, Speed Ramp and Stabilisation sit beside the caption card.
+• If the phone cannot caption the clip and no pack is installed for that language, no captions are added and the app says so. It never substitutes English.
 
-9. Speaking a narration
+9. Transcript and SRT
+• Transcript & SRT is its own tool on the video project screen and in the workspace. It shows the caption words as a transcript.
+• Each caption says which kind of cut it will do before you press anything. A caption with measured word times can lose one word on its own; every other caption loses its whole time range. Cutting a caption removes it from the transcript and adds that part of the video to the cuts, so the export skips it.
+• The same tool imports an SRT or VTT file and exports the current captions as an SRT file, through the phone's own file picker. Nothing is guessed from character counts.
+
+10. Speaking a narration
 • Speak words into a narration: type what should be said, pick one of the phone's own voices, set the rate and the pitch, and it lands on the narration row. Nothing is downloaded.
 
-10. Saving, exporting and files
+11. Saving, exporting and files
 • Saving keeps the name of the file you opened.
 • Exports are written on the phone, audio into Music/Audio Studio and video into Movies/Accessible Studio, and both appear in Exported Files.
 • Audio export formats are WAV, 32-bit float WAV, AIFF, MP3, FLAC, M4A, AAC and Opus, each with a real encoder.
 • One export writes one finished file for the whole project. A video project joins its clips and mixes its tracks into that single file, and captions, when you add them, are part of that same file's work.
+• A video export has an optional loudness target: Off, minus 14 LUFS for YouTube and Reels, minus 16 for a podcast, or minus 23 for broadcast. Measure the video's loudness now speaks the video's current integrated loudness before you choose.
+• When the export finishes, the app says what it actually built, read back from the finished file: the name, the length, the file size, the picture size, and whether the file has sound. If it cannot read the file back, it says that instead of guessing.
 • Tools then Batch Processing normalises, de-clicks, denoises, strips silence and converts several audio files at once.
 
-11. Settings, About and the User Guide
+12. Settings, About and the User Guide
 • Settings holds the export format, High Contrast mode, haptic feedback, the Rewind and Forward speed, the playback speed, Recordings, and the media folder.
 • About Accessible Studio holds the version, updates, the WhatsApp group, Credits and Licenses, the full User Guide, What's New, and Copy User Guide, which puts this whole guide on the clipboard so it can be pasted into a message.
 • Nothing leaves the phone. There is no account and nothing is uploaded.
@@ -167,6 +175,43 @@ Accessible Studio is a free audio and video editor for Android, made to be used 
 
 }
 
+/**
+ * One Text per line, so TalkBack reads one entry per swipe instead of one long utterance.
+ * Section headings such as "3. Listening and moving around" are marked as headings.
+ */
+@Composable
+private fun GuideLines(
+    text: String,
+    style: androidx.compose.ui.text.TextStyle,
+    color: Color
+) {
+    val lines = remember(text) {
+        text.lines().map { it.trim() }.filter { it.isNotEmpty() }
+    }
+    lines.forEach { line ->
+        val isHeading = Regex("^\\d+\\.\\s").containsMatchIn(line) ||
+            (line.length <= 48 && !line.startsWith("•"))
+        if (isHeading) {
+            Text(
+                text = line,
+                style = style,
+                fontWeight = FontWeight.Black,
+                color = color,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics { heading() }
+            )
+        } else {
+            Text(
+                text = line,
+                style = style,
+                color = color,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+}
+
 @Composable
 fun StudioHelpUserGuideDialog(
     onDismiss: () -> Unit
@@ -195,7 +240,7 @@ fun StudioHelpUserGuideDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 460.dp)
+                    .heightIn(max = 320.dp)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -227,14 +272,19 @@ fun StudioHelpUserGuideDialog(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text(
-                        text = StudioUserGuideContent.HELP_ENGLISH_GUIDE,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    Column(
                         modifier = Modifier
+                            .fillMaxWidth()
                             .padding(12.dp)
-                            .testTag("help_guide_english")
-                    )
+                            .testTag("help_guide_english"),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        GuideLines(
+                            text = StudioUserGuideContent.HELP_ENGLISH_GUIDE,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
 
                 Button(
@@ -375,7 +425,7 @@ fun StudioWhatsNewDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 460.dp)
+                    .heightIn(max = 320.dp)
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -415,12 +465,32 @@ fun StudioWhatsNewDialog(
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                             modifier = Modifier.semantics { heading() }
                         )
-                        Text(
-                            text = whatsNewEnglishText(generated),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.testTag("whats_new_english")
-                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("whats_new_english"),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            (generated?.english ?: emptyList()).forEachIndexed { index, entry ->
+                                Text(
+                                    text = entry,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .semantics {
+                                            contentDescription = "What's New, item ${index + 1} of ${generated?.english?.size ?: 0}. $entry"
+                                        }
+                                )
+                            }
+                            if (generated == null) {
+                                GuideLines(
+                                    text = StudioUserGuideContent.WHATS_NEW_ENGLISH,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                            }
+                        }
                     }
                 }
 

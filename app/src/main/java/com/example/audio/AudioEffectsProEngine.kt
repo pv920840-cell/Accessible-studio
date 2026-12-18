@@ -378,50 +378,36 @@ object AudioEffectsProEngine {
         val mainStartIndex = signedSampleOffset.coerceAtLeast(0)
         val clipSkip = (-signedSampleOffset).coerceAtLeast(0)
         val usableClipLen = (voiceClip.size - clipSkip).coerceAtLeast(0)
+        if (usableClipLen <= 0) return mainTrack.copyOf()
         val totalLen = max(mainTrack.size, mainStartIndex + usableClipLen)
         val out = ShortArray(totalLen)
 
         val taperSamples = ((0.005 * sr).toInt()).coerceIn(1, 220)
-        val duck = musicDuckFactor.coerceIn(0.05f, 1.0f)
         val vGain = voiceGain.coerceIn(0f, 3.0f)
+        val placedVoice = if (clipSkip > 0) voiceClip.copyOfRange(clipSkip, voiceClip.size) else voiceClip
 
-        val frameSamples = ((0.010 * sr).roundToInt()).coerceAtLeast(16)
-        val speechFrames = computeAdaptiveSpeechFrames(
-            voiceTrack = voiceClip,
-            sampleRate = sr,
-            frameSamples = frameSamples,
-            startOffset = clipSkip,
-            sampleCount = usableClipLen
+        // One ducking engine for the whole app: the same curve the video mixer uses.
+        val plan = AutoDuck.plan(
+            bedSamples = totalLen,
+            voice = placedVoice,
+            voiceStartMs = ((mainStartIndex.toLong() * 1000L) / sr),
+            depth = musicDuckFactor,
+            sampleRate = sr
         )
-        val lookaheadSamples = ((0.035 * sr).roundToInt()).coerceAtLeast(1)
-
-        val attackAlpha = (1.0 - exp(-1.0 / (0.055 * sr))).toFloat()
-        val releaseAlpha = (1.0 - exp(-1.0 / (0.320 * sr))).toFloat()
-        var bgFactor = 1.0f
 
         for (i in 0 until totalLen) {
-            val bg = if (i < mainTrack.size) mainTrack[i].toFloat() else 0f
-
-            val probeRel = (i - mainStartIndex) + lookaheadSamples
-            val frameIdx = if (probeRel >= 0) probeRel / frameSamples else -1
-            val speechAhead = frameIdx in speechFrames.indices && speechFrames[frameIdx]
-            val targetDuck = if (speechAhead) duck else 1.0f
-            val alpha = if (targetDuck < bgFactor) attackAlpha else releaseAlpha
-            bgFactor += (targetDuck - bgFactor) * alpha
-
+            val bg = if (i < mainTrack.size) mainTrack[i].toFloat() * plan.gainAt(i) else 0f
             var fg = 0f
-            val clipIdx = (i - mainStartIndex) + clipSkip
-            if (i >= mainStartIndex && clipIdx in voiceClip.indices) {
-                val rel = i - mainStartIndex
+            val rel = i - mainStartIndex
+            if (rel in 0 until usableClipLen) {
                 val taper = when {
-                    clipSkip > 0 && rel < taperSamples -> rel.toFloat() / taperSamples.toFloat()
+                    rel < taperSamples -> rel.toFloat() / taperSamples.toFloat()
                     rel >= usableClipLen - taperSamples -> ((usableClipLen - rel).coerceAtLeast(0)).toFloat() / taperSamples.toFloat()
                     else -> 1.0f
                 }
-                fg = voiceClip[clipIdx] * vGain * taper
+                fg = placedVoice[rel] * vGain * taper
             }
-
-            out[i] = softLimitToShort(bg * bgFactor + fg)
+            out[i] = softLimitToShort(bg + fg)
         }
         return out
     }

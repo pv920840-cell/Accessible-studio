@@ -1,5 +1,7 @@
 {
   "en": [
+    "Auto-Duck is its own tool now. It lowers the music under the voice using the voice's own measured level, says how many decibels it will drop, and works for a recorded voiceover as well as the video's own audio. The old ducking switches are gone.",
+    "What's New and the User Guide now read one entry per swipe, and Close is reachable without scrolling through the whole text.",
     "The caption words now open in their own Transcript & SRT tool. Cutting a caption cuts that part out of the video when you export, and one word can be cut on its own when the phone measured that word's times.",
     "Transcript & SRT imports an SRT or VTT file and exports your captions as an SRT file.",
     "Video export can now aim at a loudness target (-14, -16 or -23 LUFS), measures the video's current loudness out loud, and speaks what it actually built: length, file size, picture size and whether the file has sound.",

@@ -43,6 +43,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -69,6 +70,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.text.font.FontWeight
@@ -76,6 +78,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.accessibility.AccessibilityHelper
+import com.example.accessibility.accessibleToggleRow
 import com.example.accessibility.VibrationType
 import com.example.audio.AudioRecorderManager
 import com.example.data.MediaRepository
@@ -353,6 +356,7 @@ fun VideoFeatureWorkspaceScreen(
                 videoPositionMs = posMs,
                 musicTracks = resolvedMix.effectiveMusicTracks,
                 smartDucking = draft.smartDucking,
+                duckDepth = draft.autoDuckDepth,
                 narrations = resolvedMix.effectiveNarrations,
                 audioOption = resolvedMix.effectiveAudioOption,
                 baseAudioActiveAtPlayhead = MultiMusicPreviewController.isBinActive(workspaceBaseSpeechBins, posMs),
@@ -587,6 +591,116 @@ fun VideoFeatureWorkspaceScreen(
         captionLanguage.isEnglish -> "English is phone only in this build. No English captions are made if the phone cannot read the clip."
         else -> "Not available on this device for offline captions."
     }
+    var autoDuckStatus by remember { mutableStateOf("") }
+    val autoDuckCard: @Composable () -> Unit = {
+        SectionToolCard(
+            title = "Auto-Duck",
+            subtitle = "Lower the music under the voice, using the voice's own measured level",
+            isHighContrast = false
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .accessibleToggleRow(
+                        view = view,
+                        label = "Auto-Duck in the export",
+                        checked = draft.smartDucking,
+                        summary = "Lowers the music whenever the voice speaks"
+                    ) { next ->
+                        draft = draft.copy(smartDucking = next, hasUnsavedChanges = true)
+                        AccessibilityHelper.announceAction(
+                            view,
+                            if (next) "Auto-Duck on. The music drops under the voice in the export and the preview."
+                            else "Auto-Duck off. The music stays at one level."
+                        )
+                    },
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Auto-Duck in the export", fontWeight = FontWeight.Bold)
+                    Text(
+                        "The music drops while the voice speaks, and comes back in the pauses.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+                Switch(
+                    checked = draft.smartDucking,
+                    onCheckedChange = { next ->
+                        draft = draft.copy(smartDucking = next, hasUnsavedChanges = true)
+                        AccessibilityHelper.announceStateChange(view, "Auto-Duck in the export", next)
+                    },
+                    modifier = Modifier
+                        .testTag("switch_auto_duck")
+                        .semantics {
+                            contentDescription = "Auto-Duck in the export"
+                            stateDescription = if (draft.smartDucking) "On" else "Off"
+                        }
+                )
+            }
+            Text("How far the music drops:", fontWeight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                listOf(0.10f to "10 percent", 0.25f to "25 percent", 0.40f to "40 percent", 0.60f to "60 percent").forEach { (depth, label) ->
+                    val chosen = kotlin.math.abs(draft.autoDuckDepth - depth) < 0.01f
+                    OutlinedButton(
+                        onClick = {
+                            draft = draft.copy(autoDuckDepth = depth, hasUnsavedChanges = true)
+                            AccessibilityHelper.announceSelection(view, "Music drops to", label)
+                        },
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("btn_auto_duck_${(depth * 100).toInt()}")
+                    ) {
+                        Text(label, fontWeight = if (chosen) FontWeight.Black else FontWeight.Bold)
+                    }
+                }
+            }
+            OutlinedButton(
+                onClick = {
+                    val src = draft.sourceUri
+                    val bed = draft.musicTracks.firstOrNull()?.uri
+                    if (src == null || bed == null) {
+                        autoDuckStatus = "Add a video and at least one music track first."
+                        AccessibilityHelper.announceAction(view, autoDuckStatus)
+                    } else {
+                        autoDuckStatus = "Checking how far the music would drop."
+                        AccessibilityHelper.announceAction(view, autoDuckStatus)
+                        val depth = draft.autoDuckDepth
+                        scope.launch {
+                            try {
+                                val mixer = com.example.video.VideoAudioMixer(context)
+                                val voice = withContext(Dispatchers.IO) { mixer.decodeUriToPcm(src) }
+                                val music = withContext(Dispatchers.IO) { mixer.decodeUriToPcm(bed) }
+                                autoDuckStatus = if (voice.isEmpty() || music.isEmpty()) {
+                                    "This video or that music track has no sound to measure."
+                                } else {
+                                    val plan = withContext(Dispatchers.Default) {
+                                        com.example.audio.AutoDuck.plan(music.size, voice, 0L, depth, mixer.sampleRate)
+                                    }
+                                    val drop = kotlin.math.abs(com.example.audio.AutoDuck.appliedDuckDb(plan))
+                                    "The music drops about %.0f decibels under the voice, for %.1f of the first %.1f seconds of music."
+                                        .format(drop, plan.speechSeconds, music.size / mixer.sampleRate.toDouble())
+                                }
+                            } catch (t: Throwable) {
+                                if (t is CancellationException) throw t
+                                autoDuckStatus = "The duck could not be measured: ${t.localizedMessage ?: "unknown reason"}"
+                            }
+                            AccessibilityHelper.announceAction(view, autoDuckStatus)
+                        }
+                    }
+                },
+                enabled = !captionWorking,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_check_auto_duck")
+            ) { Text("Check the duck", fontWeight = FontWeight.Bold) }
+            if (autoDuckStatus.isNotBlank()) {
+                Text(autoDuckStatus, style = MaterialTheme.typography.bodySmall, modifier = Modifier.fillMaxWidth())
+            }
+            Text(
+                "The export and the preview use the same curve. Ducking never lowers the voice, whichever track it comes from.",
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+
     val transcriptCard: @Composable () -> Unit = {
         SectionToolCard(
             title = "Transcript & SRT",
@@ -2001,6 +2115,9 @@ fun VideoFeatureWorkspaceScreen(
                             }
                             VideoFeatureTool.TRANSCRIPT -> {
                                 transcriptCard()
+                            }
+                            VideoFeatureTool.AUTO_DUCK -> {
+                                autoDuckCard()
                             }
                             VideoFeatureTool.OVERLAYS_VFX -> {
                                 VideoOverlaysVfxPanel(

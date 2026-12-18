@@ -7,6 +7,7 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.net.Uri
+import com.example.audio.AutoDuck
 import com.example.audio.StudioAudioProcessor
 import com.example.audio.WavAudioProcessor
 import com.example.storage.StorageExportManager
@@ -297,7 +298,8 @@ class VideoAudioMixer(private val context: Context) {
         noiseReduceEnabled: Boolean,
         noiseReduceIntensity: Float,
         musicTracks: List<MusicLayerTrack>,
-        smartDuckingEnabled: Boolean,
+        autoDuckEnabled: Boolean = false,
+        autoDuckDepth: Float = 0.25f,
         narrations: List<NarrationSegment>,
         soundEffects: List<SoundEffectOverlay>,
         speed: Float,
@@ -340,45 +342,29 @@ class VideoAudioMixer(private val context: Context) {
             Triple(sfx.volume, pcm, range)
         }.toMutableList()
 
-        // Compact 10ms speech-activity bins (~100 bytes/sec instead of 44,100 bytes/sec)
-        val binSamples = (sampleRate * 0.010).toInt().coerceAtLeast(16)
-        val totalBins = ((targetSamples + binSamples - 1) / binSamples).coerceAtLeast(1)
-        val smoothedBins = if (smartDuckingEnabled) {
-            val rawBins = BooleanArray(totalBins)
-            if (audioOption == VideoAudioOption.ORIGINAL_AUDIO && primary.isNotEmpty()) {
-                val limit = minOf(targetSamples, primary.size)
-                for (i in 0 until limit) {
-                    if (abs(primary[i] * baseVolume) > 1600f) {
-                        rawBins[i / binSamples] = true
-                    }
-                }
+        // Auto-duck: the ducking curve comes from the voice's own measured level (AutoDuck), and it
+        // only ever lowers the music. The voice itself is never ducked, whichever track it came from.
+        val voiceForDucking: ShortArray = when {
+            audioOption == VideoAudioOption.ORIGINAL_AUDIO && primary.isNotEmpty() -> {
+                if (primary.size > targetSamples) primary.copyOf(targetSamples) else primary
             }
-            for (narration in narrations) {
-                val startIdx = ((narration.startMs.coerceAtLeast(0L) / 1000.0) * sampleRate).toInt().coerceIn(0, targetSamples)
-                val avail = minOf(narration.pcmSamples.size, targetSamples - startIdx)
-                for (j in 0 until avail) {
-                    if (abs(narration.pcmSamples[j].toFloat() * 1.1f) > 900f) {
-                        rawBins[(startIdx + j) / binSamples] = true
-                    }
+            narrations.isNotEmpty() -> {
+                val lastMs = narrations.maxOf { n -> n.startMs + (n.pcmSamples.size.toLong() * 1000L / sampleRate) }
+                val span = (((lastMs.coerceAtLeast(0L)) / 1000.0) * sampleRate).toInt().coerceIn(1, targetSamples)
+                val combined = ShortArray(span)
+                for (n in narrations) {
+                    val at = ((n.startMs.coerceAtLeast(0L) / 1000.0) * sampleRate).toInt().coerceIn(0, span)
+                    val len = minOf(n.pcmSamples.size, span - at)
+                    if (len > 0) System.arraycopy(n.pcmSamples, 0, combined, at, len)
                 }
+                combined
             }
-            val lookaheadBins = 4  // ~40ms lookahead
-            val hangoverBins = 20  // ~200ms hangover
-            val smoothed = BooleanArray(totalBins)
-            var holdCounter = 0
-            for (b in 0 until totalBins) {
-                val lookIdx = (b + lookaheadBins).coerceAtMost(totalBins - 1)
-                if (rawBins[b] || rawBins[lookIdx]) {
-                    holdCounter = hangoverBins
-                    smoothed[b] = true
-                } else if (holdCounter > 0) {
-                    holdCounter--
-                    smoothed[b] = true
-                }
-            }
-            smoothed
+            else -> ShortArray(0)
+        }
+        val duckPlan = if (autoDuckEnabled && musicTracks.isNotEmpty() && voiceForDucking.isNotEmpty()) {
+            AutoDuck.plan(targetSamples, voiceForDucking, 0L, autoDuckDepth, sampleRate)
         } else {
-            BooleanArray(0)
+            null
         }
 
         // Process base, narration, SFX, and replaced audio in bounded 16,384-sample chunks using one reusable FloatArray
@@ -393,7 +379,6 @@ class VideoAudioMixer(private val context: Context) {
         val hasPrimaryReplace = audioOption == VideoAudioOption.REPLACE_WITH_STUDIO_AUDIO && primary.isNotEmpty()
         val replaceEndCutoffApplies = hasPrimaryReplace && (loopReplacedAudio || primary.size >= targetSamples)
 
-        var replaceDuckEnv = 1.0f
         var chunkStart = 0
         while (chunkStart < targetSamples) {
             val count = minOf(chunkCap, targetSamples - chunkStart)
@@ -435,11 +420,6 @@ class VideoAudioMixer(private val context: Context) {
 
             for (k in 0 until count) {
                 val i = chunkStart + k
-                val speechNow = smartDuckingEnabled && smoothedBins.isNotEmpty() && smoothedBins[i / binSamples]
-                val targetDuck = if (speechNow) 0.25f else 1.0f
-                val alpha = if (targetDuck < replaceDuckEnv) attackAlpha else releaseAlpha
-                replaceDuckEnv += (targetDuck - replaceDuckEnv) * alpha
-
                 if (hasPrimaryReplace) {
                     val videoEndTaper = if (targetSamples > endFadeSamples * 2 && i >= targetSamples - endFadeSamples) {
                         ((targetSamples - 1 - i).coerceAtLeast(0)).toFloat() / endFadeSamples.toFloat()
@@ -458,8 +438,7 @@ class VideoAudioMixer(private val context: Context) {
                             1.0f
                         }
                         val endCutoff = if (replaceEndCutoffApplies) videoEndTaper else 1.0f
-                        val replaceDuck = if (smartDuckingEnabled && narrations.isNotEmpty()) replaceDuckEnv else 1.0f
-                        chunkMix[k] += primary[pIdx] * baseVolume * replaceDuck * loopTaper * endCutoff
+                        chunkMix[k] += primary[pIdx] * baseVolume * loopTaper * endCutoff
                     }
                 }
 
@@ -480,13 +459,8 @@ class VideoAudioMixer(private val context: Context) {
             }
             if (mPcm.isEmpty()) continue
             val trackStartIdx = ((track.startMs.coerceAtLeast(0L) / 1000.0) * sampleRate).toInt()
-            var trackDuckEnv = 1.0f
             for (i in 0 until targetSamples) {
-                val speechNow = smartDuckingEnabled && smoothedBins.isNotEmpty() && smoothedBins[i / binSamples]
-                val targetDuck = if (speechNow) 0.25f else 1.0f
-                val alpha = if (targetDuck < trackDuckEnv) attackAlpha else releaseAlpha
-                trackDuckEnv += (targetDuck - trackDuckEnv) * alpha
-
+                val trackDuckEnv = duckPlan?.gainAt(i) ?: 1.0f
                 if (i < trackStartIdx) continue
                 val relIdx = i - trackStartIdx
                 val sampleIdx = if (track.loop) relIdx % mPcm.size else relIdx

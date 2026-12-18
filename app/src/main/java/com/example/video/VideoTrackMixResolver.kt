@@ -186,6 +186,7 @@ fun buildFullRenderRequestFromSession(
         narrations = mix.effectiveNarrations,
         musicTracks = mix.effectiveMusicTracks,
         smartDucking = session.smartDucking,
+        autoDuckDepth = session.autoDuckDepth,
         audioOption = mix.effectiveAudioOption,
         replacedAudioUri = if (mix.isOriginalAudioMuted) null else session.replacedAudioUri,
         loopReplacedAudio = session.loopReplacedAudio,

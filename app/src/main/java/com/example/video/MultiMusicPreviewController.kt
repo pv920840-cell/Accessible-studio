@@ -64,9 +64,10 @@ class MultiMusicPreviewController(private val context: Context) {
         fun computeEffectivePreviewGain(
             trackVolume: Float,
             smartDucking: Boolean,
-            isSpeechActive: Boolean
+            isSpeechActive: Boolean,
+            duckDepth: Float = DUCKED_GAIN_MULTIPLIER
         ): Float {
-            val duck = if (smartDucking && isSpeechActive) DUCKED_GAIN_MULTIPLIER else FULL_GAIN_MULTIPLIER
+            val duck = if (smartDucking && isSpeechActive) duckDepth.coerceIn(0.02f, 1f) else FULL_GAIN_MULTIPLIER
             return (trackVolume * duck).coerceIn(0f, 1f)
         }
 
@@ -288,6 +289,7 @@ class MultiMusicPreviewController(private val context: Context) {
         videoPositionMs: Long,
         musicTracks: List<MusicLayerTrack>,
         smartDucking: Boolean,
+        duckDepth: Float = DUCKED_GAIN_MULTIPLIER,
         narrations: List<NarrationSegment>,
         audioOption: VideoAudioOption,
         baseAudioActiveAtPlayhead: Boolean = false,
@@ -315,7 +317,7 @@ class MultiMusicPreviewController(private val context: Context) {
             audioOption = audioOption,
             baseAudioActiveAtPlayhead = baseAudioActiveAtPlayhead
         )
-        val targetDuck = if (smartDucking && speechActive) DUCKED_GAIN_MULTIPLIER else FULL_GAIN_MULTIPLIER
+        val targetDuck = if (smartDucking && speechActive) duckDepth.coerceIn(0.02f, 1f) else FULL_GAIN_MULTIPLIER
         val alpha = if (targetDuck < smoothedDuckFactor) 0.45f else 0.18f
         smoothedDuckFactor += (targetDuck - smoothedDuckFactor) * alpha
 

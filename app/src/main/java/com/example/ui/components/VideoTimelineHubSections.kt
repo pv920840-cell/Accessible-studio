@@ -310,6 +310,30 @@ fun VideoTimelineHubToolSections(
                     onClick = { onOpenToolShortcut(VideoStudioFeatureButton.VFX_EFFECTS) }
                 ),
                 TimelineHubToolAction(
+                    label = "Picture in Picture",
+                    subtitle = "Second video, in a corner",
+                    tag = "btn_hub_shortcut_picture_in_picture",
+                    spokenDescription = "Open Picture in Picture, where a second video plays small over the main picture.",
+                    icon = Icons.Default.Animation,
+                    onClick = { onOpenToolShortcut(VideoStudioFeatureButton.IMAGE_OVERLAY) }
+                ),
+                TimelineHubToolAction(
+                    label = "Speed Ramp",
+                    subtitle = "One speed to another",
+                    tag = "btn_hub_shortcut_speed_ramp",
+                    spokenDescription = "Open the Speed Changer, where the ramp start and end speeds live.",
+                    icon = Icons.Default.Speed,
+                    onClick = { onOpenToolShortcut(VideoStudioFeatureButton.SPEED_CHANGER) }
+                ),
+                TimelineHubToolAction(
+                    label = "Stabilisation",
+                    subtitle = "Smooth hand shake",
+                    tag = "btn_hub_shortcut_stabilisation",
+                    spokenDescription = "Open the Transform panel, where Stabilisation has Off, Low, Medium and High.",
+                    icon = Icons.Default.Tune,
+                    onClick = { onOpenToolShortcut(VideoStudioFeatureButton.SPEED_CHANGER) }
+                ),
+                TimelineHubToolAction(
                     label = "Keyframes & Transitions",
                     subtitle = "Motion & Crossfade",
                     tag = "btn_hub_shortcut_keyframes_transitions",

@@ -4,6 +4,7 @@ import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import android.content.Context
+import kotlinx.coroutines.CancellationException
 import com.example.video.SubtitleCue
 import org.json.JSONObject
 import java.io.File
@@ -131,25 +132,21 @@ object CaptionEngine {
         onCue: (SubtitleCue) -> Unit = {}
     ): List<SubtitleCue> {
         if (!isModelReady(context)) {
-            throw IllegalStateException("The speech model is not downloaded yet.")
+            throw IllegalStateException("The speech model is not ready in this app. Reinstall the app and try again.")
         }
         if (pcm16k.isEmpty()) {
             throw IllegalStateException("This video has no sound to caption.")
         }
         val dir = modelDirectory(context)
-        val vocab = loadVocabulary(dir)
-        val melFilters = melFilters()
-        val chirp = chirpTable()
-        val chirpSpectrum = chirpSpectrum(chirp)
-
-        val env = OrtEnvironment.getEnvironment()
-        val options = OrtSession.SessionOptions().apply { setIntraOpNumThreads(2) }
+        markAttempt(context)
         var encoder: OrtSession? = null
         var decoder: OrtSession? = null
         try {
-            encoder = env.createSession(File(dir, ENCODER_FILE).absolutePath, options)
-            decoder = env.createSession(File(dir, DECODER_FILE).absolutePath, options)
-            val decoderPastNames = decoder.inputNames.filter { it.startsWith("past_key_values") }
+            val vocab = loadVocabulary(dir)
+            val melFilters = melFilters()
+            val chirp = chirpTable()
+            val chirpSpectrum = chirpSpectrum(chirp)
+            val env = OrtEnvironment.getEnvironment()
             val cues = mutableListOf<SubtitleCue>()
             val chunkCount = ((pcm16k.size + CHUNK_SAMPLES - 1) / CHUNK_SAMPLES).coerceAtLeast(1)
             for (chunk in 0 until chunkCount) {
@@ -157,31 +154,47 @@ object CaptionEngine {
                 val to = minOf(pcm16k.size, from + CHUNK_SAMPLES)
                 if (from >= to) break
                 val slice = pcm16k.copyOfRange(from, to)
+
+                // The encoder and the decoder are never open at the same time: on a phone the decoder alone is
+                // thirty megabytes, and holding both while decoding is what turns a slow caption run into a
+                // process death. The encoder's output is copied out before its session is closed.
                 val features = logMel(slice, melFilters, chirp, chirpSpectrum)
-                val encoderInput = OnnxTensor.createTensor(
-                    env,
-                    FloatBuffer.wrap(features),
-                    longArrayOf(1L, N_MEL.toLong(), MAX_FRAMES.toLong())
-                )
-                val hidden = encoderInput.use { tensor ->
-                    encoder.run(mapOf("input_features" to tensor)).use { result ->
-                        val out = result.get(0) as OnnxTensor
-                        val info = out.info.shape
-                        val flat = FloatArray(info.fold(1L) { acc, v -> acc * v }.toInt())
-                        out.floatBuffer.get(flat)
-                        Triple(flat, info.copyOf(), Unit)
+                val hidden = try {
+                    encoder = env.createSession(
+                        File(dir, ENCODER_FILE).absolutePath,
+                        sessionOptions()
+                    )
+                    val encoderInput = OnnxTensor.createTensor(
+                        env,
+                        FloatBuffer.wrap(features),
+                        longArrayOf(1L, N_MEL.toLong(), MAX_FRAMES.toLong())
+                    )
+                    encoderInput.use { tensor ->
+                        encoder!!.run(mapOf("input_features" to tensor)).use { result ->
+                            val out = result.get(0) as OnnxTensor
+                            val shape = out.info.shape.copyOf()
+                            val flat = FloatArray(shape.fold(1L) { acc, v -> acc * v }.toInt())
+                            out.floatBuffer.get(flat)
+                            flat to shape
+                        }
                     }
+                } finally {
+                    runCatching { encoder?.close() }
+                    encoder = null
                 }
-                val hiddenFlat = hidden.first
-                val hiddenShape = hidden.second
-                val hiddenTensor = OnnxTensor.createTensor(env, FloatBuffer.wrap(hiddenFlat), hiddenShape)
+
+                val hiddenTensor = OnnxTensor.createTensor(env, FloatBuffer.wrap(hidden.first), hidden.second)
                 try {
+                    decoder = env.createSession(
+                        File(dir, DECODER_FILE).absolutePath,
+                        sessionOptions()
+                    )
                     val chunkOffsetMs = (from.toLong() * 1000L) / SAMPLE_RATE.toLong()
                     val chunkCues = decodeChunk(
                         env = env,
-                        decoder = decoder,
+                        decoder = decoder!!,
                         encoderHidden = hiddenTensor,
-                        pastNames = decoderPastNames,
+                        pastNames = decoder!!.inputNames.filter { it.startsWith("past_key_values") },
                         vocab = vocab,
                         languageToken = languageToken,
                         chunkOffsetMs = chunkOffsetMs
@@ -189,15 +202,60 @@ object CaptionEngine {
                     cues.addAll(chunkCues)
                     chunkCues.forEach(onCue)
                 } finally {
+                    runCatching { decoder?.close() }
+                    decoder = null
                     hiddenTensor.close()
                 }
                 onProgress(((chunk + 1).toFloat() / chunkCount.toFloat()).coerceIn(0f, 1f))
             }
+            clearAttempt(context)
             return cues
+        } catch (t: Throwable) {
+            // A native abort cannot be caught, but everything that can be caught is turned into one plain
+            // sentence, and the marker file stays behind so the next launch can speak what happened.
+            if (t is CancellationException) throw t
+            val reason = t.message?.takeIf { it.isNotBlank() } ?: t.javaClass.simpleName
+            writeAttemptReason(context, reason)
+            throw IllegalStateException("Captions stopped: $reason")
         } finally {
             runCatching { encoder?.close() }
             runCatching { decoder?.close() }
         }
+    }
+
+    private fun sessionOptions(): OrtSession.SessionOptions = OrtSession.SessionOptions().apply {
+        setIntraOpNumThreads(1)
+        setOptimizationLevel(OrtSession.SessionOptions.OptLevel.BASIC_OPT)
+        runCatching { setMemoryPatternOptimization(false) }
+        runCatching { setCPUArenaAllocator(false) }
+    }
+
+    // ---------------------------------------------------------------- crash marker
+
+    private fun markerFile(context: Context): File = File(context.filesDir, "caption_attempt.txt")
+
+    private fun markAttempt(context: Context) {
+        runCatching { markerFile(context).writeText("Captions were running when the app stopped.") }
+    }
+
+    private fun writeAttemptReason(context: Context, reason: String) {
+        runCatching { markerFile(context).writeText(reason) }
+    }
+
+    private fun clearAttempt(context: Context) {
+        runCatching { markerFile(context).delete() }
+    }
+
+    /** What the last caption attempt was doing if the app stopped inside it, or null if the last run finished. */
+    fun pendingFailure(context: Context): String? {
+        val file = markerFile(context)
+        if (!file.isFile) return null
+        val text = runCatching { file.readText() }.getOrDefault("")
+        return text.takeIf { it.isNotBlank() }
+    }
+
+    fun clearPendingFailure(context: Context) {
+        clearAttempt(context)
     }
 
     // ---------------------------------------------------------------- decoding

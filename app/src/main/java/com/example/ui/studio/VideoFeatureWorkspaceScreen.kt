@@ -96,9 +96,11 @@ import com.example.ui.components.VideoMultiDeletePanel
 import com.example.ui.components.VideoMultiTrackTimelinePanel
 import com.example.ui.components.VideoMultiTrimPanel
 import com.example.audio.CaptionEngine
+import com.example.audio.SpokenNarration
 import com.example.audio.WavAudioProcessor
 import com.example.ui.components.VideoOverlaysVfxPanel
 import com.example.ui.components.VideoCaptionPanel
+import com.example.ui.components.VideoVoiceTypingPanel
 import com.example.ui.components.VideoSplitterPanel
 import com.example.ui.components.VideoTimelineToolsPanel
 import com.example.ui.components.VideoTransformPanel
@@ -173,6 +175,21 @@ fun VideoFeatureWorkspaceScreen(
     var captionModelReady by remember { mutableStateOf(CaptionEngine.isModelReady(context)) }
     var captionWorking by remember { mutableStateOf(false) }
     var captionStatus by remember { mutableStateOf("") }
+    var ttsVoices by remember { mutableStateOf<List<SpokenNarration.VoiceChoice>>(emptyList()) }
+    var ttsVoice by remember { mutableStateOf<String?>(null) }
+    var ttsRate by remember { mutableStateOf(1.0f) }
+    var ttsPitch by remember { mutableStateOf(1.0f) }
+    var ttsText by remember { mutableStateOf("") }
+    var ttsWorking by remember { mutableStateOf(false) }
+    var ttsStatus by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) {
+        val pending = CaptionEngine.pendingFailure(context)
+        if (pending != null) {
+            captionStatus = "The last caption run stopped: $pending"
+            AccessibilityHelper.announceAction(view, captionStatus)
+            CaptionEngine.clearPendingFailure(context)
+        }
+    }
     val draftForAutoSave by rememberUpdatedState(draft)
     val saveDraftForAutoSave by rememberUpdatedState(onSaveDraft)
     if (showAddVideoClipPicker) {
@@ -440,7 +457,166 @@ fun VideoFeatureWorkspaceScreen(
         }
     }
 
-    @Composable
+    val captionCard: @Composable () -> Unit = {
+        VideoCaptionPanel(
+            cues = draft.subtitleCues,
+            modelReady = captionModelReady,
+            isWorking = captionWorking,
+            statusText = captionStatus,
+            currentPositionMs = playerPosMs,
+            onUpdateCues = { next ->
+                draft = draft.copy(subtitleCues = next, hasUnsavedChanges = true)
+            },
+            onPlayFrom = { ms ->
+                videoPlayer.seekTo(ms)
+                videoPlayer.play()
+                AccessibilityHelper.announceAction(view, "Playing from ${AccessibilityHelper.formatTimeSpoken(ms)}")
+            },
+            onPrepareModel = {
+                if (!captionWorking) {
+                    captionWorking = true
+                    captionStatus = "Preparing the speech model, this happens once."
+                    AccessibilityHelper.announceAction(view, captionStatus)
+                    scope.launch {
+                        try {
+                            withContext(Dispatchers.IO) {
+                                CaptionEngine.prepareFromAssets(context)
+                            }
+                            captionModelReady = true
+                            captionStatus = "The speech model is ready. Tap Make captions."
+                            AccessibilityHelper.announceAction(view, captionStatus)
+                        } catch (t: Throwable) {
+                            if (t is CancellationException) throw t
+                            captionStatus = t.localizedMessage ?: "The speech model could not be prepared"
+                            AccessibilityHelper.announceAction(view, captionStatus)
+                        } finally {
+                            captionWorking = false
+                        }
+                    }
+                }
+            },
+            onMakeCaptions = {
+                val source = draft.sourceUri
+                if (source == null) {
+                    AccessibilityHelper.announceAction(view, "There is no video to caption yet")
+                } else if (!captionWorking) {
+                    captionWorking = true
+                    captionStatus = "Listening to the video's own sound. This takes about as long as the video."
+                    AccessibilityHelper.announceAction(view, captionStatus)
+                    scope.launch {
+                        try {
+                            val pcm = withContext(Dispatchers.IO) {
+                                WavAudioProcessor(context).decodeUriToPcm(source, CaptionEngine.SAMPLE_RATE)
+                            }
+                            val made = CaptionEngine.transcribe(
+                                context = context,
+                                pcm16k = pcm,
+                                onProgress = { progress ->
+                                    captionStatus = "Listening, ${(progress * 100).toInt()} percent"
+                                },
+                                onCue = { cue ->
+                                    draft = draft.copy(subtitleCues = draft.subtitleCues + cue, hasUnsavedChanges = true)
+                                }
+                            )
+                            val uncertain = made.count { it.text.contains("[") }
+                            captionStatus = buildString {
+                                append("${made.size} captions")
+                                if (made.isNotEmpty()) {
+                                    append(", from ${AccessibilityHelper.formatTimeSpoken(made.first().startMs)}")
+                                    append(" to ${AccessibilityHelper.formatTimeSpoken(made.last().endMs)}")
+                                }
+                                append(".")
+                                if (uncertain > 0) {
+                                    append(" $uncertain captions have a word the model was unsure of, marked in square brackets.")
+                                }
+                            }
+                            AccessibilityHelper.announceAction(view, captionStatus)
+                        } catch (t: Throwable) {
+                            if (t is CancellationException) throw t
+                            captionStatus = t.localizedMessage ?: "Captions could not be made"
+                            AccessibilityHelper.announceAction(view, captionStatus)
+                        } finally {
+                            captionWorking = false
+                        }
+                    }
+                }
+            }
+        )
+    }
+
+    val voiceCard: @Composable () -> Unit = {
+        VideoVoiceTypingPanel(
+            voices = ttsVoices,
+            selectedVoice = ttsVoice,
+            onSelectVoice = { ttsVoice = it },
+            rate = ttsRate,
+            onRateChange = { ttsRate = it },
+            pitch = ttsPitch,
+            onPitchChange = { ttsPitch = it },
+            text = ttsText,
+            onTextChange = { ttsText = it },
+            isWorking = ttsWorking,
+            statusText = ttsStatus,
+            onLoadVoices = {
+                if (!ttsWorking) {
+                    ttsWorking = true
+                    ttsStatus = "Looking for voices on this phone."
+                    AccessibilityHelper.announceAction(view, ttsStatus)
+                    scope.launch {
+                        try {
+                            val found = SpokenNarration.listVoices(context)
+                            ttsVoices = found
+                            ttsStatus = if (found.isEmpty()) {
+                                "This phone has no text to speech voices installed. Open the phone's text to speech settings to add one."
+                            } else {
+                                if (ttsVoice == null) ttsVoice = found.first().name
+                                "${found.size} voices on this phone. ${found.first().label} is selected."
+                            }
+                            AccessibilityHelper.announceAction(view, ttsStatus)
+                        } catch (t: Throwable) {
+                            if (t is CancellationException) throw t
+                            ttsStatus = t.localizedMessage ?: "The phone's text to speech engine could not be opened."
+                            AccessibilityHelper.announceAction(view, ttsStatus)
+                        } finally {
+                            ttsWorking = false
+                        }
+                    }
+                }
+            },
+            onSpeak = {
+                if (!ttsWorking) {
+                    ttsWorking = true
+                    ttsStatus = "Speaking the words and writing them to a file."
+                    AccessibilityHelper.announceAction(view, ttsStatus)
+                    scope.launch {
+                        try {
+                            val clip = withContext(Dispatchers.IO) {
+                                SpokenNarration.speakToClip(context, ttsText, ttsVoice, ttsRate, ttsPitch)
+                            }
+                            val segment = NarrationSegment(
+                                id = java.util.UUID.randomUUID().toString(),
+                                label = "Spoken ${draft.narrations.size + 1}",
+                                startMs = playerPosMs,
+                                pcmSamples = clip.pcm,
+                                durationMs = clip.durationMs,
+                                filePath = clip.filePath
+                            )
+                            draft = draft.copy(narrations = draft.narrations + segment, hasUnsavedChanges = true)
+                            ttsStatus = "Added a spoken narration clip, ${clip.durationMs / 1000L} seconds, at ${AccessibilityHelper.formatTimeSpoken(playerPosMs)}."
+                            AccessibilityHelper.announceAction(view, ttsStatus)
+                        } catch (t: Throwable) {
+                            if (t is CancellationException) throw t
+                            ttsStatus = t.localizedMessage ?: "The words could not be spoken."
+                            AccessibilityHelper.announceAction(view, ttsStatus)
+                        } finally {
+                            ttsWorking = false
+                        }
+                    }
+                }
+            }
+        )
+    }
+
     fun RenderMultiTrackPanel() {
         val invokeTimelineShortcut: ((VideoStudioFeatureButton) -> Unit)? = if (onOpenTimelineShortcut != null) {
             { targetFeature ->
@@ -452,6 +628,7 @@ fun VideoFeatureWorkspaceScreen(
             null
         }
         VideoMultiTrackTimelinePanel(
+            captionsSlot = { captionCard() },
             currentPositionMs = playerPosMs,
             durationMs = effectiveDurationMs,
             isPlaying = isPlaying,
@@ -980,94 +1157,6 @@ fun VideoFeatureWorkspaceScreen(
                         RenderKeyframesTransitionsPanel()
                     }
                     else -> {
-                        val captionCard: @Composable () -> Unit = {
-                                VideoCaptionPanel(
-                                    cues = draft.subtitleCues,
-                                    modelReady = captionModelReady,
-                                    isWorking = captionWorking,
-                                    statusText = captionStatus,
-                                    currentPositionMs = playerPosMs,
-                                    onUpdateCues = { next ->
-                                        draft = draft.copy(subtitleCues = next, hasUnsavedChanges = true)
-                                    },
-                                    onPlayFrom = { ms ->
-                                        videoPlayer.seekTo(ms)
-                                        videoPlayer.play()
-                                        AccessibilityHelper.announceAction(view, "Playing from ${AccessibilityHelper.formatTimeSpoken(ms)}")
-                                    },
-                                    onPrepareModel = {
-                                        if (!captionWorking) {
-                                            captionWorking = true
-                                            captionStatus = "Preparing the speech model, this happens once."
-                                            AccessibilityHelper.announceAction(view, captionStatus)
-                                            scope.launch {
-                                                try {
-                                                    withContext(Dispatchers.IO) {
-                                                        CaptionEngine.prepareFromAssets(context)
-                                                    }
-                                                    captionModelReady = true
-                                                    captionStatus = "The speech model is ready. Tap Make captions."
-                                                    AccessibilityHelper.announceAction(view, captionStatus)
-                                                } catch (t: Throwable) {
-                                                    if (t is CancellationException) throw t
-                                                    captionStatus = t.localizedMessage ?: "The speech model could not be prepared"
-                                                    AccessibilityHelper.announceAction(view, captionStatus)
-                                                } finally {
-                                                    captionWorking = false
-                                                }
-                                            }
-                                        }
-                                    },
-                                    onMakeCaptions = {
-                                        val source = draft.sourceUri
-                                        if (source == null) {
-                                            AccessibilityHelper.announceAction(view, "There is no video to caption yet")
-                                        } else if (!captionWorking) {
-                                            captionWorking = true
-                                            captionStatus = "Listening to the video's own sound. This takes about as long as the video."
-                                            AccessibilityHelper.announceAction(view, captionStatus)
-                                            scope.launch {
-                                                try {
-                                                    val pcm = withContext(Dispatchers.IO) {
-                                                        WavAudioProcessor(context).decodeUriToPcm(source, CaptionEngine.SAMPLE_RATE)
-                                                    }
-                                                    val made = CaptionEngine.transcribe(
-                                                        context = context,
-                                                        pcm16k = pcm,
-                                                        onProgress = { progress ->
-                                                            captionStatus = "Listening, ${(progress * 100).toInt()} percent"
-                                                        },
-                                                        onCue = { cue ->
-                                                            draft = draft.copy(subtitleCues = draft.subtitleCues + cue, hasUnsavedChanges = true)
-                                                        }
-                                                    )
-                                                    val uncertain = made.count { it.text.contains("[") }
-                                                    captionStatus = buildString {
-                                                        append("${made.size} captions")
-                                                        if (made.isNotEmpty()) {
-                                                            append(", from ${AccessibilityHelper.formatTimeSpoken(made.first().startMs)}")
-                                                            append(" to ${AccessibilityHelper.formatTimeSpoken(made.last().endMs)}")
-                                                        }
-                                                        append(".")
-                                                        if (uncertain > 0) {
-                                                            append(" $uncertain captions have a word the model was unsure of, marked in square brackets.")
-                                                        }
-                                                    }
-                                                    AccessibilityHelper.announceAction(view, captionStatus)
-                                                } catch (t: Throwable) {
-                                                    if (t is CancellationException) throw t
-                                                    captionStatus = t.localizedMessage ?: "Captions could not be made"
-                                                    AccessibilityHelper.announceAction(view, captionStatus)
-                                                } finally {
-                                                    captionWorking = false
-                                                }
-                                            }
-                                        }
-                                    }
-                                )
-
-                        }
-
                         when (tool) {
                             VideoFeatureTool.TRIM_TIMELINE, VideoFeatureTool.FULL_VIDEO_STUDIO -> {
                                 captionCard()
@@ -1294,6 +1383,7 @@ fun VideoFeatureWorkspaceScreen(
                             }
 
                             VideoFeatureTool.AUDIO_MUSIC -> {
+                                voiceCard()
                                 VideoAudioMusicPanel(
                                     currentPositionMs = playerPosMs,
                                     isRecordingNarration = isRecording,

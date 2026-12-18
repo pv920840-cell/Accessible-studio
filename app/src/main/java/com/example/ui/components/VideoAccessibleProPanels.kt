@@ -94,6 +94,7 @@ import kotlin.math.abs
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun VideoMultiTrackTimelinePanel(
+    captionsSlot: (@Composable () -> Unit)? = null,
     currentPositionMs: Long,
     durationMs: Long,
     isPlaying: Boolean,
@@ -858,6 +859,10 @@ fun VideoMultiTrackTimelinePanel(
                         stateDescription = if (pitchCorrect) "On" else "Off"
                     }
             )
+        }
+
+        if (captionsSlot != null) {
+            captionsSlot.invoke()
         }
 
         if (onOpenToolShortcut != null) {

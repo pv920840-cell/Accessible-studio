@@ -32,6 +32,8 @@ import kotlin.math.sin
 object CaptionEngine {
 
     const val SAMPLE_RATE = 16_000
+    class UsePhoneForHindi : Exception()
+    private const val HINDI_TOKEN = 50276L
     const val MODEL_TOTAL_BYTES = 43_330_105L
 
     private const val BASE_URL = "https://huggingface.co/pdnhan/whisper-tiny-mobile/resolve/main/"
@@ -48,7 +50,17 @@ object CaptionEngine {
 
     private const val TOKEN_SOT = 50258L
     private const val TOKEN_EOT = 50257L
-    private const val TOKEN_EN = 50259L
+    private const val FIRST_LANGUAGE_TOKEN = 50259
+    // Ordered by special-token ID in the bundled tokenizer.json.
+    private val languageCodes = listOf(
+        "en", "zh", "de", "es", "ru", "ko", "fr", "ja", "pt", "tr", "pl", "ca", "nl", "ar", "sv",
+        "it", "id", "hi", "fi", "vi", "he", "uk", "el", "ms", "cs", "ro", "da", "hu", "ta", "no",
+        "th", "ur", "hr", "bg", "lt", "la", "mi", "ml", "cy", "sk", "te", "fa", "lv", "bn", "sr",
+        "az", "sl", "kn", "et", "mk", "br", "eu", "is", "hy", "ne", "mn", "bs", "kk", "sq", "sw",
+        "gl", "mr", "pa", "si", "km", "sn", "yo", "so", "af", "oc", "ka", "be", "tg", "sd", "gu",
+        "am", "yi", "lo", "uz", "fo", "ht", "ps", "tk", "nn", "mt", "sa", "lb", "my", "bo", "tl",
+        "mg", "as", "tt", "haw", "ln", "ha", "ba", "jw", "su"
+    )
     private const val TOKEN_TRANSCRIBE = 50359L
     private const val TOKEN_NO_TIMESTAMPS = 50363L
     private const val TOKEN_TIMESTAMP_BEGIN = 50364L
@@ -57,7 +69,7 @@ object CaptionEngine {
     /** A run that has gone on this long is not going to finish usefully; stop and say so. */
     private const val MAX_RUN_MS = 10L * 60L * 1000L
 
-    /** A word the model was less than this sure of is wrapped in square brackets for review. */
+    /** A word below this confidence is marked separately for review. */
     private const val UNCERTAIN_PROBABILITY = 0.35f
 
     private data class Spec(val fileName: String, val remotePath: String, val sizeBytes: Long)
@@ -134,19 +146,21 @@ object CaptionEngine {
     suspend fun transcribe(
         context: Context,
         pcm16k: ShortArray,
-        languageToken: Long = TOKEN_EN,
+        languageToken: Long? = null,
+        onLanguage: (String) -> Unit = {},
         onProgress: (Float) -> Unit = {},
         onCue: (SubtitleCue) -> Unit = {},
         shouldStop: () -> Boolean = { false }
     ): List<SubtitleCue> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-        transcribeBlocking(context, pcm16k, languageToken, onProgress, onCue, shouldStop)
+        transcribeBlocking(context, pcm16k, languageToken, onLanguage, onProgress, onCue, shouldStop)
     }
 
     /** The blocking body. Only called from [transcribe], which moves it off the UI thread. */
-    fun transcribeBlocking(
+    private fun transcribeBlocking(
         context: Context,
         pcm16k: ShortArray,
-        languageToken: Long = TOKEN_EN,
+        languageToken: Long? = null,
+        onLanguage: (String) -> Unit = {},
         onProgress: (Float) -> Unit = {},
         onCue: (SubtitleCue) -> Unit = {},
         shouldStop: () -> Boolean = { false }
@@ -161,7 +175,15 @@ object CaptionEngine {
         markAttempt(context)
         var encoder: OrtSession? = null
         var decoder: OrtSession? = null
+        var resolvedLanguage = languageToken
+        fun languageDetail(): String = resolvedLanguage?.let {
+            val code = languageCodes[(it - FIRST_LANGUAGE_TOKEN).toInt()]
+            val source = if (languageToken == null) "detected" else "chosen"
+            "$source language $code ($it)"
+        } ?: "automatic language, not yet detected"
+        fun stage(message: String) = markStage(context, "$message, ${languageDetail()}")
         try {
+            resolvedLanguage?.let { onLanguage(languageCodes[(it - FIRST_LANGUAGE_TOKEN).toInt()]) }
             val vocab = loadVocabulary(dir)
             val melFilters = melFilters()
             val chirp = chirpTable()
@@ -189,23 +211,24 @@ object CaptionEngine {
                 // tearing down a thirty megabyte native session per chunk is what the last build did, and that
                 // churn is the shape of a native abort.
                 if (encoder == null) {
-                    markStage(context, "opening the listening model")
+                    stage("opening the listening model")
                     encoder = env.createSession(File(dir, ENCODER_FILE).absolutePath, options)
                 }
                 if (decoder == null) {
-                    markStage(context, "opening the writing model")
+                    stage("opening the writing model")
                     decoder = env.createSession(File(dir, DECODER_FILE).absolutePath, options)
                     decoderPastNames = decoder!!.inputNames.filter { it.startsWith("past_key_values") }
                 }
-                markStage(context, "reading chunk " + (chunk + 1) + " of " + chunkCount)
-                markStage(context, "sound for chunk " + (chunk + 1) + " of " + chunkCount + ": " + describeSound(slice))
+                stage("reading chunk " + (chunk + 1) + " of " + chunkCount)
+                stage("sound for chunk " + (chunk + 1) + " of " + chunkCount + ": " + describeSound(slice))
+                if (slice.all { it == 0.toShort() }) continue
                 val features = logMel(slice, melFilters, chirp, chirpSpectrum)
                 val encoderInput = OnnxTensor.createTensor(
                     env,
                     FloatBuffer.wrap(features),
                     longArrayOf(1L, N_MEL.toLong(), MAX_FRAMES.toLong())
                 )
-                markStage(context, "listening to chunk " + (chunk + 1) + " of " + chunkCount)
+                stage("listening to chunk " + (chunk + 1) + " of " + chunkCount)
                 val hidden = encoderInput.use { tensor ->
                     encoder!!.run(mapOf("input_features" to tensor)).use { result ->
                         val out = result.get(0) as OnnxTensor
@@ -218,16 +241,25 @@ object CaptionEngine {
                 val hiddenTensor = OnnxTensor.createTensor(env, FloatBuffer.wrap(hidden.first), hidden.second)
                 try {
                     val chunkOffsetMs = (from.toLong() * 1000L) / SAMPLE_RATE.toLong()
+                    if (resolvedLanguage == null) {
+                        if (shouldStop()) throw CancellationException("Captions were stopped.")
+                        stage("detecting the spoken language")
+                        resolvedLanguage = detectLanguage(env, decoder!!, hiddenTensor, decoderPastNames)
+                        stage("spoken language detected")
+                        onLanguage(languageCodes[(requireNotNull(resolvedLanguage) - FIRST_LANGUAGE_TOKEN).toInt()])
+                    }
+                    if (resolvedLanguage == HINDI_TOKEN) throw UsePhoneForHindi()
                     val chunkCues = decodeChunk(
                         env = env,
                         decoder = decoder!!,
                         encoderHidden = hiddenTensor,
                         pastNames = decoderPastNames,
-                        onStage = { stage -> markStage(context, stage) },
+                        onStage = ::stage,
                         shouldStop = shouldStop,
                         vocab = vocab,
-                        languageToken = languageToken,
-                        chunkOffsetMs = chunkOffsetMs
+                        languageToken = requireNotNull(resolvedLanguage),
+                        chunkOffsetMs = chunkOffsetMs,
+                        chunkLengthMs = (slice.size.toLong() * 1000L) / SAMPLE_RATE
                     )
                     cues.addAll(chunkCues)
                     chunkCues.forEach(onCue)
@@ -241,14 +273,14 @@ object CaptionEngine {
         } catch (t: Throwable) {
             // A native abort cannot be caught, but everything that can be caught is turned into one plain
             // sentence, and the marker file stays behind so the next launch can speak what happened.
-            if (t is CancellationException) throw t
+            if (t is CancellationException || t is UsePhoneForHindi) throw t
             val reason = t.message?.takeIf { it.isNotBlank() } ?: t.javaClass.simpleName
-            writeAttemptReason(context, reason)
+            writeAttemptReason(context, "$reason, ${languageDetail()}")
             com.example.util.StudioErrorReport.report(
                 context,
                 "Automatic captions",
                 t,
-                detail = "The caption run stopped. The marker file holds: " + reason
+                detail = "The caption run stopped. The marker file holds: $reason, ${languageDetail()}"
             )
             throw IllegalStateException("Captions stopped: $reason")
         } finally {
@@ -270,13 +302,24 @@ object CaptionEngine {
 
     // ---------------------------------------------------------------- crash marker
 
+    private val markerLock = Any()
+    private var lastStage: String? = null
+
     private fun markerFile(context: Context): File = File(context.filesDir, "caption_attempt.txt")
 
     /** Writes where the run is, with the time, so a frozen or killed run still says where it stopped. */
-    fun writeHeartbeat(context: Context, stage: String) {
-        runCatching {
-            val stamp = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
-            markerFile(context).writeText("stage: " + stage + " at " + stamp + ", " + memoryLine())
+    fun writeHeartbeat(context: Context, stage: String) = synchronized(markerLock) {
+        lastStage = stage
+        refreshHeartbeat(context)
+    }
+
+    fun refreshHeartbeat(context: Context) {
+        synchronized(markerLock) {
+            val stage = lastStage ?: return
+            runCatching {
+                val stamp = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
+                markerFile(context).writeText("stage: $stage at $stamp, ${memoryLine()}")
+            }
         }
     }
 
@@ -289,26 +332,29 @@ object CaptionEngine {
         val rssMb = runCatching {
             val statm = java.io.File("/proc/self/statm").readText().trim().split(" ")
             val pages = statm[1].toLong()
-            pages * 4096L / (1024L * 1024L)
+            pages * android.system.Os.sysconf(android.system.OsConstants._SC_PAGESIZE) / (1024L * 1024L)
         }.getOrDefault(-1L)
         return "heap " + usedHeap + " of " + maxHeap + " MB, native " + nativeMb + " MB, process " + rssMb + " MB"
     }
 
     /** Records how far the run got, so an abort that cannot be caught still says where it happened. */
     private fun markStage(context: Context, stage: String) {
-        runCatching { markerFile(context).writeText("stage: " + stage + ", " + memoryLine()) }
+        writeHeartbeat(context, stage)
     }
 
     private fun markAttempt(context: Context) {
-        runCatching { markerFile(context).writeText("Captions were running when the app stopped.") }
+        writeHeartbeat(context, "opening the app's caption model")
     }
 
     private fun writeAttemptReason(context: Context, reason: String) {
-        runCatching { markerFile(context).writeText(reason) }
+        writeHeartbeat(context, reason)
     }
 
     private fun clearAttempt(context: Context) {
-        runCatching { markerFile(context).delete() }
+        synchronized(markerLock) {
+            lastStage = null
+            runCatching { markerFile(context).delete() }
+        }
     }
 
     /** What the last caption attempt was doing if the app stopped inside it, or null if the last run finished. */
@@ -325,6 +371,35 @@ object CaptionEngine {
 
     // ---------------------------------------------------------------- decoding
 
+    // Whisper's language detection uses a single SOT token, then considers language IDs only.
+    private fun detectLanguage(
+        env: OrtEnvironment,
+        decoder: OrtSession,
+        encoderHidden: OnnxTensor,
+        pastNames: List<String>
+    ): Long {
+        val inputs = HashMap<String, OnnxTensor>()
+        try {
+            inputs["input_ids"] = OnnxTensor.createTensor(env, LongBuffer.wrap(longArrayOf(TOKEN_SOT)), longArrayOf(1L, 1L))
+            val flag = java.nio.ByteBuffer.allocateDirect(1)
+            flag.put(0, 0.toByte())
+            inputs["use_cache_branch"] = OnnxTensor.createTensor(env, flag, longArrayOf(1L), ai.onnxruntime.OnnxJavaType.BOOL)
+            pastNames.forEach { name ->
+                inputs[name] = OnnxTensor.createTensor(env, FloatBuffer.allocate(0), longArrayOf(1L, 6L, 0L, 64L))
+            }
+            inputs["encoder_hidden_states"] = encoderHidden
+            return decoder.run(inputs, setOf("logits")).use { result ->
+                val scores = (result.get(0) as OnnxTensor).floatBuffer
+                (FIRST_LANGUAGE_TOKEN until FIRST_LANGUAGE_TOKEN + languageCodes.size)
+                    .filter { it < scores.limit() && scores.get(it).isFinite() }
+                    .maxByOrNull { scores.get(it) }?.toLong()
+                    ?: error("The app's caption model could not identify the language. Choose a language and try again.")
+            }
+        } finally {
+            inputs.filterKeys { it != "encoder_hidden_states" }.values.forEach { runCatching { it.close() } }
+        }
+    }
+
     private fun decodeChunk(
         env: OrtEnvironment,
         decoder: OrtSession,
@@ -333,9 +408,11 @@ object CaptionEngine {
         vocab: Map<Long, String>,
         languageToken: Long,
         chunkOffsetMs: Long,
+        chunkLengthMs: Long,
         onStage: (String) -> Unit = {},
         shouldStop: () -> Boolean = { false }
     ): List<SubtitleCue> {
+        // Timed cues require timestamps; do not put <|notimestamps|> in this prompt.
         val tokens = mutableListOf(TOKEN_SOT, languageToken, TOKEN_TRANSCRIBE)
         val probabilities = mutableListOf<Float>()
         // One buffer reused for every step instead of a fresh array per step.
@@ -387,16 +464,22 @@ object CaptionEngine {
                         System.arraycopy(flat, start, scores, 0, vocabSize)
                         scores
                     }
-                    logits[TOKEN_NO_TIMESTAMPS.toInt()] = -1e9f
+                    for (id in TOKEN_SOT.toInt()..TOKEN_NO_TIMESTAMPS.toInt()) logits[id] = Float.NEGATIVE_INFINITY
+                    if (step == 0) {
+                        // Whisper timed decoding starts with an opening timestamp within the first second.
+                        for (id in logits.indices) {
+                            if (id != TOKEN_EOT.toInt() && id !in TOKEN_TIMESTAMP_BEGIN.toInt()..TOKEN_TIMESTAMP_BEGIN.toInt() + 50) {
+                                logits[id] = Float.NEGATIVE_INFINITY
+                            }
+                        }
+                    }
                     val blocked = blockedCandidates(tokens, seenTrigrams)
                     var best = -1
                     for (i in logits.indices) {
-                        if (blocked.contains(i.toLong())) continue
+                        if (!logits[i].isFinite() || blocked.contains(i.toLong())) continue
                         if (best < 0 || logits[i] > logits[best]) best = i
                     }
-                    if (best < 0) {
-                        for (i in logits.indices) if (best < 0 || logits[i] > logits[best]) best = i
-                    }
+                    if (best < 0) break
                     blockedInARow = if (blocked.contains(best.toLong())) blockedInARow + 1 else 0
                     val softmax = softmaxAt(logits, best)
                     probabilities.add(softmax)
@@ -433,7 +516,7 @@ object CaptionEngine {
         } finally {
             zeroPast.values.forEach { runCatching { it.close() } }
         }
-        return dropRepeatedCues(buildCues(tokens, probabilities, vocab, chunkOffsetMs))
+        return dropRepeatedCues(buildCues(tokens, probabilities, vocab, chunkOffsetMs, chunkLengthMs))
     }
 
     private fun softmaxAt(logits: FloatArray, index: Int): Float {
@@ -495,18 +578,20 @@ object CaptionEngine {
         tokens: List<Long>,
         probabilities: List<Float>,
         vocab: Map<Long, String>,
-        chunkOffsetMs: Long
+        chunkOffsetMs: Long,
+        chunkLengthMs: Long
     ): List<SubtitleCue> {
         val cues = mutableListOf<SubtitleCue>()
         var segmentStartMs: Long? = null
         var words = mutableListOf<Pair<String, Float>>()
-        var currentWord = StringBuilder()
+        val currentWord = java.io.ByteArrayOutputStream()
         var currentWordWorst = 1f
 
         fun flushWord() {
-            if (currentWord.isNotEmpty()) {
-                words.add(currentWord.toString() to currentWordWorst)
-                currentWord = StringBuilder()
+            if (currentWord.size() > 0) {
+                val decoded = currentWord.toByteArray().toString(Charsets.UTF_8)
+                if (decoded.isNotBlank()) words.add(decoded to currentWordWorst)
+                currentWord.reset()
                 currentWordWorst = 1f
             }
         }
@@ -524,22 +609,25 @@ object CaptionEngine {
             if (index < 3) continue
             if (token == TOKEN_EOT) break
             if (token >= TOKEN_TIMESTAMP_BEGIN) {
-                val atMs = ((token - TOKEN_TIMESTAMP_BEGIN) * 20L)
+                val atMs = ((token - TOKEN_TIMESTAMP_BEGIN) * 20L).coerceAtMost(chunkLengthMs)
                 flushSegment(atMs)
                 continue
             }
             val text = vocab[token] ?: continue
             val probability = probabilities.getOrNull(index - 3) ?: 1f
-            val isWordStart = text.startsWith("Ġ") || text.startsWith(" ")
-            val cleaned = text.replace("Ġ", " ").trim()
-            if (cleaned.isEmpty()) continue
-            if (isWordStart) flushWord()
-            currentWord.append(if (currentWord.isEmpty()) cleaned else cleaned)
-            currentWordWorst = minOf(currentWordWorst, probability)
+            for (symbol in text) {
+                val byte = byteByTokenSymbol[symbol] ?: continue
+                if (byte == 32 || byte in 9..13) {
+                    flushWord()
+                } else {
+                    currentWord.write(byte)
+                    currentWordWorst = minOf(currentWordWorst, probability)
+                }
+            }
         }
         if (segmentStartMs != null) {
             flushWord()
-            val end = segmentStartMs!! + 2000L
+            val end = minOf(segmentStartMs!! + 2000L, chunkLengthMs)
             if (words.isNotEmpty()) cues.addAll(splitSegment(segmentStartMs!!, end, words, chunkOffsetMs))
         }
         return cues.filter { it.text.isNotBlank() && it.endMs > it.startMs }
@@ -830,6 +918,16 @@ object CaptionEngine {
                 re[index] /= n.toDouble()
                 im[index] /= n.toDouble()
             }
+        }
+    }
+
+    // Invert Whisper's ByteLevel symbol table. Join bytes before UTF-8 decoding because a
+    // character (for example a Devanagari vowel mark) can span multiple model tokens.
+    private val byteByTokenSymbol: Map<Char, Int> = buildMap {
+        var extra = 0
+        for (byte in 0..255) {
+            val visible = byte in 33..126 || byte in 161..172 || byte in 174..255
+            put((if (visible) byte else 256 + extra++).toChar(), byte)
         }
     }
 

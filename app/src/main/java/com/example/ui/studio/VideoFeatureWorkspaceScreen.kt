@@ -115,6 +115,9 @@ import android.net.Uri
 import com.example.video.MultiMusicPreviewController
 import com.example.video.NarrationSegment
 import com.example.video.SoundEffectOverlay
+import com.example.video.CaptionStyle
+import com.example.video.CaptionLanguage
+import com.example.video.videoOutputDimensions
 import com.example.video.SubtitleCue
 import com.example.video.VideoAudioMixer
 import com.example.video.VideoCutMath
@@ -191,12 +194,14 @@ fun VideoFeatureWorkspaceScreen(
     // feature this refuses; a refusal is spoken and nothing else changes.
     val captionCapabilityAllows: () -> Boolean = {
         val verdict = CaptionCapability.check(context)
-        StudioErrorReport.report(
-            context,
-            "Caption capability check",
-            null,
-            detail = verdict.detail
-        )
+        if (!verdict.canRun || verdict.tight) {
+            StudioErrorReport.report(
+                context,
+                "Caption capability check",
+                null,
+                detail = verdict.detail
+            )
+        }
         if (!verdict.canRun) {
             captionStatus = verdict.spoken
             AccessibilityHelper.announceAction(view, verdict.spoken)
@@ -515,30 +520,71 @@ fun VideoFeatureWorkspaceScreen(
         }
     }
 
+    var captionStyle by remember(context) { mutableStateOf(CaptionStyle.load(context)) }
+    var captionLanguage by remember(context) { mutableStateOf(CaptionLanguage.load(context)) }
+    var offlineLanguageSupport by remember { mutableStateOf<SystemCaptionRecognizer.OfflineLanguageSupport?>(null) }
+    var offlineLanguageChecking by remember { mutableStateOf(false) }
     val captionCard: @Composable () -> Unit = {
+        val dimensions = videoOutputDimensions(
+            draft.metadata.width, draft.metadata.height, draft.resolutionPreset, draft.customWidth,
+            draft.customHeight, draft.rotation, draft.aspectRatio
+        )
         VideoCaptionPanel(
             cues = draft.subtitleCues,
-            modelReady = captionModelReady,
+            captionStyle = captionStyle,
+            captionLanguage = captionLanguage,
+            onCaptionLanguageChange = { next ->
+                captionLanguage = next
+                next.save(context)
+            },
+            frameDimensions = dimensions,
+            onCaptionStyleChange = { next ->
+                captionStyle = next
+                next.save(context)
+            },
+            modelReady = captionModelReady || captionLanguage == CaptionLanguage.HINDI,
             isWorking = captionWorking,
+            offlineLanguageSupportStatus = offlineLanguageSupport?.spoken.orEmpty(),
+            offlineLanguageChecking = offlineLanguageChecking,
+            onCheckOfflineLanguages = {
+                if (!offlineLanguageChecking && !captionWorking) {
+                    offlineLanguageChecking = true
+                    AccessibilityHelper.announceAction(view, "Checking offline Hindi and English caption support.")
+                    scope.launch {
+                        try {
+                            val support = SystemCaptionRecognizer.probeOfflineLanguages(context)
+                            offlineLanguageSupport = support
+                            AccessibilityHelper.announceAction(view, support.spoken)
+                        } finally {
+                            offlineLanguageChecking = false
+                        }
+                    }
+                }
+            },
+            onCopyOfflineLanguageSupport = offlineLanguageSupport?.let { support ->
+                {
+                    val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Offline caption language support", support.spoken + "\n" + support.detail))
+                    AccessibilityHelper.announceAction(view, "Caption language support result copied.")
+                }
+            },
             statusText = captionStatus,
             currentPositionMs = playerPosMs,
             useSystemEngine = useSystemCaptionEngine,
             systemEngineReady = systemCaptionEngineReady,
             onStopCaptions = {
                 captionJob?.cancel()
-                captionJob = null
-                captionWorking = false
-                captionStatus = "Captions stopped."
-                AccessibilityHelper.announceAction(view, "Captions stopped.")
+                captionStatus = "Stopping captions."
+                AccessibilityHelper.announceAction(view, captionStatus)
             },
             onToggleUseSystemEngine = { enabled ->
                 useSystemCaptionEngine = enabled
                 AccessibilityHelper.announceAction(
                     view,
                     if (enabled) {
-                        "Captions will ask the phone's own speech engine first, then use the app's model."
+                        "The phone's speech engine is enabled. Hindi captions require its offline Hindi support."
                     } else {
-                        "Captions will use the app's own model."
+                        "The phone's speech engine is off. Hindi captions will not run."
                     }
                 )
             },
@@ -575,102 +621,114 @@ fun VideoFeatureWorkspaceScreen(
             },
             onMakeCaptions = {
                 val source = draft.sourceUri
+                val chosenLanguage = captionLanguage
+                val chosenHindi = chosenLanguage == CaptionLanguage.HINDI
+                val trySystemFirst = useSystemCaptionEngine && systemCaptionEngineReady && chosenLanguage.tag != null
                 if (source == null) {
                     AccessibilityHelper.announceAction(view, "There is no video to caption yet")
-                // The memory and build check only gates the app's own model. When the phone's own
-                // engine is going to be tried, a phone that is short of memory still gets captions.
-                } else if (!captionWorking && ((useSystemCaptionEngine && systemCaptionEngineReady) || captionCapabilityAllows())) {
+                } else if (chosenHindi && !useSystemCaptionEngine) {
+                    captionStatus = "Hindi captions need the phone's speech engine. Turn it on, or check offline Hindi support first."
+                    AccessibilityHelper.announceAction(view, captionStatus)
+                } else if (!captionWorking && !offlineLanguageChecking && (chosenHindi || trySystemFirst || captionCapabilityAllows())) {
                     captionWorking = true
-                    if (isPlaying) videoPlayer.pause()
-                    val pausedForRun = "Playback paused for the caption run. It stays paused until captions finish."
-                    AccessibilityHelper.announceAction(view, pausedForRun)
-                    val trySystemFirst = useSystemCaptionEngine && systemCaptionEngineReady
-                    captionStatus = if (trySystemFirst) {
-                        "Asking the phone's own speech engine first."
-                    } else {
-                        "Listening with the app's own model. This takes about as long as the video."
+                    videoPlayer.pause()
+                    captionStatus = when {
+                        chosenHindi -> "Playback paused. Checking the phone's own speech engine for Hindi captions."
+                        trySystemFirst -> "Playback paused. Asking the phone's own speech engine first."
+                        chosenLanguage == CaptionLanguage.AUTOMATIC -> "Playback paused. Detecting the video's spoken language."
+                        else -> "Playback paused. Listening with the app's own model."
                     }
                     AccessibilityHelper.announceAction(view, captionStatus)
-                    val started = scope.launch {
+                    captionJob = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+                        var heartbeat: kotlinx.coroutines.Job? = null
+                        var finished = false
                         try {
-                            CaptionEngine.writeHeartbeat(context, "reading the sound out of the video")
-                            val pcm = withContext(Dispatchers.IO) {
-                                kotlinx.coroutines.withTimeoutOrNull(180_000L) {
-                                    WavAudioProcessor(context).decodeUriToPcm(source, CaptionEngine.SAMPLE_RATE)
-                                }
-                            } ?: run {
-                                val message = "Reading the sound from this video took too long, so captions were not made."
-                                CaptionEngine.writeHeartbeat(context, "the sound read timed out")
-                                captionStatus = message
-                                AccessibilityHelper.announceAction(view, message)
-                                return@launch
+                            val job = kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]
+                            withContext(Dispatchers.IO) {
+                                CaptionEngine.writeHeartbeat(context, "reading the sound out of the video, language ${chosenLanguage.label}")
                             }
-                            val heartbeat = launch(Dispatchers.IO) {
+                            heartbeat = launch(Dispatchers.IO) {
                                 while (isActive) {
-                                    CaptionEngine.writeHeartbeat(context, captionStatus.ifBlank { "captions starting" })
                                     delay(2000L)
+                                    CaptionEngine.refreshHeartbeat(context)
                                 }
                             }
-                            val selfJob = kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]
-                            var made: List<com.example.video.SubtitleCue> = emptyList()
-                            try {
-                            var fromSystem: List<com.example.video.SubtitleCue>? = null
-                            if (trySystemFirst) {
-                                when (val outcome = SystemCaptionRecognizer.transcribe(context, pcm)) {
-                                    is SystemCaptionRecognizer.Outcome.Success -> {
-                                        fromSystem = CaptionEngine.cuesFromSegments(
-                                            outcome.segments.map { it.startMs to it.endMs to it.text }
-                                        )
-                                        captionStatus = "Captions came from " + outcome.engine + "."
-                                        AccessibilityHelper.announceAction(view, captionStatus)
-                                    }
+                            val pcm = kotlinx.coroutines.withTimeoutOrNull(180_000L) {
+                                WavAudioProcessor(context).decodeUriToPcm(source, CaptionEngine.SAMPLE_RATE)
+                            } ?: error("Reading the sound from this video took too long. Captions were not made.")
+                            if (pcm.isEmpty()) error("No sound could be read from this video.")
+
+                            suspend fun phoneCaptions(tag: String): List<SubtitleCue>? {
+                                withContext(Dispatchers.IO) {
+                                    CaptionEngine.writeHeartbeat(context, "phone speech engine, language $tag")
+                                }
+                                if (tag == SystemCaptionRecognizer.HINDI_LOCALE && !SystemCaptionRecognizer.isOnDeviceAvailable(context)) {
+                                    error("The phone does not provide an offline Hindi caption engine. No Hindi captions were added.")
+                                }
+                                return when (val outcome = SystemCaptionRecognizer.transcribe(context, pcm, languageTag = tag)) {
+                                    is SystemCaptionRecognizer.Outcome.Success -> CaptionEngine.cuesFromSegments(
+                                        outcome.segments.map { it.startMs to it.endMs to it.text }
+                                    )
                                     is SystemCaptionRecognizer.Outcome.Unavailable -> {
-                                        StudioErrorReport.report(
-                                            context,
-                                            "Captions, phone speech engine",
-                                            null,
-                                            detail = outcome.detail
-                                        )
+                                        StudioErrorReport.report(context, "Captions, phone speech engine", null,
+                                            detail = outcome.detail + " | chosen language " + tag)
+                                        if (tag == SystemCaptionRecognizer.HINDI_LOCALE) {
+                                            error(outcome.spoken + " No Hindi captions were added.")
+                                        }
                                         AccessibilityHelper.announceAction(view, outcome.spoken)
+                                        null
                                     }
                                 }
                             }
-                            made = if (fromSystem != null) {
-                                fromSystem.forEach { cue ->
-                                    draft = draft.copy(subtitleCues = draft.subtitleCues + cue, hasUnsavedChanges = true)
-                                }
-                                fromSystem
+
+                            fun addPhoneCues(cues: List<SubtitleCue>): List<SubtitleCue> {
+                                draft = draft.copy(subtitleCues = draft.subtitleCues + cues, hasUnsavedChanges = cues.isNotEmpty() || draft.hasUnsavedChanges)
+                                return cues
+                            }
+
+                            val fromSystem = when {
+                                chosenHindi -> phoneCaptions(SystemCaptionRecognizer.HINDI_LOCALE)
+                                trySystemFirst -> phoneCaptions(requireNotNull(chosenLanguage.tag))
+                                else -> null
+                            }
+                            val made = if (fromSystem != null) {
+                                addPhoneCues(fromSystem)
                             } else {
-                                if (!captionCapabilityAllows()) {
-                                    captionWorking = false
+                                if (trySystemFirst && !captionCapabilityAllows()) {
+                                    finished = true
                                     return@launch
                                 }
-                                // The model runs off the UI thread inside CaptionEngine.transcribe.
-                                // Its two callbacks arrive on that thread, so they are posted back.
                                 val mainThread = android.os.Handler(android.os.Looper.getMainLooper())
                                 try {
                                     CaptionEngine.transcribe(
                                         context = context,
                                         pcm16k = pcm,
-                                        shouldStop = { selfJob?.isActive == false },
-                                        onProgress = { progress ->
+                                        languageToken = chosenLanguage.token,
+                                        onLanguage = { code ->
                                             mainThread.post {
-                                                captionStatus = "Listening, ${(progress * 100).toInt()} percent"
+                                                if (job?.isActive != false && chosenLanguage == CaptionLanguage.AUTOMATIC && code != "hi") {
+                                                    val name = java.util.Locale.forLanguageTag(code).getDisplayLanguage(java.util.Locale.ENGLISH).ifBlank { code }
+                                                    captionStatus = "Detected spoken language: $name."
+                                                    AccessibilityHelper.announceAction(view, captionStatus)
+                                                }
                                             }
                                         },
-                                        onCue = { cue ->
-                                            mainThread.post {
-                                                draft = draft.copy(subtitleCues = draft.subtitleCues + cue, hasUnsavedChanges = true)
-                                            }
-                                        }
+                                        shouldStop = { job?.isActive == false },
+                                        onProgress = { progress -> mainThread.post {
+                                            if (job?.isActive != false) captionStatus = "Listening, ${(progress * 100).toInt()} percent"
+                                        } },
+                                        onCue = { cue -> mainThread.post {
+                                            if (job?.isActive != false) draft = draft.copy(subtitleCues = draft.subtitleCues + cue, hasUnsavedChanges = true)
+                                        } }
                                     )
-                                } finally {
-                                    Unit
+                                } catch (_: CaptionEngine.UsePhoneForHindi) {
+                                    if (!useSystemCaptionEngine) error("Hindi was detected. Turn on the phone's speech engine or check offline Hindi support. No Hindi captions were added.")
+                                    captionStatus = "Hindi detected. Checking the phone's offline Hindi support."
+                                    AccessibilityHelper.announceAction(view, captionStatus)
+                                    addPhoneCues(requireNotNull(phoneCaptions(SystemCaptionRecognizer.HINDI_LOCALE)))
                                 }
                             }
-                            } finally {
-                                heartbeat.cancel()
-                            }
+                            finished = true
                             val uncertain = made.count { it.uncertainWords.isNotEmpty() }
                             captionStatus = buildString {
                                 append("${made.size} captions")
@@ -679,21 +737,29 @@ fun VideoFeatureWorkspaceScreen(
                                     append(" to ${AccessibilityHelper.formatTimeSpoken(made.last().endMs)}")
                                 }
                                 append(".")
-                                if (uncertain > 0) {
-                                    append(" $uncertain captions have a word the model was unsure of. The review list names it.")
-                                }
+                                if (uncertain > 0) append(" $uncertain captions have words to review.")
                             }
                             AccessibilityHelper.announceAction(view, captionStatus)
                         } catch (t: Throwable) {
-                            if (t is CancellationException) throw t
+                            if (t is CancellationException) {
+                                finished = true
+                                captionStatus = "Captions stopped."
+                                AccessibilityHelper.announceAction(view, captionStatus)
+                                throw t
+                            }
+                            finished = true
                             captionStatus = t.localizedMessage ?: "Captions could not be made"
                             AccessibilityHelper.announceAction(view, captionStatus)
                         } finally {
+                            heartbeat?.cancel()
+                            if (finished) withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
+                                CaptionEngine.clearPendingFailure(context)
+                            }
                             captionWorking = false
                             captionJob = null
                         }
                     }
-                    captionJob = started
+                    captionJob?.start()
                 }
             }
         )
@@ -2446,7 +2512,7 @@ fun VideoFeatureWorkspaceScreen(
                                 onProgress = { localExportProgress = it }
                             )
                         } else {
-                            val req = buildFullRenderRequestFromSession(updated, keepSegments)
+                            val req = buildFullRenderRequestFromSession(updated, keepSegments, CaptionStyle.load(context))
                             renderEngine.renderVideo(req, chosenName) { localExportProgress = it }
                         }
                         localExportedFile = outFile

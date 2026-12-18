@@ -16,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -23,7 +24,14 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.semantics.role
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material3.RadioButton
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -31,13 +39,19 @@ import androidx.compose.ui.unit.dp
 import com.example.accessibility.AccessibilityHelper
 import com.example.accessibility.accessibleToggleRow
 import com.example.video.SubtitleCue
+import com.example.video.CaptionLayout
+import com.example.video.CaptionLanguage
+import com.example.video.CaptionPlacement
+import com.example.video.CaptionStyle
+import com.example.video.CaptionTypeSize
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Automatic captions and their review.
  *
  * A caption he cannot see is only useful if he can check it, so every cue is a row he can hear, read back,
- * edit, move, stretch, shorten or delete, and words the model was unsure of arrive in square brackets so a
- * word by word swipe lands on exactly those.
+ * edit, move, stretch, shorten or delete. Uncertainty is shown separately from the rendered text.
  */
 @Composable
 fun VideoCaptionPanel(
@@ -50,6 +64,15 @@ fun VideoCaptionPanel(
     onUpdateCues: (List<SubtitleCue>) -> Unit,
     onPlayFrom: (Long) -> Unit,
     currentPositionMs: Long,
+    captionStyle: CaptionStyle = CaptionStyle(),
+    captionLanguage: CaptionLanguage = CaptionLanguage.AUTOMATIC,
+    onCaptionLanguageChange: (CaptionLanguage) -> Unit = {},
+    offlineLanguageSupportStatus: String = "",
+    offlineLanguageChecking: Boolean = false,
+    onCheckOfflineLanguages: () -> Unit = {},
+    onCopyOfflineLanguageSupport: (() -> Unit)? = null,
+    frameDimensions: Pair<Int, Int> = 1280 to 720,
+    onCaptionStyleChange: (CaptionStyle) -> Unit = {},
     useSystemEngine: Boolean = true,
     systemEngineReady: Boolean = false,
     onToggleUseSystemEngine: (Boolean) -> Unit = {},
@@ -58,6 +81,14 @@ fun VideoCaptionPanel(
     val view = LocalView.current
     var editingIndex by remember { mutableStateOf(-1) }
     var editingText by remember { mutableStateOf("") }
+
+    val reviewLines by produceState(emptyMap<String, String>(), cues, frameDimensions, captionStyle) {
+        value = withContext(Dispatchers.Default) {
+            cues.map { it.text }.distinct().associateWith { cueText ->
+                CaptionLayout.create(cueText, frameDimensions.first, frameDimensions.second, captionStyle).reviewText()
+            }
+        }
+    }
 
     SectionToolCard(
         title = "Automatic captions",
@@ -77,11 +108,11 @@ fun VideoCaptionPanel(
                 Text("Use the phone's own speech engine", fontWeight = FontWeight.Bold)
                 Text(
                     text = if (!systemEngineReady) {
-                        "This phone has no on-device speech engine, so the app's own model is used."
+                        "No phone speech engine was found. The app's own model is available for English, but not Hindi."
                     } else if (useSystemEngine) {
-                        "On. Captions ask the phone first, then fall back to the app's own model."
+                        "On. Hindi captions use the phone's offline Hindi engine if it is installed."
                     } else {
-                        "Off. Captions use the app's own model."
+                        "Off. English can use the app's own model. Hindi needs the phone's engine."
                     },
                     style = MaterialTheme.typography.bodySmall
                 )
@@ -96,6 +127,39 @@ fun VideoCaptionPanel(
                         stateDescription = if (useSystemEngine) "On" else "Off"
                     }
             )
+        }
+
+        CaptionChoices("Spoken language", CaptionLanguage.entries, captionLanguage, { it.label }, enabled = !isWorking && !offlineLanguageChecking) {
+            onCaptionLanguageChange(it)
+            AccessibilityHelper.announceSelection(view, "Spoken language", it.label)
+        }
+        if (captionLanguage == CaptionLanguage.AUTOMATIC) {
+            Text("Automatic detects the language from the video's sound. For Hindi, it then checks the phone's offline Hindi engine. Choose Hindi to skip detection.",
+                style = MaterialTheme.typography.bodySmall)
+        } else if (captionLanguage == CaptionLanguage.HINDI) {
+            Text("Hindi uses the phone's speech engine only. If offline Hindi is not confirmed, the app does not substitute English captions.",
+                style = MaterialTheme.typography.bodySmall)
+        }
+        OutlinedButton(onClick = onCheckOfflineLanguages, enabled = !isWorking && !offlineLanguageChecking,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_check_offline_caption_languages")) {
+            Text(if (offlineLanguageChecking) "Checking offline Hindi and English" else "Check offline Hindi and English")
+        }
+        if (offlineLanguageSupportStatus.isNotBlank()) {
+            Text(offlineLanguageSupportStatus, style = MaterialTheme.typography.bodySmall, modifier = Modifier.fillMaxWidth())
+        }
+        if (onCopyOfflineLanguageSupport != null) {
+            OutlinedButton(onClick = onCopyOfflineLanguageSupport,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_copy_offline_caption_languages")) {
+                Text("Copy caption language support result")
+            }
+        }
+        CaptionChoices("Caption placement", CaptionPlacement.entries, captionStyle.placement, { it.label }) {
+            onCaptionStyleChange(captionStyle.copy(placement = it))
+            AccessibilityHelper.announceSelection(view, "Caption placement", it.label)
+        }
+        CaptionChoices("Caption text size", CaptionTypeSize.entries, captionStyle.typeSize, { it.label }) {
+            onCaptionStyleChange(captionStyle.copy(typeSize = it))
+            AccessibilityHelper.announceSelection(view, "Caption text size", it.label)
         }
 
         if (isWorking) {
@@ -131,7 +195,7 @@ fun VideoCaptionPanel(
         } else {
             Button(
                 onClick = onMakeCaptions,
-                enabled = !isWorking,
+                enabled = !isWorking && !offlineLanguageChecking,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp)
@@ -168,12 +232,17 @@ fun VideoCaptionPanel(
             Column(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
                 Text(
                     "Caption ${index + 1}, at ${AccessibilityHelper.formatTimeSpoken(cue.startMs)}, " +
-                        "${((cue.endMs - cue.startMs) / 1000L).coerceAtLeast(1L)} seconds long: ${cue.text}" +
-                        (if (cue.uncertainWords.isNotEmpty()) {
-                            ". One word was unsure: ${cue.uncertainWords.joinToString(", ")}"
-                        } else {
-                            ""
-                        }),
+                        "${((cue.endMs - cue.startMs) / 1000L).coerceAtLeast(1L)} seconds long",
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text(
+                    reviewLines[cue.text] ?: cue.text,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.fillMaxWidth().clearAndSetSemantics { text = AnnotatedString(cue.text) }
+                )
+                if (cue.uncertainWords.isNotEmpty()) Text(
+                    "Words to review: ${cue.uncertainWords.joinToString(", ")}",
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -299,5 +368,30 @@ private fun SmallCaptionButton(
             }
     ) {
         Text(label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun <T> CaptionChoices(
+    label: String,
+    options: Iterable<T>,
+    selected: T,
+    optionLabel: (T) -> String,
+    enabled: Boolean = true,
+    onSelect: (T) -> Unit
+) {
+    Text(label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+    Column(Modifier.fillMaxWidth().selectableGroup()) {
+        options.forEach { option ->
+            Row(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    .selectable(selected = option == selected, enabled = enabled, role = Role.RadioButton, onClick = { onSelect(option) })
+                    .semantics { contentDescription = "$label, ${optionLabel(option)}" },
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                RadioButton(selected = option == selected, onClick = null)
+                Text(optionLabel(option), Modifier.padding(start = 8.dp))
+            }
+        }
     }
 }

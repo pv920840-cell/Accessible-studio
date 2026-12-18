@@ -1,5 +1,9 @@
 {
   "en": [
+    "Long captions wrap instead of getting cut off. Choose Top, Middle or Bottom and Small, Medium or Large. The app remembers your choices and uses the same line breaks in caption review.",
+    "Choose the video’s spoken language: Automatic, Hindi or English. Automatic listens for the source language. Hindi captions use the phone’s offline Hindi engine; the app does not substitute English if it cannot confirm Hindi support.",
+    "Check offline Hindi and English tests what the phone reports, without starting the microphone or making captions. The result is spoken and can be copied separately.",
+    "The caption memory check now stays quiet when it passes. Only a warning or refusal creates a Copy Error report.",
     "Automatic captions has its own button on the project screen, next to Burn Subtitles, and its own shortcut in the timeline's Audio, Music and Voice group. It is no longer tucked inside Overlays and VFX.",
     "Text to Speech is its own tool now, next to Narration Recorder on the project screen and beside Mic Narration on the timeline. The narration recorder itself is unchanged.",
     "Text to Speech lists every voice this phone has, each read out with its language and voice name, every one can be heard before you choose it, and the voice you pick is remembered.",

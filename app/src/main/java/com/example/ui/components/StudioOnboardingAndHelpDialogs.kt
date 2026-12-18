@@ -114,7 +114,7 @@ Accessible Studio is a free audio and video editor for Android, made to be used 
 8. Automatic captions
 • Captions are written from the video's own sound, on the phone. The speech model ships inside the app, so nothing is downloaded and no network is used.
 • The Automatic captions card sits on the Multi-Track Timeline and at the top of the Full Video Workspace, and Captions also has its own entry on the video project screen.
-• Every caption can be read back, checked, edited, moved, stretched or deleted without seeing it. Words the model was unsure of arrive in square brackets.
+• Every caption can be read back, checked, edited, moved, stretched or deleted without seeing it. Words the model was unsure of are named separately in the review list. Choose a caption position and size; the app remembers both.
 • Captions never take the app down. A failure speaks one plain sentence. If the app did stop, the next launch says what happened and why.
 • One tap shortcuts to Picture in Picture, Speed Ramp and Stabilisation sit beside the caption card.
 

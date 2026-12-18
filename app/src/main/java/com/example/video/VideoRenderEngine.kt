@@ -80,7 +80,8 @@ data class FullRenderRequest(
     val metadataArtist: String = "",
     val metadataAlbum: String = "Accessible Studio",
     val keyframes: List<VideoKeyframe> = emptyList(),
-    val transitionSpec: VideoTransitionSpec = VideoTransitionSpec()
+    val transitionSpec: VideoTransitionSpec = VideoTransitionSpec(),
+    val captionStyle: CaptionStyle = CaptionStyle()
 )
 
 class VideoRenderEngine(private val context: Context) {
@@ -440,7 +441,10 @@ class VideoRenderEngine(private val context: Context) {
         outFile: File,
         onProgress: (Float) -> Unit
     ): Boolean {
-        val (outWidth, outHeight) = computeTargetDimensions(request, meta)
+        val (outWidth, outHeight) = videoOutputDimensions(
+            meta.width, meta.height, request.resolutionPreset, request.customWidth,
+            request.customHeight, request.rotation, request.aspectRatio
+        )
         val fps = 24
         val speedFactor = if (request.hasSpeedRamp) {
             ((request.speedRampStart.coerceIn(0.25f, 4.0f) + request.speedRampEnd.coerceIn(0.25f, 4.0f)) / 2f)
@@ -525,6 +529,8 @@ class VideoRenderEngine(private val context: Context) {
             val transitionPaint = Paint().apply { color = Color.BLACK }
 
             var lastSourceBucket = -1L
+            var previousCaptionText = ""
+            var laidOutCaption: CaptionLayout? = null
 
             for (frameIdx in 0 until totalFrames) {
                 val srcTimeMs = timelineMap[frameIdx]
@@ -670,12 +676,14 @@ class VideoRenderEngine(private val context: Context) {
 
                     // Burned-in Subtitles
                     val activeCues = request.subtitleCues.filter { srcTimeMs in it.startMs..it.endMs }
-                    if (activeCues.isNotEmpty()) {
-                        val subText = activeCues.joinToString(" ") { it.text }
-                        val subY = outHeight * 0.88f
-                        canvas.drawRect(outWidth * 0.08f, subY - 38f, outWidth * 0.92f, subY + 16f, bannerPaint)
-                        canvas.drawText(subText.take(64), outWidth / 2f, subY, textPaint)
+                    val captionText = activeCues.joinToString(" ") { it.text }
+                    if (captionText != previousCaptionText) {
+                        laidOutCaption = captionText.takeIf { it.isNotBlank() }?.let {
+                            CaptionLayout.create(it, outWidth, outHeight, request.captionStyle)
+                        }
+                        previousCaptionText = captionText
                     }
+                    laidOutCaption?.draw(canvas, bannerPaint)
 
                     // VFX Overlays
                     drawVfxOverlay(canvas, request.vfx, frameIdx, fps, outWidth, outHeight)
@@ -946,40 +954,6 @@ class VideoRenderEngine(private val context: Context) {
             cur.clear()
             extractor.readSampleData(cur, 0)
         }
-    }
-
-    private fun computeTargetDimensions(request: FullRenderRequest, meta: VideoMetadata): Pair<Int, Int> {
-        var baseW = if (request.resolutionPreset == VideoResolutionPreset.ORIGINAL) {
-            meta.width.coerceIn(320, 1920)
-        } else if (request.resolutionPreset == VideoResolutionPreset.CUSTOM) {
-            request.customWidth.coerceIn(320, 1920)
-        } else {
-            request.resolutionPreset.targetWidth
-        }
-        var baseH = if (request.resolutionPreset == VideoResolutionPreset.ORIGINAL) {
-            meta.height.coerceIn(240, 1920)
-        } else if (request.resolutionPreset == VideoResolutionPreset.CUSTOM) {
-            request.customHeight.coerceIn(240, 1920)
-        } else {
-            request.resolutionPreset.targetHeight
-        }
-
-        if (request.rotation == VideoRotation.DEG_90 || request.rotation == VideoRotation.DEG_270) {
-            val tmp = baseW; baseW = baseH; baseH = tmp
-        }
-
-        when (request.aspectRatio) {
-            VideoAspectRatio.LANDSCAPE_16_9 -> baseH = (baseW * 9f / 16f).roundToInt()
-            VideoAspectRatio.VERTICAL_9_16 -> baseW = (baseH * 9f / 16f).roundToInt()
-            VideoAspectRatio.SQUARE_1_1 -> {
-                val side = minOf(baseW, baseH)
-                baseW = side; baseH = side
-            }
-            VideoAspectRatio.ORIGINAL -> {}
-        }
-        val alignedW = ((baseW.coerceIn(320, 1920) + 15) / 16) * 16
-        val alignedH = ((baseH.coerceIn(240, 1920) + 15) / 16) * 16
-        return alignedW to alignedH
     }
 
     private fun buildSampleTimesMs(

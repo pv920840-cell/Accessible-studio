@@ -74,6 +74,7 @@ import com.example.ui.theme.LocalHighContrast
 import com.example.video.CompressorQuality
 import com.example.video.FullRenderRequest
 import com.example.video.MultiMusicPreviewController
+import com.example.video.CaptionStyle
 import com.example.video.buildFullRenderRequestFromSession
 import com.example.video.canStreamCopySession
 import com.example.video.resolveTimelineAudioMix
@@ -1580,7 +1581,7 @@ fun StudioRootCoordinator(
                                 onProgress = { hubExportProgress = it }
                             )
                         } else {
-                            val req = buildFullRenderRequestFromSession(updatedVs, keepSegments)
+                            val req = buildFullRenderRequestFromSession(updatedVs, keepSegments, CaptionStyle.load(context))
                             videoRenderEngine.renderVideo(req, chosenName) { hubExportProgress = it }
                         }
                         hubExportedFile = outFile
@@ -1634,7 +1635,7 @@ fun StudioRootCoordinator(
                                     onProgress = { hubExportProgress = it }
                                 )
                             } else {
-                                val req = buildFullRenderRequestFromSession(vs, keepSegments)
+                                val req = buildFullRenderRequestFromSession(vs, keepSegments, CaptionStyle.load(context))
                                 videoRenderEngine.renderVideo(req, chosenName) { hubExportProgress = it }
                             }
                         } else {

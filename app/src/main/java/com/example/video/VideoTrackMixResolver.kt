@@ -144,7 +144,8 @@ fun canStreamCopySession(session: VideoProjectSessionState): Boolean {
 
 fun buildFullRenderRequestFromSession(
     session: VideoProjectSessionState,
-    keepSegments: List<VideoCutSegment>
+    keepSegments: List<VideoCutSegment>,
+    captionStyle: CaptionStyle = CaptionStyle()
 ): FullRenderRequest {
     val mix = resolveTimelineAudioMix(session)
     return FullRenderRequest(
@@ -179,6 +180,7 @@ fun buildFullRenderRequestFromSession(
         speedRampStart = session.speedRampStart,
         speedRampEnd = session.speedRampEnd,
         subtitleCues = session.subtitleCues,
+        captionStyle = captionStyle,
         soundEffects = mix.effectiveSoundEffects,
         narrations = mix.effectiveNarrations,
         musicTracks = mix.effectiveMusicTracks,

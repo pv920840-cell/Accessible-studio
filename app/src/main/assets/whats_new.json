@@ -1,5 +1,9 @@
 {
   "en": [
+    "Captions now has its own entry on the video project screen, so it is one tap from the project instead of inside another tool.",
+    "The caption card also sits at the top of the Full Video Workspace, so a top to bottom swipe of that screen finds it.",
+    "The speech model for automatic captions now ships inside the app, so there is nothing to download and captions work straight after installing, even with no network.",
+    "The app is about 43 megabytes bigger because of the model, which is the price of captions working offline from the first minute.",
     "Automatic captions: the app listens to the video's own sound, on the phone, and writes captions with their times, without sending anything anywhere.",
     "Every caption can be checked without sight: each one is a row that says its number, its start time, its length and its words, with Play, Speak, Edit, Earlier, Later, Longer, Shorter, Retire to now playing and Delete.",
     "Words the speech model was unsure of arrive in square brackets, so a word by word swipe lands on exactly those, and the summary says how many captions hold one.",

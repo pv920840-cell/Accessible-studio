@@ -980,8 +980,97 @@ fun VideoFeatureWorkspaceScreen(
                         RenderKeyframesTransitionsPanel()
                     }
                     else -> {
+                        val captionCard: @Composable () -> Unit = {
+                                VideoCaptionPanel(
+                                    cues = draft.subtitleCues,
+                                    modelReady = captionModelReady,
+                                    isWorking = captionWorking,
+                                    statusText = captionStatus,
+                                    currentPositionMs = playerPosMs,
+                                    onUpdateCues = { next ->
+                                        draft = draft.copy(subtitleCues = next, hasUnsavedChanges = true)
+                                    },
+                                    onPlayFrom = { ms ->
+                                        videoPlayer.seekTo(ms)
+                                        videoPlayer.play()
+                                        AccessibilityHelper.announceAction(view, "Playing from ${AccessibilityHelper.formatTimeSpoken(ms)}")
+                                    },
+                                    onPrepareModel = {
+                                        if (!captionWorking) {
+                                            captionWorking = true
+                                            captionStatus = "Preparing the speech model, this happens once."
+                                            AccessibilityHelper.announceAction(view, captionStatus)
+                                            scope.launch {
+                                                try {
+                                                    withContext(Dispatchers.IO) {
+                                                        CaptionEngine.prepareFromAssets(context)
+                                                    }
+                                                    captionModelReady = true
+                                                    captionStatus = "The speech model is ready. Tap Make captions."
+                                                    AccessibilityHelper.announceAction(view, captionStatus)
+                                                } catch (t: Throwable) {
+                                                    if (t is CancellationException) throw t
+                                                    captionStatus = t.localizedMessage ?: "The speech model could not be prepared"
+                                                    AccessibilityHelper.announceAction(view, captionStatus)
+                                                } finally {
+                                                    captionWorking = false
+                                                }
+                                            }
+                                        }
+                                    },
+                                    onMakeCaptions = {
+                                        val source = draft.sourceUri
+                                        if (source == null) {
+                                            AccessibilityHelper.announceAction(view, "There is no video to caption yet")
+                                        } else if (!captionWorking) {
+                                            captionWorking = true
+                                            captionStatus = "Listening to the video's own sound. This takes about as long as the video."
+                                            AccessibilityHelper.announceAction(view, captionStatus)
+                                            scope.launch {
+                                                try {
+                                                    val pcm = withContext(Dispatchers.IO) {
+                                                        WavAudioProcessor(context).decodeUriToPcm(source, CaptionEngine.SAMPLE_RATE)
+                                                    }
+                                                    val made = CaptionEngine.transcribe(
+                                                        context = context,
+                                                        pcm16k = pcm,
+                                                        onProgress = { progress ->
+                                                            captionStatus = "Listening, ${(progress * 100).toInt()} percent"
+                                                        },
+                                                        onCue = { cue ->
+                                                            draft = draft.copy(subtitleCues = draft.subtitleCues + cue, hasUnsavedChanges = true)
+                                                        }
+                                                    )
+                                                    val uncertain = made.count { it.text.contains("[") }
+                                                    captionStatus = buildString {
+                                                        append("${made.size} captions")
+                                                        if (made.isNotEmpty()) {
+                                                            append(", from ${AccessibilityHelper.formatTimeSpoken(made.first().startMs)}")
+                                                            append(" to ${AccessibilityHelper.formatTimeSpoken(made.last().endMs)}")
+                                                        }
+                                                        append(".")
+                                                        if (uncertain > 0) {
+                                                            append(" $uncertain captions have a word the model was unsure of, marked in square brackets.")
+                                                        }
+                                                    }
+                                                    AccessibilityHelper.announceAction(view, captionStatus)
+                                                } catch (t: Throwable) {
+                                                    if (t is CancellationException) throw t
+                                                    captionStatus = t.localizedMessage ?: "Captions could not be made"
+                                                    AccessibilityHelper.announceAction(view, captionStatus)
+                                                } finally {
+                                                    captionWorking = false
+                                                }
+                                            }
+                                        }
+                                    }
+                                )
+
+                        }
+
                         when (tool) {
                             VideoFeatureTool.TRIM_TIMELINE, VideoFeatureTool.FULL_VIDEO_STUDIO -> {
+                                captionCard()
                                 VideoTimelineToolsPanel(
                                     currentPositionMs = playerPosMs,
                                     durationMs = effectiveDurationMs,
@@ -1391,98 +1480,11 @@ fun VideoFeatureWorkspaceScreen(
                                 )
                             }
 
+                            VideoFeatureTool.CAPTIONS -> {
+                                captionCard()
+                            }
                             VideoFeatureTool.OVERLAYS_VFX -> {
-                                VideoCaptionPanel(
-                                    cues = draft.subtitleCues,
-                                    modelReady = captionModelReady,
-                                    isWorking = captionWorking,
-                                    statusText = captionStatus,
-                                    currentPositionMs = playerPosMs,
-                                    onUpdateCues = { next ->
-                                        draft = draft.copy(subtitleCues = next, hasUnsavedChanges = true)
-                                    },
-                                    onPlayFrom = { ms ->
-                                        videoPlayer.seekTo(ms)
-                                        videoPlayer.play()
-                                        AccessibilityHelper.announceAction(view, "Playing from ${AccessibilityHelper.formatTimeSpoken(ms)}")
-                                    },
-                                    onDownloadModel = {
-                                        if (!captionWorking) {
-                                            captionWorking = true
-                                            captionStatus = "Downloading the speech model, 43 megabytes, once."
-                                            AccessibilityHelper.announceAction(view, captionStatus)
-                                            scope.launch {
-                                                try {
-                                                    var lastTenth = -1
-                                                    withContext(Dispatchers.IO) {
-                                                        CaptionEngine.downloadModel(context) { progress ->
-                                                            val tenth = (progress * 10).toInt()
-                                                            if (tenth != lastTenth) {
-                                                                lastTenth = tenth
-                                                                captionStatus = "Downloading the speech model, ${tenth * 10} percent"
-                                                            }
-                                                        }
-                                                    }
-                                                    captionModelReady = true
-                                                    captionStatus = "The speech model is ready. Tap Make captions."
-                                                    AccessibilityHelper.announceAction(view, captionStatus)
-                                                } catch (t: Throwable) {
-                                                    if (t is CancellationException) throw t
-                                                    captionStatus = t.localizedMessage ?: "The speech model could not be downloaded"
-                                                    AccessibilityHelper.announceAction(view, captionStatus)
-                                                } finally {
-                                                    captionWorking = false
-                                                }
-                                            }
-                                        }
-                                    },
-                                    onMakeCaptions = {
-                                        val source = draft.sourceUri
-                                        if (source == null) {
-                                            AccessibilityHelper.announceAction(view, "There is no video to caption yet")
-                                        } else if (!captionWorking) {
-                                            captionWorking = true
-                                            captionStatus = "Listening to the video's own sound. This takes about as long as the video."
-                                            AccessibilityHelper.announceAction(view, captionStatus)
-                                            scope.launch {
-                                                try {
-                                                    val pcm = withContext(Dispatchers.IO) {
-                                                        WavAudioProcessor(context).decodeUriToPcm(source, CaptionEngine.SAMPLE_RATE)
-                                                    }
-                                                    val made = CaptionEngine.transcribe(
-                                                        context = context,
-                                                        pcm16k = pcm,
-                                                        onProgress = { progress ->
-                                                            captionStatus = "Listening, ${(progress * 100).toInt()} percent"
-                                                        },
-                                                        onCue = { cue ->
-                                                            draft = draft.copy(subtitleCues = draft.subtitleCues + cue, hasUnsavedChanges = true)
-                                                        }
-                                                    )
-                                                    val uncertain = made.count { it.text.contains("[") }
-                                                    captionStatus = buildString {
-                                                        append("${made.size} captions")
-                                                        if (made.isNotEmpty()) {
-                                                            append(", from ${AccessibilityHelper.formatTimeSpoken(made.first().startMs)}")
-                                                            append(" to ${AccessibilityHelper.formatTimeSpoken(made.last().endMs)}")
-                                                        }
-                                                        append(".")
-                                                        if (uncertain > 0) {
-                                                            append(" $uncertain captions have a word the model was unsure of, marked in square brackets.")
-                                                        }
-                                                    }
-                                                    AccessibilityHelper.announceAction(view, captionStatus)
-                                                } catch (t: Throwable) {
-                                                    if (t is CancellationException) throw t
-                                                    captionStatus = t.localizedMessage ?: "Captions could not be made"
-                                                    AccessibilityHelper.announceAction(view, captionStatus)
-                                                } finally {
-                                                    captionWorking = false
-                                                }
-                                            }
-                                        }
-                                    }
-                                )
+                                captionCard()
 
                                 VideoOverlaysVfxPanel(
                                     durationMs = effectiveDurationMs,

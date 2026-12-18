@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Transform
 import androidx.compose.material.icons.filled.Tune
@@ -749,6 +750,7 @@ private fun videoToolIcon(tool: VideoFeatureTool): ImageVector = when (tool) {
     VideoFeatureTool.TRIM_TIMELINE -> Icons.Default.ContentCut
     VideoFeatureTool.AUDIO_MUSIC -> Icons.Default.Mic
     VideoFeatureTool.OVERLAYS_VFX -> Icons.Default.AutoAwesome
+    VideoFeatureTool.CAPTIONS -> Icons.Default.Subtitles
     VideoFeatureTool.TRANSFORM_SPEED -> Icons.Default.Speed
     VideoFeatureTool.CONVERT_TOOLS -> Icons.Default.Transform
     VideoFeatureTool.FULL_VIDEO_STUDIO -> Icons.Default.Movie

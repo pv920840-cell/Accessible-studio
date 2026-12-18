@@ -7,8 +7,6 @@ import android.content.Context
 import com.example.video.SubtitleCue
 import org.json.JSONObject
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
 import java.nio.FloatBuffer
 import java.nio.LongBuffer
 import kotlin.math.PI
@@ -74,10 +72,12 @@ object CaptionEngine {
     }
 
     /**
-     * Downloads the three model files once. A truncated file is caught here by its size, because the
-     * failure would otherwise appear much later, inside the inference session, where the message is useless.
+     * Copies the speech model out of the app's own assets, once, the first time captions are used.
+     *
+     * The model ships inside the APK, so there is nothing to download and nothing to fail without a network.
+     * A copy is used rather than reading the assets in place because the inference sessions want a real file.
      */
-    fun downloadModel(context: Context, onProgress: (Float) -> Unit = {}) {
+    fun prepareFromAssets(context: Context, onProgress: (Float) -> Unit = {}) {
         val dir = modelDirectory(context)
         if (!dir.exists() && !dir.mkdirs()) {
             throw IllegalStateException("Cannot create the caption model folder.")
@@ -92,15 +92,10 @@ object CaptionEngine {
             }
             val part = File(dir, spec.fileName + ".part")
             if (part.exists()) part.delete()
-            var connection: HttpURLConnection? = null
             try {
-                connection = openFollowingRedirects(BASE_URL + spec.remotePath)
-                connection.connectTimeout = 20_000
-                connection.readTimeout = 60_000
-                val total = connection.contentLengthLong.takeIf { it > 0 } ?: spec.sizeBytes
-                connection.inputStream.use { input ->
+                context.assets.open("caption_model/" + spec.fileName).use { input ->
                     part.outputStream().use { output ->
-                        val buffer = ByteArray(64 * 1024)
+                        val buffer = ByteArray(256 * 1024)
                         var written = 0L
                         while (true) {
                             val read = input.read(buffer)
@@ -110,37 +105,21 @@ object CaptionEngine {
                             val base = done
                             onProgress(((base + written).toFloat() / MODEL_TOTAL_BYTES.toFloat()).coerceIn(0f, 0.99f))
                         }
-                        if (written != total && written != spec.sizeBytes) {
-                            throw IllegalStateException("The download stopped early at ${written / 1024} of ${total / 1024} kilobytes.")
+                        if (written != spec.sizeBytes) {
+                            throw IllegalStateException("The speech model inside the app is incomplete. Reinstall the app.")
                         }
                     }
                 }
                 if (!part.renameTo(target)) {
-                    throw IllegalStateException("The downloaded model could not be saved.")
+                    throw IllegalStateException("The speech model could not be prepared.")
                 }
-                done += spec.sizeBytes
-                onProgress((done.toFloat() / MODEL_TOTAL_BYTES.toFloat()).coerceIn(0f, 1f))
-            } finally {
-                runCatching { connection?.disconnect() }
+            } catch (missing: java.io.FileNotFoundException) {
+                runCatching { part.delete() }
+                throw IllegalStateException("This build of the app does not carry the speech model.")
             }
+            done += spec.sizeBytes
+            onProgress((done.toFloat() / MODEL_TOTAL_BYTES.toFloat()).coerceIn(0f, 1f))
         }
-    }
-
-    private fun openFollowingRedirects(urlString: String): HttpURLConnection {
-        var current = URL(urlString)
-        repeat(6) {
-            val connection = current.openConnection() as HttpURLConnection
-            connection.instanceFollowRedirects = true
-            connection.setRequestProperty("User-Agent", "AccessibleStudio")
-            val code = connection.responseCode
-            if (code in 300..399) {
-                val location = connection.getHeaderField("Location") ?: return connection
-                current = URL(current, location)
-                return@repeat
-            }
-            return connection
-        }
-        return current.openConnection() as HttpURLConnection
     }
 
     /** Transcribes 16 kHz mono samples into cues, in order, speaking progress as it goes. */
@@ -242,7 +221,17 @@ object CaptionEngine {
                 val ids = tokens.toLongArray()
                 val inputs = HashMap<String, OnnxTensor>()
                 val idTensor = OnnxTensor.createTensor(env, LongBuffer.wrap(ids), longArrayOf(1L, ids.size.toLong()))
-                val cacheFlag = OnnxTensor.createTensor(env, java.nio.ByteBuffer.allocate(1).put(0, 0), longArrayOf(1L))
+                // use_cache_branch is declared bool by the model, so it must be built as a bool tensor.
+                // Building it as a byte tensor is what the first phone run rejected:
+                // "Actual: (tensor(int8)), expected: (tensor(bool))".
+                val cacheBuffer = java.nio.ByteBuffer.allocateDirect(1)
+                cacheBuffer.put(0, 0.toByte())
+                val cacheFlag = OnnxTensor.createTensor(
+                    env,
+                    cacheBuffer,
+                    longArrayOf(1L),
+                    ai.onnxruntime.OnnxJavaType.BOOL
+                )
                 try {
                     inputs["input_ids"] = idTensor
                     inputs["encoder_hidden_states"] = encoderHidden

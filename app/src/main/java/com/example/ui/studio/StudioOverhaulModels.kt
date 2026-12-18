@@ -194,6 +194,11 @@ enum class VideoFeatureTool(
         subtitle = "Text titles, blur mosaic, image overlay, subtitles & filters",
         tag = "hub_feature_video_overlays"
     ),
+    CAPTIONS(
+        title = "Captions",
+        subtitle = "Automatic captions from the video's own sound, and a review of every one",
+        tag = "hub_feature_video_captions"
+    ),
     TRANSFORM_SPEED(
         title = "Transform & Speed",
         subtitle = "Speed multiplier, pitch lock, rotate, flip, aspect & reverse",
@@ -215,6 +220,7 @@ fun accessibleVideoTools(): List<VideoFeatureTool> = listOf(
     VideoFeatureTool.TRIM_TIMELINE,
     VideoFeatureTool.AUDIO_MUSIC,
     VideoFeatureTool.OVERLAYS_VFX,
+    VideoFeatureTool.CAPTIONS,
     VideoFeatureTool.TRANSFORM_SPEED,
     VideoFeatureTool.CONVERT_TOOLS
 )
@@ -650,6 +656,9 @@ fun buildQueuedVideoEditFromDraft(
                         selectedVfx = captured.selectedVfx,
                         keyframes = captured.keyframes,
                         transitionSpec = captured.transitionSpec
+                    )
+                    VideoFeatureTool.CAPTIONS -> target.copy(
+                        subtitleCues = captured.subtitleCues
                     )
                     VideoFeatureTool.TRANSFORM_SPEED -> target.copy(
                         selectedSpeed = captured.selectedSpeed,

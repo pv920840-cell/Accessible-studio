@@ -42,7 +42,7 @@ fun VideoCaptionPanel(
     isWorking: Boolean,
     statusText: String,
     onMakeCaptions: () -> Unit,
-    onDownloadModel: () -> Unit,
+    onPrepareModel: () -> Unit,
     onUpdateCues: (List<SubtitleCue>) -> Unit,
     onPlayFrom: (Long) -> Unit,
     currentPositionMs: Long
@@ -58,17 +58,17 @@ fun VideoCaptionPanel(
     ) {
         if (!modelReady) {
             Button(
-                onClick = onDownloadModel,
+                onClick = onPrepareModel,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp)
                     .testTag("btn_download_caption_model")
                     .semantics(mergeDescendants = true) {
                         role = Role.Button
-                        contentDescription = "Download the speech model, 43 megabytes, once"
+                        contentDescription = "Prepare the speech model, one time, from inside the app"
                     }
             ) {
-                Text("Download speech model, 43 megabytes", fontWeight = FontWeight.Bold)
+                Text("Prepare captions, one time", fontWeight = FontWeight.Bold)
             }
         } else {
             Button(

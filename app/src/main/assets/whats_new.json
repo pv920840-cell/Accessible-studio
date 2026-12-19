@@ -1,9 +1,12 @@
 {
   "en": [
-    "A video you choose now stays paused until you press Play, and the Play button always says what the video is really doing.",
-    "Exported files no longer appear in the projects list; they stay in Exported Files and the files on the phone are untouched."
+    "De-Plosive, Mouth De-Click, De-Crackle, De-Clip and De-Wind are new in Repair, each with its own strength and a spoken count.",
+    "Repair Assistant runs them all in one press and says what it fixed.",
+    "Speech Noise Reduction learns the noise of the selection band by band, with no noise sample to record."
   ],
   "history": [
+    "A video you choose now stays paused until you press Play, and the Play button always says what the video is really doing.",
+    "Exported files no longer appear in the projects list; they stay in Exported Files and the files on the phone are untouched.",
     "What's New now shows only this build's changes, two or three lines, instead of the whole history.",
     "The User Guide has a new entry on muting one part after another with Mute Selection.",
     "Trim: Mute Selection now silences from the Start marker to the playhead, then moves Start to where the silence ends.",

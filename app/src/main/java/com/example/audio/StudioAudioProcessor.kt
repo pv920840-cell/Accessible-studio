@@ -1812,6 +1812,118 @@ object StudioAudioProcessor {
     /**
      * Studio High-Pass Filter (removes low rumble below cutoffHz)
      */
+    /** What De-Plosive found and did, so the screen can say it out loud. */
+    data class PlosiveResult(val pcm: ShortArray, val count: Int, val firstMs: Long)
+
+    /**
+     * De-Plosive: finds the puff of air on a P or a B and ducks only the band below [bandHz] on that
+     * puff, leaving the voice's own low harmonics alone. This is not a high-pass: the band is
+     * untouched everywhere else, and inside a plosive it is lowered rather than removed.
+     *
+     * The detector runs on a 1 ms envelope, so a five minute track costs a few megabytes, not a
+     * hundred: the low band is filtered twice, once to find the plosives and once to apply the duck.
+     */
+    fun dePlosive(
+        input: ShortArray,
+        sampleRate: Int = SAMPLE_RATE,
+        strength: Float = 0.7f,
+        bandHz: Float = 80f
+    ): PlosiveResult {
+        val rate = sampleRate.coerceAtLeast(8000)
+        if (input.size < rate / 10) return PlosiveResult(input, 0, 0L)
+        val duck = strength.coerceIn(0f, 1f)
+        if (duck <= 0.01f) return PlosiveResult(input, 0, 0L)
+
+        val alpha = (1f - kotlin.math.exp(-2.0 * PI * bandHz.coerceIn(40f, 200f) / rate)).toFloat()
+        val msCount = (input.size.toLong() * 1000L / rate).toInt().coerceAtLeast(1)
+        val perMs = rate / 1000
+
+        // Pass one: the loudest low-band sample in each millisecond.
+        val envelope = FloatArray(msCount)
+        var state = 0f
+        var ms = 0
+        var peak = 0f
+        for (i in input.indices) {
+            state += alpha * (input[i] - state)
+            val magnitude = abs(state)
+            if (magnitude > peak) peak = magnitude
+            val nextMs = ((i + 1).toLong() * 1000L / rate).toInt()
+            if (nextMs != ms) {
+                envelope[ms.coerceIn(0, msCount - 1)] = peak
+                peak = 0f
+                ms = nextMs
+            }
+        }
+        if (ms in 0 until msCount) envelope[ms] = peak
+
+        // The recording's own low level, from 250 ms blocks, so the threshold follows the take.
+        val blockMs = 250
+        val blockMeans = ArrayList<Float>()
+        var b = 0
+        while (b < msCount) {
+            val end = min(b + blockMs, msCount)
+            var sum = 0.0
+            for (i in b until end) sum += envelope[i]
+            blockMeans.add((sum / (end - b)).toFloat())
+            b = end
+        }
+        blockMeans.sort()
+        val roomLevel = if (blockMeans.isEmpty()) 0f else blockMeans[blockMeans.size / 2]
+        val threshold = max(roomLevel * 3.0f, 250f)
+
+        // Plosives: runs above the threshold, 15 to 300 ms, gaps under 20 ms joined.
+        val regions = ArrayList<IntArray>()
+        var runStart = -1
+        for (i in 0 until msCount) {
+            if (envelope[i] > threshold) {
+                if (runStart < 0) runStart = i
+            } else if (runStart >= 0) {
+                regions.add(intArrayOf(runStart, i))
+                runStart = -1
+            }
+        }
+        if (runStart >= 0) regions.add(intArrayOf(runStart, msCount))
+
+        val merged = ArrayList<IntArray>()
+        for (r in regions) {
+            val last = merged.lastOrNull()
+            if (last != null && r[0] - last[1] <= 20) last[1] = r[1] else merged.add(intArrayOf(r[0], r[1]))
+        }
+        val found = merged.filter { it[1] - it[0] in 15..300 }
+        if (found.isEmpty()) return PlosiveResult(input, 0, 0L)
+
+        // Duck the low band inside each plosive only, with a 6 ms ramp so nothing clicks.
+        val gain = FloatArray(msCount) { 1f }
+        val target = 1f - duck
+        val ramp = 6
+        for (r in found) {
+            val from = (r[0] - ramp).coerceAtLeast(0)
+            val to = (r[1] + ramp).coerceAtMost(msCount)
+            for (i in from until to) {
+                val g = when {
+                    i < r[0] -> 1f + (target - 1f) * ((i - from).toFloat() / ramp.coerceAtLeast(1))
+                    i >= r[1] -> target + (1f - target) * ((i - r[1]).toFloat() / ramp.coerceAtLeast(1))
+                    else -> target
+                }
+                if (g < gain[i]) gain[i] = g
+            }
+        }
+
+        // Pass two: the same low band again, this time ducked, and the rest of the audio as it was.
+        val output = ShortArray(input.size)
+        state = 0f
+        for (i in input.indices) {
+            state += alpha * (input[i] - state)
+            val position = (i.toLong() * 1000L / rate).toInt().coerceIn(0, msCount - 1)
+            val nextPosition = (position + 1).coerceAtMost(msCount - 1)
+            val within = ((i.toLong() * 1000L) % rate).toFloat() / rate
+            val g = gain[position] + (gain[nextPosition] - gain[position]) * within
+            val value = input[i] - state * (1f - g)
+            output[i] = value.toInt().coerceIn(-32767, 32767).toShort()
+        }
+        return PlosiveResult(output, found.size, found.first()[0].toLong())
+    }
+
     fun applyHighPassFilter(input: ShortArray, cutoffHz: Float = 300f, sampleRate: Int = SAMPLE_RATE): ShortArray {
         if (input.isEmpty()) return input
         val safeRate = sampleRate.coerceAtLeast(8000)

@@ -46,6 +46,7 @@ import com.example.accessibility.accessibleToggleRow
 import com.example.audio.AudioEditSettings
 import com.example.audio.AudioEffectsProEngine
 import com.example.audio.EqPreset
+import com.example.audio.ModelFreeRepairs
 import com.example.audio.StudioAudioProcessor
 import com.example.audio.WsolaStretch
 import com.example.audio.WavAudioProcessor
@@ -67,10 +68,17 @@ enum class CategoryUtilityEffectKey(
     val category: EffectsWorkspaceCategory
 ) {
     // Audio Repair
+    DE_PLOSIVE("de_plosive", "De-Plosive (Puffs on P and B)", "De-Plosive", EffectsWorkspaceCategory.REPAIR),
+    MOUTH_DE_CLICK("mouth_de_click", "Mouth De-Click (Wet Mouth Clicks)", "Mouth De-Click", EffectsWorkspaceCategory.REPAIR),
+    DE_CRACKLE("de_crackle", "De-Crackle (Dense Small Crackle)", "De-Crackle", EffectsWorkspaceCategory.REPAIR),
+    DE_CLIP("de_clip", "De-Clip (Rebuilds Clipped Tops)", "De-Clip", EffectsWorkspaceCategory.REPAIR),
+    DE_WIND("de_wind", "De-Wind (Wind and Handling Rumble)", "De-Wind", EffectsWorkspaceCategory.REPAIR),
+    SPEECH_NOISE_MODE("speech_noise_mode", "Speech Noise Reduction (Learns the Noise Itself)", "Speech Noise", EffectsWorkspaceCategory.REPAIR),
     NOISE_GATE("noise_gate", "Studio Noise Gate", "Noise Gate", EffectsWorkspaceCategory.REPAIR),
     DE_HUM("de_hum", "De-Hum & Mains Notch Filter", "De-Hum Notch", EffectsWorkspaceCategory.REPAIR),
     DE_CLICK("de_click", "Pop/Click Repair", "Pop/Click", EffectsWorkspaceCategory.REPAIR),
     DC_OFFSET("dc_offset", "DC Offset", "DC Offset", EffectsWorkspaceCategory.REPAIR),
+    REPAIR_ASSISTANT("repair_assistant", "Repair Assistant (Runs Every Repair)", "Repair Assistant", EffectsWorkspaceCategory.REPAIR),
 
     // Volume / Compressor
     AUTO_GAIN("auto_gain", "Auto Gain & Volume Normalization", "Auto Gain & Norm", EffectsWorkspaceCategory.VOLUME),
@@ -167,6 +175,12 @@ internal fun CategoryUtilitySingleEffectPanel(
         if (raw <= 0f) raw.coerceIn(-70f, -15f)
         else (20.0 * kotlin.math.log10(raw.coerceIn(0.001f, 0.9f).toDouble())).toFloat().coerceIn(-70f, -15f)
     }
+    var plosiveStrength by remember { mutableFloatStateOf(0.7f) }
+    var clickStrength by remember { mutableFloatStateOf(0.6f) }
+    var crackleStrength by remember { mutableFloatStateOf(0.6f) }
+    var clipStrength by remember { mutableFloatStateOf(0.7f) }
+    var windStrength by remember { mutableFloatStateOf(0.7f) }
+    var speechNrStrength by remember { mutableFloatStateOf(0.6f) }
     var humFreqHz by remember { mutableFloatStateOf(60f) }
     var humBandwidthHz by remember { mutableFloatStateOf(80f) }
     var deClickSens by remember { mutableIntStateOf(4200) }
@@ -223,6 +237,12 @@ internal fun CategoryUtilitySingleEffectPanel(
     LaunchedEffect(
         effectKey,
         gateDb,
+        plosiveStrength,
+        clickStrength,
+        crackleStrength,
+        clipStrength,
+        windStrength,
+        speechNrStrength,
         humFreqHz,
         humBandwidthHz,
         deClickSens,
@@ -266,6 +286,47 @@ internal fun CategoryUtilitySingleEffectPanel(
         censorHz
     ) {
         when (effectKey) {
+            CategoryUtilityEffectKey.DE_PLOSIVE -> {
+                val strength = plosiveStrength
+                onQueueScopedEffect("De-Plosive (${(strength * 100f).roundToInt()}%)", false) { src, sr ->
+                    StudioAudioProcessor.dePlosive(src, sr, strength).pcm
+                }
+            }
+            CategoryUtilityEffectKey.MOUTH_DE_CLICK -> {
+                val strength = clickStrength
+                onQueueScopedEffect("Mouth De-Click (${(strength * 100f).roundToInt()}%)", false) { src, sr ->
+                    ModelFreeRepairs.mouthDeClick(src, sr, strength).pcm
+                }
+            }
+            CategoryUtilityEffectKey.DE_CRACKLE -> {
+                val strength = crackleStrength
+                onQueueScopedEffect("De-Crackle (${(strength * 100f).roundToInt()}%)", false) { src, sr ->
+                    ModelFreeRepairs.deCrackle(src, sr, strength).pcm
+                }
+            }
+            CategoryUtilityEffectKey.DE_CLIP -> {
+                val strength = clipStrength
+                onQueueScopedEffect("De-Clip (${(strength * 100f).roundToInt()}%)", false) { src, sr ->
+                    ModelFreeRepairs.deClip(src, sr, strength).pcm
+                }
+            }
+            CategoryUtilityEffectKey.DE_WIND -> {
+                val strength = windStrength
+                onQueueScopedEffect("De-Wind (${(strength * 100f).roundToInt()}%)", false) { src, sr ->
+                    ModelFreeRepairs.deWind(src, sr, strength).pcm
+                }
+            }
+            CategoryUtilityEffectKey.SPEECH_NOISE_MODE -> {
+                val strength = speechNrStrength
+                onQueueScopedEffect("Speech Noise Reduction (${(strength * 100f).roundToInt()}%)", false) { src, sr ->
+                    ModelFreeRepairs.speechNoiseReduction(src, sr, strength).pcm
+                }
+            }
+            CategoryUtilityEffectKey.REPAIR_ASSISTANT -> {
+                onQueueScopedEffect("Repair Assistant", false) { src, sr ->
+                    ModelFreeRepairs.repairAssistant(src, sr).pcm
+                }
+            }
             CategoryUtilityEffectKey.NOISE_GATE -> {
                 val lin = 10.0.pow((gateDb / 20.0)).toFloat().coerceIn(0.002f, 0.4f)
                 onQueueScopedEffect("Noise Gate (${gateDb.roundToInt()} dB)", false) { src, sr ->
@@ -419,6 +480,314 @@ internal fun CategoryUtilitySingleEffectPanel(
             )
 
             when (effectKey) {
+                CategoryUtilityEffectKey.DE_PLOSIVE -> {
+                    Text(
+                        text = "Ducks only the puff below 80 hertz, on the plosive itself, and leaves the " +
+                            "voice's own low notes alone. Run this before any high-pass.",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.testTag("txt_fx_de_plosive_note")
+                    )
+                    AccessibleEffectSlider(
+                        title = "Plosive Strength",
+                        value = plosiveStrength * 100f,
+                        onValueChange = { plosiveStrength = (it / 100f).coerceIn(0f, 1f) },
+                        valueRange = 0f..100f,
+                        step = 5f,
+                        displayValue = "${(plosiveStrength * 100f).roundToInt()} percent",
+                        spokenDescription = "Plosive strength ${(plosiveStrength * 100f).roundToInt()} percent. " +
+                            "Higher ducks the puff further.",
+                        testTag = "slider_fx_de_plosive_strength"
+                    )
+                    PreviewEffectButton(activePreviewKey == "repair_de_plosive", "De-Plosive", "btn_fx_preview_de_plosive") {
+                        onTogglePreview("repair_de_plosive", "De-Plosive") { src ->
+                            StudioAudioProcessor.dePlosive(src, sampleRate, plosiveStrength).pcm
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            plosiveStrength = 0.7f
+                            AccessibilityHelper.announceAction(view, message = "De-Plosive reset to its default, 70 percent.")
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_reset_de_plosive")
+                    ) { Text("Reset slider", fontWeight = FontWeight.Bold) }
+                    Button(
+                        onClick = {
+                            applyScopedAndClose("Applied De-Plosive") { src ->
+                                val result = StudioAudioProcessor.dePlosive(src, sampleRate, plosiveStrength)
+                                val sentence = if (result.count == 0) {
+                                    "De-Plosive found no plosives at this strength. Try a higher strength."
+                                } else {
+                                    "De-Plosive applied. ${result.count} plosives ducked. The first was at " +
+                                        AccessibilityHelper.formatTimeSpoken(result.firstMs) + "."
+                                }
+                                AccessibilityHelper.announceAction(view, message = sentence)
+                                result.pcm
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_apply_de_plosive")
+                    ) { Text("Apply De-Plosive", fontWeight = FontWeight.Bold) }
+                }
+
+                CategoryUtilityEffectKey.MOUTH_DE_CLICK -> {
+                    Text(
+                        text = "Finds the small wet clicks a mouth makes between words and fills each one from the sound either side. Pop/Click Repair is for loud pops; use this one when the clicks are quiet and everywhere.",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.testTag("txt_fx_mouth_de_click_note")
+                    )
+                    AccessibleEffectSlider(
+                        title = "Mouth De-Click Strength",
+                        value = clickStrength * 100f,
+                        onValueChange = { clickStrength = (it / 100f).coerceIn(0f, 1f) },
+                        valueRange = 0f..100f,
+                        step = 5f,
+                        displayValue = "${(clickStrength * 100f).roundToInt()} percent",
+                        spokenDescription = "Mouth de-click strength ${(clickStrength * 100f).roundToInt()} percent.",
+                        testTag = "slider_fx_mouth_de_click_strength"
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            clickStrength = 0.6f
+                            AccessibilityHelper.announceAction(view, message = "Mouth De-Click reset to its default.")
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_reset_mouth_de_click")
+                    ) { Text("Reset slider", fontWeight = FontWeight.Bold) }
+                    PreviewEffectButton(activePreviewKey == "repair_mouth_de_click", "Mouth De-Click", "btn_fx_preview_mouth_de_click") {
+                        onTogglePreview("repair_mouth_de_click", "Mouth De-Click") { src ->
+                            ModelFreeRepairs.mouthDeClick(src, sampleRate, clickStrength).pcm
+                        }
+                    }
+                    Button(
+                        onClick = {
+                            applyScopedAndClose("Applied Mouth De-Click") { src ->
+                                val result = ModelFreeRepairs.mouthDeClick(src, sampleRate, clickStrength)
+                                val sentence = if (result.count == 0) {
+                                    "Mouth De-Click found no mouth clicks at this strength. Try a higher strength."
+                                } else {
+                                    "Mouth De-Click applied. " + result.count + " mouth clicks repaired." +
+                                        AccessibilityHelper.formatTimeSpoken(result.firstMs) + "."
+                                }
+                                AccessibilityHelper.announceAction(view, message = sentence)
+                                result.pcm
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_apply_mouth_de_click")
+                    ) { Text("Apply Mouth De-Click", fontWeight = FontWeight.Bold) }
+                }
+
+                CategoryUtilityEffectKey.DE_CRACKLE -> {
+                    Text(
+                        text = "For dense, tiny crackle: old tape, a bad cable, a scratchy recording. It looks in a ten millisecond window and replaces only the few samples that are out of place, so consonants survive.",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.testTag("txt_fx_de_crackle_note")
+                    )
+                    AccessibleEffectSlider(
+                        title = "De-Crackle Strength",
+                        value = crackleStrength * 100f,
+                        onValueChange = { crackleStrength = (it / 100f).coerceIn(0f, 1f) },
+                        valueRange = 0f..100f,
+                        step = 5f,
+                        displayValue = "${(crackleStrength * 100f).roundToInt()} percent",
+                        spokenDescription = "De-crackle strength ${(crackleStrength * 100f).roundToInt()} percent.",
+                        testTag = "slider_fx_de_crackle_strength"
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            crackleStrength = 0.6f
+                            AccessibilityHelper.announceAction(view, message = "De-Crackle reset to its default.")
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_reset_de_crackle")
+                    ) { Text("Reset slider", fontWeight = FontWeight.Bold) }
+                    PreviewEffectButton(activePreviewKey == "repair_de_crackle", "De-Crackle", "btn_fx_preview_de_crackle") {
+                        onTogglePreview("repair_de_crackle", "De-Crackle") { src ->
+                            ModelFreeRepairs.deCrackle(src, sampleRate, crackleStrength).pcm
+                        }
+                    }
+                    Button(
+                        onClick = {
+                            applyScopedAndClose("Applied De-Crackle") { src ->
+                                val result = ModelFreeRepairs.deCrackle(src, sampleRate, crackleStrength)
+                                val sentence = if (result.count == 0) {
+                                    "De-Crackle found no crackle at this strength. Try a higher strength."
+                                } else {
+                                    "De-Crackle applied. " + result.count + " crackles repaired." +
+                                        AccessibilityHelper.formatTimeSpoken(result.firstMs) + "."
+                                }
+                                AccessibilityHelper.announceAction(view, message = sentence)
+                                result.pcm
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_apply_de_crackle")
+                    ) { Text("Apply De-Crackle", fontWeight = FontWeight.Bold) }
+                }
+
+                CategoryUtilityEffectKey.DE_CLIP -> {
+                    Text(
+                        text = "Finds flat-topped runs where the recording hit its ceiling and rebuilds the peak between the clean samples either side. Mild clipping is rebuilt well. Heavy clipping cannot be, and the result will still sound rough.",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.testTag("txt_fx_de_clip_note")
+                    )
+                    AccessibleEffectSlider(
+                        title = "De-Clip Strength",
+                        value = clipStrength * 100f,
+                        onValueChange = { clipStrength = (it / 100f).coerceIn(0f, 1f) },
+                        valueRange = 0f..100f,
+                        step = 5f,
+                        displayValue = "${(clipStrength * 100f).roundToInt()} percent",
+                        spokenDescription = "De-clip strength ${(clipStrength * 100f).roundToInt()} percent.",
+                        testTag = "slider_fx_de_clip_strength"
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            clipStrength = 0.7f
+                            AccessibilityHelper.announceAction(view, message = "De-Clip reset to its default.")
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_reset_de_clip")
+                    ) { Text("Reset slider", fontWeight = FontWeight.Bold) }
+                    PreviewEffectButton(activePreviewKey == "repair_de_clip", "De-Clip", "btn_fx_preview_de_clip") {
+                        onTogglePreview("repair_de_clip", "De-Clip") { src ->
+                            ModelFreeRepairs.deClip(src, sampleRate, clipStrength).pcm
+                        }
+                    }
+                    Button(
+                        onClick = {
+                            applyScopedAndClose("Applied De-Clip") { src ->
+                                val result = ModelFreeRepairs.deClip(src, sampleRate, clipStrength)
+                                val sentence = if (result.count == 0) {
+                                    "De-Clip found nothing clipped at this strength. Try a higher strength."
+                                } else {
+                                    "De-Clip applied. " + result.count + " clipped runs rebuilt." +
+                                        AccessibilityHelper.formatTimeSpoken(result.firstMs) + "."
+                                }
+                                AccessibilityHelper.announceAction(view, message = sentence)
+                                result.pcm
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_apply_de_clip")
+                    ) { Text("Apply De-Clip", fontWeight = FontWeight.Bold) }
+                }
+
+                CategoryUtilityEffectKey.DE_WIND -> {
+                    Text(
+                        text = "Wind and handling noise are low and they last, unlike a plosive. Where the band below 150 hertz carries most of the sound for at least a tenth of a second, that band is ducked, with thirty millisecond ramps so the joins are inaudible.",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.testTag("txt_fx_de_wind_note")
+                    )
+                    AccessibleEffectSlider(
+                        title = "De-Wind Strength",
+                        value = windStrength * 100f,
+                        onValueChange = { windStrength = (it / 100f).coerceIn(0f, 1f) },
+                        valueRange = 0f..100f,
+                        step = 5f,
+                        displayValue = "${(windStrength * 100f).roundToInt()} percent",
+                        spokenDescription = "De-wind strength ${(windStrength * 100f).roundToInt()} percent.",
+                        testTag = "slider_fx_de_wind_strength"
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            windStrength = 0.7f
+                            AccessibilityHelper.announceAction(view, message = "De-Wind reset to its default.")
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_reset_de_wind")
+                    ) { Text("Reset slider", fontWeight = FontWeight.Bold) }
+                    PreviewEffectButton(activePreviewKey == "repair_de_wind", "De-Wind", "btn_fx_preview_de_wind") {
+                        onTogglePreview("repair_de_wind", "De-Wind") { src ->
+                            ModelFreeRepairs.deWind(src, sampleRate, windStrength).pcm
+                        }
+                    }
+                    Button(
+                        onClick = {
+                            applyScopedAndClose("Applied De-Wind") { src ->
+                                val result = ModelFreeRepairs.deWind(src, sampleRate, windStrength)
+                                val sentence = if (result.count == 0) {
+                                    "De-Wind found no wind or handling noise at this strength. Try a higher strength."
+                                } else {
+                                    "De-Wind applied. " + result.count + " wind gusts ducked." +
+                                        AccessibilityHelper.formatTimeSpoken(result.firstMs) + "."
+                                }
+                                AccessibilityHelper.announceAction(view, message = sentence)
+                                result.pcm
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_apply_de_wind")
+                    ) { Text("Apply De-Wind", fontWeight = FontWeight.Bold) }
+                }
+
+                CategoryUtilityEffectKey.SPEECH_NOISE_MODE -> {
+                    Text(
+                        text = "Learns the noise of this selection band by band by itself, so you never record a " +
+                            "noise sample first. It removes the watery artefact that plain spectral subtraction leaves, " +
+                            "takes less from the bands a voice needs so the voice does not go thin, and it is tuned for " +
+                            "speech. On a long selection it takes a minute or two. The Regular De-Noise and Voice " +
+                            "Cleaner tools are unchanged and still there.",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.testTag("txt_fx_speech_noise_note")
+                    )
+                    AccessibleEffectSlider(
+                        title = "Speech Noise Strength",
+                        value = speechNrStrength * 100f,
+                        onValueChange = { speechNrStrength = (it / 100f).coerceIn(0f, 1f) },
+                        valueRange = 0f..100f,
+                        step = 5f,
+                        displayValue = "${(speechNrStrength * 100f).roundToInt()} percent",
+                        spokenDescription = "Speech noise strength ${(speechNrStrength * 100f).roundToInt()} percent.",
+                        testTag = "slider_fx_speech_noise_strength"
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            speechNrStrength = 0.6f
+                            AccessibilityHelper.announceAction(view, message = "Speech Noise Reduction reset to its default.")
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_reset_speech_noise")
+                    ) { Text("Reset slider", fontWeight = FontWeight.Bold) }
+                    PreviewEffectButton(activePreviewKey == "repair_speech_noise", "Speech Noise", "btn_fx_preview_speech_noise") {
+                        onTogglePreview("repair_speech_noise", "Speech Noise") { src ->
+                            ModelFreeRepairs.speechNoiseReduction(src, sampleRate, speechNrStrength).pcm
+                        }
+                    }
+                    Button(
+                        onClick = {
+                            applyScopedAndClose("Applied Speech Noise Reduction") { src ->
+                                val result = ModelFreeRepairs.speechNoiseReduction(src, sampleRate, speechNrStrength)
+                                val sentence = "Speech noise reduction applied. " + result.detail
+                                AccessibilityHelper.announceAction(view, message = sentence)
+                                result.pcm
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_apply_speech_noise")
+                    ) { Text("Apply Speech Noise Reduction", fontWeight = FontWeight.Bold) }
+                }
+
+                CategoryUtilityEffectKey.REPAIR_ASSISTANT -> {
+                    Text(
+                        text = "No decisions to make. It runs crackle, mouth clicks, plosives, wind and clipping in " +
+                            "that order, keeps only the steps that found something, and leaves a clean recording alone. " +
+                            "Run it, then listen; use the single repairs when you want to change one thing.",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.testTag("txt_fx_repair_assistant_note")
+                    )
+                    PreviewEffectButton(activePreviewKey == "repair_assistant", "Repair Assistant", "btn_fx_preview_repair_assistant") {
+                        onTogglePreview("repair_assistant", "Repair Assistant") { src ->
+                            ModelFreeRepairs.repairAssistant(src, sampleRate).pcm
+                        }
+                    }
+                    Button(
+                        onClick = {
+                            applyScopedAndClose("Applied Repair Assistant") { src ->
+                                val result = ModelFreeRepairs.repairAssistant(src, sampleRate)
+                                val sentence = if (result.count == 0) {
+                                    "Repair Assistant found nothing to repair."
+                                } else {
+                                    "Repair Assistant finished. " + result.detail + ". The first repair was at " +
+                                        AccessibilityHelper.formatTimeSpoken(result.firstMs) + "."
+                                }
+                                AccessibilityHelper.announceAction(view, message = sentence)
+                                result.pcm
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_apply_repair_assistant")
+                    ) { Text("Repair Everything", fontWeight = FontWeight.Bold) }
+                }
+
                 CategoryUtilityEffectKey.NOISE_GATE -> {
                     Row(
                         modifier = Modifier

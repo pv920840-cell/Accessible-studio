@@ -34,7 +34,12 @@ object ModelFreeRepairs {
      * against a 30 ms local level, then the whole click is filled from the samples either side,
      * which is what removes it instead of turning it into a quieter click.
      */
-    fun mouthDeClick(input: ShortArray, sampleRate: Int = 44100, strength: Float = 0.6f): Result {
+    fun mouthDeClick(
+        input: ShortArray,
+        sampleRate: Int = 44100,
+        strength: Float = 0.6f,
+        onProgress: ((Int) -> Unit)? = null
+    ): Result {
         val sr = sampleRate.coerceAtLeast(8000)
         if (input.size < sr / 20) return Result(input, 0, 0L, "Nothing to repair.")
         val window = (0.030 * sr).toInt().coerceAtLeast(32)
@@ -42,11 +47,13 @@ object ModelFreeRepairs {
         val ratio = 4.0f - 1.5f * strength.coerceIn(0f, 1f)
         val floor = 600f - 250f * strength.coerceIn(0f, 1f)
         val out = input.copyOf()
+        val mean = SlidingMean(out, window)
         var count = 0
         var firstMs = 0L
         var i = window
         while (i < out.size - window) {
-            val level = localMeanAbs(out, i, window)
+            if (onProgress != null && (i and 16383) == 0) onProgress(i * 100 / out.size)
+            val level = mean.at(i)
             val here = abs(out[i].toInt()).toFloat()
             if (here > floor && here > level * ratio) {
                 var a = i
@@ -62,6 +69,7 @@ object ModelFreeRepairs {
                 }
                 count++
                 if (count == 1) firstMs = i * 1000L / sr
+                mean.invalidate()
                 i = b + window
             } else {
                 i++
@@ -77,7 +85,12 @@ object ModelFreeRepairs {
      * window with a lower threshold than the mouth de-click and fills only the few samples that
      * are out of place, so consonants survive.
      */
-    fun deCrackle(input: ShortArray, sampleRate: Int = 44100, strength: Float = 0.6f): Result {
+    fun deCrackle(
+        input: ShortArray,
+        sampleRate: Int = 44100,
+        strength: Float = 0.6f,
+        onProgress: ((Int) -> Unit)? = null
+    ): Result {
         val sr = sampleRate.coerceAtLeast(8000)
         if (input.size < sr / 20) return Result(input, 0, 0L, "Nothing to repair.")
         val window = (0.010 * sr).toInt().coerceAtLeast(16)
@@ -85,11 +98,13 @@ object ModelFreeRepairs {
         val ratio = 3.0f - 0.8f * strength.coerceIn(0f, 1f)
         val floor = 400f - 150f * strength.coerceIn(0f, 1f)
         val out = input.copyOf()
+        val mean = SlidingMean(out, window)
         var count = 0
         var firstMs = 0L
         var i = 2
         while (i < out.size - 2) {
-            val level = localMeanAbs(out, i, window)
+            if (onProgress != null && (i and 16383) == 0) onProgress(i * 100 / out.size)
+            val level = mean.at(i)
             val here = abs(out[i].toInt()).toFloat()
             val leftIsLow = abs(out[i - 1].toInt()).toFloat() < here * 0.7f
             val rightIsLow = abs(out[i + 1].toInt()).toFloat() < here * 0.7f
@@ -106,6 +121,7 @@ object ModelFreeRepairs {
                 }
                 count++
                 if (count == 1) firstMs = i * 1000L / sr
+                mean.invalidate()
                 i = b + 3
             } else {
                 i++
@@ -132,11 +148,14 @@ object ModelFreeRepairs {
         while (i < out.size) {
             if (abs(out[i].toInt()) >= ceiling) {
                 var b = i
-                while (b + 1 < out.size && abs(out[b + 1].toInt()) >= ceiling) b++
+                while (b + 1 < out.size && out[b + 1] == out[i]) b++
                 val runLength = b - i + 1
                 val before = i - 1
                 val after = b + 1
-                if (runLength >= 2 && before >= 0 && after < out.size) {
+                // A clipped peak is flat: the converter sat at the same value for several samples.
+                // Two loud samples are just a loud peak, so a run of two is not repaired, and a run
+                // of equal samples that drifts is not repaired either.
+                if (runLength >= 3 && before >= 0 && after < out.size) {
                     val sign = if (out[i].toInt() >= 0) 1f else -1f
                     val left = out[before].toFloat()
                     val right = out[after].toFloat()
@@ -177,26 +196,27 @@ object ModelFreeRepairs {
         val blocks = input.size / perBlock
         if (blocks < 4) return Result(input, 0, 0L, "Nothing to repair.")
         val lowRms = FloatArray(blocks)
-        val fullRms = FloatArray(blocks)
+        val highRms = FloatArray(blocks)
         var state = 0f
         var lowSum = 0.0
-        var fullSum = 0.0
+        var highSum = 0.0
         var block = 0
         var inBlock = 0
         for (i in input.indices) {
             state += alpha * (input[i] - state)
+            val high = input[i] - state
             lowSum += state.toDouble() * state
-            fullSum += input[i].toDouble() * input[i]
+            highSum += high.toDouble() * high
             inBlock++
             if (inBlock == perBlock) {
                 if (block < blocks) {
                     lowRms[block] = sqrt(lowSum / inBlock).toFloat()
-                    fullRms[block] = sqrt(fullSum / inBlock).toFloat()
+                    highRms[block] = sqrt(highSum / inBlock).toFloat()
                 }
                 block++
                 inBlock = 0
                 lowSum = 0.0
-                fullSum = 0.0
+                highSum = 0.0
             }
         }
 
@@ -204,8 +224,12 @@ object ModelFreeRepairs {
         var runStart = -1
         for (b in 0 until blocks) {
             val low = lowRms[b]
-            val full = fullRms[b]
-            val windy = low > 220f && low > full * 0.55f
+            val high = highRms[b]
+            // Wind sits below 150 hertz and carries almost nothing above it. A low male voice puts
+            // its fundamental there too, but its harmonics keep the band above it busy, so the ratio
+            // between the two is what separates them. Without this, Repair Assistant thinned a low
+            // voice and called it wind.
+            val windy = low > 220f && low > high * 1.5f
             if (windy) {
                 if (runStart < 0) runStart = b
             } else if (runStart >= 0) {
@@ -214,6 +238,21 @@ object ModelFreeRepairs {
             }
         }
         if (runStart >= 0 && blocks - runStart >= 10) regions.add(intArrayOf(runStart, blocks))
+
+        // Wind is steady. Speech pulses, so a run whose level swings hard is a voice, not wind.
+        val steady = ArrayList<IntArray>()
+        for (r in regions) {
+            var sum = 0.0
+            var peak = 0f
+            for (b in r[0] until r[1]) {
+                sum += lowRms[b]
+                if (lowRms[b] > peak) peak = lowRms[b]
+            }
+            val average = (sum / (r[1] - r[0])).toFloat()
+            if (average > 0f && peak <= average * 2.2f) steady.add(r)
+        }
+        regions.clear()
+        regions.addAll(steady)
         if (regions.isEmpty()) return Result(input, 0, 0L, "")
 
         val duck = strength.coerceIn(0f, 1f)
@@ -251,7 +290,11 @@ object ModelFreeRepairs {
      * matters (crackle, clicks, plosives, wind, clipping) and only keeps a step that found
      * something, so a clean recording comes back untouched.
      */
-    fun repairAssistant(input: ShortArray, sampleRate: Int = 44100): Result {
+    fun repairAssistant(
+        input: ShortArray,
+        sampleRate: Int = 44100,
+        onProgress: ((Int) -> Unit)? = null
+    ): Result {
         val sr = sampleRate.coerceAtLeast(8000)
         val notes = ArrayList<String>()
         var pcm = input
@@ -259,43 +302,54 @@ object ModelFreeRepairs {
 
         // DC offset first: it shifts everything else.
         val mean = if (input.isEmpty()) 0.0 else input.sumOf { it.toDouble() } / input.size
-        if (abs(mean) > 12.0) {
+        var levelSum = 0.0
+        for (sample in input) levelSum += abs(sample.toInt())
+        val level = if (input.isEmpty()) 0.0 else levelSum / input.size
+        // A real offset is a fraction of the level, not a few counts of rounding. Twelve counts
+        // fired on a plain tone and told him a repair had happened when none had.
+        if (abs(mean) > maxOf(64.0, level * 0.01)) {
             val shifted = ShortArray(input.size) { (input[it] - mean).toInt().coerceIn(-32767, 32767).toShort() }
             pcm = shifted
             notes.add("DC offset removed")
         }
 
-        val crackle = deCrackle(pcm, sr)
+        onProgress?.invoke(2)
+        val crackle = deCrackle(pcm, sr, onProgress = { p -> onProgress?.invoke(2 + p * 23 / 100) })
         if (crackle.count > 0) {
             pcm = crackle.pcm
-            notes.add("${crackle.count} crackles")
+            notes.add(counted(crackle.count, "crackle", "crackles"))
             if (firstMs < 0) firstMs = crackle.firstMs
         }
-        val clicks = mouthDeClick(pcm, sr)
+        onProgress?.invoke(25)
+        val clicks = mouthDeClick(pcm, sr, onProgress = { p -> onProgress?.invoke(25 + p * 25 / 100) })
         if (clicks.count > 0) {
             pcm = clicks.pcm
-            notes.add("${clicks.count} mouth clicks")
+            notes.add(counted(clicks.count, "mouth click", "mouth clicks"))
             if (firstMs < 0) firstMs = clicks.firstMs
         }
+        onProgress?.invoke(50)
         val plosives = StudioAudioProcessor.dePlosive(pcm, sr, 0.7f)
         if (plosives.count > 0) {
             pcm = plosives.pcm
-            notes.add("${plosives.count} plosives")
+            notes.add(counted(plosives.count, "plosive", "plosives"))
             if (firstMs < 0) firstMs = plosives.firstMs
         }
+        onProgress?.invoke(65)
         val wind = deWind(pcm, sr)
         if (wind.count > 0) {
             pcm = wind.pcm
-            notes.add("${wind.count} wind gusts")
+            notes.add(counted(wind.count, "wind gust", "wind gusts"))
             if (firstMs < 0) firstMs = wind.firstMs
         }
+        onProgress?.invoke(80)
         val clip = deClip(pcm, sr)
         if (clip.count > 0) {
             pcm = clip.pcm
-            notes.add("${clip.count} clipped runs")
+            notes.add(counted(clip.count, "clipped run", "clipped runs"))
             if (firstMs < 0) firstMs = clip.firstMs
         }
 
+        onProgress?.invoke(100)
         val detail = if (notes.isEmpty()) "Nothing needed repair." else notes.joinToString(", ")
         return Result(pcm, notes.size, firstMs.coerceAtLeast(0L), detail)
     }
@@ -439,12 +493,44 @@ object ModelFreeRepairs {
         }
     }
 
-    private fun localMeanAbs(samples: ShortArray, centre: Int, window: Int): Float {
-        val from = (centre - window).coerceAtLeast(0)
-        val to = (centre + window).coerceAtMost(samples.size)
-        if (to <= from) return 0f
-        var sum = 0.0
-        for (i in from until to) sum += abs(samples[i].toInt())
-        return (sum / (to - from)).toFloat()
+    /**
+     * The average level around a sample, kept as a sliding sum. Recomputing the window for every
+     * sample made the click and crackle detectors quadratic: a five minute selection took minutes.
+     * This walks the window instead, so each sample costs a constant amount of work.
+     */
+    private class SlidingMean(private val samples: ShortArray, private val window: Int) {
+        private var lo = -1
+        private var hi = 0
+        private var sum = 0L
+
+        fun at(centre: Int): Float {
+            val nextLo = (centre - window).coerceAtLeast(0)
+            val nextHi = (centre + window).coerceAtMost(samples.size)
+            if (lo < 0 || nextLo < lo || nextHi < hi) {
+                lo = nextLo
+                hi = nextLo
+                sum = 0L
+            }
+            while (hi < nextHi) {
+                sum += abs(samples[hi].toInt())
+                hi++
+            }
+            while (lo < nextLo) {
+                sum -= abs(samples[lo].toInt())
+                lo++
+            }
+            val count = hi - lo
+            return if (count <= 0) 0f else (sum.toDouble() / count).toFloat()
+        }
+
+        /** Call after changing samples inside the window. */
+        fun invalidate() {
+            lo = -1
+            hi = 0
+            sum = 0L
+        }
     }
+
+    private fun counted(count: Int, singular: String, plural: String): String =
+        if (count == 1) "1 $singular" else "$count $plural"
 }

@@ -158,6 +158,7 @@ internal fun CategoryUtilitySingleEffectPanel(
     onScopedTransform: (label: String, fn: (ShortArray) -> ShortArray) -> Unit,
     onFullTrackTransform: (label: String, fn: (ShortArray) -> ShortArray) -> Unit,
     onAfterApplyEffect: () -> Unit,
+    onScopedCompute: ((fn: (ShortArray) -> ShortArray, onResult: (ShortArray) -> Unit) -> Unit)? = null,
     onOpenNoiseGateGuide: () -> Unit,
     onOpenSpeedReverseGuide: () -> Unit,
     measuredDcOffsetPct: Float = 0f
@@ -232,6 +233,15 @@ internal fun CategoryUtilitySingleEffectPanel(
     fun applyScopedAndClose(label: String, fn: (ShortArray) -> ShortArray) {
         onScopedTransform(label, fn)
         onAfterApplyEffect()
+    }
+
+    /**
+     * Applies the change and leaves the card open. The repairs use this: closing the card puts the
+     * category list back the moment the press lands, which reads as the app leaving Effects on its
+     * own, and it takes the card away before he can press again or move to the next repair.
+     */
+    fun applyScopedKeepPanel(label: String, fn: (ShortArray) -> ShortArray) {
+        onScopedTransform(label, fn)
     }
 
     LaunchedEffect(
@@ -512,12 +522,12 @@ internal fun CategoryUtilitySingleEffectPanel(
                     ) { Text("Reset slider", fontWeight = FontWeight.Bold) }
                     Button(
                         onClick = {
-                            applyScopedAndClose("Applied De-Plosive") { src ->
+                            applyScopedKeepPanel("Applied De-Plosive") { src ->
                                 val result = StudioAudioProcessor.dePlosive(src, sampleRate, plosiveStrength)
                                 val sentence = if (result.count == 0) {
                                     "De-Plosive found no plosives at this strength. Try a higher strength."
                                 } else {
-                                    "De-Plosive applied. ${result.count} plosives ducked. The first was at " +
+                                    "De-Plosive applied. ${result.count} " + (if (result.count == 1) "plosive ducked. " else "plosives ducked. ") + "The first was at " +
                                         AccessibilityHelper.formatTimeSpoken(result.firstMs) + "."
                                 }
                                 AccessibilityHelper.announceAction(view, message = sentence)
@@ -558,12 +568,12 @@ internal fun CategoryUtilitySingleEffectPanel(
                     }
                     Button(
                         onClick = {
-                            applyScopedAndClose("Applied Mouth De-Click") { src ->
+                            applyScopedKeepPanel("Applied Mouth De-Click") { src ->
                                 val result = ModelFreeRepairs.mouthDeClick(src, sampleRate, clickStrength)
                                 val sentence = if (result.count == 0) {
                                     "Mouth De-Click found no mouth clicks at this strength. Try a higher strength."
                                 } else {
-                                    "Mouth De-Click applied. " + result.count + " mouth clicks repaired." +
+                                    "Mouth De-Click applied. " + result.count + (if (result.count == 1) " mouth click repaired." else " mouth clicks repaired.") +
                                         AccessibilityHelper.formatTimeSpoken(result.firstMs) + "."
                                 }
                                 AccessibilityHelper.announceAction(view, message = sentence)
@@ -604,12 +614,12 @@ internal fun CategoryUtilitySingleEffectPanel(
                     }
                     Button(
                         onClick = {
-                            applyScopedAndClose("Applied De-Crackle") { src ->
+                            applyScopedKeepPanel("Applied De-Crackle") { src ->
                                 val result = ModelFreeRepairs.deCrackle(src, sampleRate, crackleStrength)
                                 val sentence = if (result.count == 0) {
                                     "De-Crackle found no crackle at this strength. Try a higher strength."
                                 } else {
-                                    "De-Crackle applied. " + result.count + " crackles repaired." +
+                                    "De-Crackle applied. " + result.count + (if (result.count == 1) " crackle repaired." else " crackles repaired.") +
                                         AccessibilityHelper.formatTimeSpoken(result.firstMs) + "."
                                 }
                                 AccessibilityHelper.announceAction(view, message = sentence)
@@ -650,12 +660,12 @@ internal fun CategoryUtilitySingleEffectPanel(
                     }
                     Button(
                         onClick = {
-                            applyScopedAndClose("Applied De-Clip") { src ->
+                            applyScopedKeepPanel("Applied De-Clip") { src ->
                                 val result = ModelFreeRepairs.deClip(src, sampleRate, clipStrength)
                                 val sentence = if (result.count == 0) {
                                     "De-Clip found nothing clipped at this strength. Try a higher strength."
                                 } else {
-                                    "De-Clip applied. " + result.count + " clipped runs rebuilt." +
+                                    "De-Clip applied. " + result.count + (if (result.count == 1) " clipped run rebuilt." else " clipped runs rebuilt.") +
                                         AccessibilityHelper.formatTimeSpoken(result.firstMs) + "."
                                 }
                                 AccessibilityHelper.announceAction(view, message = sentence)
@@ -696,12 +706,12 @@ internal fun CategoryUtilitySingleEffectPanel(
                     }
                     Button(
                         onClick = {
-                            applyScopedAndClose("Applied De-Wind") { src ->
+                            applyScopedKeepPanel("Applied De-Wind") { src ->
                                 val result = ModelFreeRepairs.deWind(src, sampleRate, windStrength)
                                 val sentence = if (result.count == 0) {
                                     "De-Wind found no wind or handling noise at this strength. Try a higher strength."
                                 } else {
-                                    "De-Wind applied. " + result.count + " wind gusts ducked." +
+                                    "De-Wind applied. " + result.count + (if (result.count == 1) " wind gust ducked." else " wind gusts ducked.") +
                                         AccessibilityHelper.formatTimeSpoken(result.firstMs) + "."
                                 }
                                 AccessibilityHelper.announceAction(view, message = sentence)
@@ -746,7 +756,7 @@ internal fun CategoryUtilitySingleEffectPanel(
                     }
                     Button(
                         onClick = {
-                            applyScopedAndClose("Applied Speech Noise Reduction") { src ->
+                            applyScopedKeepPanel("Applied Speech Noise Reduction") { src ->
                                 val result = ModelFreeRepairs.speechNoiseReduction(src, sampleRate, speechNrStrength)
                                 val sentence = "Speech noise reduction applied. " + result.detail
                                 AccessibilityHelper.announceAction(view, message = sentence)
@@ -758,34 +768,108 @@ internal fun CategoryUtilitySingleEffectPanel(
                 }
 
                 CategoryUtilityEffectKey.REPAIR_ASSISTANT -> {
+                    // Repair Everything only does the work and says how far it has got. Nothing is
+                    // played and nothing is applied until Apply is pressed, and the card stays put.
+                    var repairRunning by remember { mutableStateOf(false) }
+                    var repairPercent by remember { mutableIntStateOf(0) }
+                    var repairReady by remember { mutableStateOf<ShortArray?>(null) }
+                    var repairSentence by remember { mutableStateOf("") }
                     Text(
                         text = "No decisions to make. It runs crackle, mouth clicks, plosives, wind and clipping in " +
                             "that order, keeps only the steps that found something, and leaves a clean recording alone. " +
-                            "Run it, then listen; use the single repairs when you want to change one thing.",
+                            "Repair Everything only prepares the repair: it does not play anything. Play Preview " +
+                            "auditions it, Apply keeps it.",
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.testTag("txt_fx_repair_assistant_note")
                     )
+                    if (repairRunning) {
+                        Text(
+                            text = "Processing, $repairPercent percent. This stays until every repair has run.",
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.testTag("txt_fx_repair_assistant_processing")
+                        )
+                    } else if (repairReady != null) {
+                        Text(
+                            text = "The repair is ready. Press Apply to keep it.",
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.testTag("txt_fx_repair_assistant_ready")
+                        )
+                    }
                     PreviewEffectButton(activePreviewKey == "repair_assistant", "Repair Assistant", "btn_fx_preview_repair_assistant") {
                         onTogglePreview("repair_assistant", "Repair Assistant") { src ->
                             ModelFreeRepairs.repairAssistant(src, sampleRate).pcm
                         }
                     }
                     Button(
+                        enabled = !repairRunning,
                         onClick = {
-                            applyScopedAndClose("Applied Repair Assistant") { src ->
-                                val result = ModelFreeRepairs.repairAssistant(src, sampleRate)
-                                val sentence = if (result.count == 0) {
-                                    "Repair Assistant found nothing to repair."
-                                } else {
-                                    "Repair Assistant finished. " + result.detail + ". The first repair was at " +
-                                        AccessibilityHelper.formatTimeSpoken(result.firstMs) + "."
-                                }
-                                AccessibilityHelper.announceAction(view, message = sentence)
-                                result.pcm
+                            val compute = onScopedCompute
+                            if (!repairRunning && compute != null) {
+                                repairRunning = true
+                                repairPercent = 0
+                                repairReady = null
+                                AccessibilityHelper.announceAction(view, message = "Processing")
+                                var spokenStep = 0
+                                compute(
+                                    { src ->
+                                        try {
+                                            val result = ModelFreeRepairs.repairAssistant(src, sampleRate) { percent ->
+                                                repairPercent = percent
+                                                // Speak in quarters, never at 100: the result follows
+                                                // straight after and must not be talked over.
+                                                val step = percent / 25 * 25
+                                                if (step > spokenStep && step < 100) {
+                                                    spokenStep = step
+                                                    AccessibilityHelper.announceAction(view, message = "Processing $step percent")
+                                                }
+                                            }
+                                            repairSentence = if (result.count == 0) {
+                                                "Repair Assistant found nothing to repair."
+                                            } else {
+                                                "Repair Assistant finished. " + result.detail + ". The first repair was at " +
+                                                    AccessibilityHelper.formatTimeSpoken(result.firstMs) + "."
+                                            }
+                                            result.pcm
+                                        } finally {
+                                            repairRunning = false
+                                        }
+                                    },
+                                    { prepared ->
+                                        repairReady = prepared
+                                        AccessibilityHelper.announceAction(
+                                            view,
+                                            message = repairSentence + " The repair is ready. Press Apply to keep it."
+                                        )
+                                    }
+                                )
                             }
                         },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_apply_repair_assistant")
-                    ) { Text("Repair Everything", fontWeight = FontWeight.Bold) }
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_repair_everything")
+                    ) {
+                        Text(
+                            text = if (repairRunning) "Processing, $repairPercent percent" else "Repair Everything",
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    val prepared = repairReady
+                    if (prepared != null && !repairRunning) {
+                        Button(
+                            onClick = {
+                                val held = repairReady
+                                if (held != null) {
+                                    applyScopedKeepPanel("Applied Repair Assistant") { src ->
+                                        // Use exactly what was prepared. If the selection changed
+                                        // under it, prepare it again rather than apply a stale one.
+                                        if (src.size == held.size) held
+                                        else ModelFreeRepairs.repairAssistant(src, sampleRate).pcm
+                                    }
+                                    repairReady = null
+                                    AccessibilityHelper.announceAction(view, message = "Repair applied.")
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_apply_repair_assistant")
+                        ) { Text("Apply Repair Assistant", fontWeight = FontWeight.Bold) }
+                    }
                 }
 
                 CategoryUtilityEffectKey.NOISE_GATE -> {

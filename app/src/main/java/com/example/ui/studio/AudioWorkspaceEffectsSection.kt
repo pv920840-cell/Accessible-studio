@@ -910,6 +910,24 @@ fun AudioWorkspaceEffectsSection(
                         onScopedTransform = ::scopedTransform,
                         onFullTrackTransform = onApplyFullTrackTransform,
                         onAfterApplyEffect = { closeSingleEffectPanel(announceBack = false) },
+                        onScopedCompute = { fn, onResult ->
+                            val pcmSnap = pcm
+                            val srSnap = sampleRate
+                            val sMs = trimStartMs
+                            val eMs = trimEndMs
+                            val subSnap = isSubRange
+                            previewScope.launch {
+                                val prepared = withContext(Dispatchers.Default) {
+                                    val region = if (subSnap) {
+                                        StudioAudioProcessor.cropToSelection(pcmSnap, sMs, eMs, srSnap)
+                                    } else {
+                                        pcmSnap
+                                    }
+                                    fn(region)
+                                }
+                                onResult(prepared)
+                            }
+                        },
                         onOpenNoiseGateGuide = { showNoiseGateGuide = true },
                         onOpenSpeedReverseGuide = { showSpeedReverseGuide = true },
                         measuredDcOffsetPct = measuredDcOffsetPct

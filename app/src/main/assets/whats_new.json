@@ -1,5 +1,7 @@
 {
   "en": [
+    "Mute Selection now works through cue marks: each press silences from the earliest mark to the playhead and uses that mark up.",
+    "After it silences a range the playhead moves to the end of it, so Play carries on after the silence instead of through it.",
     "Mute from Mark to Here silences from the earliest cue mark to the playhead, then clears that mark.",
     "Delete from Mark to Here does the same and closes the gap, and Clear Marks clears them all.",
     "Smoother is new: it softens hard edges with two sliders, amount and threshold. Interpolate is new: it fills a marked range with a line drawn between the sound on either side. The Pop/Click slider now says out loud that a lower number removes more clicks.",

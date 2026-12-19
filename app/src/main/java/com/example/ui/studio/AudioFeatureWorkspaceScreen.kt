@@ -876,6 +876,53 @@ fun AudioFeatureWorkspaceScreen(
             }
 
             // Tool-Specific Content
+            fun spokenCount(n: Int): String = when (n) {
+                0 -> "No"; 1 -> "One"; 2 -> "Two"; 3 -> "Three"; 4 -> "Four"; 5 -> "Five"
+                6 -> "Six"; 7 -> "Seven"; 8 -> "Eight"; 9 -> "Nine"; 10 -> "Ten"
+                11 -> "Eleven"; 12 -> "Twelve"; 13 -> "Thirteen"; 14 -> "Fourteen"; 15 -> "Fifteen"
+                16 -> "Sixteen"; 17 -> "Seventeen"; 18 -> "Eighteen"; 19 -> "Nineteen"; 20 -> "Twenty"
+                else -> n.toString()
+            }
+
+            fun spokenMarksLeft(left: Int): String = when (left) {
+                0 -> "No marks left"
+                1 -> "One mark left"
+                else -> spokenCount(left) + " marks left"
+            }
+
+            // With cue marks placed, Mute takes the earliest one and silences from it to the playhead,
+            // then parks the playhead at the end of what it silenced so playback carries on after it.
+            fun muteSelectionOrMarkedPart() {
+                val mark = cuePoints.minByOrNull { it.positionMs }?.positionMs
+                if (mark == null) {
+                    val s0 = trimStartMs
+                    val e0 = trimEndMs
+                    applyTransform("Muted selection") { src ->
+                        StudioAudioProcessor.muteSelection(src, s0, e0, workingSampleRate)
+                    }
+                    playerManager.seekTo(e0)
+                    return
+                }
+                if (currentPosMs <= mark) {
+                    AccessibilityHelper.announceAction(view, context, "The playhead is not past the mark yet. Let it play into the part, then press Mute again.")
+                    return
+                }
+                val endMs = currentPosMs
+                trimStartMs = mark
+                trimEndMs = endMs
+                applyTransform("Muted marked part") { src ->
+                    StudioAudioProcessor.muteSelection(src, mark, endMs, workingSampleRate)
+                }
+                cuePoints = cuePoints.filterNot { it.positionMs == mark }
+                playerManager.seekTo(endMs)
+                AccessibilityHelper.announceAction(
+                    view,
+                    context,
+                    "Marked part silenced, " + AccessibilityHelper.formatTimeSpoken(mark) + " to " +
+                        AccessibilityHelper.formatTimeSpoken(endMs) + ". " + spokenMarksLeft(cuePoints.size) + "."
+                )
+            }
+
             when (tool) {
                 AudioFeatureTool.TRIM_CUT -> {
                     if (workingPcm.isNotEmpty()) {
@@ -1062,13 +1109,7 @@ fun AudioFeatureWorkspaceScreen(
                                     }
 
                                     OutlinedButton(
-                                        onClick = {
-                                            val s = trimStartMs
-                                            val e = trimEndMs
-                                            applyTransform("Muted selection") { src ->
-                                                StudioAudioProcessor.muteSelection(src, s, e, workingSampleRate)
-                                            }
-                                        },
+                                        onClick = { muteSelectionOrMarkedPart() },
                                         modifier = Modifier.heightIn(min = 48.dp).testTag("btn_workspace_mute_selection").semantics(mergeDescendants = true) {
                                             role = Role.Button; contentDescription = "Mute selected audio region"
                                         }

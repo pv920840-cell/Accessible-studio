@@ -180,6 +180,21 @@ fun AudioFeatureWorkspaceScreen(
     var selectedEq by remember(session.projectId) { mutableStateOf(session.selectedEq) }
     var clipboardPcm by remember(session.projectId) { mutableStateOf(session.clipboardPcm) }
     var cuePoints by remember(session.projectId) { mutableStateOf(session.cuePoints) }
+
+    fun spokenCount(n: Int): String = when (n) {
+        0 -> "No"; 1 -> "One"; 2 -> "Two"; 3 -> "Three"; 4 -> "Four"; 5 -> "Five"
+        6 -> "Six"; 7 -> "Seven"; 8 -> "Eight"; 9 -> "Nine"; 10 -> "Ten"
+        11 -> "Eleven"; 12 -> "Twelve"; 13 -> "Thirteen"; 14 -> "Fourteen"; 15 -> "Fifteen"
+        16 -> "Sixteen"; 17 -> "Seventeen"; 18 -> "Eighteen"; 19 -> "Nineteen"; 20 -> "Twenty"
+        else -> n.toString()
+    }
+
+    fun spokenMarksLeft(left: Int): String = when (left) {
+        0 -> "No marks left"
+        1 -> "One mark left"
+        else -> spokenCount(left) + " marks left"
+    }
+
     var learnedNoiseProfile by remember(session.projectId) { mutableStateOf(session.learnedNoiseProfile) }
     var hasChanges by remember(session.projectId) { mutableStateOf(session.hasUnsavedChanges) }
     var trimMarkersDirtySinceLastEdit by remember(session.projectId) { mutableStateOf(false) }
@@ -1058,6 +1073,79 @@ fun AudioFeatureWorkspaceScreen(
                                             role = Role.Button; contentDescription = "Mute selected audio region"
                                         }
                                     ) { Text("Mute Selection") }
+
+                                    OutlinedButton(
+                                        onClick = {
+                                            val mark = cuePoints.minByOrNull { it.positionMs }?.positionMs
+                                            if (mark == null) {
+                                                AccessibilityHelper.announceAction(view, context, "No marks. Place a cue mark where the part starts, then press this again.")
+                                            } else if (currentPosMs <= mark) {
+                                                AccessibilityHelper.announceAction(view, context, "The playhead is not past the mark yet. Let it play into the part, then press again.")
+                                            } else {
+                                                val fromMs = mark
+                                                val toMs = currentPosMs
+                                                trimStartMs = fromMs
+                                                trimEndMs = toMs
+                                                applyTransform("Muted marked part") { src ->
+                                                    StudioAudioProcessor.muteSelection(src, fromMs, toMs, workingSampleRate)
+                                                }
+                                                cuePoints = cuePoints.filterNot { it.positionMs == mark }
+                                                AccessibilityHelper.announceAction(
+                                                    view,
+                                                    context,
+                                                    "Marked part silenced, " +
+                                                        AccessibilityHelper.formatTimeSpoken(fromMs) + " to " +
+                                                        AccessibilityHelper.formatTimeSpoken(toMs) + ". " +
+                                                        spokenMarksLeft(cuePoints.size) + "."
+                                                )
+                                            }
+                                        },
+                                        modifier = Modifier.heightIn(min = 48.dp).testTag("btn_workspace_mute_marked").semantics(mergeDescendants = true) {
+                                            role = Role.Button; contentDescription = "Mute from the earliest mark to the playhead, then clear that mark"
+                                        }
+                                    ) { Text("Mute from Mark to Here") }
+
+                                    OutlinedButton(
+                                        onClick = {
+                                            val mark = cuePoints.minByOrNull { it.positionMs }?.positionMs
+                                            if (mark == null) {
+                                                AccessibilityHelper.announceAction(view, context, "No marks. Place a cue mark where the part starts, then press this again.")
+                                            } else if (currentPosMs <= mark) {
+                                                AccessibilityHelper.announceAction(view, context, "The playhead is not past the mark yet. Let it play into the part, then press again.")
+                                            } else {
+                                                val fromMs = mark
+                                                val toMs = currentPosMs
+                                                trimStartMs = fromMs
+                                                trimEndMs = toMs
+                                                applyTransform("Deleted marked part") { src ->
+                                                    StudioAudioProcessor.deleteSelection(src, fromMs, toMs, workingSampleRate)
+                                                }
+                                                cuePoints = cuePoints.filterNot { it.positionMs == mark }
+                                                AccessibilityHelper.announceAction(
+                                                    view,
+                                                    context,
+                                                    "Marked part deleted, " +
+                                                        AccessibilityHelper.formatTimeSpoken(fromMs) + " to " +
+                                                        AccessibilityHelper.formatTimeSpoken(toMs) + ", the gap closed. " +
+                                                        spokenMarksLeft(cuePoints.size) + "."
+                                                )
+                                            }
+                                        },
+                                        modifier = Modifier.heightIn(min = 48.dp).testTag("btn_workspace_delete_marked").semantics(mergeDescendants = true) {
+                                            role = Role.Button; contentDescription = "Delete from the earliest mark to the playhead and close the gap"
+                                        }
+                                    ) { Text("Delete from Mark to Here") }
+
+                                    OutlinedButton(
+                                        onClick = {
+                                            val had = cuePoints.size
+                                            cuePoints = emptyList()
+                                            AccessibilityHelper.announceAction(view, context, if (had == 0) "There were no marks to clear." else "Cleared " + spokenCount(had) + " marks.")
+                                        },
+                                        modifier = Modifier.heightIn(min = 48.dp).testTag("btn_workspace_clear_marks").semantics(mergeDescendants = true) {
+                                            role = Role.Button; contentDescription = "Clear all cue marks"
+                                        }
+                                    ) { Text("Clear Marks") }
 
                                     OutlinedButton(
                                         onClick = {

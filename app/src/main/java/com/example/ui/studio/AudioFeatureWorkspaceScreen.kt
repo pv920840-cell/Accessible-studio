@@ -895,12 +895,34 @@ fun AudioFeatureWorkspaceScreen(
             fun muteSelectionOrMarkedPart() {
                 val mark = cuePoints.minByOrNull { it.positionMs }?.positionMs
                 if (mark == null) {
+                    // Start marker to the playhead while the playhead sits inside the selection, so the
+                    // same press can be repeated down the song. Playhead outside the selection still
+                    // mutes the whole Start to Finish range.
                     val s0 = trimStartMs
                     val e0 = trimEndMs
-                    applyTransform("Muted selection") { src ->
-                        StudioAudioProcessor.muteSelection(src, s0, e0, workingSampleRate)
+                    val pos = currentPosMs
+                    val inside = pos > s0 && pos < e0
+                    val toMs = if (inside) pos else e0
+                    if (toMs <= s0) {
+                        AccessibilityHelper.announceAction(
+                            view,
+                            context,
+                            "Nothing to mute yet. Put Start where the part begins, then play on and press Mute Selection."
+                        )
+                        return
                     }
-                    playerManager.seekTo(e0)
+                    applyTransform("Muted selection") { src ->
+                        StudioAudioProcessor.muteSelection(src, s0, toMs, workingSampleRate)
+                    }
+                    if (inside) trimStartMs = toMs
+                    playerManager.seekTo(toMs)
+                    AccessibilityHelper.announceAction(
+                        view,
+                        context,
+                        "Silenced " + AccessibilityHelper.formatTimeSpoken(s0) + " to " +
+                            AccessibilityHelper.formatTimeSpoken(toMs) + ". " +
+                            (if (inside) "Start moved to " + AccessibilityHelper.formatTimeSpoken(toMs) + ". Play on to the next part, then press Mute Selection again." else "Start and Finish are unchanged.")
+                    )
                     return
                 }
                 if (currentPosMs <= mark) {

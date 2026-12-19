@@ -1,5 +1,7 @@
 {
   "en": [
+    "Trim: Mute Selection now silences from the Start marker to the playhead, then moves Start to where the silence ends.",
+    "If the playhead is outside the Start and Finish markers, it still silences the whole selection.",
     "Mute Selection now works through cue marks: each press silences from the earliest mark to the playhead and uses that mark up.",
     "After it silences a range the playhead moves to the end of it, so Play carries on after the silence instead of through it.",
     "Mute from Mark to Here silences from the earliest cue mark to the playhead, then clears that mark.",

@@ -74,6 +74,7 @@ Accessible Studio gives you 56 features, 38 for video and 18 for audio, and ever
 2. Marking a range and cutting
 • Mark Start and Mark End set the part you are working on, and the step size can be changed from very small to very large.
 • Trim, Multi Trim, Delete Part, Multi Delete, Splitter, Auto Splitter, Join, Copy, Cut, Mute Selection, Paste, Ripple Delete, Undo and Redo all use the marked range, or the whole track when nothing is marked.
+• Mute Selection silences from the Start marker to the playhead, then moves Start to where the silence ends. Place Start where the vocal begins, play on to the next part, and press Mute Selection again; repeat down the song. If the playhead is outside the Start and Finish markers, it silences the whole selection instead.
 • The Splitter cuts at the points you set. Auto Splitter cuts every so many seconds, into a number of equal parts, or at about a size per file.
 • Silence Trimmer has Edges Only, which removes the silence at the start and the end, and Strip Pauses, which shortens long gaps in the middle and keeps a natural pause.
 • Cue Points and Bookmarks has one Play and Pause button beside Previous Cue, Next Cue and Drop Cue Marker, so you can listen and place a marker without stopping.
@@ -353,12 +354,15 @@ fun StudioHelpUserGuideDialog(
 }
 
 /**
- * The What's New list. It lives in assets/whats_new.json and every change that ships adds its own
- * line to the top of it. The list is English only now: when the file has no "hi" array the Hindi
- * block is not shown at all, so the English lines are never read out a second time. When the asset
- * is missing or unreadable the hand-written text above is used instead, so the dialog always says
- * something.
+ * The What's New list. It lives in assets/whats_new.json. Its "en" array holds only the lines for the
+ * build being shipped, two or three short lines, newest first; the earlier builds' lines are kept
+ * under "history" and are never shown here, so the dialog stays short and reads in a few swipes. A
+ * build replaces "en" with its own lines and moves the previous ones into "history". The list is
+ * English only now: when the file has no "hi" array the Hindi block is not shown at all, so the
+ * English lines are never read out a second time. When the asset is missing or unreadable the
+ * hand-written text above is used instead, so the dialog always says something.
  */
+private const val MAX_WHATS_NEW_LINES = 3
 private data class GeneratedWhatsNew(
     val english: List<String>
 )
@@ -371,7 +375,7 @@ private fun loadGeneratedWhatsNew(context: Context): GeneratedWhatsNew? {
     }
     return try {
         val json = JSONObject(text)
-        val english = generatedBullets(json, "en")
+        val english = generatedBullets(json, "en").take(MAX_WHATS_NEW_LINES)
         if (english.isEmpty()) null else GeneratedWhatsNew(english)
     } catch (broken: Exception) {
         null

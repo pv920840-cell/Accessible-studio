@@ -1,9 +1,11 @@
 {
   "en": [
-    "What's New now shows only this build's changes, two or three lines, instead of the whole history.",
-    "The User Guide has a new entry on muting one part after another with Mute Selection."
+    "A video you choose now stays paused until you press Play, and the Play button always says what the video is really doing.",
+    "Exported files no longer appear in the projects list; they stay in Exported Files and the files on the phone are untouched."
   ],
   "history": [
+    "What's New now shows only this build's changes, two or three lines, instead of the whole history.",
+    "The User Guide has a new entry on muting one part after another with Mute Selection.",
     "Trim: Mute Selection now silences from the Start marker to the playhead, then moves Start to where the silence ends.",
     "If the playhead is outside the Start and Finish markers, it still silences the whole selection.",
     "Mute Selection now works through cue marks: each press silences from the earliest mark to the playhead and uses that mark up.",

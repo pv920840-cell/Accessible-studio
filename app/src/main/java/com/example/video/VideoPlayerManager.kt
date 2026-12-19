@@ -196,16 +196,23 @@ class VideoPlayerManager(private val context: Context) {
         pollJob?.cancel()
         pollJob = scope.launch {
             var lastEmittedPosMs = _currentPositionMs.value
+            var stalledMs = 0L
             while (isActive && loadGeneration.get() == myLoadGen) {
                 val elapsedSinceStart = System.currentTimeMillis() - playWallStartMs
                 val activePlaying = try { mp.isPlaying } catch (_: Exception) { false }
                 if (!activePlaying) {
-                    if (elapsedSinceStart < 250L) {
-                        delay(45L)
+                    // A player that is filling its buffer reports isPlaying false for a moment. Clearing
+                    // the flag there left the video playing while the button still said Play, so the
+                    // completion listener is the only thing that ends playback now; a stall only stops
+                    // this loop, it does not change the state.
+                    if (elapsedSinceStart < 250L || stalledMs < 5000L) {
+                        stalledMs += 100L
+                        delay(100L)
                         continue
                     }
                     break
                 }
+                stalledMs = 0L
                 val pos = try { mp.currentPosition.toLong() } catch (_: Exception) { break }
                 val effectivePos = if (requestedStart != null && elapsedSinceStart < 220L && pos < requestedStart) {
                     requestedStart
@@ -224,9 +231,6 @@ class VideoPlayerManager(private val context: Context) {
                 }
                 val nearEnd = endLimitMs != null && (endLimitMs - effectivePos) in 1L..300L
                 delay(if (nearEnd) 40L else 100L)
-            }
-            if (loadGeneration.get() == myLoadGen) {
-                _isPlaying.value = false
             }
         }
     }
@@ -322,10 +326,10 @@ class VideoPlayerManager(private val context: Context) {
         previewPulseJob?.cancel()
         previewPulseJob = null
         if (isPrepared) {
+            // Pause the player whatever it reports: a buffering player says isPlaying false and was
+            // being left running, which started the video again on its own a moment later.
             try {
-                if (mediaPlayer?.isPlaying == true) {
-                    mediaPlayer?.pause()
-                }
+                mediaPlayer?.pause()
             } catch (_: Exception) {}
         }
     }

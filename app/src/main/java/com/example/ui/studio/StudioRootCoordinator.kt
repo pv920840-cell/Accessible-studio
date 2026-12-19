@@ -172,21 +172,10 @@ fun StudioRootCoordinator(
         }
     }
 
-    val allProjects = remember(sessionProjects.toList(), exportedMedia) {
-        val fromExports = exportedMedia.map { media ->
-            StudioProjectSummary(
-                id = media.id,
-                title = media.title,
-                mediaType = if (media.isVideo) ProjectMediaType.VIDEO else ProjectMediaType.AUDIO,
-                sourceUri = media.contentUri ?: Uri.fromFile(File(media.filePath)),
-                filePath = media.filePath,
-                durationMillis = media.durationMillis,
-                fileSizeBytes = media.fileSizeBytes,
-                lastModifiedMillis = media.createdAtMillis,
-                statusBadge = "Exported"
-            )
-        }
-        (sessionProjects + fromExports).distinctBy { it.id }.sortedByDescending { it.lastModifiedMillis }
+    // The projects list holds the projects he saved. Exported files are not projects: they live in
+    // Exported Files, and a project delete never touches a file on the phone.
+    val allProjects = remember(sessionProjects.toList()) {
+        sessionProjects.distinctBy { it.id }.sortedByDescending { it.lastModifiedMillis }
     }
 
     var destination by remember { mutableStateOf(StudioRootDestination.HOME) }
@@ -364,12 +353,6 @@ fun StudioRootCoordinator(
             activeProject = null
             activeAudioSession = null
             activeVideoSession = null
-        }
-        val exportedItem = mediaRepository.exportedFiles.value.find { it.id == project.id }
-        if (exportedItem != null) {
-            scope.launch {
-                mediaRepository.deleteExport(exportedItem)
-            }
         }
         if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.CLICK)
         AccessibilityHelper.announceAction(view, context, "Removed ${project.title}")
@@ -1630,9 +1613,6 @@ fun StudioRootCoordinator(
                         hubExportedFile = outFile
                         isHubExporting = false
                         mediaRepository.refreshExports()
-                        activeProject?.let { cur ->
-                            upsertSessionProject(cur.copy(title = outFile.name, filePath = outFile.absolutePath, statusBadge = "Exported"))
-                        }
                         if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.SUCCESS)
                         AccessibilityHelper.announceForAccessibility(context, VideoExportReport.describe(context, outFile))
                     } catch (t: Throwable) {
@@ -1703,9 +1683,6 @@ fun StudioRootCoordinator(
                         hubExportedFile = outFile
                         isHubExporting = false
                         mediaRepository.refreshExports()
-                        activeProject?.let { cur ->
-                            upsertSessionProject(cur.copy(title = outFile.name, filePath = outFile.absolutePath, statusBadge = "Exported"))
-                        }
                         if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.SUCCESS)
                         AccessibilityHelper.announceForAccessibility(context, "Export finished. Saved ${outFile.name}")
                     } catch (t: Throwable) {
@@ -1747,9 +1724,6 @@ fun StudioRootCoordinator(
                         hubExportedFile = outFile
                         isHubExporting = false
                         mediaRepository.refreshExports()
-                        activeProject?.let { cur ->
-                            upsertSessionProject(cur.copy(title = outFile.name, filePath = outFile.absolutePath, statusBadge = "Exported"))
-                        }
                         if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.SUCCESS)
                         AccessibilityHelper.announceForAccessibility(context, "Export finished. Saved ${outFile.name}")
                     } catch (t: Throwable) {

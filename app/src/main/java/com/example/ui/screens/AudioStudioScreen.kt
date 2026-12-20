@@ -1029,7 +1029,26 @@ fun AudioStudioScreen(
                             "Decoding $nameHint..."
                         }
 
-                        val pcm = audioProcessor.decodeUriToPcm(uri)
+                        // A real percentage from the decoder's position in the file, spoken at 25,
+                        // 50 and 75 so it never talks over itself or the result.
+                        var spokenImportStep = 0
+                        val pcm = audioProcessor.decodeUriToPcm(uri) { fraction ->
+                            val percent = (fraction * 100f).toInt().coerceIn(0, 100)
+                            importingMessage = if (uris.size > 1) {
+                                "Importing file ${index + 1} of ${uris.size}, $percent percent"
+                            } else {
+                                "Importing, $percent percent of your audio"
+                            }
+                            val step = percent / 25 * 25
+                            if (step > spokenImportStep && step < 100) {
+                                spokenImportStep = step
+                                AccessibilityHelper.announceAction(
+                                    view,
+                                    context,
+                                    "Importing, $step percent"
+                                )
+                            }
+                        }
                         if (pcm.isNotEmpty()) {
                             val resolvedBase = StudioPreferences.extractBaseFileName(nameHint)
                                 .takeIf { it.isNotBlank() }

@@ -338,7 +338,11 @@ class WavAudioProcessor(val context: Context? = null) {
         }
     }
 
-    suspend fun decodeUriToPcm(uri: Uri, targetSampleRate: Int = StudioAudioProcessor.SAMPLE_RATE): ShortArray = withContext(Dispatchers.IO) {
+    suspend fun decodeUriToPcm(
+        uri: Uri,
+        targetSampleRate: Int = StudioAudioProcessor.SAMPLE_RATE,
+        onProgress: (Float) -> Unit = {}
+    ): ShortArray = withContext(Dispatchers.IO) {
         val ctx = context ?: throw IllegalStateException("Context required to decode URI")
         try {
             ctx.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
@@ -350,8 +354,13 @@ class WavAudioProcessor(val context: Context? = null) {
         } catch (_: Throwable) {}
 
         // Direct MediaExtractor + MediaCodec pass (MP3, M4A, AAC, FLAC, OGG, OPUS, video audio)
-        tryDecodeWithMediaExtractor(ctx, uri = uri, filePath = null, targetSampleRate = targetSampleRate)?.let {
-            if (it.isNotEmpty()) return@withContext it
+        tryDecodeWithMediaExtractor(
+            ctx, uri = uri, filePath = null, targetSampleRate = targetSampleRate, onProgress = onProgress
+        )?.let {
+            if (it.isNotEmpty()) {
+                onProgress(1f)
+                return@withContext it
+            }
         }
 
         // Fallback: stream URI into cacheDir temp file and decode (handles non-seekable streams/providers)
@@ -366,8 +375,14 @@ class WavAudioProcessor(val context: Context? = null) {
                 tryDecodeRiffWavDirect(stageFile, targetSampleRate)?.let {
                     if (it.isNotEmpty()) return@withContext it
                 }
-                tryDecodeWithMediaExtractor(ctx, uri = null, filePath = stageFile.absolutePath, targetSampleRate = targetSampleRate)?.let {
-                    if (it.isNotEmpty()) return@withContext it
+                tryDecodeWithMediaExtractor(
+                    ctx, uri = null, filePath = stageFile.absolutePath, targetSampleRate = targetSampleRate,
+                    onProgress = onProgress
+                )?.let {
+                    if (it.isNotEmpty()) {
+                        onProgress(1f)
+                        return@withContext it
+                    }
                 }
             }
         } catch (_: Throwable) {
@@ -641,6 +656,19 @@ class WavAudioProcessor(val context: Context? = null) {
                 trackFormat.getInteger(MediaFormat.KEY_PCM_ENCODING)
             } else AudioFormat.ENCODING_PCM_16BIT
 
+            // The extractor knows the length of the track, so the position it has read to is an
+            // honest fraction of the file: that is what the import line shows.
+            val totalUs = if (trackFormat.containsKey(MediaFormat.KEY_DURATION)) {
+                try {
+                    trackFormat.getLong(MediaFormat.KEY_DURATION)
+                } catch (_: Throwable) {
+                    0L
+                }
+            } else {
+                0L
+            }
+            var lastReported = -1
+
             codec = MediaCodec.createDecoderByType(mime)
             codec.configure(trackFormat, null, null, 0)
             codec.start()
@@ -764,7 +792,8 @@ class WavAudioProcessor(val context: Context? = null) {
         filePath: String?,
         targetSampleRate: Int,
         rightChunks: MutableList<ShortArray>? = null,
-        sourceRateOut: IntArray? = null
+        sourceRateOut: IntArray? = null,
+        onProgress: (Float) -> Unit = {}
     ): ShortArray? {
         var extractor: MediaExtractor? = null
         var codec: MediaCodec? = null
@@ -810,6 +839,19 @@ class WavAudioProcessor(val context: Context? = null) {
                 AudioFormat.ENCODING_PCM_16BIT
             }
 
+            // The extractor knows the length of the track, so the position it has read to is an
+            // honest fraction of the file: that is what the import line shows.
+            val totalUs = if (trackFormat.containsKey(MediaFormat.KEY_DURATION)) {
+                try {
+                    trackFormat.getLong(MediaFormat.KEY_DURATION)
+                } catch (_: Throwable) {
+                    0L
+                }
+            } else {
+                0L
+            }
+            var lastReported = -1
+
             codec = MediaCodec.createDecoderByType(mime)
             codec.configure(trackFormat, null, null, 0)
             codec.start()
@@ -836,6 +878,13 @@ class WavAudioProcessor(val context: Context? = null) {
                                 val ptsUs = extractor.sampleTime.coerceAtLeast(0L)
                                 codec.queueInputBuffer(inIdx, 0, sampleSize, ptsUs, 0)
                                 extractor.advance()
+                                if (totalUs > 0) {
+                                    val percent = ((ptsUs * 100) / totalUs).toInt().coerceIn(0, 99)
+                                    if (percent != lastReported) {
+                                        lastReported = percent
+                                        onProgress(percent / 100f)
+                                    }
+                                }
                             }
                         }
                     }

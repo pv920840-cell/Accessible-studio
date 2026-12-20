@@ -1,10 +1,13 @@
 {
   "en": [
-    "Repair Assistant now shows how far it has got, plays nothing by itself, and waits for Apply.",
-    "De-Wind no longer treats a low voice as wind, De-Clip no longer rebuilds peaks that were never clipped, and every repair runs far faster.",
-    "The repair cards no longer close the Effects panel when you press Apply."
+    "Repair Assistant no longer adds crackle to a clean recording: it repairs real clicks, not speech.",
+    "Importing and Speech Noise Reduction now show a real percentage while they work.",
+    "Repair Assistant shows a slider for each repair with the amount it chose, and Apply uses those amounts."
   ],
   "history": [
+    "Repair Assistant now shows how far it has got, plays nothing by itself, and waits for Apply.",
+    "De-Wind no longer treats a low voice as wind, De-Clip no longer rebuilds peaks that were never clipped, and every repair runs far faster.",
+    "The repair cards no longer close the Effects panel when you press Apply.",
     "De-Plosive, Mouth De-Click, De-Crackle, De-Clip and De-Wind are new in Repair, each with its own strength and a spoken count.",
     "Repair Assistant runs them all in one press and says what it fixed.",
     "Speech Noise Reduction learns the noise of the selection band by band, with no noise sample to record.",

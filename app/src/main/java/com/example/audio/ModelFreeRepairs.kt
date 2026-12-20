@@ -24,7 +24,21 @@ object ModelFreeRepairs {
         val pcm: ShortArray,
         val count: Int,
         val firstMs: Long,
-        val detail: String = ""
+        val detail: String = "",
+        val amounts: RepairAmounts? = null
+    )
+
+    /**
+     * How much of each repair the assistant used, so the card can show it and let it be changed.
+     * Zero means that repair did not run.
+     */
+    data class RepairAmounts(
+        val plosive: Float = 0.7f,
+        val mouth: Float = 0.6f,
+        val crackle: Float = 0.6f,
+        val clip: Float = 0.7f,
+        val wind: Float = 0.7f,
+        val noise: Float = 0f
     )
 
     // ---------------------------------------------------------------- mouth de-click
@@ -43,23 +57,34 @@ object ModelFreeRepairs {
         val sr = sampleRate.coerceAtLeast(8000)
         if (input.size < sr / 20) return Result(input, 0, 0L, "Nothing to repair.")
         val window = (0.030 * sr).toInt().coerceAtLeast(32)
-        val maxSpan = (0.005 * sr).toInt().coerceAtLeast(8)
-        val ratio = 4.0f - 1.5f * strength.coerceIn(0f, 1f)
+        // A mouth click is one to two milliseconds. Anything longer is speech: a consonant or the
+        // start of a plosive. Treating those as clicks is what put crackle into a clean recording.
+        val maxSpan = (0.002 * sr).toInt().coerceAtLeast(4)
+        val gap = maxSpan + (0.002 * sr).toInt()
+        val ratio = 5.0f - 1.0f * strength.coerceIn(0f, 1f)
         val floor = 600f - 250f * strength.coerceIn(0f, 1f)
         val out = input.copyOf()
-        val mean = SlidingMean(out, window)
+        // The level either side of the candidate, never including the candidate itself, and the
+        // louder of the two sides wins: a click sits in quiet on both sides, a burst does not.
+        val before = SlidingMean(out, window)
+        val after = SlidingMean(out, window)
         var count = 0
         var firstMs = 0L
         var i = window
         while (i < out.size - window) {
             if (onProgress != null && (i and 16383) == 0) onProgress(i * 100 / out.size)
-            val level = mean.at(i)
+            val level = maxOf(before.at((i - gap).coerceAtLeast(0)), after.at((i + gap).coerceAtMost(out.size - 1)))
             val here = abs(out[i].toInt()).toFloat()
             if (here > floor && here > level * ratio) {
                 var a = i
                 var b = i
                 val spanLimit = (i + maxSpan).coerceAtMost(out.size - 2)
                 while (b + 1 < spanLimit && abs(out[b + 1].toInt()).toFloat() > level * 1.5f) b++
+                if (b - a + 1 > 3) {
+                    // Three samples or more of high level is a consonant, not a click. Leave it.
+                    i = b + 1
+                    continue
+                }
                 val left = out[(a - 1).coerceAtLeast(0)].toFloat()
                 val right = out[(b + 1).coerceAtMost(out.size - 1)].toFloat()
                 val span = (b - a + 1).coerceAtLeast(1)
@@ -69,7 +94,8 @@ object ModelFreeRepairs {
                 }
                 count++
                 if (count == 1) firstMs = i * 1000L / sr
-                mean.invalidate()
+                before.invalidate()
+                after.invalidate()
                 i = b + window
             } else {
                 i++
@@ -94,24 +120,32 @@ object ModelFreeRepairs {
         val sr = sampleRate.coerceAtLeast(8000)
         if (input.size < sr / 20) return Result(input, 0, 0L, "Nothing to repair.")
         val window = (0.010 * sr).toInt().coerceAtLeast(16)
-        val maxSpan = (0.002 * sr).toInt().coerceAtLeast(4)
-        val ratio = 3.0f - 0.8f * strength.coerceIn(0f, 1f)
+        val maxSpan = (0.0015 * sr).toInt().coerceAtLeast(3)
+        val gap = maxSpan + (0.002 * sr).toInt()
+        val ratio = 5.5f - 1.0f * strength.coerceIn(0f, 1f)
         val floor = 400f - 150f * strength.coerceIn(0f, 1f)
         val out = input.copyOf()
-        val mean = SlidingMean(out, window)
+        val before = SlidingMean(out, window)
+        val after = SlidingMean(out, window)
         var count = 0
         var firstMs = 0L
         var i = 2
         while (i < out.size - 2) {
             if (onProgress != null && (i and 16383) == 0) onProgress(i * 100 / out.size)
-            val level = mean.at(i)
+            val level = maxOf(before.at((i - gap).coerceAtLeast(0)), after.at((i + gap).coerceAtMost(out.size - 1)))
             val here = abs(out[i].toInt()).toFloat()
-            val leftIsLow = abs(out[i - 1].toInt()).toFloat() < here * 0.7f
-            val rightIsLow = abs(out[i + 1].toInt()).toFloat() < here * 0.7f
-            if (here > floor && here > level * ratio && (leftIsLow || rightIsLow)) {
+            // A crackle stands alone: both of its neighbours are far below it. Inside a consonant
+            // burst the neighbours are just as loud, and that is the difference.
+            val leftIsLow = abs(out[i - 1].toInt()).toFloat() < here * 0.45f
+            val rightIsLow = abs(out[i + 1].toInt()).toFloat() < here * 0.45f
+            if (here > floor && here > level * ratio && leftIsLow && rightIsLow) {
                 var b = i
                 val spanLimit = (i + maxSpan).coerceAtMost(out.size - 2)
                 while (b + 1 < spanLimit && abs(out[b + 1].toInt()).toFloat() > here * 0.6f) b++
+                if (b - i + 1 > 2) {
+                    i = b + 1
+                    continue
+                }
                 val from = out[(i - 1).coerceAtLeast(0)].toFloat()
                 val to = out[(b + 1).coerceAtMost(out.size - 1)].toFloat()
                 val span = (b - i + 1).coerceAtLeast(1)
@@ -121,7 +155,8 @@ object ModelFreeRepairs {
                 }
                 count++
                 if (count == 1) firstMs = i * 1000L / sr
-                mean.invalidate()
+                before.invalidate()
+                after.invalidate()
                 i = b + 3
             } else {
                 i++
@@ -293,6 +328,7 @@ object ModelFreeRepairs {
     fun repairAssistant(
         input: ShortArray,
         sampleRate: Int = 44100,
+        amounts: RepairAmounts? = null,
         onProgress: ((Int) -> Unit)? = null
     ): Result {
         val sr = sampleRate.coerceAtLeast(8000)
@@ -313,45 +349,81 @@ object ModelFreeRepairs {
             notes.add("DC offset removed")
         }
 
+        // When the card has not chosen amounts, every repair runs at its own default and the
+        // amounts it actually used are handed back, with zero for any repair that found nothing.
+        val chosen = amounts ?: RepairAmounts()
+        var usedCrackle = chosen.crackle
+        var usedMouth = chosen.mouth
+        var usedPlosive = chosen.plosive
+        var usedWind = chosen.wind
+        var usedClip = chosen.clip
+        var usedNoise = chosen.noise
+
         onProgress?.invoke(2)
-        val crackle = deCrackle(pcm, sr, onProgress = { p -> onProgress?.invoke(2 + p * 23 / 100) })
-        if (crackle.count > 0) {
-            pcm = crackle.pcm
-            notes.add(counted(crackle.count, "crackle", "crackles"))
-            if (firstMs < 0) firstMs = crackle.firstMs
+        if (usedCrackle > 0f) {
+            val crackle = deCrackle(pcm, sr, usedCrackle, onProgress = { p -> onProgress?.invoke(2 + p * 23 / 100) })
+            if (crackle.count > 0) {
+                pcm = crackle.pcm
+                notes.add(counted(crackle.count, "crackle", "crackles"))
+                if (firstMs < 0) firstMs = crackle.firstMs
+            } else if (amounts == null) {
+                usedCrackle = 0f
+            }
         }
         onProgress?.invoke(25)
-        val clicks = mouthDeClick(pcm, sr, onProgress = { p -> onProgress?.invoke(25 + p * 25 / 100) })
-        if (clicks.count > 0) {
-            pcm = clicks.pcm
-            notes.add(counted(clicks.count, "mouth click", "mouth clicks"))
-            if (firstMs < 0) firstMs = clicks.firstMs
+        if (usedMouth > 0f) {
+            val clicks = mouthDeClick(pcm, sr, usedMouth, onProgress = { p -> onProgress?.invoke(25 + p * 25 / 100) })
+            if (clicks.count > 0) {
+                pcm = clicks.pcm
+                notes.add(counted(clicks.count, "mouth click", "mouth clicks"))
+                if (firstMs < 0) firstMs = clicks.firstMs
+            } else if (amounts == null) {
+                usedMouth = 0f
+            }
         }
         onProgress?.invoke(50)
-        val plosives = StudioAudioProcessor.dePlosive(pcm, sr, 0.7f)
-        if (plosives.count > 0) {
-            pcm = plosives.pcm
-            notes.add(counted(plosives.count, "plosive", "plosives"))
-            if (firstMs < 0) firstMs = plosives.firstMs
+        if (usedPlosive > 0f) {
+            val plosives = StudioAudioProcessor.dePlosive(pcm, sr, usedPlosive)
+            if (plosives.count > 0) {
+                pcm = plosives.pcm
+                notes.add(counted(plosives.count, "plosive", "plosives"))
+                if (firstMs < 0) firstMs = plosives.firstMs
+            } else if (amounts == null) {
+                usedPlosive = 0f
+            }
         }
         onProgress?.invoke(65)
-        val wind = deWind(pcm, sr)
-        if (wind.count > 0) {
-            pcm = wind.pcm
-            notes.add(counted(wind.count, "wind gust", "wind gusts"))
-            if (firstMs < 0) firstMs = wind.firstMs
+        if (usedWind > 0f) {
+            val wind = deWind(pcm, sr, usedWind)
+            if (wind.count > 0) {
+                pcm = wind.pcm
+                notes.add(counted(wind.count, "wind gust", "wind gusts"))
+                if (firstMs < 0) firstMs = wind.firstMs
+            } else if (amounts == null) {
+                usedWind = 0f
+            }
         }
         onProgress?.invoke(80)
-        val clip = deClip(pcm, sr)
-        if (clip.count > 0) {
-            pcm = clip.pcm
-            notes.add(counted(clip.count, "clipped run", "clipped runs"))
-            if (firstMs < 0) firstMs = clip.firstMs
+        if (usedClip > 0f) {
+            val clip = deClip(pcm, sr, usedClip)
+            if (clip.count > 0) {
+                pcm = clip.pcm
+                notes.add(counted(clip.count, "clipped run", "clipped runs"))
+                if (firstMs < 0) firstMs = clip.firstMs
+            } else if (amounts == null) {
+                usedClip = 0f
+            }
+        }
+        if (usedNoise > 0f) {
+            val noise = speechNoiseReduction(pcm, sr, usedNoise, onProgress = { p -> onProgress?.invoke(80 + p * 18 / 100) })
+            pcm = noise.pcm
+            notes.add("speech noise")
         }
 
         onProgress?.invoke(100)
         val detail = if (notes.isEmpty()) "Nothing needed repair." else notes.joinToString(", ")
-        return Result(pcm, notes.size, firstMs.coerceAtLeast(0L), detail)
+        val finalAmounts = RepairAmounts(usedPlosive, usedMouth, usedCrackle, usedClip, usedWind, usedNoise)
+        return Result(pcm, notes.size, firstMs.coerceAtLeast(0L), detail, finalAmounts)
     }
 
     // ---------------------------------------------------------------- speech noise reduction
@@ -365,7 +437,8 @@ object ModelFreeRepairs {
     fun speechNoiseReduction(
         input: ShortArray,
         sampleRate: Int = 44100,
-        strength: Float = 0.6f
+        strength: Float = 0.6f,
+        onProgress: ((Int) -> Unit)? = null
     ): Result {
         val sr = sampleRate.coerceAtLeast(8000)
         val n = 1024
@@ -398,6 +471,7 @@ object ModelFreeRepairs {
                 if (power < blockMin[b]) blockMin[b] = power
             }
             estimated++
+            if (onProgress != null && estimated % 64 == 0) onProgress(estimated * 40 / (frameCount / 2).coerceAtLeast(1))
             if (estimated % blockFrames == 0 || f + 2 >= frameCount) {
                 for (b in 0 until bins) {
                     val minPower = if (blockMin[b] == Float.MAX_VALUE) 1e-6f else blockMin[b] * biasFactor
@@ -471,6 +545,7 @@ object ModelFreeRepairs {
                 val value = if (w > 1e-6f) acc[k] / w else 0f
                 out[blockStart + k] = value.toInt().coerceIn(-32767, 32767).toShort()
             }
+            onProgress?.invoke(40 + (blockEnd * 60 / input.size))
             blockStart = blockEnd
         }
 

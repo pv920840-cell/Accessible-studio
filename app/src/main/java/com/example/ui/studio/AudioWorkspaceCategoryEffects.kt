@@ -749,36 +749,88 @@ internal fun CategoryUtilitySingleEffectPanel(
                         },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_reset_speech_noise")
                     ) { Text("Reset slider", fontWeight = FontWeight.Bold) }
+                    // This is the slowest repair in the app: a minute of audio takes several seconds
+                    // and five minutes takes half a minute or more, so both the preview and Apply say
+                    // what they are doing instead of leaving a button that looks dead.
+                    var nrRunning by remember { mutableStateOf(false) }
+                    var nrPercent by remember { mutableIntStateOf(0) }
+                    if (nrRunning) {
+                        Text(
+                            text = "Processing, $nrPercent percent. This stays until the selection is done.",
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.testTag("txt_fx_speech_noise_processing")
+                        )
+                    }
                     PreviewEffectButton(activePreviewKey == "repair_speech_noise", "Speech Noise", "btn_fx_preview_speech_noise") {
                         onTogglePreview("repair_speech_noise", "Speech Noise") { src ->
                             ModelFreeRepairs.speechNoiseReduction(src, sampleRate, speechNrStrength).pcm
                         }
                     }
                     Button(
+                        enabled = !nrRunning,
                         onClick = {
-                            applyScopedKeepPanel("Applied Speech Noise Reduction") { src ->
-                                val result = ModelFreeRepairs.speechNoiseReduction(src, sampleRate, speechNrStrength)
-                                val sentence = "Speech noise reduction applied. " + result.detail
-                                AccessibilityHelper.announceAction(view, message = sentence)
-                                result.pcm
+                            if (!nrRunning) {
+                                nrRunning = true
+                                nrPercent = 0
+                                AccessibilityHelper.announceAction(view, message = "Processing")
+                                var spokenStep = 0
+                                applyScopedKeepPanel("Applied Speech Noise Reduction") { src ->
+                                    try {
+                                        val result = ModelFreeRepairs.speechNoiseReduction(src, sampleRate, speechNrStrength) { percent ->
+                                            nrPercent = percent
+                                            val step = percent / 25 * 25
+                                            if (step > spokenStep && step < 100) {
+                                                spokenStep = step
+                                                AccessibilityHelper.announceAction(view, message = "Processing $step percent")
+                                            }
+                                        }
+                                        val sentence = "Speech noise reduction applied. " + result.detail
+                                        AccessibilityHelper.announceAction(view, message = sentence)
+                                        result.pcm
+                                    } finally {
+                                        nrRunning = false
+                                    }
+                                }
                             }
                         },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_apply_speech_noise")
-                    ) { Text("Apply Speech Noise Reduction", fontWeight = FontWeight.Bold) }
+                    ) {
+                        Text(
+                            text = if (nrRunning) "Processing, $nrPercent percent" else "Apply Speech Noise Reduction",
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
 
                 CategoryUtilityEffectKey.REPAIR_ASSISTANT -> {
-                    // Repair Everything only does the work and says how far it has got. Nothing is
-                    // played and nothing is applied until Apply is pressed, and the card stays put.
+                    // Repair Everything prepares the repair and nothing else. It reports the amount
+                    // it chose for each repair, the card shows those amounts as sliders, and Apply
+                    // uses exactly what the sliders say. Zero means that repair does not run.
                     var repairRunning by remember { mutableStateOf(false) }
                     var repairPercent by remember { mutableIntStateOf(0) }
-                    var repairReady by remember { mutableStateOf<ShortArray?>(null) }
-                    var repairSentence by remember { mutableStateOf("") }
+                    var prepared by remember { mutableStateOf(false) }
+                    var plosiveAmount by remember { mutableFloatStateOf(0f) }
+                    var mouthAmount by remember { mutableFloatStateOf(0f) }
+                    var crackleAmount by remember { mutableFloatStateOf(0f) }
+                    var clipAmount by remember { mutableFloatStateOf(0f) }
+                    var windAmount by remember { mutableFloatStateOf(0f) }
+                    var noiseAmount by remember { mutableFloatStateOf(0f) }
+                    var chosenAmounts by remember { mutableStateOf(ModelFreeRepairs.RepairAmounts()) }
+                    var spokenChosen by remember { mutableStateOf("") }
+                    fun useAmounts(a: ModelFreeRepairs.RepairAmounts) {
+                        chosenAmounts = a
+                        plosiveAmount = a.plosive
+                        mouthAmount = a.mouth
+                        crackleAmount = a.crackle
+                        clipAmount = a.clip
+                        windAmount = a.wind
+                        noiseAmount = a.noise
+                    }
                     Text(
-                        text = "No decisions to make. It runs crackle, mouth clicks, plosives, wind and clipping in " +
-                            "that order, keeps only the steps that found something, and leaves a clean recording alone. " +
-                            "Repair Everything only prepares the repair: it does not play anything. Play Preview " +
-                            "auditions it, Apply keeps it.",
+                        text = "No decisions to make. Repair Everything runs the repairs and reports how much " +
+                            "of each it chose for this selection. The six sliders below show those amounts: " +
+                            "change any of them, or set one to zero to leave that repair out. Apply uses what " +
+                            "the sliders say. Play Preview auditions it.",
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.testTag("txt_fx_repair_assistant_note")
                     )
@@ -788,16 +840,21 @@ internal fun CategoryUtilitySingleEffectPanel(
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.testTag("txt_fx_repair_assistant_processing")
                         )
-                    } else if (repairReady != null) {
+                    } else if (prepared) {
                         Text(
-                            text = "The repair is ready. Press Apply to keep it.",
+                            text = "The repair is ready, with the amounts below. Press Apply to keep it.",
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.testTag("txt_fx_repair_assistant_ready")
                         )
                     }
                     PreviewEffectButton(activePreviewKey == "repair_assistant", "Repair Assistant", "btn_fx_preview_repair_assistant") {
                         onTogglePreview("repair_assistant", "Repair Assistant") { src ->
-                            ModelFreeRepairs.repairAssistant(src, sampleRate).pcm
+                            ModelFreeRepairs.repairAssistant(
+                                src, sampleRate,
+                                ModelFreeRepairs.RepairAmounts(
+                                    plosiveAmount, mouthAmount, crackleAmount, clipAmount, windAmount, noiseAmount
+                                )
+                            ).pcm
                         }
                     }
                     Button(
@@ -807,38 +864,35 @@ internal fun CategoryUtilitySingleEffectPanel(
                             if (!repairRunning && compute != null) {
                                 repairRunning = true
                                 repairPercent = 0
-                                repairReady = null
+                                prepared = false
                                 AccessibilityHelper.announceAction(view, message = "Processing")
                                 var spokenStep = 0
+                                var measured: ModelFreeRepairs.RepairAmounts? = null
                                 compute(
                                     { src ->
                                         try {
                                             val result = ModelFreeRepairs.repairAssistant(src, sampleRate) { percent ->
                                                 repairPercent = percent
-                                                // Speak in quarters, never at 100: the result follows
-                                                // straight after and must not be talked over.
                                                 val step = percent / 25 * 25
                                                 if (step > spokenStep && step < 100) {
                                                     spokenStep = step
                                                     AccessibilityHelper.announceAction(view, message = "Processing $step percent")
                                                 }
                                             }
-                                            repairSentence = if (result.count == 0) {
-                                                "Repair Assistant found nothing to repair."
-                                            } else {
-                                                "Repair Assistant finished. " + result.detail + ". The first repair was at " +
-                                                    AccessibilityHelper.formatTimeSpoken(result.firstMs) + "."
-                                            }
+                                            measured = result.amounts
+                                            spokenChosen = result.detail
                                             result.pcm
                                         } finally {
                                             repairRunning = false
                                         }
                                     },
-                                    { prepared ->
-                                        repairReady = prepared
+                                    {
+                                        val a = measured
+                                        if (a != null) useAmounts(a)
+                                        prepared = true
                                         AccessibilityHelper.announceAction(
                                             view,
-                                            message = repairSentence + " The repair is ready. Press Apply to keep it."
+                                            message = spokenChosen + " The amounts are on the six sliders. Press Apply to keep it."
                                         )
                                     }
                                 )
@@ -851,25 +905,94 @@ internal fun CategoryUtilitySingleEffectPanel(
                             fontWeight = FontWeight.Bold
                         )
                     }
-                    val prepared = repairReady
-                    if (prepared != null && !repairRunning) {
-                        Button(
+                    if (prepared) {
+                        AccessibleEffectSlider(
+                            title = "De-Plosive Amount",
+                            value = plosiveAmount * 100f,
+                            onValueChange = { plosiveAmount = (it / 100f).coerceIn(0f, 1f) },
+                            valueRange = 0f..100f,
+                            step = 5f,
+                            displayValue = "${(plosiveAmount * 100f).roundToInt()} percent",
+                            spokenDescription = "De-Plosive amount ${(plosiveAmount * 100f).roundToInt()} percent. Zero leaves it out.",
+                            testTag = "slider_fx_assistant_plosive"
+                        )
+                        AccessibleEffectSlider(
+                            title = "Mouth De-Click Amount",
+                            value = mouthAmount * 100f,
+                            onValueChange = { mouthAmount = (it / 100f).coerceIn(0f, 1f) },
+                            valueRange = 0f..100f,
+                            step = 5f,
+                            displayValue = "${(mouthAmount * 100f).roundToInt()} percent",
+                            spokenDescription = "Mouth de-click amount ${(mouthAmount * 100f).roundToInt()} percent. Zero leaves it out.",
+                            testTag = "slider_fx_assistant_mouth"
+                        )
+                        AccessibleEffectSlider(
+                            title = "De-Crackle Amount",
+                            value = crackleAmount * 100f,
+                            onValueChange = { crackleAmount = (it / 100f).coerceIn(0f, 1f) },
+                            valueRange = 0f..100f,
+                            step = 5f,
+                            displayValue = "${(crackleAmount * 100f).roundToInt()} percent",
+                            spokenDescription = "De-crackle amount ${(crackleAmount * 100f).roundToInt()} percent. Zero leaves it out.",
+                            testTag = "slider_fx_assistant_crackle"
+                        )
+                        AccessibleEffectSlider(
+                            title = "De-Clip Amount",
+                            value = clipAmount * 100f,
+                            onValueChange = { clipAmount = (it / 100f).coerceIn(0f, 1f) },
+                            valueRange = 0f..100f,
+                            step = 5f,
+                            displayValue = "${(clipAmount * 100f).roundToInt()} percent",
+                            spokenDescription = "De-clip amount ${(clipAmount * 100f).roundToInt()} percent. Zero leaves it out.",
+                            testTag = "slider_fx_assistant_clip"
+                        )
+                        AccessibleEffectSlider(
+                            title = "De-Wind Amount",
+                            value = windAmount * 100f,
+                            onValueChange = { windAmount = (it / 100f).coerceIn(0f, 1f) },
+                            valueRange = 0f..100f,
+                            step = 5f,
+                            displayValue = "${(windAmount * 100f).roundToInt()} percent",
+                            spokenDescription = "De-wind amount ${(windAmount * 100f).roundToInt()} percent. Zero leaves it out.",
+                            testTag = "slider_fx_assistant_wind"
+                        )
+                        AccessibleEffectSlider(
+                            title = "Speech Noise Amount",
+                            value = noiseAmount * 100f,
+                            onValueChange = { noiseAmount = (it / 100f).coerceIn(0f, 1f) },
+                            valueRange = 0f..100f,
+                            step = 5f,
+                            displayValue = "${(noiseAmount * 100f).roundToInt()} percent",
+                            spokenDescription = "Speech noise amount ${(noiseAmount * 100f).roundToInt()} percent. " +
+                                "It starts at zero, so noise reduction only runs if you raise it.",
+                            testTag = "slider_fx_assistant_noise"
+                        )
+                        OutlinedButton(
                             onClick = {
-                                val held = repairReady
-                                if (held != null) {
-                                    applyScopedKeepPanel("Applied Repair Assistant") { src ->
-                                        // Use exactly what was prepared. If the selection changed
-                                        // under it, prepare it again rather than apply a stale one.
-                                        if (src.size == held.size) held
-                                        else ModelFreeRepairs.repairAssistant(src, sampleRate).pcm
-                                    }
-                                    repairReady = null
-                                    AccessibilityHelper.announceAction(view, message = "Repair applied.")
-                                }
+                                useAmounts(chosenAmounts)
+                                AccessibilityHelper.announceAction(
+                                    view,
+                                    message = "Amounts reset to what the assistant chose."
+                                )
                             },
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_apply_repair_assistant")
-                        ) { Text("Apply Repair Assistant", fontWeight = FontWeight.Bold) }
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_assistant_reset")
+                        ) { Text("Reset to the assistant's amounts", fontWeight = FontWeight.Bold) }
                     }
+                    // Apply is on the card the whole time, as he asked: it does nothing until the
+                    // preparation has finished and the amounts are on the sliders.
+                    Button(
+                        enabled = prepared && !repairRunning,
+                        onClick = {
+                            val amounts = ModelFreeRepairs.RepairAmounts(
+                                plosiveAmount, mouthAmount, crackleAmount, clipAmount, windAmount, noiseAmount
+                            )
+                            applyScopedKeepPanel("Applied Repair Assistant") { src ->
+                                ModelFreeRepairs.repairAssistant(src, sampleRate, amounts).pcm
+                            }
+                            AccessibilityHelper.announceAction(view, message = "Repair applied.")
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_apply_repair_assistant")
+                    ) { Text("Apply Repair Assistant", fontWeight = FontWeight.Bold) }
                 }
 
                 CategoryUtilityEffectKey.NOISE_GATE -> {

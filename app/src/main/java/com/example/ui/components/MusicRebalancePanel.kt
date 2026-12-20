@@ -206,8 +206,8 @@ fun MusicRebalancePanel(
                     val wanted = !smallModelOn
                     MdxOnnxSeparator.setEngineEnabled(context, wanted)
                     smallModelOn = wanted
-                    val largeReady = com.example.audio.RoformerModelManager.getInstalledState(context)
-                        is com.example.audio.AiStemModelState.Ready
+                    val largeReady =
+                        com.example.audio.RoformerModelManager.getInstalledState(context) is com.example.audio.AiStemModelState.Ready
                     val said = if (wanted) {
                         "Small model on. The next Separate run uses it and makes two files."
                     } else if (largeReady) {

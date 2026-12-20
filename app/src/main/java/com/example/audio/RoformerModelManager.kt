@@ -85,26 +85,28 @@ object RoformerModelManager {
 
     const val GITHUB_REPO_SLUG = "pv920840-cell/Accessible-studio"
     // AI-MODEL-STUDENT-V2
-    // The model comes from its own published page, not from a copy of ours: musetric's
-    // Mel-Band RoFormer Duality and KARA 2 student, Apache-2.0, distilled from UVR MDX-Net
-    // KARA 2. Both files must sit in the same folder because the second holds the weights.
-    const val PINNED_MODEL_TAG = "student-public-apache2"
-    const val PINNED_MODEL_LABEL = "kara2 student, public Apache-2.0"
-    const val PINNED_MODEL_TOTAL_BYTES = 241630603L
+    // The model is musetric's Mel-Band RoFormer Duality and KARA 2 student, Apache-2.0, distilled
+    // from UVR MDX-Net KARA 2, then quantised to int8 so it is small enough to download and quick
+    // enough to run. It is one self-contained file, so there is no weight shard beside it.
+    const val PINNED_MODEL_TAG = "models-kara2-int8w"
+    const val PINNED_MODEL_LABEL = "kara2 student, int8, 133 MB"
+    const val PINNED_MODEL_TOTAL_BYTES = 133577471L
     const val PINNED_MODEL_BASE_URL =
-        "https://huggingface.co/musetric/mel-band-roformer-duality-kara2-student-onnx/resolve/main/"
+        "https://github.com/pv920840-cell/stemlab/releases/download/models-kara2-int8w/"
     const val PINNED_MODEL_SOURCE_URL =
-        "https://huggingface.co/musetric/mel-band-roformer-duality-kara2-student-onnx"
+        "https://github.com/pv920840-cell/stemlab/releases/tag/models-kara2-int8w"
     private val PINNED_MODEL_FILES = listOf(
-        "duality_kara2_student_core_t1100.onnx" to 6230015L,
-        "duality_kara2_student_core_t1100.onnx.data" to 235400588L
+        "duality_kara2_student_core_t1100_int8w.onnx" to 133577471L
     )
     /** Published SHA-256 for each file, so a short or altered download cannot pass as the model. */
     private val PINNED_MODEL_HASHES = mapOf(
-        "duality_kara2_student_core_t1100.onnx" to
-            "86a884e0225233a7d77f88e60d9a7e2febdb0d386d19ddc9476fcf51ed858228",
-        "duality_kara2_student_core_t1100.onnx.data" to
-            "176673d2446d8578976dd1a17ebca5fa0651dd23446967ff44fad5bf22c45d5c"
+        "duality_kara2_student_core_t1100_int8w.onnx" to
+            "75d6cf35c21d029b26e625320cb1351dc8b3ef400a356ff39738597fefd66d19"
+    )
+    /** The fp16 pair this app used before: removed wherever it is found, so the space comes back. */
+    private val OLD_PUBLIC_MODEL_NAMES = listOf(
+        "duality_kara2_student_core_t1100.onnx",
+        "duality_kara2_student_core_t1100.onnx.data"
     )
     private val PINNED_MODEL_NAMES = PINNED_MODEL_FILES.map { it.first }.toSet()
 
@@ -137,8 +139,22 @@ object RoformerModelManager {
 
     fun getModelDirectory(context: Context): File = File(context.filesDir, MODEL_DIR_NAME)
 
+    private fun removeOldPublicModel(dir: java.io.File) {
+        for (name in OLD_PUBLIC_MODEL_NAMES) {
+            try {
+                val old = java.io.File(dir, name)
+                if (old.exists()) old.delete()
+                java.io.File(dir, name + ".part").delete()
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
     fun getInstalledState(context: Context): AiStemModelState {
         val dir = getModelDirectory(context)
+        // The old fp16 pair is deleted as soon as it is seen, not after the new model arrives: he
+        // asked for it to be gone, and a download that fails should not leave 241 MB sitting there.
+        removeOldPublicModel(dir)
         if (!dir.exists() || !dir.isDirectory) {
             return AiStemModelState.NotDownloaded()
         }

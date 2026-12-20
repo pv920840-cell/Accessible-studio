@@ -1,10 +1,13 @@
 {
-    "en": [
-    "The large AI model is back on the Stem Extractor screen, with its own Download and Delete buttons.",
-    "Switch the small model off, and Separate runs the large AI model instead, making three files.",
-    "Those three files are the instrumental, the lead vocals and the backing vocals."
+      "en": [
+    "The large AI model is now 133 megabytes instead of 241, and the separation sounds the same.",
+    "It comes by download as before, so nothing is added to the app itself.",
+    "The old model is removed from your phone automatically, which frees the space it was using."
   ],
   "history": [
+    "The large AI model is back on the Stem Extractor screen, with its own Download and Delete buttons.",
+    "Switch the small model off, and Separate runs the large AI model instead, making three files.",
+    "Those three files are the instrumental, the lead vocals and the backing vocals.",
     "Repair Assistant no longer adds crackle to a clean recording: it repairs real clicks, not speech.",
     "Importing and Speech Noise Reduction now show a real percentage while they work.",
     "Repair Assistant shows a slider for each repair with the amount it chose, and Apply uses those amounts.",

@@ -1,10 +1,13 @@
 {
-  "en": [
-    "Repair Assistant no longer adds crackle to a clean recording: it repairs real clicks, not speech.",
-    "Importing and Speech Noise Reduction now show a real percentage while they work.",
-    "Repair Assistant shows a slider for each repair with the amount it chose, and Apply uses those amounts."
+    "en": [
+    "The large AI model is back on the Stem Extractor screen, with its own Download and Delete buttons.",
+    "Switch the small model off, and Separate runs the large AI model instead, making three files.",
+    "Those three files are the instrumental, the lead vocals and the backing vocals."
   ],
   "history": [
+    "Repair Assistant no longer adds crackle to a clean recording: it repairs real clicks, not speech.",
+    "Importing and Speech Noise Reduction now show a real percentage while they work.",
+    "Repair Assistant shows a slider for each repair with the amount it chose, and Apply uses those amounts.",
     "Repair Assistant now shows how far it has got, plays nothing by itself, and waits for Apply.",
     "De-Wind no longer treats a low voice as wind, De-Clip no longer rebuilds peaks that were never clipped, and every repair runs far faster.",
     "The repair cards no longer close the Effects panel when you press Apply.",

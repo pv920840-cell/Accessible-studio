@@ -35,6 +35,14 @@ object RoformerOnnxSeparator {
     const val N_FFT = 2048
     const val FREQ_BINS = N_FFT / 2 + 1 // 1025
     const val HOP_LENGTH = 441
+    /** How long one cooldown pause lasts, and the most a whole run may spend pausing. */
+    private const val THERMAL_PAUSE_MS = 1_500L
+    private const val THERMAL_PAUSE_TOTAL_CAP_MS = 60_000L
+
+    /** Which engine the last run actually used: the accelerator, or the processor. */
+    @Volatile
+    var lastEngineProvider: String = "the processor"
+
     const val DEFAULT_TIME_FRAMES = 1100
     private const val CHANNELS = 2
     private const val MIN_RECOMMENDED_RAM_MB = 350L
@@ -91,6 +99,20 @@ object RoformerOnnxSeparator {
      * masks, and 4/5/6-stem via AI vocal separation + spectral sub-stem decomposition of the
      * neural instrumental stem.
      */
+    /**
+     * Android's own heat reading. 0 is fine, 1 is light, 2 is moderate, 3 and up is severe.
+     * Anything older than Android 10 cannot report it, and then the answer is 0.
+     */
+    private fun currentThermalStatus(context: Context): Int {
+        if (android.os.Build.VERSION.SDK_INT < 29) return 0
+        return try {
+            val pm = context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+            pm?.currentThermalStatus ?: 0
+        } catch (_: Throwable) {
+            0
+        }
+    }
+
     fun separateToFiles(
         context: Context,
         onnxFile: File,
@@ -171,14 +193,53 @@ object RoformerOnnxSeparator {
         try {
             val env = OrtEnvironment.getEnvironment()
             ortEnv = env
-            val opts = OrtSession.SessionOptions().apply {
-                setIntraOpNumThreads(Runtime.getRuntime().availableProcessors().coerceIn(2, 4))
-                setInterOpNumThreads(1)
-                setOptimizationLevel(OrtSession.SessionOptions.OptLevel.NO_OPT)
+            // The phone's own accelerator first, the processor when anything at all is uncertain.
+            // If NNAPI cannot be added, cannot open the model, or later returns something
+            // unusable, the run falls back to the processor and says so. A wrong stem is far
+            // worse than a slow one.
+            var onNnapi = false
+            var engineName = "the processor"
+            var ortSessionOpt: OrtSession? = null
+            var opts: OrtSession.SessionOptions? = null
+            try {
+                val nnapiOpts = OrtSession.SessionOptions().apply {
+                    setIntraOpNumThreads(Runtime.getRuntime().availableProcessors().coerceIn(2, 4))
+                    setInterOpNumThreads(1)
+                    setOptimizationLevel(OrtSession.SessionOptions.OptLevel.NO_OPT)
+                    addNnapi()
+                }
+                ortSessionOpt = env.createSession(onnxFile.absolutePath, nnapiOpts)
+                opts = nnapiOpts
+                onNnapi = true
+                engineName = "the phone's accelerator"
+            } catch (t: Throwable) {
+                try {
+                    ortSessionOpt?.close()
+                } catch (_: Throwable) {
+                }
+                ortSessionOpt = null
+                opts = null
+            }
+            if (ortSessionOpt == null) {
+                val cpuOpts = OrtSession.SessionOptions().apply {
+                    setIntraOpNumThreads(Runtime.getRuntime().availableProcessors().coerceIn(2, 4))
+                    setInterOpNumThreads(1)
+                    setOptimizationLevel(OrtSession.SessionOptions.OptLevel.NO_OPT)
+                }
+                ortSessionOpt = env.createSession(onnxFile.absolutePath, cpuOpts)
+                opts = cpuOpts
+                engineName = "the processor"
             }
             sessionOptions = opts
-            val ortSession = env.createSession(onnxFile.absolutePath, opts)
+            var ortSession: OrtSession = ortSessionOpt
+                ?: throw IllegalStateException("The AI model could not be opened.")
             session = ortSession
+            lastEngineProvider = engineName
+            // Said once, before the first window, so he knows which one is doing the work.
+            com.example.accessibility.AccessibilityHelper.announceForAccessibility(
+                context,
+                "The large AI model is running on " + engineName + "."
+            )
 
             val inputName = ortSession.inputNames.firstOrNull() ?: "stft_repr"
             val outputName = ortSession.outputNames.firstOrNull() ?: "masks"
@@ -216,9 +277,30 @@ object RoformerOnnxSeparator {
             val stemPeak = DoubleArray(stemCount)
             var posOrig = 0
             val totalOrig = samples.size
+            // Heat: a warm phone gets a short pause before the next window, said out loud once so
+            // the wait is never a mystery, and capped in total so a run can never stall on it.
+            var heatPausedMs = 0L
+            var heatSaid = false
 
             while (posOrig < totalOrig) {
                 if (isCancelled()) throw CancellationException("AI stem separation cancelled")
+                if (currentThermalStatus(context) >= 2 /* moderate or worse */ &&
+                    heatPausedMs < THERMAL_PAUSE_TOTAL_CAP_MS
+                ) {
+                    if (!heatSaid) {
+                        heatSaid = true
+                        com.example.accessibility.AccessibilityHelper.announceForAccessibility(
+                            context,
+                            "The phone is warm, so this pauses for a moment between parts to let it cool."
+                        )
+                    }
+                    try {
+                        Thread.sleep(THERMAL_PAUSE_MS)
+                    } catch (_: InterruptedException) {
+                        // A cancelled run stops at the next check anyway.
+                    }
+                    heatPausedMs += THERMAL_PAUSE_MS
+                }
                 val validOrigLen = (totalOrig - posOrig).coerceAtMost(chunkOrigLen)
 
                 // Resample current chunk slice to 44.1 kHz
@@ -309,6 +391,34 @@ object RoformerOnnxSeparator {
                         } else {
                             maskIsNaN = true
                         }
+                    }
+
+                    // The accelerator gave something unusable. Say so, and finish the run on the
+                    // processor, because a wrong stem is worse than a slow one.
+                    if (maskIsNaN && onNnapi) {
+                        onNnapi = false
+                        engineName = "the processor, after the phone's accelerator gave an unusable result"
+                        lastEngineProvider = engineName
+                        try {
+                            ortSession.close()
+                        } catch (_: Throwable) {
+                        }
+                        try {
+                            sessionOptions?.close()
+                        } catch (_: Throwable) {
+                        }
+                        val cpuOpts = OrtSession.SessionOptions().apply {
+                            setIntraOpNumThreads(Runtime.getRuntime().availableProcessors().coerceIn(2, 4))
+                            setInterOpNumThreads(1)
+                            setOptimizationLevel(OrtSession.SessionOptions.OptLevel.NO_OPT)
+                        }
+                        sessionOptions = cpuOpts
+                        ortSession = env.createSession(onnxFile.absolutePath, cpuOpts)
+                        session = ortSession
+                        com.example.accessibility.AccessibilityHelper.announceForAccessibility(
+                            context,
+                            "The phone's accelerator gave an unusable result, so the rest of this run is on the processor."
+                        )
                     }
 
                     if (posOrig == 0 && onFirstChunkMasks != null) {

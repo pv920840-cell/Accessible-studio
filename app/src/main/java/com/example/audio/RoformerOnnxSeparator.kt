@@ -193,25 +193,26 @@ object RoformerOnnxSeparator {
         try {
             val env = OrtEnvironment.getEnvironment()
             ortEnv = env
-            // The phone's own accelerator first, the processor when anything at all is uncertain.
-            // If NNAPI cannot be added, cannot open the model, or later returns something
-            // unusable, the run falls back to the processor and says so. A wrong stem is far
-            // worse than a slow one.
-            var onNnapi = false
+            // XNNPACK is a faster engine for the same processor: the same sums, done by a library
+            // built for them. It replaced the phone's accelerator, which measured slower on the
+            // phone it was tried on. If it cannot be added or cannot open the model, the run falls
+            // back to the plain processor session and says so, because a wrong stem is far worse
+            // than a slow one.
+            var onXnnpack = false
             var engineName = "the processor"
             var ortSessionOpt: OrtSession? = null
             var opts: OrtSession.SessionOptions? = null
             try {
-                val nnapiOpts = OrtSession.SessionOptions().apply {
+                val xnnOpts = OrtSession.SessionOptions().apply {
                     setIntraOpNumThreads(Runtime.getRuntime().availableProcessors().coerceIn(2, 4))
                     setInterOpNumThreads(1)
                     setOptimizationLevel(OrtSession.SessionOptions.OptLevel.NO_OPT)
-                    addNnapi()
+                    addXnnpack(java.util.HashMap<String, String>())
                 }
-                ortSessionOpt = env.createSession(onnxFile.absolutePath, nnapiOpts)
-                opts = nnapiOpts
-                onNnapi = true
-                engineName = "the phone's accelerator"
+                ortSessionOpt = env.createSession(onnxFile.absolutePath, xnnOpts)
+                opts = xnnOpts
+                onXnnpack = true
+                engineName = "the processor, with XNNPACK"
             } catch (t: Throwable) {
                 try {
                     ortSessionOpt?.close()
@@ -281,6 +282,7 @@ object RoformerOnnxSeparator {
             // the wait is never a mystery, and capped in total so a run can never stall on it.
             var heatPausedMs = 0L
             var heatSaid = false
+            val runStartedMs = System.currentTimeMillis()
 
             while (posOrig < totalOrig) {
                 if (isCancelled()) throw CancellationException("AI stem separation cancelled")
@@ -395,9 +397,9 @@ object RoformerOnnxSeparator {
 
                     // The accelerator gave something unusable. Say so, and finish the run on the
                     // processor, because a wrong stem is worse than a slow one.
-                    if (maskIsNaN && onNnapi) {
-                        onNnapi = false
-                        engineName = "the processor, after the phone's accelerator gave an unusable result"
+                    if (maskIsNaN && onXnnpack) {
+                        onXnnpack = false
+                        engineName = "the processor, after XNNPACK gave an unusable result"
                         lastEngineProvider = engineName
                         try {
                             ortSession.close()
@@ -560,6 +562,15 @@ object RoformerOnnxSeparator {
                     prevOverlapTails = null
                 }
 
+                // Said once, after the first part is done, so he and we have a number instead of
+                // an impression. Nothing is said after it.
+                if (posOrig == 0) {
+                    val secondsPerPart = ((System.currentTimeMillis() - runStartedMs) / 1000L).coerceAtLeast(1L)
+                    com.example.accessibility.AccessibilityHelper.announceForAccessibility(
+                        context,
+                        "Each part takes about " + secondsPerPart + " seconds."
+                    )
+                }
                 posOrig += stepOrig
                 val pct = (posOrig.toFloat() / totalOrig.toFloat()).coerceIn(0.02f, 0.99f)
                 onProgress(pct)

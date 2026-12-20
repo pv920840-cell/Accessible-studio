@@ -339,6 +339,7 @@ fun AudioFeatureWorkspaceScreen(
         announcement: String,
         resetTrimFlags: Boolean = true,
         postEditStartMs: Long? = null,
+        postEditSeekMs: Long? = null,
         transform: (ShortArray) -> ShortArray
     ) {
         if (isProcessing) return
@@ -372,6 +373,9 @@ fun AudioFeatureWorkspaceScreen(
                 } else {
                     trimStartMs = trimStartMs.coerceIn(0L, newDur)
                     trimEndMs = if (trimEndMs == prevDuration || trimEndMs > newDur) newDur else trimEndMs.coerceIn(trimStartMs, newDur)
+                    // Only an edit that asks for a spot moves the playhead. Everything else keeps
+                    // starting at zero, exactly as it does today.
+                    postEditSeekMs?.let { pendingSeekAfterPcmUpdate = it.coerceIn(0L, newDur) }
                 }
                 hasChanges = true
                 val finalMsg = if (out.isEmpty()) "$announcement (track is now empty — tap Undo to restore)" else announcement
@@ -911,11 +915,10 @@ fun AudioFeatureWorkspaceScreen(
                         )
                         return
                     }
-                    applyTransform("Muted selection") { src ->
+                    applyTransform("Muted selection", postEditSeekMs = toMs) { src ->
                         StudioAudioProcessor.muteSelection(src, s0, toMs, workingSampleRate)
                     }
                     if (inside) trimStartMs = toMs
-                    playerManager.seekTo(toMs)
                     AccessibilityHelper.announceAction(
                         view,
                         context,
@@ -932,11 +935,10 @@ fun AudioFeatureWorkspaceScreen(
                 val endMs = currentPosMs
                 trimStartMs = mark
                 trimEndMs = endMs
-                applyTransform("Muted marked part") { src ->
+                applyTransform("Muted marked part", postEditSeekMs = endMs) { src ->
                     StudioAudioProcessor.muteSelection(src, mark, endMs, workingSampleRate)
                 }
                 cuePoints = cuePoints.filterNot { it.positionMs == mark }
-                playerManager.seekTo(endMs)
                 AccessibilityHelper.announceAction(
                     view,
                     context,
@@ -1149,7 +1151,7 @@ fun AudioFeatureWorkspaceScreen(
                                                 val toMs = currentPosMs
                                                 trimStartMs = fromMs
                                                 trimEndMs = toMs
-                                                applyTransform("Muted marked part") { src ->
+                                                applyTransform("Muted marked part", postEditSeekMs = toMs) { src ->
                                                     StudioAudioProcessor.muteSelection(src, fromMs, toMs, workingSampleRate)
                                                 }
                                                 cuePoints = cuePoints.filterNot { it.positionMs == mark }
@@ -1180,7 +1182,7 @@ fun AudioFeatureWorkspaceScreen(
                                                 val toMs = currentPosMs
                                                 trimStartMs = fromMs
                                                 trimEndMs = toMs
-                                                applyTransform("Deleted marked part") { src ->
+                                                applyTransform("Deleted marked part", postEditSeekMs = fromMs) { src ->
                                                     StudioAudioProcessor.deleteSelection(src, fromMs, toMs, workingSampleRate)
                                                 }
                                                 cuePoints = cuePoints.filterNot { it.positionMs == mark }
@@ -1323,7 +1325,7 @@ fun AudioFeatureWorkspaceScreen(
                                         onClick = {
                                             val s = trimStartMs
                                             val e = trimEndMs
-                                            applyTransform("Cropped to selection") { src ->
+                                            applyTransform("Cropped to selection", postEditStartMs = 0L) { src ->
                                                 StudioAudioProcessor.cropToSelection(src, s, e, workingSampleRate)
                                             }
                                         },

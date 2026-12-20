@@ -1,10 +1,13 @@
 {
               "en": [
-    "There is no pause between parts any more, so a separation no longer stops to cool down.",
-    "The separator uses up to six processor cores instead of four, which should make it quicker.",
-    "The phone will run warmer because of both, and that is the trade for the speed."
+    "There is a pause between parts again, so the phone stays cooler.",
+    "Progress now moves ten percent at a time instead of about three.",
+    "Nothing else about a separation changed."
   ],
   "history": [
+    "There is no pause between parts any more, so a separation no longer stops to cool down.",
+    "The separator uses up to six processor cores instead of four, which should make it quicker.",
+    "The phone will run warmer because of both, and that is the trade for the speed.",
     "The large AI model runs on the plain processor again: the faster engine that was tried made no difference and is gone.",
     "The Separate button now says two files or three, matching the model that will run.",
     "Nothing else changed: the same model, the same three files, and the cool-down when the phone is warm.",

@@ -35,7 +35,9 @@ object RoformerOnnxSeparator {
     const val N_FFT = 2048
     const val FREQ_BINS = N_FFT / 2 + 1 // 1025
     const val HOP_LENGTH = 441
-
+    /** How long one cooldown pause lasts, and the most a whole run may spend pausing. */
+    private const val THERMAL_PAUSE_MS = 1_500L
+    private const val THERMAL_PAUSE_TOTAL_CAP_MS = 60_000L
 
     /** Which engine the last run actually used: the accelerator, or the processor. */
     @Volatile
@@ -97,7 +99,19 @@ object RoformerOnnxSeparator {
      * masks, and 4/5/6-stem via AI vocal separation + spectral sub-stem decomposition of the
      * neural instrumental stem.
      */
-
+    /**
+     * Android's own heat reading. 0 is fine, 1 is light, 2 is moderate, 3 and up is severe.
+     * Anything older than Android 10 cannot report it, and then the answer is 0.
+     */
+    private fun currentThermalStatus(context: Context): Int {
+        if (android.os.Build.VERSION.SDK_INT < 29) return 0
+        return try {
+            val pm = context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+            pm?.currentThermalStatus ?: 0
+        } catch (_: Throwable) {
+            0
+        }
+    }
 
     fun separateToFiles(
         context: Context,
@@ -234,11 +248,32 @@ object RoformerOnnxSeparator {
             val stemPeak = DoubleArray(stemCount)
             var posOrig = 0
             val totalOrig = samples.size
-            // No pause between parts: it was added for the phone's accelerator, and that is gone.
+            // Heat: a warm phone gets a short pause before the next window, said out loud once so
+            // the wait is never a mystery, and capped in total so a run can never stall on it.
+            var heatPausedMs = 0L
+            var heatSaid = false
             val runStartedMs = System.currentTimeMillis()
+            var lastProgressDecade = 0
 
             while (posOrig < totalOrig) {
                 if (isCancelled()) throw CancellationException("AI stem separation cancelled")
+                if (currentThermalStatus(context) >= 2 /* moderate or worse */ &&
+                    heatPausedMs < THERMAL_PAUSE_TOTAL_CAP_MS
+                ) {
+                    if (!heatSaid) {
+                        heatSaid = true
+                        com.example.accessibility.AccessibilityHelper.announceForAccessibility(
+                            context,
+                            "The phone is warm, so this pauses for a moment between parts to let it cool."
+                        )
+                    }
+                    try {
+                        Thread.sleep(THERMAL_PAUSE_MS)
+                    } catch (_: InterruptedException) {
+                        // A cancelled run stops at the next check anyway.
+                    }
+                    heatPausedMs += THERMAL_PAUSE_MS
+                }
                 val validOrigLen = (totalOrig - posOrig).coerceAtMost(chunkOrigLen)
 
                 // Resample current chunk slice to 44.1 kHz
@@ -482,8 +517,14 @@ object RoformerOnnxSeparator {
                     )
                 }
                 posOrig += stepOrig
+                // In tens, not in threes: the bar and the spoken sentence move together, ten at
+                // a time, and the last step is the completion the caller reports.
                 val pct = (posOrig.toFloat() / totalOrig.toFloat()).coerceIn(0.02f, 0.99f)
-                onProgress(pct)
+                val decade = (kotlin.math.floor(pct * 10f).toInt() * 10).coerceIn(10, 90)
+                if (decade > lastProgressDecade) {
+                    lastProgressDecade = decade
+                    onProgress(decade / 100f)
+                }
             }
 
             var loudestStem = 0.0

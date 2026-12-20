@@ -1,10 +1,13 @@
 {
-      "en": [
-    "The large AI model is now 133 megabytes instead of 241, and the separation sounds the same.",
-    "It comes by download as before, so nothing is added to the app itself.",
-    "The old model is removed from your phone automatically, which frees the space it was using."
+        "en": [
+    "There is now a switch on the Stem Extractor screen itself that turns the small model on or off.",
+    "It says whether it is on or off, and it says the result out loud when you change it.",
+    "Switching it off uses the large AI model and makes three files, and it tells you if that model still needs downloading."
   ],
   "history": [
+    "The large AI model is now 133 megabytes instead of 241, and the separation sounds the same.",
+    "It comes by download as before, so nothing is added to the app itself.",
+    "The old model is removed from your phone automatically, which frees the space it was using.",
     "The large AI model is back on the Stem Extractor screen, with its own Download and Delete buttons.",
     "Switch the small model off, and Separate runs the large AI model instead, making three files.",
     "Those three files are the instrumental, the lead vocals and the backing vocals.",

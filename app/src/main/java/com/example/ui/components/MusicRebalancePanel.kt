@@ -62,6 +62,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import android.widget.Toast
 import com.example.accessibility.AccessibilityHelper
 import com.example.audio.MaskSteps
 import com.example.audio.MdxOnnxSeparator
@@ -185,6 +186,45 @@ fun MusicRebalancePanel(
                         modifier = Modifier.testTag("txt_music_rebalance_progress")
                     )
                 }
+            }
+
+            // The switch that picks the engine, on the screen itself with one fixed label, so it
+            // can be found by the same words every time. It used to live only inside the model
+            // picker dialog, where TalkBack could not reach it.
+            Button(
+                onClick = {
+                    val wanted = !smallModelOn
+                    MdxOnnxSeparator.setEngineEnabled(context, wanted)
+                    smallModelOn = wanted
+                    val largeReady = com.example.audio.RoformerModelManager.getInstalledState(context)
+                        is com.example.audio.AiStemModelState.Ready
+                    val said = if (wanted) {
+                        "Small model on. The next Separate run uses it and makes two files."
+                    } else if (largeReady) {
+                        "Small model off. The next Separate run uses the large AI model and makes three files."
+                    } else {
+                        "Small model off. The next Separate run needs the large AI model, and it is " +
+                            "not downloaded yet. Open the large AI model card and tap Download."
+                    }
+                    AccessibilityHelper.announceAction(view, context, said)
+                    Toast.makeText(context, said, Toast.LENGTH_LONG).show()
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("btn_small_model_switch")
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        stateDescription = if (smallModelOn) "On" else "Off"
+                    }
+            ) {
+                Text(
+                    if (smallModelOn) {
+                        "Small model is on. Turn it off to use the large AI model"
+                    } else {
+                        "Small model is off. Turn it on to separate two files"
+                    }
+                )
             }
 
             // The small MDX-Net models: their own card, their own model, their own switch.

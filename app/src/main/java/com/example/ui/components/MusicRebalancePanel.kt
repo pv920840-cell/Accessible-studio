@@ -103,7 +103,17 @@ fun MusicRebalancePanel(
     var selectedModel by remember { mutableStateOf(MdxOnnxSeparator.selectedModel(context)) }
     // Which engine the next run uses: the small model while its switch is on, the large AI model
     // while it is off. The small model card reports every change of that switch here.
-    var smallModelOn by remember { mutableStateOf(MdxOnnxSeparator.isEngineEnabled(context)) }
+    var smallModelOn by remember {
+        // Pinned the first time this screen is built. Until the choice is written down, the answer
+        // is inferred from what happens to be installed, and that can read differently after a run.
+        mutableStateOf(
+            MdxOnnxSeparator.isEngineEnabled(context).also { effective ->
+                if (!MdxOnnxSeparator.hasExplicitEngineChoice(context)) {
+                    MdxOnnxSeparator.setEngineEnabled(context, effective)
+                }
+            }
+        )
+    }
     val firstStem = selectedModel.primaryStem
     val secondStem = selectedModel.secondaryStem
 

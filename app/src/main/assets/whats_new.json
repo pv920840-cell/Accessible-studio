@@ -1,10 +1,12 @@
 {
-        "en": [
-    "There is now a switch on the Stem Extractor screen itself that turns the small model on or off.",
-    "It says whether it is on or off, and it says the result out loud when you change it.",
+          "en": [
+    "There is now a switch on the Stem Extractor screen itself that turns the small model on or off, and it says whether it is on.",
+    "Your choice is remembered from then on, so the screen no longer changes its mind after a separation.",
     "Switching it off uses the large AI model and makes three files, and it tells you if that model still needs downloading."
   ],
   "history": [
+    "There is now a switch on the Stem Extractor screen itself that turns the small model on or off.",
+    "It says whether it is on or off, and it says the result out loud when you change it.",
     "The large AI model is now 133 megabytes instead of 241, and the separation sounds the same.",
     "It comes by download as before, so nothing is added to the app itself.",
     "The old model is removed from your phone automatically, which frees the space it was using.",

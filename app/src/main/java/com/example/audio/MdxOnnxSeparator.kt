@@ -723,6 +723,13 @@ object MdxOnnxSeparator {
         false
     }
 
+    /** True when the choice was made explicitly, rather than inferred from what is installed. */
+    fun hasExplicitEngineChoice(context: Context): Boolean = try {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).contains(PREF_USE_MDX)
+    } catch (_: Throwable) {
+        false
+    }
+
     fun setEngineEnabled(context: Context, enabled: Boolean) {
         try {
             context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

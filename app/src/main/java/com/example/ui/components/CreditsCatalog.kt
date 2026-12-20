@@ -142,7 +142,7 @@ object CreditsCatalog {
             developer = "musetric",
             license = "Apache 2.0",
             sourceUrl = RoformerModelManager.PINNED_MODEL_SOURCE_URL,
-            note = "Distilled from Aname's Mel-Band Roformer Duality, then exported to ONNX with fp32 norms for this app, which changes the original files.",
+            note = "Musetric's own Apache-2.0 ONNX export, distilled from Aname's Mel-Band Roformer Duality, and its lead and backing split distilled from UVR MDX-Net KARA 2 by Anjok07 and contributors.",
             modelId = "mel-band-roformer-duality-kara2-student"
         )
     ) + MdxOnnxSeparator.MODELS.map { spec ->

@@ -84,17 +84,27 @@ object RoformerModelManager {
     )
 
     const val GITHUB_REPO_SLUG = "pv920840-cell/Accessible-studio"
-    // AI-MODEL-STUDENT-V1
-    const val PINNED_MODEL_TAG = "model-kara2-fp32norms"
-    const val PINNED_MODEL_LABEL = "kara2 student, fp32 norms"
-    const val PINNED_MODEL_TOTAL_BYTES = 241705218L
+    // AI-MODEL-STUDENT-V2
+    // The model comes from its own published page, not from a copy of ours: musetric's
+    // Mel-Band RoFormer Duality and KARA 2 student, Apache-2.0, distilled from UVR MDX-Net
+    // KARA 2. Both files must sit in the same folder because the second holds the weights.
+    const val PINNED_MODEL_TAG = "student-public-apache2"
+    const val PINNED_MODEL_LABEL = "kara2 student, public Apache-2.0"
+    const val PINNED_MODEL_TOTAL_BYTES = 241630603L
     const val PINNED_MODEL_BASE_URL =
-        "https://github.com/pv920840-cell/Accessible-studio/releases/download/model-kara2-fp32norms/"
+        "https://huggingface.co/musetric/mel-band-roformer-duality-kara2-student-onnx/resolve/main/"
     const val PINNED_MODEL_SOURCE_URL =
-        "https://github.com/pv920840-cell/Accessible-studio/releases/tag/model-kara2-fp32norms"
+        "https://huggingface.co/musetric/mel-band-roformer-duality-kara2-student-onnx"
     private val PINNED_MODEL_FILES = listOf(
-        "duality_kara2_student_core_t1100_fp32norms.onnx" to 5588902L,
-        "duality_kara2_student_core_t1100_fp32norms.onnx.data" to 236116316L
+        "duality_kara2_student_core_t1100.onnx" to 6230015L,
+        "duality_kara2_student_core_t1100.onnx.data" to 235400588L
+    )
+    /** Published SHA-256 for each file, so a short or altered download cannot pass as the model. */
+    private val PINNED_MODEL_HASHES = mapOf(
+        "duality_kara2_student_core_t1100.onnx" to
+            "86a884e0225233a7d77f88e60d9a7e2febdb0d386d19ddc9476fcf51ed858228",
+        "duality_kara2_student_core_t1100.onnx.data" to
+            "176673d2446d8578976dd1a17ebca5fa0651dd23446967ff44fad5bf22c45d5c"
     )
     private val PINNED_MODEL_NAMES = PINNED_MODEL_FILES.map { it.first }.toSet()
 
@@ -102,6 +112,22 @@ object RoformerModelManager {
 
     private const val MODEL_DIR_NAME = "ai_models/roformer_duality_kara2"
     private const val MANIFEST_FILE_NAME = "model_ready.json"
+    /** SHA-256 of a file, lowercase hex, used to check the published model files. */
+    private fun sha256Hex(file: java.io.File): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(DOWNLOAD_BUFFER_BYTES)
+            while (true) {
+                val read = input.read(buffer)
+                if (read <= 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        val out = StringBuilder(64)
+        for (b in digest.digest()) out.append("%02x".format(b))
+        return out.toString()
+    }
+
     private const val DOWNLOAD_BUFFER_BYTES = 64 * 1024
     private const val PROGRESS_EMIT_INTERVAL_MS = 120L
     private const val CONNECT_TIMEOUT_MS = 20_000
@@ -344,6 +370,13 @@ object RoformerModelManager {
                 val actualLen = finalFile.length()
                 if (actualLen <= 0L || (expectedSize > 0L && actualLen != expectedSize)) {
                     throw IOException("Downloaded file ${spec.fileName} failed size verification.")
+                }
+                // The published checksum is the only proof that what arrived is the model and not a
+                // truncated or substituted file. Size alone cannot tell the difference.
+                val expectedHash = PINNED_MODEL_HASHES[spec.fileName]
+                if (expectedHash != null && !sha256Hex(finalFile).equals(expectedHash, ignoreCase = true)) {
+                    finalFile.delete()
+                    throw IOException("Downloaded file ${spec.fileName} did not match its published checksum.")
                 }
                 completedFilesBytes += actualLen
                 downloadedFiles.add(finalFile to actualLen)

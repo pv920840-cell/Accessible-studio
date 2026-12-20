@@ -300,7 +300,7 @@ fun MusicRebalancePanel(
                 ) {
                     Icon(Icons.Default.CallSplit, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("Separate two files")
+                    Text(if (smallModelOn) "Separate two files" else "Separate three files")
                 }
 
                 if (separatedStemNames.isNotEmpty()) {

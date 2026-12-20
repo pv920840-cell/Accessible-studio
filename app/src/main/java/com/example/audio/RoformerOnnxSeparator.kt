@@ -193,47 +193,17 @@ object RoformerOnnxSeparator {
         try {
             val env = OrtEnvironment.getEnvironment()
             ortEnv = env
-            // XNNPACK is a faster engine for the same processor: the same sums, done by a library
-            // built for them. It replaced the phone's accelerator, which measured slower on the
-            // phone it was tried on. If it cannot be added or cannot open the model, the run falls
-            // back to the plain processor session and says so, because a wrong stem is far worse
-            // than a slow one.
-            var onXnnpack = false
+            // The plain processor session, and nothing else. XNNPACK was tried and changed nothing
+            // on the phone it was measured on, so it is gone again: one engine, one set of numbers,
+            // and no mixed graph to guess about.
             var engineName = "the processor"
-            var ortSessionOpt: OrtSession? = null
-            var opts: OrtSession.SessionOptions? = null
-            try {
-                val xnnOpts = OrtSession.SessionOptions().apply {
-                    setIntraOpNumThreads(Runtime.getRuntime().availableProcessors().coerceIn(2, 4))
-                    setInterOpNumThreads(1)
-                    setOptimizationLevel(OrtSession.SessionOptions.OptLevel.NO_OPT)
-                    addXnnpack(java.util.HashMap<String, String>())
-                }
-                ortSessionOpt = env.createSession(onnxFile.absolutePath, xnnOpts)
-                opts = xnnOpts
-                onXnnpack = true
-                engineName = "the processor, with XNNPACK"
-            } catch (t: Throwable) {
-                try {
-                    ortSessionOpt?.close()
-                } catch (_: Throwable) {
-                }
-                ortSessionOpt = null
-                opts = null
+            val cpuOpts = OrtSession.SessionOptions().apply {
+                setIntraOpNumThreads(Runtime.getRuntime().availableProcessors().coerceIn(2, 4))
+                setInterOpNumThreads(1)
+                setOptimizationLevel(OrtSession.SessionOptions.OptLevel.NO_OPT)
             }
-            if (ortSessionOpt == null) {
-                val cpuOpts = OrtSession.SessionOptions().apply {
-                    setIntraOpNumThreads(Runtime.getRuntime().availableProcessors().coerceIn(2, 4))
-                    setInterOpNumThreads(1)
-                    setOptimizationLevel(OrtSession.SessionOptions.OptLevel.NO_OPT)
-                }
-                ortSessionOpt = env.createSession(onnxFile.absolutePath, cpuOpts)
-                opts = cpuOpts
-                engineName = "the processor"
-            }
-            sessionOptions = opts
-            var ortSession: OrtSession = ortSessionOpt
-                ?: throw IllegalStateException("The AI model could not be opened.")
+            sessionOptions = cpuOpts
+            var ortSession: OrtSession = env.createSession(onnxFile.absolutePath, cpuOpts)
             session = ortSession
             lastEngineProvider = engineName
             // Said once, before the first window, so he knows which one is doing the work.
@@ -395,33 +365,7 @@ object RoformerOnnxSeparator {
                         }
                     }
 
-                    // The accelerator gave something unusable. Say so, and finish the run on the
-                    // processor, because a wrong stem is worse than a slow one.
-                    if (maskIsNaN && onXnnpack) {
-                        onXnnpack = false
-                        engineName = "the processor, after XNNPACK gave an unusable result"
-                        lastEngineProvider = engineName
-                        try {
-                            ortSession.close()
-                        } catch (_: Throwable) {
-                        }
-                        try {
-                            sessionOptions?.close()
-                        } catch (_: Throwable) {
-                        }
-                        val cpuOpts = OrtSession.SessionOptions().apply {
-                            setIntraOpNumThreads(Runtime.getRuntime().availableProcessors().coerceIn(2, 4))
-                            setInterOpNumThreads(1)
-                            setOptimizationLevel(OrtSession.SessionOptions.OptLevel.NO_OPT)
-                        }
-                        sessionOptions = cpuOpts
-                        ortSession = env.createSession(onnxFile.absolutePath, cpuOpts)
-                        session = ortSession
-                        com.example.accessibility.AccessibilityHelper.announceForAccessibility(
-                            context,
-                            "The phone's accelerator gave an unusable result, so the rest of this run is on the processor."
-                        )
-                    }
+
 
                     if (posOrig == 0 && onFirstChunkMasks != null) {
                         val planeFloats = CHANNELS * FREQ_BINS * timeFrames * 2

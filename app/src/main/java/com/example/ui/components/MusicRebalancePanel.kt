@@ -100,6 +100,9 @@ fun MusicRebalancePanel(
     // The two output names belong to the model, not to the screen: most rows return Vocals and
     // Instruments, and the reverb row returns Reverb and Dry. The card reports the selection.
     var selectedModel by remember { mutableStateOf(MdxOnnxSeparator.selectedModel(context)) }
+    // Which engine the next run uses: the small model while its switch is on, the large AI model
+    // while it is off. The small model card reports every change of that switch here.
+    var smallModelOn by remember { mutableStateOf(MdxOnnxSeparator.isEngineEnabled(context)) }
     val firstStem = selectedModel.primaryStem
     val secondStem = selectedModel.secondaryStem
 
@@ -144,7 +147,7 @@ fun MusicRebalancePanel(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Splits the track into two files with the small model you pick below",
+                            text = "Splits the track into two files with the small model you pick below, or three with the large AI model",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -185,13 +188,26 @@ fun MusicRebalancePanel(
             }
 
             // The small MDX-Net models: their own card, their own model, their own switch.
-            MdxStemModelCard(onSelectionChanged = { selectedModel = it })
+            MdxStemModelCard(
+                onSelectionChanged = { selectedModel = it },
+                onEngineSwitchChanged = { smallModelOn = it }
+            )
 
-            // Two files only, and their names come from the model: no model on this screen makes
-            // three or more, and the reverb row does not return vocals at all.
+            // The large AI model: its own card, one Download button and one Delete button, and the
+            // three files it makes whenever the small model is switched off.
+            LargeStemModelCard()
+
+            // The line above the button says which engine runs and how many files it makes, so
+            // nothing about the run is a surprise. Two files come from the small model, whose names
+            // belong to the model; three come from the large AI model.
             Text(
-                text = "Separates two files: " + firstStem + " and " + secondStem +
-                    ". Save Stem Files writes both.",
+                text = if (smallModelOn) {
+                    "Separates two files: " + firstStem + " and " + secondStem +
+                        ", with the small model. Save Stem Files writes both."
+                } else {
+                    "Separates three files with the large AI model: the instrumental, the lead vocals " +
+                        "and the backing vocals. Save Stem Files writes all three."
+                },
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.testTag("txt_stem_mode")
@@ -205,9 +221,16 @@ fun MusicRebalancePanel(
                     onClick = {
                         AccessibilityHelper.announceAction(
                             view,
-                            message = "Separating " + firstStem + " and " + secondStem
+                            message = if (smallModelOn) {
+                                "Separating " + firstStem + " and " + secondStem + " with the small model"
+                            } else {
+                                "Separating with the large AI model: the instrumental, the lead vocals " +
+                                    "and the backing vocals"
+                            }
                         )
-                        onSeparateStems(StemSeparationMode.TWO_STEMS)
+                        onSeparateStems(
+                            if (smallModelOn) StemSeparationMode.TWO_STEMS else StemSeparationMode.THREE_STEMS
+                        )
                     },
                     enabled = hasAudioLoaded && !isProcessing,
                     modifier = Modifier
@@ -216,8 +239,13 @@ fun MusicRebalancePanel(
                         .testTag("btn_separate_stems")
                         .semantics(mergeDescendants = true) {
                             role = Role.Button
-                            contentDescription = "Separate two files, " + firstStem + " and " +
-                                secondStem + ", with the small model"
+                            contentDescription = if (smallModelOn) {
+                                "Separate two files, " + firstStem + " and " + secondStem +
+                                    ", with the small model"
+                            } else {
+                                "Separate three files with the large AI model: the instrumental, " +
+                                    "the lead vocals and the backing vocals"
+                            }
                         }
                 ) {
                     Icon(Icons.Default.CallSplit, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -229,7 +257,9 @@ fun MusicRebalancePanel(
                     OutlinedButton(
                         onClick = {
                             AccessibilityHelper.announceAction(view, message = "Saving separated stem files")
-                            onExportStems(StemSeparationMode.TWO_STEMS)
+                            onExportStems(
+                                if (smallModelOn) StemSeparationMode.TWO_STEMS else StemSeparationMode.THREE_STEMS
+                            )
                         },
                         enabled = !isProcessing,
                         modifier = Modifier

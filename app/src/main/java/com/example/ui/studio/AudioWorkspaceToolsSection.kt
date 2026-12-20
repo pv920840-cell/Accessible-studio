@@ -1051,28 +1051,41 @@ fun AudioWorkspaceToolsSection(
                             val stemsDir = File(context.cacheDir, "stems/hub_active")
                             // No DSP fallback on this screen: when the small model cannot run, say why
                             // and stop, rather than quietly writing different stems.
-                            val blockedReason = com.example.audio.MdxOnnxSeparator
-                                .modelProblem(context, com.example.audio.MdxOnnxSeparator.selectedModel(context))
-                                ?: if (!com.example.audio.MdxOnnxSeparator.isEngineEnabled(context)) {
-                                    "The small model is switched off. Turn it on in the small model card, then tap Separate two files again."
-                                } else {
-                                    null
-                                }
+                            // The small model runs while its switch is on; the large AI model runs
+                            // while it is off. When the one that was asked for is not on the phone,
+                            // say so plainly and stop, rather than quietly running the other one.
+                            val plan = com.example.ui.components.planStemRun(
+                                context,
+                                com.example.audio.MdxOnnxSeparator.isEngineEnabled(context)
+                            )
+                            val blockedReason = plan.blockedReason
                             if (blockedReason != null) {
                                 AccessibilityHelper.announceAction(view, context, blockedReason)
                                 Toast.makeText(context, blockedReason, Toast.LENGTH_LONG).show()
                                 return@launch
                             }
+                            val onnxForRun = plan.onnxFile
+                            if (onnxForRun == null) {
+                                val nothingReady = "No model is ready to run. Download one in its card, then tap Separate again."
+                                AccessibilityHelper.announceAction(view, context, nothingReady)
+                                Toast.makeText(context, nothingReady, Toast.LENGTH_LONG).show()
+                                return@launch
+                            }
+                            // Said before the run starts, not after it: which engine this is.
+                            AccessibilityHelper.announceForAccessibility(
+                                context,
+                                "Separating with " + plan.spokenEngine + "."
+                            )
                             var firstMaskMeans: Pair<Float, Float>? = null
                             val stems = withContext(Dispatchers.Default) {
                                 stemsDir.listFiles()?.forEach { try { it.delete() } catch (_: Throwable) {} }
                                 try {
                                     com.example.audio.MdxOnnxSeparator.separateToFiles(
                                         context = context,
-                                        onnxFile = com.example.audio.MdxOnnxSeparator.modelFile(context),
+                                        onnxFile = onnxForRun,
                                         samples = pcm,
                                         sampleRate = sampleRate,
-                                        mode = mode,
+                                        mode = plan.mode,
                                         outputDir = stemsDir,
                                         baseName = sessionTitle,
                                         isCancelled = { !isActive },
@@ -1090,7 +1103,7 @@ fun AudioWorkspaceToolsSection(
                             maskLevel = 0
                             maskThinSaid = false
                             val savedNames = stems.keys.map {
-                                "${sessionTitle}_${it.replace(" ", "_")}_${mode.stemCount}stems.wav"
+                                "${sessionTitle}_${it.replace(" ", "_")}_${plan.mode.stemCount}stems.wav"
                             }
                             val report = StringBuilder()
                             report.append("Separated ").append(stems.size).append(" stems with ")

@@ -65,7 +65,8 @@ private val MODEL_GROUPS = listOf(
 @Composable
 fun MdxStemModelCard(
     modifier: Modifier = Modifier,
-    onSelectionChanged: (MdxOnnxSeparator.ModelSpec) -> Unit = {}
+    onSelectionChanged: (MdxOnnxSeparator.ModelSpec) -> Unit = {},
+    onEngineSwitchChanged: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -195,6 +196,7 @@ fun MdxStemModelCard(
                                 val wanted = !enabled
                                 MdxOnnxSeparator.setEngineEnabled(context, wanted)
                                 enabled = wanted
+                                onEngineSwitchChanged(wanted)
                                 Toast.makeText(
                                     context,
                                     if (wanted) {
@@ -364,7 +366,7 @@ fun MdxStemModelCard(
                         }
 
                         Text(
-                            text = "Small models make two stems. The Stem Extractor screen separates two stems only.",
+                            text = "Small models make two files. Switch the small model off to use the large AI model, which makes three: the instrumental, the lead vocals and the backing vocals.",
                             style = MaterialTheme.typography.bodySmall
                         )
                     }

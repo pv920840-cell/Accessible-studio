@@ -65,9 +65,9 @@ private val STUDIO_FEATURE_GUIDE_ENTRIES = listOf(
     ),
     FeatureGuideEntry(
         title = "Stem Extractor",
-        description = "Separates a track into two files with the small model and saves both as WAV files; the two names come from the model you select.",
-        recommendedRanges = "Two files per run, each the full length of the track; the names come from the model.",
-        studioTip = "Listen to the Vocals file first: if the voice still has instruments in it, try another small model row before saving."
+        description = "Separates a track into two files with the small model, or three with the large AI model: the instrumental, the lead vocals and the backing vocals. Every file is saved as a WAV.",
+        recommendedRanges = "Two or three files per run, each the full length of the track. The small model's two names come from the model you select.",
+        studioTip = "Listen to the Vocals file first: if the voice still has instruments in it, try another small model row, or switch the small model off and use the large AI model."
     ),
     FeatureGuideEntry(
         title = "Studio Pro Effects & Long-Press Removal",
@@ -824,14 +824,14 @@ object FeatureGuideCatalog {
 
         FeatureGuideTopic.AUDIO_MUSIC_REBALANCE -> SingleFeatureGuideContent(
             title = "Stem Extractor",
-            overview = "Separates a track into two files with the small on-phone model and saves both as WAV files; the two names come from the model you select.",
+            overview = "Separates a track into two files with the small on-phone model, or three with the large AI model: the instrumental, the lead vocals and the backing vocals. Every file is saved as a WAV.",
             steps = listOf(
-                "1. Small model: in the small model card, tap the download button once. The screen separates only when the model is downloaded and switched on, and it says plainly when it is not.",
-                "2. Tap \"Separate two files\" and wait for the run to finish. The line above the button says which two names the selected model produces, and the announcement names the model that ran and the two files it made.",
-                "3. Use Play Stem to listen to either file, then tap \"Save Stem Files\" to write both WAV files to your exports folder."
+                "1. Choose the engine. Small model card: download a model and leave its switch on for two files. Large AI model card: tap Download once, about 241 megabytes, and switch the small model off for three files.",
+                "2. Tap \"Separate two files\" and wait. The line above the button says which files this run makes, and the announcement names the model that ran.",
+                "3. Use Play Stem to listen to each file, then tap \"Save Stem Files\" to write them to your exports folder."
             ),
-            keyControls = "Small model card (Download / Delete / Use the small model), Separate two files, Play Stem, Save Stem Files.",
-            studioTip = "Listen to the Vocals file before saving: if the voice still carries instruments, try another small model row and separate again."
+            keyControls = "Small model card (Download / Delete / Use the small model), large AI model card (Download / Delete), Separate two files, Play Stem, Save Stem Files.",
+            studioTip = "Listen to the Vocals file before saving: if the voice still carries instruments, try another small model row, or switch the small model off and separate with the large AI model."
         )
 
         FeatureGuideTopic.AUDIO_VOICE_RECORDER -> SingleFeatureGuideContent(

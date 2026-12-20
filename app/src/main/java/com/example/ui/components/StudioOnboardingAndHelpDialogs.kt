@@ -98,7 +98,7 @@ Accessible Studio gives you 56 features, 38 for video and 18 for audio, and ever
 • A 20-tool mastering rack adds loudness targets for YouTube, Reels and podcasts.
 
 6. Splitting a song into parts
-• Stem Extractor splits a track into Vocals and Instruments with the models that live on the phone, and saves both as WAV files.
+• Stem Extractor splits a track into two files with the small model, or three with the large AI model: the instrumental, the lead vocals and the backing vocals. Every file it makes is saved as a WAV.
 • The card on that screen chooses which model it uses, and says plainly when a model is missing or incomplete instead of splitting anyway.
 • Nothing is uploaded. The models run on the phone.
 
@@ -165,8 +165,8 @@ Accessible Studio gives you 56 features, 38 for video and 18 for audio, and ever
     ): String =
         "What's New in Version $versionName (Build $versionCode) — Stem Extractor, Timeline Hub & Stability:\n\n" +
             "1. Stem Extractor:\n" +
-            "• The Music Rebalance tool is now Stem Extractor and does one job: it splits a track into two stems, Vocals and Instruments, with the small on-phone model, and saves both.\n" +
-            "• The old large AI model and its download card are gone from that screen, and so is the DSP separator and the four rebalance sliders. When the small model is missing or incomplete the screen says so and does not separate.\n\n" +
+            "• The Music Rebalance tool is now Stem Extractor and does one job: it splits a track into stems, two with the small on-phone model or three with the large AI model, and saves them all.\n" +
+            "• The large AI model is back on that screen as its own card, with one Download button and one Delete button. When the model a run needs is missing or incomplete, the screen says so plainly and does not separate.\n\n" +
             "2. Unified Multi-Track Timeline Hub & Sighted Visual Track Strip:\n" +
             "• Multi-Track Timeline acts directly as the central hub with high-contrast 5-track visual lanes (Video, Original Audio, Voice, Music, SFX), playhead cursor, markers, and grouped tool shortcuts.\n" +
             "• Tapping Apply to Queue Edits inside any hub tool increments the queue cleanly and returns automatically to the Timeline Hub for Apply to All -> Quality Export.\n\n" +

@@ -55,6 +55,8 @@ import androidx.compose.ui.unit.sp
 import com.example.accessibility.AccessibilityHelper
 import com.example.accessibility.accessibleChipSemantics
 import com.example.audio.AdaptiveSpectralDenoiser
+import com.example.audio.PodcastCleaner
+import com.example.audio.PodcastStrength
 import com.example.audio.NeuralCleanerHolder
 import com.example.ui.components.DenoiseCleaner
 import com.example.audio.AudioEditSettings
@@ -273,6 +275,7 @@ fun AudioWorkspaceEffectsSection(
     }
 
     var denoiseCleaner by remember { mutableStateOf(DenoiseCleaner.SPECTRAL) }
+    var podcastStrength by remember { mutableStateOf(PodcastStrength.MEDIUM) }
     val neuralCleanerReady = remember { NeuralCleanerHolder.isReady(context) }
 
     val denoiseParams = remember(editSettings) {
@@ -721,6 +724,8 @@ fun AudioWorkspaceEffectsSection(
                         cleaner = denoiseCleaner,
                         onCleanerChange = { denoiseCleaner = it },
                         neuralAvailable = neuralCleanerReady,
+                        podcastStrength = podcastStrength,
+                        onPodcastStrengthChange = { podcastStrength = it },
                         onParamsChange = { next ->
                             onUpdateEditSettings(
                                 editSettings.copy(
@@ -854,8 +859,20 @@ fun AudioWorkspaceEffectsSection(
                         onApplyOfflineClean = {
                             val profSnap = activeNoiseProfile
                             val paramsSnap = denoiseParams.copy(bypass = false)
+                            val usePodcast = denoiseCleaner == DenoiseCleaner.PODCAST
                             val useNeural = denoiseCleaner == DenoiseCleaner.NEURAL && neuralCleanerReady
-                            if (useNeural) {
+                            if (usePodcast) {
+                                scopedTransform("Applied Podcast Clean") { src ->
+                                    PodcastCleaner.processOffline(src, sampleRate, podcastStrength)
+                                        ?: AdaptiveSpectralDenoiser.processOffline(
+                                            samples = src,
+                                            sampleRate = sampleRate,
+                                            channels = 1,
+                                            params = paramsSnap,
+                                            noiseProfile = profSnap
+                                        )
+                                }
+                            } else if (useNeural) {
                                 scopedTransform("Applied Voice Cleaner") { src ->
                                     NeuralCleanerHolder.denoise(context, src, sampleRate)
                                         ?: AdaptiveSpectralDenoiser.processOffline(

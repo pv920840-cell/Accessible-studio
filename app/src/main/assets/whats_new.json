@@ -1,10 +1,12 @@
 {
               "en": [
-    "After a mute or a delete, playback carries on from the end of the part that changed instead of jumping back to the start.",
-    "Crop Keep starts playback at the beginning of what is kept.",
+    "A third cleaner called Podcast Clean takes the fan and the hiss out and keeps every voice as it is.",
+    "Its strength comes in Light, Medium and Strong, and it never fades a voice in and out.",
     "Nothing else changed."
   ],
   "history": [
+    "After a mute or a delete, playback carries on from the end of the part that changed instead of jumping back to the start.",
+    "Crop Keep starts playback at the beginning of what is kept.",
     "There is a pause between parts again, so the phone stays cooler.",
     "Progress now moves ten percent at a time instead of about three.",
     "Nothing else about a separation changed.",

@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.sp
 import com.example.accessibility.AccessibilityHelper
 import com.example.accessibility.accessibleChipSemantics
 import com.example.accessibility.accessibleToggleRow
+import com.example.audio.PodcastStrength
 import com.example.audio.SpectralDenoiseParams
 import com.example.audio.SpectralNoiseProfile
 import com.example.ui.theme.LocalHighContrast
@@ -172,6 +173,8 @@ fun AdaptiveNoiseReductionPanel(
     onOpenGuide: (() -> Unit)? = null,
     cleaner: DenoiseCleaner = DenoiseCleaner.SPECTRAL,
     onCleanerChange: ((DenoiseCleaner) -> Unit)? = null,
+    podcastStrength: PodcastStrength = PodcastStrength.MEDIUM,
+    onPodcastStrengthChange: ((PodcastStrength) -> Unit)? = null,
     neuralAvailable: Boolean = true
 ) {
     val isHighContrast = LocalHighContrast.current
@@ -252,7 +255,9 @@ fun AdaptiveNoiseReductionPanel(
             CleanerChoiceRow(
                 cleaner = cleaner,
                 onCleanerChange = onCleanerChange,
-                neuralAvailable = neuralAvailable
+                neuralAvailable = neuralAvailable,
+                podcastStrength = podcastStrength,
+                onPodcastStrengthChange = onPodcastStrengthChange
             )
 
             FeatureGuideButton(
@@ -869,7 +874,8 @@ fun VideoAdaptiveNoiseReductionSection(
 /** Which de-noise engine the panel applies. */
 enum class DenoiseCleaner(val label: String) {
     SPECTRAL("Regular De-Noise"),
-    NEURAL("Voice Cleaner")
+    NEURAL("Voice Cleaner"),
+    PODCAST("Podcast Clean")
 }
 
 /**
@@ -880,14 +886,19 @@ enum class DenoiseCleaner(val label: String) {
 private fun CleanerChoiceRow(
     cleaner: DenoiseCleaner,
     onCleanerChange: ((DenoiseCleaner) -> Unit)?,
-    neuralAvailable: Boolean
+    neuralAvailable: Boolean,
+    podcastStrength: PodcastStrength = PodcastStrength.MEDIUM,
+    onPodcastStrengthChange: ((PodcastStrength) -> Unit)? = null
 ) {
     val view = LocalView.current
-    val active = if (!neuralAvailable) DenoiseCleaner.SPECTRAL else cleaner
+    val active = if (!neuralAvailable && cleaner == DenoiseCleaner.NEURAL) DenoiseCleaner.SPECTRAL else cleaner
     val status = when {
-        !neuralAvailable -> "Voice Cleaner could not start, so Regular De-Noise is used."
         active == DenoiseCleaner.NEURAL ->
             "Voice Cleaner is in use. It is made for speech, so music can sound softer."
+        active == DenoiseCleaner.PODCAST ->
+            "Podcast Clean is in use. It learns the fan from the quietest parts and turns the noise down, and it never fades a voice in and out."
+        !neuralAvailable && cleaner == DenoiseCleaner.NEURAL ->
+            "Voice Cleaner could not start, so Regular De-Noise is used."
         else -> "Regular De-Noise is in use."
     }
     Column(
@@ -952,6 +963,49 @@ private fun CleanerChoiceRow(
                         active == DenoiseCleaner.NEURAL
                     )
             )
+            FilterChip(
+                selected = active == DenoiseCleaner.PODCAST,
+                onClick = {
+                    if (onCleanerChange != null) {
+                        onCleanerChange(DenoiseCleaner.PODCAST)
+                        AccessibilityHelper.announceSelection(view, "Cleaner", "Podcast Clean")
+                    }
+                },
+                label = { Text("Podcast Clean", fontSize = 12.sp, fontWeight = FontWeight.Bold) },
+                modifier = Modifier
+                    .testTag("chip_dn_cleaner_podcast")
+                    .accessibleChipSemantics(
+                        "Podcast Clean, a fan and hiss cleaner that keeps every voice",
+                        active == DenoiseCleaner.PODCAST
+                    )
+            )
+        }
+        if (active == DenoiseCleaner.PODCAST && onPodcastStrengthChange != null) {
+            Text(
+                text = "Podcast Clean strength",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.semantics { heading() }
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                PodcastStrength.values().forEach { level ->
+                    val isSelected = podcastStrength == level
+                    FilterChip(
+                        selected = isSelected,
+                        onClick = {
+                            onPodcastStrengthChange(level)
+                            AccessibilityHelper.announceSelection(view, "Podcast Clean strength", level.label)
+                        },
+                        label = { Text(level.label, fontSize = 12.sp, fontWeight = FontWeight.Bold) },
+                        modifier = Modifier
+                            .testTag("chip_podcast_strength_" + level.name.lowercase())
+                            .accessibleChipSemantics(level.label + ". " + level.summary, isSelected)
+                    )
+                }
+            }
         }
     }
 }

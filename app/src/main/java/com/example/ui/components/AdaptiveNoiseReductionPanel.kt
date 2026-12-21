@@ -71,6 +71,7 @@ import com.example.audio.SpectralDenoiseParams
 import com.example.audio.SpectralNoiseProfile
 import com.example.ui.theme.LocalHighContrast
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 data class AdaptiveDenoisePresetItem(
     val id: String,

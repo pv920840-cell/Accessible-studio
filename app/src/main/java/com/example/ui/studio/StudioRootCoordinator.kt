@@ -54,6 +54,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.example.accessibility.AccessibilityHelper
+import com.example.accessibility.LongOperationSpeech
 import com.example.accessibility.VibrationType
 import com.example.audio.AudioEditSettings
 import com.example.audio.AudioExportOptions
@@ -195,6 +196,9 @@ fun StudioRootCoordinator(
     var createNameDraft by remember { mutableStateOf("") }
     var isCreateLoading by remember { mutableStateOf(false) }
     var createLoadingMsg by remember { mutableStateOf("") }
+    // Null means the decoder cannot say how far along it is, and the bar stays indeterminate
+    // instead of pretending.
+    var createLoadingProgress by remember { mutableStateOf<Float?>(null) }
     var showCreateAudioPickerDialog by remember { mutableStateOf(false) }
     var showCreateVideoPickerDialog by remember { mutableStateOf(false) }
 
@@ -798,9 +802,21 @@ fun StudioRootCoordinator(
                     ?: audioProcessor.queryAudioDisplayName(uri)
                     ?: "Imported Audio"
                 createLoadingMsg = "Decoding $displayName..."
-                val pcm = audioProcessor.decodeUriToPcm(uri)
+                createLoadingProgress = null
+                LongOperationSpeech.started(view, context, "Decoding " + displayName)
+                var lastDecodeStep = 0
+                val pcm = audioProcessor.decodeUriToPcm(uri) { fraction ->
+                    val safeFraction = fraction.coerceIn(0f, 1f)
+                    val pct = (safeFraction * 100f).toInt()
+                    createLoadingProgress = safeFraction
+                    createLoadingMsg = "Decoding $displayName, $pct percent"
+                    lastDecodeStep = LongOperationSpeech.progress(
+                        view, context, "Decoding " + displayName, safeFraction, lastDecodeStep
+                    )
+                }
                 isCreateLoading = false
                 createLoadingMsg = ""
+                createLoadingProgress = null
                 if (pcm.isNotEmpty()) {
                     val chosenTitle = createNameDraft.trim().ifBlank { displayName }
                     val durMs = ((pcm.size.toDouble() / StudioAudioProcessor.SAMPLE_RATE) * 1000.0).toLong()
@@ -816,6 +832,12 @@ fun StudioRootCoordinator(
                         statusBadge = "Active"
                     )
                     createNameDraft = ""
+                    LongOperationSpeech.finished(
+                        view,
+                        context,
+                        "Decoding",
+                        "Opened " + chosenTitle + ", " + AccessibilityHelper.formatTimeSpoken(durMs) + "."
+                    )
                     openAudioProjectIntoHub(summary, preloadedPcm = pcm, targetAudioTool = nextTool)
                 } else {
                     Toast.makeText(context, "Could not decode selected audio file.", Toast.LENGTH_LONG).show()
@@ -824,6 +846,7 @@ fun StudioRootCoordinator(
                 if (t is CancellationException) throw t
                 isCreateLoading = false
                 createLoadingMsg = ""
+                createLoadingProgress = null
                 Toast.makeText(
                     context,
                     "Could not import audio: ${t.localizedMessage ?: "Out of memory or unsupported format"}",
@@ -1099,6 +1122,7 @@ fun StudioRootCoordinator(
                         projectNameDraft = createNameDraft,
                         isLoadingMedia = isCreateLoading,
                         loadingMessage = createLoadingMsg,
+                        loadingProgress = createLoadingProgress,
                         onSelectType = { createSelectedType = it },
                         onProjectNameChange = { createNameDraft = it },
                         onBrowseAndSelectFile = {
@@ -1586,8 +1610,10 @@ fun StudioRootCoordinator(
                 hubLoudnessTarget = loudnessTarget
                 isHubExporting = true
                 hubExportProgress = 0.05f
+                LongOperationSpeech.started(view, context, "Exporting " + chosenName)
                 scope.launch {
                     try {
+                        var spokenExportStep = 0
                         val sourceUri = updatedVs.sourceUri ?: throw IllegalStateException("Please select or create a video clip before exporting.")
                         val keepRanges = VideoCutMath.computeMultiTrimKeepRanges(
                             multiTrimClips = updatedVs.multiTrimClips,
@@ -1602,19 +1628,29 @@ fun StudioRootCoordinator(
                                 keepRangesMs = keepSegments,
                                 outputFileName = chosenName,
                                 formatOption = updatedVs.outputFormat,
-                                onProgress = { hubExportProgress = it }
+                                onProgress = { p ->
+                                    hubExportProgress = p
+                                    spokenExportStep = LongOperationSpeech.progress(
+                                        view, context, "Exporting " + chosenName, p, spokenExportStep
+                                    )
+                                }
                             )
                         } else {
                             val req = buildFullRenderRequestFromSession(
                                 updatedVs, keepSegments, CaptionStyle.load(context), loudnessTarget
                             )
-                            videoRenderEngine.renderVideo(req, chosenName) { hubExportProgress = it }
+                            videoRenderEngine.renderVideo(req, chosenName) { p ->
+                                hubExportProgress = p
+                                spokenExportStep = LongOperationSpeech.progress(
+                                    view, context, "Exporting " + chosenName, p, spokenExportStep
+                                )
+                            }
                         }
                         hubExportedFile = outFile
                         isHubExporting = false
                         mediaRepository.refreshExports()
-                        if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.SUCCESS)
-                        AccessibilityHelper.announceForAccessibility(context, VideoExportReport.describe(context, outFile))
+                        if (hapticsEnabled) AccessibilityHelper.vibrate(view.context, VibrationType.SUCCESS)
+                        LongOperationSpeech.finished(view, context, "Export", VideoExportReport.describe(context, outFile))
                     } catch (t: Throwable) {
                         if (t is CancellationException) throw t
                         isHubExporting = false
@@ -1702,8 +1738,10 @@ fun StudioRootCoordinator(
             onConfirmAudioExportExtended = { chosenName, format, exportOptions ->
                 isHubExporting = true
                 hubExportProgress = 0.05f
+                LongOperationSpeech.started(view, context, "Exporting " + chosenName)
                 scope.launch {
                     try {
+                        var spokenExportStep = 0
                         val asess = activeAudioSession ?: throw IllegalStateException("No active audio project to export.")
                         if (asess.pcm.isEmpty()) throw IllegalStateException("Audio track is empty.")
                         val sr = asess.sampleRate.coerceAtLeast(8000)
@@ -1719,13 +1757,18 @@ fun StudioRootCoordinator(
                             outputFileName = chosenName,
                             format = format,
                             exportOptions = exportOptions,
-                            onProgress = { hubExportProgress = it }
+                            onProgress = { p ->
+                                hubExportProgress = p
+                                spokenExportStep = LongOperationSpeech.progress(
+                                    view, context, "Exporting " + chosenName, p, spokenExportStep
+                                )
+                            }
                         )
                         hubExportedFile = outFile
                         isHubExporting = false
                         mediaRepository.refreshExports()
                         if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.SUCCESS)
-                        AccessibilityHelper.announceForAccessibility(context, "Export finished. Saved ${outFile.name}")
+                        LongOperationSpeech.finished(view, context, "Export", "Saved ${outFile.name}")
                     } catch (t: Throwable) {
                         if (t is CancellationException) throw t
                         isHubExporting = false

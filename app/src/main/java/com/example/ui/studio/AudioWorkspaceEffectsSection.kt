@@ -55,6 +55,8 @@ import androidx.compose.ui.unit.sp
 import com.example.accessibility.AccessibilityHelper
 import com.example.accessibility.accessibleChipSemantics
 import com.example.audio.AdaptiveSpectralDenoiser
+import com.example.audio.ExpanderBand
+import com.example.audio.MultiBandExpander
 import com.example.audio.PodcastCleaner
 import com.example.audio.PodcastStrength
 import com.example.audio.NeuralCleanerHolder
@@ -276,6 +278,9 @@ fun AudioWorkspaceEffectsSection(
 
     var denoiseCleaner by remember { mutableStateOf(DenoiseCleaner.SPECTRAL) }
     var podcastStrength by remember { mutableStateOf(PodcastStrength.MEDIUM) }
+    var bandSettings by remember { mutableStateOf(MultiBandExpander.defaultSettings()) }
+    var bandAnticipate by remember { mutableStateOf(true) }
+    var bandSmoother by remember { mutableStateOf(true) }
     val neuralCleanerReady = remember { NeuralCleanerHolder.isReady(context) }
 
     val denoiseParams = remember(editSettings) {
@@ -682,12 +687,18 @@ fun AudioWorkspaceEffectsSection(
             }
         }
 
+        // The same fix as the workspace banner: one line when it starts, and no live region
+        // wrapped around an indeterminate bar.
+        LaunchedEffect(isPreviewGenerating) {
+            if (isPreviewGenerating) {
+                AccessibilityHelper.announceAction(view, context, "Generating the preview")
+            }
+        }
         if (isPreviewGenerating) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .semantics {
-                        liveRegion = LiveRegionMode.Polite
                         contentDescription = "Generating the preview"
                     }
             ) {
@@ -726,6 +737,12 @@ fun AudioWorkspaceEffectsSection(
                         neuralAvailable = neuralCleanerReady,
                         podcastStrength = podcastStrength,
                         onPodcastStrengthChange = { podcastStrength = it },
+                        bandSettings = bandSettings,
+                        onBandSettingsChange = { bandSettings = it },
+                        bandAnticipate = bandAnticipate,
+                        onBandAnticipateChange = { bandAnticipate = it },
+                        bandSmoother = bandSmoother,
+                        onBandSmootherChange = { bandSmoother = it },
                         onParamsChange = { next ->
                             onUpdateEditSettings(
                                 editSettings.copy(
@@ -859,9 +876,21 @@ fun AudioWorkspaceEffectsSection(
                         onApplyOfflineClean = {
                             val profSnap = activeNoiseProfile
                             val paramsSnap = denoiseParams.copy(bypass = false)
+                            val useBand = denoiseCleaner == DenoiseCleaner.BAND
                             val usePodcast = denoiseCleaner == DenoiseCleaner.PODCAST
                             val useNeural = denoiseCleaner == DenoiseCleaner.NEURAL && neuralCleanerReady
-                            if (usePodcast) {
+                            if (useBand) {
+                                scopedTransform("Applied Band Expander") { src ->
+                                    MultiBandExpander.processOffline(src, sampleRate, bandSettings, bandAnticipate, bandSmoother)
+                                        ?: AdaptiveSpectralDenoiser.processOffline(
+                                            samples = src,
+                                            sampleRate = sampleRate,
+                                            channels = 1,
+                                            params = paramsSnap,
+                                            noiseProfile = profSnap
+                                        )
+                                }
+                            } else if (usePodcast) {
                                 scopedTransform("Applied Podcast Clean") { src ->
                                     PodcastCleaner.processOffline(src, sampleRate, podcastStrength)
                                         ?: AdaptiveSpectralDenoiser.processOffline(

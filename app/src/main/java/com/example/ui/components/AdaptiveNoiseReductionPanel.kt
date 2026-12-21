@@ -64,6 +64,8 @@ import androidx.compose.ui.unit.sp
 import com.example.accessibility.AccessibilityHelper
 import com.example.accessibility.accessibleChipSemantics
 import com.example.accessibility.accessibleToggleRow
+import com.example.audio.ExpanderBand
+import com.example.audio.MultiBandExpander
 import com.example.audio.PodcastStrength
 import com.example.audio.SpectralDenoiseParams
 import com.example.audio.SpectralNoiseProfile
@@ -175,8 +177,22 @@ fun AdaptiveNoiseReductionPanel(
     onCleanerChange: ((DenoiseCleaner) -> Unit)? = null,
     podcastStrength: PodcastStrength = PodcastStrength.MEDIUM,
     onPodcastStrengthChange: ((PodcastStrength) -> Unit)? = null,
+    bandSettings: List<ExpanderBand> = MultiBandExpander.defaultSettings(),
+    onBandSettingsChange: ((List<ExpanderBand>) -> Unit)? = null,
+    bandAnticipate: Boolean = true,
+    onBandAnticipateChange: ((Boolean) -> Unit)? = null,
+    bandSmoother: Boolean = true,
+    onBandSmootherChange: ((Boolean) -> Unit)? = null,
     neuralAvailable: Boolean = true
 ) {
+    // The Apply button names the cleaner it will actually run, not one fixed name.
+    val activeCleaner = if (!neuralAvailable && cleaner == DenoiseCleaner.NEURAL) DenoiseCleaner.SPECTRAL else cleaner
+    val applyCleanerName = when (activeCleaner) {
+        DenoiseCleaner.NEURAL -> "Voice Cleaner"
+        DenoiseCleaner.PODCAST -> "Podcast Clean"
+        DenoiseCleaner.BAND -> "Band Expander"
+        else -> "Regular De-Noise"
+    }
     val isHighContrast = LocalHighContrast.current
     val view = LocalView.current
     val safeParams = params.clamped()
@@ -259,6 +275,17 @@ fun AdaptiveNoiseReductionPanel(
                 podcastStrength = podcastStrength,
                 onPodcastStrengthChange = onPodcastStrengthChange
             )
+
+            if (cleaner == DenoiseCleaner.BAND && onBandSettingsChange != null) {
+                BandExpanderControls(
+                    settings = bandSettings,
+                    onSettingsChange = onBandSettingsChange,
+                    anticipateAttack = bandAnticipate,
+                    onAnticipateChange = onBandAnticipateChange,
+                    useSmoother = bandSmoother,
+                    onSmootherChange = onBandSmootherChange
+                )
+            }
 
             FeatureGuideButton(
                 featureTitle = "Adaptive Spectral De-Noise",
@@ -686,7 +713,7 @@ fun AdaptiveNoiseReductionPanel(
                         }
                         Button(
                             onClick = {
-                                AccessibilityHelper.announceAction(view, message = "Applying Studio Adaptive De-Noise")
+                                AccessibilityHelper.announceAction(view, message = "Applying " + applyCleanerName)
                                 onApplyOfflineClean()
                             },
                             modifier = Modifier
@@ -695,7 +722,7 @@ fun AdaptiveNoiseReductionPanel(
                                 .testTag("btn_dn_apply_offline")
                                 .semantics(mergeDescendants = true) {
                                     role = Role.Button
-                                    contentDescription = "Apply offline Studio Adaptive De-Noise to track with zero clipping"
+                                    contentDescription = "Apply offline " + applyCleanerName + " to track with zero clipping"
                                 }
                         ) {
                             Icon(
@@ -871,11 +898,188 @@ fun VideoAdaptiveNoiseReductionSection(
 }
 
 
+/**
+ * One switch with a name, a spoken explanation and its state. The whole row toggles, and the
+ * switch itself says On or Off.
+ */
+@Composable
+private fun BandSwitchRow(
+    label: String,
+    summary: String,
+    checked: Boolean,
+    enabled: Boolean,
+    testTag: String,
+    onToggle: (Boolean) -> Unit
+) {
+    val view = LocalView.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .accessibleToggleRow(view, label, checked, summary, enabled = enabled) { onToggle(it) },
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Text(
+                text = summary,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Switch(
+            checked = checked,
+            enabled = enabled,
+            onCheckedChange = { next ->
+                AccessibilityHelper.announceStateChange(view, label, next)
+                onToggle(next)
+            },
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .testTag(testTag)
+                .semantics {
+                    contentDescription = label
+                    stateDescription = if (checked) "On" else "Off"
+                }
+        )
+    }
+}
+
+/**
+ * The five band expander controls. Every control announces its band, what it does and its current
+ * value, and every one of them is stepped with a pair of buttons rather than dragged.
+ */
+@Composable
+private fun BandExpanderControls(
+    settings: List<ExpanderBand>,
+    onSettingsChange: (List<ExpanderBand>) -> Unit,
+    anticipateAttack: Boolean,
+    onAnticipateChange: ((Boolean) -> Unit)?,
+    useSmoother: Boolean,
+    onSmootherChange: ((Boolean) -> Unit)?
+) {
+    val view = LocalView.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("dn_band_expander"),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(
+            text = "Band Expander",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.semantics { heading() }
+        )
+        Text(
+            text = "Five bands. Each band has its own threshold and its own amount. A band is pulled down only when it is quieter than its own threshold, and the whole band goes down together, so a second voice is never singled out.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .fillMaxWidth()
+                .semantics {
+                    contentDescription = "Five bands. Each band has its own threshold and its own amount. A band is pulled down only when it is quieter than its own threshold."
+                }
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            FilterChip(
+                selected = false,
+                onClick = {
+                    onSettingsChange(MultiBandExpander.defaultSettings())
+                    AccessibilityHelper.announceSelection(view, "Band Expander preset", "Podcast Voice")
+                },
+                label = { Text("Podcast Voice", fontSize = 12.sp, fontWeight = FontWeight.Bold) },
+                modifier = Modifier
+                    .testTag("chip_band_preset_voice")
+                    .accessibleChipSemantics(
+                        "Podcast Voice preset. The two low bands are pulled down and the voice bands are left gentle.",
+                        false
+                    )
+            )
+            FilterChip(
+                selected = false,
+                onClick = {
+                    onSettingsChange(MultiBandExpander.fanOnlySettings())
+                    AccessibilityHelper.announceSelection(view, "Band Expander preset", "Fan Only")
+                },
+                label = { Text("Fan Only", fontSize = 12.sp, fontWeight = FontWeight.Bold) },
+                modifier = Modifier
+                    .testTag("chip_band_preset_fan")
+                    .accessibleChipSemantics(
+                        "Fan Only preset. The two low bands are pulled down hard and the upper bands are left alone.",
+                        false
+                    )
+            )
+        }
+        BandSwitchRow(
+            label = "Anticipate attack",
+            summary = "Looks ahead on the detector by the attack time, so a band is already pulled down when its level crosses the threshold. The audio itself is not delayed.",
+            checked = anticipateAttack,
+            enabled = onAnticipateChange != null,
+            testTag = "switch_band_anticipate",
+            onToggle = { onAnticipateChange?.invoke(it) }
+        )
+        BandSwitchRow(
+            label = "Use smoother",
+            summary = "Smooths sudden gain changes, so the level moves continuously instead of stepping.",
+            checked = useSmoother,
+            enabled = onSmootherChange != null,
+            testTag = "switch_band_smoother",
+            onToggle = { onSmootherChange?.invoke(it) }
+        )
+        for (index in 0 until MultiBandExpander.BAND_COUNT) {
+            val band = settings.getOrNull(index) ?: continue
+            Text(
+                text = MultiBandExpander.bandLabel(index),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics { heading() }
+            )
+            AccessibleEffectSlider(
+                title = MultiBandExpander.bandShortName(index) + " threshold",
+                value = band.thresholdDb,
+                onValueChange = { next ->
+                    onSettingsChange(settings.toMutableList().also { it[index] = band.copy(thresholdDb = next) })
+                },
+                valueRange = MultiBandExpander.THRESHOLD_MIN_DB..MultiBandExpander.THRESHOLD_MAX_DB,
+                step = MultiBandExpander.THRESHOLD_STEP_DB,
+                displayValue = band.thresholdDb.roundToInt().toString() + " dB",
+                spokenDescription = MultiBandExpander.bandLabel(index) +
+                    ", threshold. This band is pulled down when it is quieter than this level. " +
+                    MultiBandExpander.bandHint(index),
+                testTag = "band_" + index + "_threshold",
+                stepValueText = { v -> "minus " + kotlin.math.abs(v).roundToInt() + " decibels" }
+            )
+            AccessibleEffectSlider(
+                title = MultiBandExpander.bandShortName(index) + " amount",
+                value = band.rangeDb,
+                onValueChange = { next ->
+                    onSettingsChange(settings.toMutableList().also { it[index] = band.copy(rangeDb = next) })
+                },
+                valueRange = MultiBandExpander.RANGE_MIN_DB..MultiBandExpander.RANGE_MAX_DB,
+                step = MultiBandExpander.RANGE_STEP_DB,
+                displayValue = band.rangeDb.roundToInt().toString() + " dB",
+                spokenDescription = MultiBandExpander.bandLabel(index) +
+                    ", amount. How far this band is pulled down below its threshold. " +
+                    MultiBandExpander.bandHint(index),
+                testTag = "band_" + index + "_amount",
+                stepValueText = { v -> v.roundToInt().toString() + " decibels of pull down" }
+            )
+        }
+    }
+}
+
 /** Which de-noise engine the panel applies. */
 enum class DenoiseCleaner(val label: String) {
     SPECTRAL("Regular De-Noise"),
     NEURAL("Voice Cleaner"),
-    PODCAST("Podcast Clean")
+    PODCAST("Podcast Clean"),
+    BAND("Band Expander")
 }
 
 /**
@@ -897,6 +1101,8 @@ private fun CleanerChoiceRow(
             "Voice Cleaner is in use. It is made for speech, so music can sound softer."
         active == DenoiseCleaner.PODCAST ->
             "Podcast Clean is in use. It learns the fan from the quietest parts and turns the noise down, and it never fades a voice in and out."
+        active == DenoiseCleaner.BAND ->
+            "Band Expander is in use. Five bands, each with its own threshold and its own amount. A band is pulled down only when it is quieter than its own threshold."
         !neuralAvailable && cleaner == DenoiseCleaner.NEURAL ->
             "Voice Cleaner could not start, so Regular De-Noise is used."
         else -> "Regular De-Noise is in use."
@@ -977,6 +1183,22 @@ private fun CleanerChoiceRow(
                     .accessibleChipSemantics(
                         "Podcast Clean, a fan and hiss cleaner that keeps every voice",
                         active == DenoiseCleaner.PODCAST
+                    )
+            )
+            FilterChip(
+                selected = active == DenoiseCleaner.BAND,
+                onClick = {
+                    if (onCleanerChange != null) {
+                        onCleanerChange(DenoiseCleaner.BAND)
+                        AccessibilityHelper.announceSelection(view, "Cleaner", "Band Expander")
+                    }
+                },
+                label = { Text("Band Expander", fontSize = 12.sp, fontWeight = FontWeight.Bold) },
+                modifier = Modifier
+                    .testTag("chip_dn_cleaner_band")
+                    .accessibleChipSemantics(
+                        "Band Expander, five bands each with its own threshold and amount",
+                        active == DenoiseCleaner.BAND
                     )
             )
         }

@@ -986,10 +986,11 @@ internal fun CategoryUtilitySingleEffectPanel(
                             val amounts = ModelFreeRepairs.RepairAmounts(
                                 plosiveAmount, mouthAmount, crackleAmount, clipAmount, windAmount, noiseAmount
                             )
-                            applyScopedKeepPanel("Applied Repair Assistant") { src ->
+                            // Apply now finishes and leaves the card, the way every other card
+                            // does. Staying open here is what left him with no way forward.
+                            applyScopedAndClose("Applied Repair Assistant") { src ->
                                 ModelFreeRepairs.repairAssistant(src, sampleRate, amounts).pcm
                             }
-                            AccessibilityHelper.announceAction(view, message = "Repair applied.")
                         },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_apply_repair_assistant")
                     ) { Text("Apply Repair Assistant", fontWeight = FontWeight.Bold) }

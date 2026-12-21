@@ -468,7 +468,6 @@ fun AccessibleExportDialog(
                     val exportLabel = "Exporting (${(exportProgress * 100).toInt().coerceIn(0, 100)}%)..."
                     Column(
                         modifier = Modifier.semantics {
-                            liveRegion = LiveRegionMode.Polite
                             contentDescription = exportLabel
                         },
                         verticalArrangement = Arrangement.spacedBy(6.dp)

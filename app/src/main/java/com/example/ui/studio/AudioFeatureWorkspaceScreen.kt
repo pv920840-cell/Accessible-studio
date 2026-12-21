@@ -647,13 +647,20 @@ fun AudioFeatureWorkspaceScreen(
                 .padding(horizontal = 14.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            // Said once when the work starts and never again. An indeterminate bar inside a live
+            // region is re-read by TalkBack on every animation frame, which is the endless
+            // "in progress, in progress" he heard. The finish is announced by the edit itself.
+            LaunchedEffect(isProcessing) {
+                if (isProcessing) {
+                    AccessibilityHelper.announceAction(view, context, "Working. The change is being applied.")
+                }
+            }
             if (isProcessing) {
                 val processingLabel = statusText.ifEmpty { "Working" }
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .semantics {
-                            liveRegion = LiveRegionMode.Polite
                             contentDescription = processingLabel
                         }
                 ) {

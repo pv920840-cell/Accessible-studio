@@ -1309,6 +1309,7 @@ fun CreateProjectScreen(
     projectNameDraft: String,
     isLoadingMedia: Boolean,
     loadingMessage: String,
+    loadingProgress: Float? = null,
     onSelectType: (ProjectMediaType) -> Unit,
     onProjectNameChange: (String) -> Unit,
     onBrowseAndSelectFile: () -> Unit,
@@ -1454,7 +1455,15 @@ fun CreateProjectScreen(
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = FontWeight.Bold
                                 )
-                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                val known = loadingProgress
+                                if (known != null) {
+                                    LinearProgressIndicator(
+                                        progress = { known.coerceIn(0f, 1f) },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                } else {
+                                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                }
                             }
                         } else {
                             Button(

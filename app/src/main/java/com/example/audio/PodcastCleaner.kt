@@ -18,17 +18,20 @@ enum class PodcastStrength(
     val releaseMs: Float,
     val summary: String
 ) {
+    // The gentler of the two files he approved on the computer.
     LIGHT(
-        "Light", 0.30f, 0.80f, 250f,
-        "Takes the rumble and the steady hiss out and leaves the rest close to how it was."
+        "Light", 0.30f, 0.97f, 150f,
+        "The gentler setting, the one he approved. Takes the rumble and the steady hiss out and leaves the rest close to how it was."
     ),
+    // The stronger of the two files he approved on the computer.
     MEDIUM(
-        "Medium", 0.20f, 0.89f, 200f,
-        "Takes out more of the fan and the hiss and still keeps the voice natural."
+        "Medium", 0.15f, 0.97f, 250f,
+        "The stronger setting, the one he approved. Takes out more of the fan and the hiss and still keeps the voice natural."
     ),
+    // One step beyond Medium.
     STRONG(
-        "Strong", 0.10f, 0.98f, 150f,
-        "Takes out as much steady noise as it can, and the voice can sound a little thinner."
+        "Strong", 0.08f, 0.98f, 250f,
+        "One step beyond Medium. Takes out as much steady noise as it can, and the voice can sound a little thinner."
     )
 }
 

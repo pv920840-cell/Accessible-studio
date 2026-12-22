@@ -48,6 +48,7 @@ import com.example.audio.AudioEditSettings
 import com.example.audio.AudioEffectsProEngine
 import com.example.audio.EqPreset
 import com.example.audio.ModelFreeRepairs
+import com.example.audio.ProfileNoiseCleaner
 import com.example.audio.StudioAudioProcessor
 import com.example.audio.WsolaStretch
 import com.example.audio.WavAudioProcessor
@@ -182,7 +183,8 @@ internal fun CategoryUtilitySingleEffectPanel(
     var crackleStrength by remember { mutableFloatStateOf(0.6f) }
     var clipStrength by remember { mutableFloatStateOf(0.7f) }
     var windStrength by remember { mutableFloatStateOf(0.7f) }
-    var speechNrStrength by remember { mutableFloatStateOf(0.6f) }
+    // 75 percent is the setting he approved: the subtraction amount there is exactly 8.
+    var speechNrStrength by remember { mutableFloatStateOf(0.75f) }
     var humFreqHz by remember { mutableFloatStateOf(60f) }
     var humBandwidthHz by remember { mutableFloatStateOf(80f) }
     var deClickSens by remember { mutableIntStateOf(4200) }
@@ -729,19 +731,20 @@ internal fun CategoryUtilitySingleEffectPanel(
                         modifier = Modifier.testTag("txt_fx_speech_noise_note")
                     )
                     AccessibleEffectSlider(
-                        title = "Speech Noise Strength",
+                        title = "Noise strength",
                         value = speechNrStrength * 100f,
                         onValueChange = { speechNrStrength = (it / 100f).coerceIn(0f, 1f) },
                         valueRange = 0f..100f,
                         step = 5f,
                         displayValue = "${(speechNrStrength * 100f).roundToInt()} percent",
-                        spokenDescription = "Speech noise strength ${(speechNrStrength * 100f).roundToInt()} percent.",
+                        spokenDescription = "Noise strength ${(speechNrStrength * 100f).roundToInt()} percent. " +
+                            "Higher removes more fan, lower keeps more room.",
                         testTag = "slider_fx_speech_noise_strength"
                     )
                     OutlinedButton(
                         onClick = {
-                            speechNrStrength = 0.6f
-                            AccessibilityHelper.announceAction(view, message = "Speech Noise Reduction reset to its default.")
+                            speechNrStrength = 0.75f
+                            AccessibilityHelper.announceAction(view, message = "Noise strength reset to 75 percent.")
                         },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_reset_speech_noise")
                     ) { Text("Reset slider", fontWeight = FontWeight.Bold) }
@@ -759,7 +762,8 @@ internal fun CategoryUtilitySingleEffectPanel(
                     }
                     PreviewEffectButton(activePreviewKey == "repair_speech_noise", "Speech Noise", "btn_fx_preview_speech_noise") {
                         onTogglePreview("repair_speech_noise", "Speech Noise") { src ->
-                            ModelFreeRepairs.speechNoiseReduction(src, sampleRate, speechNrStrength).pcm
+                            ProfileNoiseCleaner.process(src, sampleRate, speechNrStrength * 100f)?.pcm
+                                ?: ModelFreeRepairs.speechNoiseReduction(src, sampleRate, speechNrStrength).pcm
                         }
                     }
                     Button(
@@ -770,13 +774,27 @@ internal fun CategoryUtilitySingleEffectPanel(
                                 nrPercent = 0
                                 applyScopedKeepPanel("Applied Speech Noise Reduction") { src ->
                                     try {
-                                        val result = ModelFreeRepairs.speechNoiseReduction(src, sampleRate, speechNrStrength) { percent ->
+                                        val cleaned = ProfileNoiseCleaner.process(src, sampleRate, speechNrStrength * 100f) { percent ->
                                             nrPercent = percent
                                             EffectProgress.report(percent)
                                         }
-                                        val sentence = "Speech noise reduction applied. " + result.detail
-                                        AccessibilityHelper.announceAction(view, message = sentence)
-                                        result.pcm
+                                        if (cleaned != null) {
+                                            AccessibilityHelper.announceAction(
+                                                view,
+                                                message = "Speech noise reduction applied. " + cleaned.detail
+                                            )
+                                            cleaned.pcm
+                                        } else {
+                                            val result = ModelFreeRepairs.speechNoiseReduction(src, sampleRate, speechNrStrength) { percent ->
+                                                nrPercent = percent
+                                                EffectProgress.report(percent)
+                                            }
+                                            AccessibilityHelper.announceAction(
+                                                view,
+                                                message = "Speech noise reduction applied with the older cleaner. " + result.detail
+                                            )
+                                            result.pcm
+                                        }
                                     } finally {
                                         nrRunning = false
                                     }

@@ -169,6 +169,23 @@ class AudioPlayerManager(private val context: Context) {
 
     fun hasPcmData(): Boolean = pcmData?.isNotEmpty() == true
 
+    /** The long recording the player reads from its work file, when there is one. */
+    private var recording: LongRecording? = null
+
+    fun hasRecording(): Boolean = recording != null
+
+    /** Points the player at a long recording held in a file. Nothing is loaded into memory. */
+    fun loadRecording(recording: LongRecording) {
+        previewPulseJob?.cancel()
+        previewPulseJob = null
+        stop()
+        pcmData = null
+        this.recording = recording
+        _sampleRate.value = recording.sampleRate.coerceIn(8000, 96000)
+        _durationMs.value = recording.durationMs
+        _currentPositionMs.value = 0L
+    }
+
     fun hasLoadedAudio(): Boolean = hasPcmData() || mediaPlayer != null
 
     fun setPlaybackRate(rate: Float) {
@@ -254,6 +271,7 @@ class AudioPlayerManager(private val context: Context) {
     }
 
     fun loadPcmData(samples: ShortArray, sampleRate: Int = _sampleRate.value) {
+        recording = null
         previewPulseJob?.cancel()
         previewPulseJob = null
         stop()
@@ -309,6 +327,11 @@ class AudioPlayerManager(private val context: Context) {
     private var seekRequestSample: Int? = null
 
     fun play(startFromMs: Long? = null, endLimitMs: Long? = null, loopSegment: Boolean = false) {
+        val activeRecording = recording
+        if (activeRecording != null) {
+            playRecording(activeRecording, startFromMs, endLimitMs, loopSegment)
+            return
+        }
         val pcm = pcmData
         if (pcm != null && pcm.isNotEmpty()) {
             val durMs = ((pcm.size.toDouble() / _sampleRate.value.coerceIn(8000, 96000)) * 1000.0).toLong()
@@ -421,6 +444,123 @@ class AudioPlayerManager(private val context: Context) {
         return fallback
     }
 
+
+    /**
+     * Plays a long recording straight from its work file, a few thousand samples at a time, so an
+     * hour of audio never has to sit in memory. It carries the same seek, end limit, looping and
+     * position reporting the ordinary path does, minus scrubbing.
+     */
+    private fun playRecording(
+        recording: LongRecording,
+        startMs: Long?,
+        endLimitMs: Long?,
+        loopSegment: Boolean
+    ) {
+        val myGen = playbackGeneration.incrementAndGet()
+        playbackJob?.cancel()
+        playbackJob = null
+        seekRequestSample = null
+        stopAudioTrack()
+
+        val sr = _sampleRate.value.coerceIn(8000, 96000)
+        val total = recording.sampleCount.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        if (total <= 0) {
+            _isPlaying.value = false
+            return
+        }
+        var startSample = ((startMs ?: _currentPositionMs.value).toDouble() / 1000.0 * sr)
+            .toInt().coerceIn(0, total)
+        val endSample = if (endLimitMs != null) {
+            ((endLimitMs.toDouble() / 1000.0) * sr).toInt().coerceIn(startSample, total)
+        } else {
+            total
+        }
+        if (endSample - startSample <= 0) {
+            if (endLimitMs == null) {
+                startSample = 0
+            } else {
+                _isPlaying.value = false
+                return
+            }
+        }
+
+        requestPlaybackAudioFocus()
+
+        val track: AudioTrack
+        try {
+            track = buildInitializedAudioTrack(sr)
+            track.setVolume(_volumeLevel.value.coerceIn(0f, 1.0f))
+            try {
+                track.playbackRate = (sr * _playbackRate.value).toInt().coerceIn(8000, 192000)
+            } catch (_: Throwable) {}
+            customAudioTrack = track
+            track.play()
+            _isPlaying.value = true
+        } catch (e: Throwable) {
+            e.printStackTrace()
+            _isPlaying.value = false
+            abandonPlaybackAudioFocus()
+            return
+        }
+
+        playbackJob = scope.launch(Dispatchers.Default) {
+            val chunk = ShortArray(4096)
+            var currentIdx = startSample
+            var lastEmitted = ((currentIdx.toDouble() / sr) * 1000.0).toLong()
+            try {
+                while (isActive && _isPlaying.value && playbackGeneration.get() == myGen) {
+                    val pending = seekRequestSample
+                    if (pending != null) {
+                        seekRequestSample = null
+                        currentIdx = pending.coerceIn(0, total)
+                        try {
+                            track.pause()
+                            track.flush()
+                            track.play()
+                        } catch (_: Throwable) {}
+                        val seekPosMs = ((currentIdx.toDouble() / sr) * 1000.0).toLong()
+                        lastEmitted = seekPosMs
+                        _currentPositionMs.value = seekPosMs
+                    }
+                    if (currentIdx >= endSample) {
+                        if (loopSegment) {
+                            currentIdx = startSample
+                            continue
+                        }
+                        break
+                    }
+                    val want = minOf(chunk.size, endSample - currentIdx)
+                    val got = recording.read(currentIdx.toLong(), chunk, want)
+                    if (got <= 0) break
+                    val written = synchronized(trackLock) {
+                        if (customAudioTrack === track && playbackGeneration.get() == myGen) {
+                            try {
+                                track.write(chunk, 0, got)
+                            } catch (_: Throwable) {
+                                -1
+                            }
+                        } else {
+                            -1
+                        }
+                    }
+                    if (written <= 0) break
+                    currentIdx += written
+                    val posMs = ((currentIdx.toDouble() / sr) * 1000.0).toLong()
+                    if (kotlin.math.abs(posMs - lastEmitted) >= 120L || currentIdx >= endSample) {
+                        lastEmitted = posMs
+                        _currentPositionMs.value = posMs
+                    }
+                }
+            } finally {
+                if (playbackGeneration.get() == myGen) {
+                    _isPlaying.value = false
+                    try {
+                        track.pause()
+                    } catch (_: Throwable) {}
+                }
+            }
+        }
+    }
     private fun playPcm(samples: ShortArray, startMs: Long, endLimitMs: Long?, loopSegment: Boolean) {
         val myGen = playbackGeneration.incrementAndGet()
         playbackJob?.cancel()
@@ -1467,6 +1607,23 @@ class AudioPlayerManager(private val context: Context) {
         val safePos = positionMs.coerceIn(0L, _durationMs.value.coerceAtLeast(0L))
         _currentPositionMs.value = safePos
         val wasPlaying = _isPlaying.value
+        val activeRecording = recording
+        if (activeRecording != null) {
+            val rate = _sampleRate.value.coerceIn(8000, 96000)
+            val total = activeRecording.sampleCount.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+            val target = ((safePos.toDouble() / 1000.0) * rate).toInt().coerceIn(0, total)
+            if (wasPlaying && playbackJob?.isActive == true && customAudioTrack != null) {
+                seekRequestSample = target
+                try {
+                    customAudioTrack?.pause()
+                    customAudioTrack?.flush()
+                    customAudioTrack?.play()
+                } catch (_: Throwable) {}
+            } else if (wasPlaying) {
+                play(startFromMs = safePos)
+            }
+            return
+        }
         val pcm = pcmData
         if (pcm != null && pcm.isNotEmpty()) {
             val sr = _sampleRate.value.coerceIn(8000, 96000)

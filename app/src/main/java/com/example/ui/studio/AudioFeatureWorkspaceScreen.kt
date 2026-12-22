@@ -89,6 +89,8 @@ import com.example.audio.EqPreset
 import com.example.audio.ScrubDirection
 import com.example.audio.SpectralDenoiseParams
 import com.example.audio.SpectralNoiseProfile
+import com.example.audio.LongRecording
+import com.example.audio.LongRecordingDecoder
 import com.example.audio.StudioAudioProcessor
 import com.example.audio.WavAudioProcessor
 import com.example.data.MediaRepository
@@ -167,8 +169,13 @@ fun AudioFeatureWorkspaceScreen(
     var workingBaseFile by remember(session.projectId) { mutableStateOf(session.baseFileName) }
     var workingPcm by remember(session.projectId) { mutableStateOf(session.pcm) }
     var workingSampleRate by remember(session.projectId) { mutableStateOf(session.sampleRate.coerceAtLeast(8000)) }
-    val initialDurationMs = remember(workingPcm, workingSampleRate) {
-        if (workingPcm.isEmpty()) 0L
+    // A recording too long to hold in memory lives in a work file, and this is the handle to it.
+    // workingPcm stays empty in that case, and every editing tool refuses with one plain line.
+    var longRecording by remember(session.projectId) { mutableStateOf<LongRecording?>(null) }
+    val initialDurationMs = remember(workingPcm, workingSampleRate, longRecording) {
+        val longMs = longRecording?.durationMs ?: 0L
+        if (longMs > 0L) longMs
+        else if (workingPcm.isEmpty()) 0L
         else ((workingPcm.size.toDouble() / workingSampleRate.coerceAtLeast(8000).toDouble()) * 1000.0)
             .toLong()
             .coerceAtLeast(1L)
@@ -177,6 +184,13 @@ fun AudioFeatureWorkspaceScreen(
     var trimEndMs by remember(session.projectId) {
         mutableLongStateOf(if (session.trimEndMs > 0L) session.trimEndMs.coerceIn(0L, initialDurationMs) else initialDurationMs)
     }
+    var longMarkStartMs by remember(session.projectId) { mutableLongStateOf(-1L) }
+    var longMarkEndMs by remember(session.projectId) { mutableLongStateOf(-1L) }
+    var longGainDb by remember(session.projectId) { mutableStateOf(0f) }
+    var longBassDb by remember(session.projectId) { mutableStateOf(0f) }
+    var longMidDb by remember(session.projectId) { mutableStateOf(0f) }
+    var longTrebleDb by remember(session.projectId) { mutableStateOf(0f) }
+    var longRoomPercent by remember(session.projectId) { mutableStateOf(25) }
     var editSettings by remember(session.projectId) { mutableStateOf(session.editSettings) }
     var fxSettings by remember(session.projectId) { mutableStateOf(session.fxSettings) }
     var selectedEq by remember(session.projectId) { mutableStateOf(session.selectedEq) }
@@ -291,10 +305,47 @@ fun AudioFeatureWorkspaceScreen(
         isProcessing = true
         scope.launch {
             try {
+                val titleGuess = withContext(Dispatchers.IO) {
+                    audioProcessor.queryAudioDisplayName(uri) ?: "Imported Audio"
+                }
+                val lengthMs = withContext(Dispatchers.IO) {
+                    LongRecordingDecoder.durationMs(context, uri)
+                }
+                if (LongRecording.isLong(lengthMs)) {
+                    var quarter = -1
+                    val prepared = withContext(Dispatchers.IO) {
+                        LongRecordingDecoder.decode(context, uri, StudioAudioProcessor.SAMPLE_RATE, titleGuess) { progress ->
+                            val step = ((progress * 100f).toInt() / 25) * 25
+                            if (step > quarter && step < 100) {
+                                quarter = step
+                                AccessibilityHelper.announceAction(view, context, "Preparing the recording, " + step + " percent.")
+                            }
+                        }
+                    }
+                    if (prepared == null) {
+                        AccessibilityHelper.announceAction(view, context, "This recording could not be prepared. Try a different file.")
+                        return@launch
+                    }
+                    longRecording?.delete()
+                    longRecording = prepared
+                    workingTitle = titleGuess
+                    workingBaseFile = titleGuess.substringBeforeLast('.')
+                    workingPcm = ShortArray(0)
+                    workingSampleRate = prepared.sampleRate
+                    trimStartMs = 0L
+                    trimEndMs = prepared.durationMs
+                    playerManager.loadRecording(prepared)
+                    hasChanges = false
+                    AccessibilityHelper.announceAction(
+                        view,
+                        context,
+                        "Loaded " + titleGuess + ". This is a long recording. The long recording card below has its edits: keep the marked range, delete it, silence it, insert a pause, split, and save."
+                    )
+                    return@launch
+                }
                 val (decoded, title) = withContext(Dispatchers.IO) {
                     val pcmRes = audioProcessor.decodeUriToPcm(uri, StudioAudioProcessor.SAMPLE_RATE)
-                    val nameRes = audioProcessor.queryAudioDisplayName(uri) ?: "Imported Audio"
-                    pcmRes to nameRes
+                    pcmRes to titleGuess
                 }
                 val sr = StudioAudioProcessor.SAMPLE_RATE
                 val newDur = ((decoded.size.toDouble() / sr.toDouble()) * 1000.0).toLong()
@@ -347,6 +398,14 @@ fun AudioFeatureWorkspaceScreen(
         transform: (ShortArray) -> ShortArray
     ) {
         if (isProcessing) return
+        if (longRecording != null) {
+            AccessibilityHelper.announceAction(
+                view,
+                context,
+                "Effects on a long recording are coming. Use the long recording card for keep, delete, silence, insert a pause, split and save."
+            )
+            return
+        }
         val sourceSnapshot = workingPcm
         val srSnapshot = workingSampleRate
         val prevDuration = initialDurationMs
@@ -407,6 +466,109 @@ fun AudioFeatureWorkspaceScreen(
                 EffectProgress.clear()
                 liveProgress = -1
                 liveSeconds = 0
+                isProcessing = false
+            }
+        }
+    }
+
+
+    /** Says a decibel setting the way a person would. */
+    fun spokenDecibels(value: Float): String = when {
+        value > 0f -> "plus " + value.toInt() + " decibels"
+        value < 0f -> "minus " + (-value).toInt() + " decibels"
+        else -> "no change"
+    }
+
+    /** Speaks progress at each quarter while a long effect runs. */
+    fun longProgress(label: String): (Int) -> Unit = { percent ->
+        if (percent == 25 || percent == 50 || percent == 75) {
+            view.post {
+                AccessibilityHelper.announceAction(view, context, label + ", " + percent + " percent.")
+            }
+        }
+    }
+
+    /** Runs one of the long recording effects off the main thread and swaps in the result. */
+    fun applyLongEffect(label: String, work: (LongRecording, (Int) -> Unit) -> LongRecording?) {
+        val current = longRecording ?: return
+        if (isProcessing) return
+        scope.launch {
+            isProcessing = true
+            try {
+                val next = withContext(Dispatchers.Default) { work(current, longProgress(label)) }
+                if (next == null) {
+                    AccessibilityHelper.announceAction(view, context, "That effect could not be applied, so the recording is as it was.")
+                    return@launch
+                }
+                longRecording = next
+                longMarkStartMs = -1L
+                longMarkEndMs = -1L
+                trimStartMs = 0L
+                trimEndMs = next.durationMs
+                playerManager.loadRecording(next)
+                hasChanges = true
+                AccessibilityHelper.announceAction(view, context, label + ". Done.")
+                if (next !== current) current.delete()
+            } catch (_: Throwable) {
+                AccessibilityHelper.announceAction(view, context, "That effect could not be applied, so the recording is as it was.")
+            } finally {
+                isProcessing = false
+            }
+        }
+    }
+
+    /** Saves a long recording into the app's export folder as a WAV, copying it in pieces. */
+    fun saveLongRecording() {
+        val recording = longRecording ?: return
+        scope.launch {
+            isProcessing = true
+            try {
+                val folder = com.example.storage.StorageExportManager.getAudioExportDirectory(context)
+                val base = workingBaseFile ?: workingTitle.substringBeforeLast('.')
+                val target = java.io.File(folder, base + ".wav")
+                val saved = withContext(Dispatchers.IO) {
+                    try {
+                        recording.saveWav(target)
+                        true
+                    } catch (_: Throwable) {
+                        false
+                    }
+                }
+                AccessibilityHelper.announceAction(
+                    view,
+                    context,
+                    if (saved) "Saved " + target.name else "The recording could not be saved."
+                )
+            } finally {
+                isProcessing = false
+            }
+        }
+    }
+
+    /** Runs one of the long recording edits off the main thread and swaps in the result. */
+    fun applyLongEdit(announcement: String, work: (LongRecording) -> LongRecording?) {
+        val current = longRecording ?: return
+        if (isProcessing) return
+        scope.launch {
+            isProcessing = true
+            try {
+                val next = withContext(Dispatchers.Default) { work(current) }
+                if (next == null) {
+                    AccessibilityHelper.announceAction(view, context, "That change could not be made, so the recording is as it was.")
+                    return@launch
+                }
+                longRecording = next
+                trimStartMs = 0L
+                trimEndMs = next.durationMs
+                longMarkStartMs = -1L
+                longMarkEndMs = -1L
+                playerManager.loadRecording(next)
+                hasChanges = true
+                AccessibilityHelper.announceAction(view, context, announcement)
+                if (next !== current) current.delete()
+            } catch (_: Throwable) {
+                AccessibilityHelper.announceAction(view, context, "That change could not be made, so the recording is as it was.")
+            } finally {
                 isProcessing = false
             }
         }
@@ -602,7 +764,7 @@ fun AudioFeatureWorkspaceScreen(
                         modifier = Modifier.testTag("workspace_title")
                     )
                     Text(
-                        text = if (workingPcm.isEmpty()) "No audio loaded" else "$workingTitle • ${AccessibilityHelper.formatTimeVisual(initialDurationMs)}",
+                        text = if (workingPcm.isEmpty() && longRecording == null) "No audio loaded" else "$workingTitle • ${AccessibilityHelper.formatTimeVisual(initialDurationMs)}",
                         style = MaterialTheme.typography.bodySmall,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
@@ -636,8 +798,14 @@ fun AudioFeatureWorkspaceScreen(
 
                 Button(
                     onClick = {
-                        playerManager.stop()
-                        onSaveAndReturn(buildUpdatedSession(forceCropTrimMarkers = true))
+                        val longNow = longRecording
+                        if (longNow != null) {
+                            playerManager.stop()
+                            saveLongRecording()
+                        } else {
+                            playerManager.stop()
+                            onSaveAndReturn(buildUpdatedSession(forceCropTrimMarkers = true))
+                        }
                     },
                     modifier = Modifier
                         .heightIn(min = 48.dp)
@@ -702,8 +870,218 @@ fun AudioFeatureWorkspaceScreen(
                 )
             }
 
+
+            val longNow = longRecording
+            if (longNow != null) {
+                val longRate = workingSampleRate.coerceAtLeast(8000)
+                val longPlaySample = (currentPosMs.toDouble() / 1000.0 * longRate).toLong()
+                val longHasRange = longMarkStartMs >= 0L && longMarkEndMs > longMarkStartMs
+                val longStartSample = if (longHasRange) (longMarkStartMs.toDouble() / 1000.0 * longRate).toLong() else 0L
+                val longEndSample = if (longHasRange) (longMarkEndMs.toDouble() / 1000.0 * longRate).toLong() else 0L
+                LongRecordingPanel(
+                    hasRange = longHasRange,
+                    rangeText = if (longHasRange) {
+                        "Marked range: " + AccessibilityHelper.formatTimeVisual(longMarkStartMs) +
+                            " to " + AccessibilityHelper.formatTimeVisual(longMarkEndMs)
+                    } else {
+                        "No range marked yet."
+                    },
+                    onMarkStart = {
+                        longMarkStartMs = currentPosMs
+                        if (longMarkEndMs <= longMarkStartMs) longMarkEndMs = -1L
+                        AccessibilityHelper.announceAction(
+                            view,
+                            context,
+                            "Start marked at " + AccessibilityHelper.formatTimeVisual(longMarkStartMs)
+                        )
+                    },
+                    onMarkEnd = {
+                        if (longMarkStartMs < 0L) {
+                            AccessibilityHelper.announceAction(view, context, "Mark the start first.")
+                        } else if (currentPosMs <= longMarkStartMs) {
+                            AccessibilityHelper.announceAction(view, context, "Move the playhead past the marked start, then mark the end.")
+                        } else {
+                            longMarkEndMs = currentPosMs
+                            AccessibilityHelper.announceAction(
+                                view,
+                                context,
+                                "End marked at " + AccessibilityHelper.formatTimeVisual(longMarkEndMs)
+                            )
+                        }
+                    },
+                    onClearMark = {
+                        longMarkStartMs = -1L
+                        longMarkEndMs = -1L
+                        AccessibilityHelper.announceAction(view, context, "Marked range cleared.")
+                    },
+                    onTrim = {
+                        applyLongEdit("Kept the marked range.") { it.trimmed(context, longStartSample, longEndSample) }
+                    },
+                    onDeleteRange = {
+                        applyLongEdit("Deleted the marked range.") { it.without(context, longStartSample, longEndSample) }
+                    },
+                    onMuteRange = {
+                        scope.launch {
+                            isProcessing = true
+                            try {
+                                withContext(Dispatchers.Default) { longNow.mute(longStartSample, longEndSample) }
+                                longMarkStartMs = -1L
+                                longMarkEndMs = -1L
+                                playerManager.loadRecording(longNow)
+                                hasChanges = true
+                                AccessibilityHelper.announceAction(view, context, "Silenced the marked range.")
+                            } finally {
+                                isProcessing = false
+                            }
+                        }
+                    },
+                    onInsertSilence = {
+                        applyLongEdit("Inserted one second of silence.") {
+                            it.withSilence(context, longPlaySample, longRate.toLong())
+                        }
+                    },
+                    onSplitAtPlayhead = {
+                        scope.launch {
+                            isProcessing = true
+                            try {
+                                val folder = com.example.storage.StorageExportManager.getAudioExportDirectory(context)
+                                val base = workingBaseFile ?: workingTitle.substringBeforeLast('.')
+                                val first = java.io.File(folder, base + " part 1.wav")
+                                val second = java.io.File(folder, base + " part 2.wav")
+                                val ok = withContext(Dispatchers.IO) {
+                                    try {
+                                        longNow.saveWavRange(first, 0L, longPlaySample)
+                                        longNow.saveWavRange(second, longPlaySample, longNow.sampleCount)
+                                        true
+                                    } catch (_: Throwable) {
+                                        false
+                                    }
+                                }
+                                AccessibilityHelper.announceAction(
+                                    view,
+                                    context,
+                                    if (ok) "Saved " + first.name + " and " + second.name else "The split could not be saved."
+                                )
+                            } finally {
+                                isProcessing = false
+                            }
+                        }
+                    },
+                    onSave = { saveLongRecording() }
+                )
+            }
+
+            val longFx = longRecording
+            if (longFx != null) {
+                val fxRate = workingSampleRate.coerceAtLeast(8000)
+                val fxHasRange = longMarkStartMs >= 0L && longMarkEndMs > longMarkStartMs
+                val fxStartSample = if (fxHasRange) (longMarkStartMs.toDouble() / 1000.0 * fxRate).toLong() else 0L
+                val fxEndSample = if (fxHasRange) (longMarkEndMs.toDouble() / 1000.0 * fxRate).toLong() else 0L
+                LongRecordingEffectsPanel(
+                    gainDb = longGainDb,
+                    onGainLess = {
+                        longGainDb = (longGainDb - 1f).coerceAtLeast(-12f)
+                        AccessibilityHelper.announceAction(view, context, "Volume, " + spokenDecibels(longGainDb))
+                    },
+                    onGainMore = {
+                        longGainDb = (longGainDb + 1f).coerceAtMost(12f)
+                        AccessibilityHelper.announceAction(view, context, "Volume, " + spokenDecibels(longGainDb))
+                    },
+                    onApplyGain = {
+                        val db = longGainDb
+                        if (db == 0f) {
+                            AccessibilityHelper.announceAction(view, context, "The volume is at no change. Use Louder or Quieter first.")
+                        } else {
+                            applyLongEffect("Volume set to " + spokenDecibels(db)) { rec, progress ->
+                                com.example.audio.LongRecordingEffects.gain(context, rec, db, 0L, rec.sampleCount, progress)
+                            }
+                        }
+                    },
+                    hasRange = fxHasRange,
+                    onFadeIn = {
+                        applyLongEffect("Faded in over the marked range") { rec, progress ->
+                            com.example.audio.LongRecordingEffects.fadeIn(context, rec, fxStartSample, fxEndSample, progress)
+                        }
+                    },
+                    onFadeOut = {
+                        applyLongEffect("Faded out over the marked range") { rec, progress ->
+                            com.example.audio.LongRecordingEffects.fadeOut(context, rec, fxStartSample, fxEndSample, progress)
+                        }
+                    },
+                    onNormalize = {
+                        applyLongEffect("Normalized to full volume") { rec, progress ->
+                            com.example.audio.LongRecordingEffects.normalize(context, rec, 0.98f, progress)
+                        }
+                    },
+                    bassDb = longBassDb,
+                    onBassLess = {
+                        longBassDb = (longBassDb - 1f).coerceAtLeast(-12f)
+                        AccessibilityHelper.announceAction(view, context, "Bass, " + spokenDecibels(longBassDb))
+                    },
+                    onBassMore = {
+                        longBassDb = (longBassDb + 1f).coerceAtMost(12f)
+                        AccessibilityHelper.announceAction(view, context, "Bass, " + spokenDecibels(longBassDb))
+                    },
+                    midDb = longMidDb,
+                    onMidLess = {
+                        longMidDb = (longMidDb - 1f).coerceAtLeast(-12f)
+                        AccessibilityHelper.announceAction(view, context, "Middle, " + spokenDecibels(longMidDb))
+                    },
+                    onMidMore = {
+                        longMidDb = (longMidDb + 1f).coerceAtMost(12f)
+                        AccessibilityHelper.announceAction(view, context, "Middle, " + spokenDecibels(longMidDb))
+                    },
+                    trebleDb = longTrebleDb,
+                    onTrebleLess = {
+                        longTrebleDb = (longTrebleDb - 1f).coerceAtLeast(-12f)
+                        AccessibilityHelper.announceAction(view, context, "Treble, " + spokenDecibels(longTrebleDb))
+                    },
+                    onTrebleMore = {
+                        longTrebleDb = (longTrebleDb + 1f).coerceAtMost(12f)
+                        AccessibilityHelper.announceAction(view, context, "Treble, " + spokenDecibels(longTrebleDb))
+                    },
+                    onApplyTone = {
+                        val bass = longBassDb
+                        val mid = longMidDb
+                        val treble = longTrebleDb
+                        if (bass == 0f && mid == 0f && treble == 0f) {
+                            AccessibilityHelper.announceAction(view, context, "The tone controls are at no change. Set at least one first.")
+                        } else {
+                            applyLongEffect("Tone controls applied") { rec, progress ->
+                                val gains = floatArrayOf(bass, bass, mid, mid, mid, treble, treble)
+                                com.example.audio.LongRecordingEffects.equalizer(context, rec, gains, progress)
+                            }
+                        }
+                    },
+                    onCompress = {
+                        applyLongEffect("Evened out the loud and quiet parts") { rec, progress ->
+                            com.example.audio.LongRecordingEffects.compressor(context, rec, -12f, 4f, 3f, true, progress)
+                        }
+                    },
+                    roomPercent = longRoomPercent,
+                    onRoomLess = {
+                        longRoomPercent = (longRoomPercent - 5).coerceAtLeast(0)
+                        AccessibilityHelper.announceAction(view, context, "Room, " + longRoomPercent + " percent.")
+                    },
+                    onRoomMore = {
+                        longRoomPercent = (longRoomPercent + 5).coerceAtMost(60)
+                        AccessibilityHelper.announceAction(view, context, "Room, " + longRoomPercent + " percent.")
+                    },
+                    onApplyReverb = {
+                        val mix = longRoomPercent.toFloat() / 100f
+                        if (mix <= 0f) {
+                            AccessibilityHelper.announceAction(view, context, "The room is at zero percent. Use More Room first.")
+                        } else {
+                            applyLongEffect("Room added at " + longRoomPercent + " percent") { rec, progress ->
+                                com.example.audio.LongRecordingEffects.reverb(context, rec, 0.45f, 0.40f, mix, progress)
+                            }
+                        }
+                    }
+                )
+            }
+
             // Direct Entry Inline Audio Loader (NEVER shown on RECORD_VOICE or VOICE_OVER!)
-            if (tool != AudioFeatureTool.RECORD_VOICE && tool != AudioFeatureTool.VOICE_OVER && workingPcm.isEmpty()) {
+            if (tool != AudioFeatureTool.RECORD_VOICE && tool != AudioFeatureTool.VOICE_OVER && workingPcm.isEmpty() && longRecording == null) {
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()

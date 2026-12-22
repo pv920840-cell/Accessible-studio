@@ -76,6 +76,7 @@ enum class CategoryUtilityEffectKey(
     DE_CLIP("de_clip", "De-Clip (Rebuilds Clipped Tops)", "De-Clip", EffectsWorkspaceCategory.REPAIR),
     DE_WIND("de_wind", "De-Wind (Wind and Handling Rumble)", "De-Wind", EffectsWorkspaceCategory.REPAIR),
     SPEECH_NOISE_MODE("speech_noise_mode", "Speech Noise Reduction (Learns the Noise Itself)", "Speech Noise", EffectsWorkspaceCategory.REPAIR),
+    PODCAST_CLEAN("podcast_clean", "Podcast Clean", "Podcast Clean", EffectsWorkspaceCategory.REPAIR),
     AI_NOISE("ai_noise", "AI Noise Reduction", "AI Noise", EffectsWorkspaceCategory.REPAIR),
     DE_HUM("de_hum", "De-Hum & Mains Notch Filter", "De-Hum Notch", EffectsWorkspaceCategory.REPAIR),
     DE_CLICK("de_click", "Pop/Click Repair", "Pop/Click", EffectsWorkspaceCategory.REPAIR),
@@ -335,6 +336,7 @@ internal fun CategoryUtilitySingleEffectPanel(
                     ModelFreeRepairs.speechNoiseReduction(src, sr, strength).pcm
                 }
             }
+            CategoryUtilityEffectKey.PODCAST_CLEAN -> Unit
             CategoryUtilityEffectKey.AI_NOISE -> Unit
             CategoryUtilityEffectKey.REPAIR_ASSISTANT -> {
                 onQueueScopedEffect("Repair Assistant", false) { src, sr ->
@@ -808,6 +810,17 @@ internal fun CategoryUtilitySingleEffectPanel(
                             fontWeight = FontWeight.Bold
                         )
                     }
+                }
+
+                CategoryUtilityEffectKey.PODCAST_CLEAN -> {
+                    PodcastCleanPanel(
+                        sampleRate = sampleRate,
+                        onApply = { announcement, transform ->
+                            applyScopedKeepPanel(announcement) { source -> transform(source, sampleRate) }
+                        },
+                        onTogglePreview = onTogglePreview,
+                        activePreviewKey = activePreviewKey
+                    )
                 }
 
                 CategoryUtilityEffectKey.AI_NOISE -> {

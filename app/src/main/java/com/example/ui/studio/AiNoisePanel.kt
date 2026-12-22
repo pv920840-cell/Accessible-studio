@@ -34,11 +34,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.accessibility.AccessibilityHelper
+import com.example.accessibility.EffectProgress
 import com.example.audio.AiNoiseModelManager
 import com.example.audio.AiNoiseModelState
 import com.example.audio.AiNoiseReducer
 import com.example.ui.components.AccessibleEffectSlider
+import com.example.ui.components.StudioErrorCopyBar
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -46,9 +51,13 @@ import kotlin.math.roundToInt
  * AI Noise Reduction: the model card, the amount control and the Apply button.
  *
  * The model is not bundled. The card offers the download once, says plainly what it is doing while
- * it downloads, and can delete it again. Applying runs the model over the selection through the
- * same path every other effect uses, and falls back to the classical cleaner, saying so, when the
- * model is missing or cannot run on this phone.
+ * it downloads, and can delete it again. "Check the AI model" runs one second of synthetic audio
+ * through the engine and speaks exactly what happened, so the engine can be tested without a
+ * project. Applying runs the model over the selection through the same path every other effect
+ * uses, and falls back to the classical cleaner, saying so, when the model is missing or cannot run.
+ *
+ * Nothing here opens the model on the main thread: the press hands the work to the app's own
+ * background transform, so the app never freezes and the percentage actually speaks.
  */
 @Composable
 fun AiNoisePanel(
@@ -65,6 +74,11 @@ fun AiNoisePanel(
     var busy by remember { mutableStateOf(false) }
     var percent by remember { mutableIntStateOf(0) }
     var amount by remember { mutableFloatStateOf(100f) }
+    var running by remember { mutableStateOf(false) }
+    var runPercent by remember { mutableIntStateOf(0) }
+    var checking by remember { mutableStateOf(false) }
+    var checkResult by remember { mutableStateOf<String?>(null) }
+    var diagnostics by remember { mutableStateOf(AiNoiseReducer.lastErrorText()) }
 
     fun say(message: String) = AccessibilityHelper.announceAction(view, context, message)
 
@@ -184,6 +198,68 @@ fun AiNoisePanel(
                 ) { Text("Delete the AI model", fontWeight = FontWeight.Bold) }
             }
 
+            Button(
+                enabled = ready && !checking && !busy,
+                onClick = {
+                    if (ready && !checking && !busy) {
+                        checking = true
+                        checkResult = null
+                        say("Checking the AI model. This takes a few seconds.")
+                        scope.launch {
+                            val result = withContext(Dispatchers.Default) {
+                                AiNoiseReducer.selfTest(context)
+                            }
+                            checking = false
+                            checkResult = result
+                            diagnostics = AiNoiseReducer.lastErrorText()
+                            say(result)
+                        }
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("btn_fx_ai_noise_check")
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        contentDescription = if (checking) {
+                            "Checking the AI model"
+                        } else {
+                            "Check the AI model, runs one second of test audio through it"
+                        }
+                    }
+            ) {
+                Text(
+                    if (checking) "Checking the AI model" else "Check the AI model",
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            checkResult?.let { line ->
+                Text(
+                    text = line,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("txt_fx_ai_noise_check_result")
+                        .semantics {
+                            contentDescription = line
+                            liveRegion = LiveRegionMode.Polite
+                        }
+                )
+            }
+
+            diagnostics?.let { line ->
+                Text(
+                    text = line,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("txt_fx_ai_noise_diagnostics")
+                        .semantics { contentDescription = line }
+                )
+            }
+
             AccessibleEffectSlider(
                 title = "AI amount",
                 value = amount,
@@ -203,31 +279,37 @@ fun AiNoisePanel(
             }
 
             Button(
-                enabled = !busy,
+                enabled = !busy && !running,
                 onClick = {
-                    if (!busy) {
+                    if (!busy && !running) {
                         val reason = AiNoiseReducer.unavailableReason(context)
                         if (reason != null) {
                             say("AI Noise Reduction cannot run. " + reason + " The regular cleaner is used instead.")
                             onApply("Applied the regular cleaner") { src, sr -> onFallback(src, sr) }
                         } else {
-                            say("AI Noise Reduction started.")
-                            var spokenStep = 0
+                            running = true
+                            runPercent = 0
                             onApply("Applied AI Noise Reduction") { src, sr ->
-                                val result = AiNoiseReducer.processOffline(context, src, sr) { progress ->
-                                    val step = progress / 25 * 25
-                                    if (step > spokenStep && step < 100) {
-                                        spokenStep = step
-                                        say("AI Noise Reduction, " + step + " percent.")
+                                try {
+                                    val result = AiNoiseReducer.processOffline(context, src, sr) { progress ->
+                                        runPercent = progress
+                                        EffectProgress.report(progress)
                                     }
+                                    if (result == null) {
+                                        diagnostics = AiNoiseReducer.lastErrorText()
+                                        say("AI Noise Reduction could not run, so the regular cleaner was used instead.")
+                                        onFallback(src, sr)
+                                    } else {
+                                        blend(src, result, amount / 100f)
+                                    }
+                                } finally {
+                                    running = false
                                 }
-                                if (result == null) {
-                                    say("AI Noise Reduction could not run, so the regular cleaner was used instead.")
-                                    onFallback(src, sr)
-                                } else {
-                                    say("Applied AI Noise Reduction.")
-                                    blend(src, result, amount / 100f)
-                                }
+                            }
+                            // If the edit was queued instead of run, let the button come back.
+                            scope.launch {
+                                delay(8000L)
+                                running = false
                             }
                         }
                     }
@@ -238,13 +320,18 @@ fun AiNoisePanel(
                     .testTag("btn_fx_ai_noise_apply")
                     .semantics(mergeDescendants = true) {
                         role = Role.Button
-                        contentDescription = if (ready) {
-                            "Apply AI Noise Reduction to the selection"
-                        } else {
-                            "Apply AI Noise Reduction, needs the model download first"
+                        contentDescription = when {
+                            running -> "AI Noise Reduction is working, " + runPercent + " percent"
+                            ready -> "Apply AI Noise Reduction to the selection"
+                            else -> "Apply AI Noise Reduction, needs the model download first"
                         }
                     }
-            ) { Text("Apply AI Noise Reduction", fontWeight = FontWeight.Bold) }
+            ) {
+                Text(
+                    if (running) "Working, " + runPercent + " percent" else "Apply AI Noise Reduction",
+                    fontWeight = FontWeight.Bold
+                )
+            }
 
             OutlinedButton(
                 onClick = {
@@ -269,6 +356,8 @@ fun AiNoisePanel(
                     fontWeight = FontWeight.SemiBold
                 )
             }
+
+            StudioErrorCopyBar()
         }
     }
 }

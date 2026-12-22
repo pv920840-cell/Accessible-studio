@@ -5,11 +5,14 @@ import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
 import android.content.Context
 import android.os.Build
+import com.example.util.StudioErrorReport
 import java.io.File
 import java.nio.FloatBuffer
+import java.util.Random
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /**
  * Runs the AI Noise Reduction model over a whole buffer.
@@ -18,59 +21,96 @@ import kotlin.math.roundToInt
  * int16 range the model was trained on, build the features, run the graph, apply the mask to the
  * spectrum, come back to the project's own rate, and keep the sample count exactly.
  *
- * A file up to 20 seconds is done in one pass. Anything longer uses the upstream sliding decode:
+ * A file up to 8 seconds is done in one pass. Anything longer uses the upstream sliding decode:
  * four second windows, a three second stride, and the first and last half second of each window
- * thrown away because the model's edges are not trustworthy there.
+ * thrown away because the model's edges are not trustworthy there. Eight seconds rather than
+ * twenty keeps the worst case near 317 megabytes instead of 402.
  *
- * Every entry point returns null instead of throwing, so the caller can fall back to the classical
- * cleaner and never leaves the listener with silence.
+ * Every failure is recorded before it is swallowed: the step, the exception type, its message and
+ * the first cause go to StudioErrorReport, which the card shows and the Copy Error button copies,
+ * and the same text is appended to ai_noise_error.txt in the app's own folder. Nothing here fails
+ * quietly any more.
  */
 object AiNoiseReducer {
 
     private const val MODEL_RATE = AiNoiseDsp.SAMPLE_RATE
-    private const val SINGLE_PASS_SECONDS = 20
+    private const val SINGLE_PASS_SECONDS = 8
     private const val CHUNK_SECONDS = 4
     private const val STRIDE_SECONDS = 3
+    private const val LOG_NAME = "ai_noise_error.txt"
+    private const val LOG_LIMIT_BYTES = 200_000L
+    private const val STEP_OPEN = "opening the AI model"
+    private const val STEP_FEATURES = "building the AI features"
+    private const val STEP_RUN = "running the AI model"
+    private const val STEP_OUTPUT = "reading the AI output"
+    private const val STEP_MASK = "applying the AI mask"
 
+    private val lock = Any()
     private var session: OrtSession? = null
     private var sessionPath: String? = null
-    private var inputName: String = "fbank"
+    private var sessionLevel: String = "not opened"
+    private var lastError: String? = null
 
-    /** True when the model is on disk, this is a 64-bit phone, and the session opens. */
-    fun isUsable(context: Context): Boolean = obtain(context) != null
-
-    /** Plain words for why it cannot run, or null when it is fine. */
+    /** Plain words for why it cannot run, or null when it is fine. Never opens the model. */
     fun unavailableReason(context: Context): String? {
         if (!Build.SUPPORTED_64_BIT_ABIS.any { it == "arm64-v8a" }) {
             return "This phone is 32-bit, and the AI cleaner needs a 64-bit phone."
         }
         return when (AiNoiseModelManager.getInstalledState(context)) {
-            is AiNoiseModelState.Ready ->
-                if (obtain(context) == null) "The AI model could not start on this phone." else null
+            is AiNoiseModelState.Ready -> null
             else -> "The AI model is not downloaded yet."
         }
     }
 
-    @Synchronized
-    private fun obtain(context: Context): OrtSession? {
-        val ready = AiNoiseModelManager.getInstalledState(context) as? AiNoiseModelState.Ready ?: return null
-        val file: File = ready.onnxFile
-        val existing = session
-        if (existing != null && sessionPath == file.absolutePath) return existing
-        return try {
-            val env = OrtEnvironment.getEnvironment()
-            val options = OrtSession.SessionOptions()
-            options.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
-            options.setIntraOpNumThreads(max(1, Runtime.getRuntime().availableProcessors() - 1))
-            val created = env.createSession(file.absolutePath, options)
-            inputName = created.inputNames.firstOrNull() ?: "fbank"
-            existing?.close()
-            session = created
-            sessionPath = file.absolutePath
-            created
-        } catch (t: Throwable) {
-            null
+    /** What the card can show: the model on disk, how it opened, and the last thing that went wrong. */
+    fun diagnosticLine(context: Context): String {
+        val file = AiNoiseModelManager.modelFile(context)
+        val size = if (file.isFile) file.length() else 0L
+        val opened = synchronized(lock) { sessionLevel }
+        val error = synchronized(lock) { lastError }
+        val head = "Model file " + (if (size > 0L) size.toString() + " bytes" else "missing") +
+            ". Opened with " + opened + " optimisation."
+        return if (error.isNullOrBlank()) head else head + " Last error: " + error
+    }
+
+    /** The last recorded failure, in plain words, or null. */
+    fun lastErrorText(): String? = synchronized(lock) { lastError }
+
+    /**
+     * Opens the model and runs one second of synthetic audio through it, so the engine can be
+     * tested without a project. Returns the sentence to speak; the detail is in the error report.
+     */
+    fun selfTest(context: Context): String {
+        val missing = unavailableReason(context)
+        if (missing != null) return "The AI model cannot be checked. " + missing
+        val started = System.currentTimeMillis()
+        val random = Random(7L)
+        val samples = ShortArray(MODEL_RATE) { i ->
+            val t = i.toDouble() / MODEL_RATE.toDouble()
+            val tone = 0.25 * sin(2.0 * Math.PI * 220.0 * t) + 0.15 * sin(2.0 * Math.PI * 440.0 * t)
+            val noise = (random.nextDouble() - 0.5) * 0.10
+            ((tone + noise) * 32767.0).roundToInt().coerceIn(-32768, 32767).toShort()
         }
+        val output = processOffline(context, samples, MODEL_RATE, null)
+        val elapsed = System.currentTimeMillis() - started
+        if (output == null) {
+            val error = lastErrorText() ?: "No error was recorded."
+            return "The AI model did not work. " + error
+        }
+        if (output.size != samples.size) {
+            return "The AI model returned " + output.size + " samples for " + samples.size +
+                " and was not applied. That is a fault in the app."
+        }
+        var peak = 0
+        for (value in output) {
+            val magnitude = if (value < 0) -value.toInt() else value.toInt()
+            if (magnitude > peak) peak = magnitude
+        }
+        if (peak == 0) {
+            return "The AI model ran but returned silence, so it was not applied. That is a fault in the app."
+        }
+        return "The AI model works. It cleaned one second of test audio in " + elapsed +
+            " milliseconds, opened with " + synchronized(lock) { sessionLevel } + " optimisation."
     }
 
     fun processOffline(
@@ -85,27 +125,91 @@ object AiNoiseReducer {
             val rate = sampleRate.coerceAtLeast(8000)
             val atModelRate = resample(toDouble(samples), rate, MODEL_RATE)
             val scaled = DoubleArray(atModelRate.size) { atModelRate[it] * AiNoiseDsp.MAX_WAV }
-            if (scaled.size < AiNoiseDsp.WINDOW) return null
+            if (scaled.size < AiNoiseDsp.WINDOW) {
+                record(context, STEP_FEATURES, null, "the selection is shorter than the model's window")
+                return null
+            }
             val enhanced = if (scaled.size <= SINGLE_PASS_SECONDS * MODEL_RATE) {
-                enhance(active, scaled)
+                enhance(active, context, scaled, onProgress)
             } else {
-                sliding(active, scaled, onProgress)
+                sliding(active, context, scaled, onProgress)
             } ?: return null
             val back = DoubleArray(enhanced.size) { enhanced[it] / AiNoiseDsp.MAX_WAV }
             toShort(resample(back, MODEL_RATE, rate), samples.size)
         } catch (t: Throwable) {
+            record(context, STEP_MASK, t, "the whole pass failed")
             null
         }
     }
 
-    private fun enhance(active: OrtSession, scaled: DoubleArray): DoubleArray? {
-        val features = AiNoiseDsp.features(scaled)
-        if (features.isEmpty()) return null
-        val mask = runModel(active, features) ?: return null
-        return AiNoiseDsp.applyMask(scaled, mask)
+    @Synchronized
+    private fun obtain(context: Context): OrtSession? {
+        val ready = AiNoiseModelManager.getInstalledState(context) as? AiNoiseModelState.Ready ?: run {
+            record(context, STEP_OPEN, null, "the model file is not on disk")
+            return null
+        }
+        val file: File = ready.onnxFile
+        synchronized(lock) {
+            val existing = session
+            if (existing != null && sessionPath == file.absolutePath) return existing
+        }
+        var lastThrowable: Throwable? = null
+        for (level in OPT_LEVELS) {
+            try {
+                val env = OrtEnvironment.getEnvironment()
+                val options = OrtSession.SessionOptions()
+                options.setOptimizationLevel(level.second)
+                options.setIntraOpNumThreads(max(1, Runtime.getRuntime().availableProcessors() - 1))
+                val created = env.createSession(file.absolutePath, options)
+                val name = created.inputNames.firstOrNull() ?: "fbank"
+                synchronized(lock) {
+                    val old = session
+                    session = created
+                    sessionPath = file.absolutePath
+                    sessionLevel = level.first
+                    lastError = null
+                    inputName = name
+                    try {
+                        old?.close()
+                    } catch (ignored: Throwable) {
+                    }
+                }
+                note(context, "Opened the model with " + level.first + " optimisation.")
+                return created
+            } catch (t: Throwable) {
+                lastThrowable = t
+                note(context, "Opening the model with " + level.first + " optimisation failed: " + describe(t))
+            }
+        }
+        record(
+            context,
+            STEP_OPEN,
+            lastThrowable,
+            "tried full, basic and no optimisation on " + file.absolutePath + " (" + file.length() + " bytes)"
+        )
+        return null
     }
 
-    private fun runModel(active: OrtSession, features: Array<DoubleArray>): Array<DoubleArray>? {
+    private fun enhance(
+        active: OrtSession,
+        context: Context,
+        scaled: DoubleArray,
+        onProgress: ((Int) -> Unit)?
+    ): DoubleArray? {
+        val features = AiNoiseDsp.features(scaled)
+        if (features.isEmpty()) {
+            record(context, STEP_FEATURES, null, "no features were produced")
+            return null
+        }
+        onProgress?.invoke(30)
+        val mask = runModel(active, context, features) ?: return null
+        onProgress?.invoke(70)
+        val applied = AiNoiseDsp.applyMask(scaled, mask)
+        onProgress?.invoke(100)
+        return applied
+    }
+
+    private fun runModel(active: OrtSession, context: Context, features: Array<DoubleArray>): Array<DoubleArray>? {
         var tensor: OnnxTensor? = null
         return try {
             val frames = features.size
@@ -120,17 +224,32 @@ object AiNoiseReducer {
                 FloatBuffer.wrap(flat),
                 longArrayOf(1, frames.toLong(), AiNoiseDsp.FEATURE_COLUMNS.toLong())
             )
-            active.run(mapOf(inputName to tensor)).use { result ->
-                val out = result.get(0) as? OnnxTensor ?: return null
+            val name = synchronized(lock) { inputName }
+            active.run(mapOf(name to tensor)).use { result ->
+                val out = result.get(0) as? OnnxTensor
+                if (out == null) {
+                    record(context, STEP_OUTPUT, null, "the first output is not a tensor")
+                    return null
+                }
                 val buffer = out.floatBuffer
                 val values = FloatArray(buffer.remaining())
                 buffer.get(values)
-                if (values.size < frames * AiNoiseDsp.BINS) return null
+                if (values.size < frames * AiNoiseDsp.BINS) {
+                    record(
+                        context,
+                        STEP_OUTPUT,
+                        null,
+                        "the model returned " + values.size + " values, expected " + (frames * AiNoiseDsp.BINS) +
+                            " for " + frames + " frames"
+                    )
+                    return null
+                }
                 Array(frames) { f ->
                     DoubleArray(AiNoiseDsp.BINS) { b -> values[f * AiNoiseDsp.BINS + b].toDouble() }
                 }
             }
         } catch (t: Throwable) {
+            record(context, STEP_RUN, t, "the model call failed on " + features.size + " frames")
             null
         } finally {
             try {
@@ -140,7 +259,12 @@ object AiNoiseReducer {
         }
     }
 
-    private fun sliding(active: OrtSession, scaled: DoubleArray, onProgress: ((Int) -> Unit)?): DoubleArray? {
+    private fun sliding(
+        active: OrtSession,
+        context: Context,
+        scaled: DoubleArray,
+        onProgress: ((Int) -> Unit)?
+    ): DoubleArray? {
         val window = CHUNK_SECONDS * MODEL_RATE
         val stride = STRIDE_SECONDS * MODEL_RATE
         val giveUp = (window - stride) / 2
@@ -154,7 +278,7 @@ object AiNoiseReducer {
         while (start + window <= padded.size) {
             val segment = DoubleArray(window)
             System.arraycopy(padded, start, segment, 0, window)
-            val enhanced = enhance(active, segment) ?: return null
+            val enhanced = enhance(active, context, segment, null) ?: return null
             if (start == 0) {
                 System.arraycopy(enhanced, 0, out, start, window - giveUp)
             } else {
@@ -166,6 +290,63 @@ object AiNoiseReducer {
         }
         return out.copyOf(scaled.size)
     }
+
+    private fun describe(t: Throwable): String {
+        val builder = StringBuilder()
+        builder.append(t.javaClass.name)
+        builder.append(": ")
+        builder.append(t.message ?: "no message")
+        var cause = t.cause
+        var depth = 0
+        while (cause != null && depth < 2) {
+            builder.append(" / caused by ")
+            builder.append(cause.javaClass.name)
+            builder.append(": ")
+            builder.append(cause.message ?: "no message")
+            cause = cause.cause
+            depth++
+        }
+        return builder.toString()
+    }
+
+    private fun record(context: Context, step: String, throwable: Throwable?, detail: String?) {
+        val text = if (throwable == null) detail ?: "failed" else describe(throwable)
+        synchronized(lock) { lastError = step + ": " + text }
+        val failure = try {
+            StudioErrorReport.report(
+                context,
+                "AI Noise Reduction, " + step,
+                throwable,
+                detail = (detail ?: "") + " Model: " + AiNoiseModelManager.modelFile(context).absolutePath,
+                spoken = "AI Noise Reduction could not run. The regular cleaner is used instead."
+            )
+        } catch (ignored: Throwable) {
+            null
+        }
+        note(context, "Failed while " + step + ": " + text)
+        if (failure != null) appendToFile(context, failure.full)
+    }
+
+    private fun note(context: Context, text: String) {
+        appendToFile(context, "[" + System.currentTimeMillis() + "] " + text)
+    }
+
+    private fun appendToFile(context: Context, text: String) {
+        try {
+            val file = File(context.filesDir, LOG_NAME)
+            if (file.exists() && file.length() > LOG_LIMIT_BYTES) file.delete()
+            file.appendText(text + "\n")
+        } catch (ignored: Throwable) {
+        }
+    }
+
+    private var inputName: String = "fbank"
+
+    private val OPT_LEVELS = listOf(
+        "full" to OrtSession.SessionOptions.OptLevel.ALL_OPT,
+        "basic" to OrtSession.SessionOptions.OptLevel.BASIC_OPT,
+        "none" to OrtSession.SessionOptions.OptLevel.NO_OPT
+    )
 
     private fun toDouble(samples: ShortArray): DoubleArray =
         DoubleArray(samples.size) { samples[it] / 32768.0 }

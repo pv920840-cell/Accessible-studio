@@ -94,6 +94,12 @@ Accessible Studio gives you 56 features, 38 for video and 18 for audio, and ever
 • Every effect works on the marked range, or on the whole track when nothing is marked.
 • Adaptive Noise Reduction has Learn Noise Profile, Live Preview, and A and B Compare. Repair fixes DC offset and clicks, and Auto Gain evens out the level.
 • Voice Cleaner is trained on speech for the hardest recordings. There is also a noise gate, a de-esser, a click repair, and Pro Tone, which checks the balance of a take and says what it changed.
+• AI Noise Reduction is in Audio Repair, spoken as AI Noise Reduction with AI Noise on its button. It needs a model of about 77 megabytes, which the card downloads the first time it is used and which can be deleted again to free the space.
+• The card has Download the AI model, Check the AI model and Apply AI Noise Reduction. Check runs one second of test audio through the model and says exactly what happened, so the engine can be tested without a project.
+• AI amount mixes the AI result with the original from 50 to 100 percent, and 100 percent is the AI result on its own.
+• Applying says when it starts, speaks the percentage in quarters, and says Applied AI Noise Reduction when it is done. Undo puts the original back.
+• If the model is not downloaded, or the phone is 32-bit, or the model cannot run, the card says so plainly and uses the regular cleaner instead, with the same Undo.
+• Every failure also offers Copy Error, which copies the whole report so it can be pasted into a message.
 • The effect cards and presets cover parametric EQ, multiband EQ, dynamic EQ, the 7-band and 10-band graphic equalisers, compressor, multiband compressor, peak limiter, maximiser, transient shaper, delay and echo, reverb, pitch shift that keeps the length, the vocal harmoniser, the vocal doubler, the stereo imager, saturation, the harmonic exciter, flanger and chorus.
 • A 20-tool mastering rack adds loudness targets for YouTube, Reels and podcasts.
 

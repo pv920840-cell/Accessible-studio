@@ -1,5 +1,8 @@
 {
               "en": [
+    "AI Noise Reduction is new in Audio Repair: a downloaded AI model takes the noise out and keeps the voices as they are.",
+    "The model is about 77 megabytes and is fetched the first time it is used. Check the AI model runs one second of test audio through it and says what happened, and Delete the AI model frees the space.",
+    "If the model cannot run, the regular cleaner is used instead, the card says why, and Copy Error copies the details.",
     "Podcast Clean uses the exact approved settings, the Apply button names the cleaner it will run, and the Band Expander names its five bands Rumble, Fan and traffic, Voice body, Voice detail and Hiss.",
     "Repair Assistant's Apply now finishes and goes back, and the endless in progress is gone from the long operations.",
     "Exports and opening a project now say when they start, how far along they are in quarters, and when they finish."

@@ -78,6 +78,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.example.accessibility.AccessibilityHelper
+import com.example.accessibility.EffectProgress
+import com.example.accessibility.EffectSpeech
 import com.example.accessibility.VibrationType
 import com.example.audio.AdaptiveSpectralDenoiser
 import com.example.audio.AudioEffectsProEngine
@@ -213,6 +215,8 @@ fun AudioFeatureWorkspaceScreen(
         }
     }
     var isProcessing by remember { mutableStateOf(false) }
+    var liveProgress by remember { mutableStateOf(-1) }
+    var liveSeconds by remember { mutableStateOf(0) }
     var isAuditioningPreview by remember { mutableStateOf(false) }
     var pendingQueueEdit by remember(session.projectId, tool) { mutableStateOf<QueuedAudioEdit?>(null) }
     var statusText by remember { mutableStateOf("") }
@@ -347,10 +351,18 @@ fun AudioFeatureWorkspaceScreen(
         val srSnapshot = workingSampleRate
         val prevDuration = initialDurationMs
         isProcessing = true
+        liveProgress = -1
+        liveSeconds = 0
         scope.launch {
             try {
-                val out = withContext(Dispatchers.Default) {
-                    transform(sourceSnapshot)
+                val what = announcement.removePrefix("Applied ").ifBlank { "The change" }
+                val out = EffectSpeech.track(view, context, what, onTick = { percent, seconds ->
+                    liveProgress = percent
+                    liveSeconds = seconds
+                }) {
+                    withContext(Dispatchers.Default) {
+                        transform(sourceSnapshot)
+                    }
                 }
                 pushUndoSnapshot(sourceSnapshot)
                 val newDur = ((out.size.toDouble() / srSnapshot.toDouble()) * 1000.0).toLong().coerceAtLeast(0L)
@@ -392,6 +404,9 @@ fun AudioFeatureWorkspaceScreen(
                 AccessibilityHelper.announceAction(view, context, msg)
                 Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
             } finally {
+                EffectProgress.clear()
+                liveProgress = -1
+                liveSeconds = 0
                 isProcessing = false
             }
         }
@@ -647,24 +662,32 @@ fun AudioFeatureWorkspaceScreen(
                 .padding(horizontal = 14.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Said once when the work starts and never again. An indeterminate bar inside a live
-            // region is re-read by TalkBack on every animation frame, which is the endless
-            // "in progress, in progress" he heard. The finish is announced by the edit itself.
-            LaunchedEffect(isProcessing) {
-                if (isProcessing) {
-                    AccessibilityHelper.announceAction(view, context, "Working. The change is being applied.")
-                }
-            }
+            // The start, the quarters and the elapsed seconds are spoken by EffectSpeech
+            // while the work runs, so the bar itself stays out of the announcements: a live
+            // region around it is what gave him the endless "in progress, in progress".
+            // It fills when the effect reports a real percentage and stays indeterminate when
+            // the effect cannot measure itself.
             if (isProcessing) {
-                val processingLabel = statusText.ifEmpty { "Working" }
+                val live = liveProgress
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .semantics {
-                            contentDescription = processingLabel
+                            contentDescription = when {
+                                live >= 0 -> "Working, " + live + " percent"
+                                liveSeconds > 0 -> "Working, " + liveSeconds + " seconds"
+                                else -> "Working"
+                            }
                         }
                 ) {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    if (live >= 0) {
+                        LinearProgressIndicator(
+                            progress = { live / 100f },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    } else {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    }
                 }
             }
             if (tool != AudioFeatureTool.RECORD_VOICE && statusText.isNotEmpty()) {

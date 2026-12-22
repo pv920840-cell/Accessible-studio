@@ -53,6 +53,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.accessibility.AccessibilityHelper
+import com.example.accessibility.EffectProgress
+import com.example.accessibility.EffectSpeech
 import com.example.accessibility.accessibleChipSemantics
 import com.example.audio.AdaptiveSpectralDenoiser
 import com.example.audio.ExpanderBand
@@ -319,13 +321,15 @@ fun AudioWorkspaceEffectsSection(
         previewScope.launch {
             isPreviewGenerating = true
             try {
-                val previewPcm = withContext(Dispatchers.Default) {
-                    val region = if (subRangeSnap) {
-                        StudioAudioProcessor.cropToSelection(pcmSnap, sMs, eMs, srSnap)
-                    } else {
-                        pcmSnap
+                val previewPcm = EffectSpeech.track(view, context, "Preview of " + label) {
+                    withContext(Dispatchers.Default) {
+                        val region = if (subRangeSnap) {
+                            StudioAudioProcessor.cropToSelection(pcmSnap, sMs, eMs, srSnap)
+                        } else {
+                            pcmSnap
+                        }
+                        transform(region)
                     }
-                    transform(region)
                 }
                 activePreviewKey = key
                 isAbPlayingPreview = false
@@ -340,6 +344,7 @@ fun AudioWorkspaceEffectsSection(
                 Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                 AccessibilityHelper.announceAction(view, context, msg)
             } finally {
+                EffectProgress.clear()
                 isPreviewGenerating = false
             }
         }
@@ -689,13 +694,8 @@ fun AudioWorkspaceEffectsSection(
             }
         }
 
-        // The same fix as the workspace banner: one line when it starts, and no live region
-        // wrapped around an indeterminate bar.
-        LaunchedEffect(isPreviewGenerating) {
-            if (isPreviewGenerating) {
-                AccessibilityHelper.announceAction(view, context, "Generating the preview")
-            }
-        }
+        // The preview speaks its start, its quarters and its elapsed seconds through
+        // EffectSpeech, so the bar below stays out of the announcements.
         if (isPreviewGenerating) {
             Column(
                 modifier = Modifier
@@ -722,12 +722,12 @@ fun AudioWorkspaceEffectsSection(
                     .testTag("btn_fx_back_to_list")
                     .semantics(mergeDescendants = true) {
                         role = Role.Button
-                        contentDescription = "Cancel and go back to ${activeCategory.label} effects list"
+                        contentDescription = "Back to ${activeCategory.label} effects list"
                     }
             ) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
-                Text("Cancel / Back to ${activeCategory.label}", fontWeight = FontWeight.Bold)
+                Text("Back to ${activeCategory.label}", fontWeight = FontWeight.Bold)
             }
 
             when {

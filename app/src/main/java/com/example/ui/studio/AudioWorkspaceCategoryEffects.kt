@@ -41,6 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.accessibility.AccessibilityHelper
+import com.example.accessibility.EffectProgress
 import com.example.accessibility.accessibleChipSemantics
 import com.example.accessibility.accessibleToggleRow
 import com.example.audio.AudioEditSettings
@@ -767,17 +768,11 @@ internal fun CategoryUtilitySingleEffectPanel(
                             if (!nrRunning) {
                                 nrRunning = true
                                 nrPercent = 0
-                                AccessibilityHelper.announceAction(view, message = "Processing")
-                                var spokenStep = 0
                                 applyScopedKeepPanel("Applied Speech Noise Reduction") { src ->
                                     try {
                                         val result = ModelFreeRepairs.speechNoiseReduction(src, sampleRate, speechNrStrength) { percent ->
                                             nrPercent = percent
-                                            val step = percent / 25 * 25
-                                            if (step > spokenStep && step < 100) {
-                                                spokenStep = step
-                                                AccessibilityHelper.announceAction(view, message = "Processing $step percent")
-                                            }
+                                            EffectProgress.report(percent)
                                         }
                                         val sentence = "Speech noise reduction applied. " + result.detail
                                         AccessibilityHelper.announceAction(view, message = sentence)
@@ -872,19 +867,13 @@ internal fun CategoryUtilitySingleEffectPanel(
                                 repairRunning = true
                                 repairPercent = 0
                                 prepared = false
-                                AccessibilityHelper.announceAction(view, message = "Processing")
-                                var spokenStep = 0
                                 var measured: ModelFreeRepairs.RepairAmounts? = null
                                 compute(
                                     { src ->
                                         try {
                                             val result = ModelFreeRepairs.repairAssistant(src, sampleRate) { percent ->
                                                 repairPercent = percent
-                                                val step = percent / 25 * 25
-                                                if (step > spokenStep && step < 100) {
-                                                    spokenStep = step
-                                                    AccessibilityHelper.announceAction(view, message = "Processing $step percent")
-                                                }
+                                                EffectProgress.report(percent)
                                             }
                                             measured = result.amounts
                                             spokenChosen = result.detail

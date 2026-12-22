@@ -35,6 +35,8 @@ object AiNoiseReducer {
 
     private const val MODEL_RATE = AiNoiseDsp.SAMPLE_RATE
     private const val SINGLE_PASS_SECONDS = 8
+    private const val MAX_MINUTES = 15
+    private const val MAX_MODEL_SAMPLES = MODEL_RATE * 60 * MAX_MINUTES
     private const val CHUNK_SECONDS = 4
     private const val STRIDE_SECONDS = 3
     private const val LOG_NAME = "ai_noise_error.txt"
@@ -123,19 +125,33 @@ object AiNoiseReducer {
         val active = obtain(context) ?: return null
         return try {
             val rate = sampleRate.coerceAtLeast(8000)
-            val atModelRate = resample(toDouble(samples), rate, MODEL_RATE)
-            val scaled = DoubleArray(atModelRate.size) { atModelRate[it] * AiNoiseDsp.MAX_WAV }
-            if (scaled.size < AiNoiseDsp.WINDOW) {
+            val modelLength = max(1, (samples.size.toDouble() * MODEL_RATE / rate).roundToInt())
+            if (modelLength < AiNoiseDsp.WINDOW) {
                 record(context, STEP_FEATURES, null, "the selection is shorter than the model's window")
                 return null
             }
-            val enhanced = if (scaled.size <= SINGLE_PASS_SECONDS * MODEL_RATE) {
-                enhance(active, context, scaled, onProgress)
+            if (modelLength > MAX_MODEL_SAMPLES) {
+                record(
+                    context,
+                    STEP_FEATURES,
+                    null,
+                    "the selection is longer than the " + MAX_MINUTES + " minute limit (" + modelLength +
+                        " model samples, the limit is " + MAX_MODEL_SAMPLES + ")"
+                )
+                return null
+            }
+            // Nothing whole-file is held as doubles. At the model's own rate the result is written
+            // straight into the output; otherwise one intermediate holds the model-rate result and
+            // is resampled back once at the end. Both are two bytes a sample, not eight.
+            val direct = rate == MODEL_RATE
+            val sink = if (direct) ShortArray(samples.size) else ShortArray(modelLength)
+            val ok = if (modelLength <= SINGLE_PASS_SECONDS * MODEL_RATE) {
+                singlePass(active, context, samples, rate, modelLength, sink, onProgress)
             } else {
-                sliding(active, context, scaled, onProgress)
-            } ?: return null
-            val back = DoubleArray(enhanced.size) { enhanced[it] / AiNoiseDsp.MAX_WAV }
-            toShort(resample(back, MODEL_RATE, rate), samples.size)
+                sliding(active, context, samples, rate, modelLength, sink, onProgress)
+            }
+            if (!ok) return null
+            if (direct) sink else resampleTo(sink, samples.size)
         } catch (t: Throwable) {
             record(context, STEP_MASK, t, "the whole pass failed")
             null
@@ -259,37 +275,94 @@ object AiNoiseReducer {
         }
     }
 
+    /** One pass over a short selection: at most eight seconds, so a single segment is small. */
+    private fun singlePass(
+        active: OrtSession,
+        context: Context,
+        samples: ShortArray,
+        rate: Int,
+        modelLength: Int,
+        sink: ShortArray,
+        onProgress: ((Int) -> Unit)?
+    ): Boolean {
+        val segment = DoubleArray(modelLength)
+        for (m in 0 until modelLength) segment[m] = readSample(samples, m, rate) * AiNoiseDsp.MAX_WAV
+        val enhanced = enhance(active, context, segment, onProgress) ?: return false
+        val count = min(modelLength, enhanced.size)
+        for (i in 0 until count) sink[i] = toShortValue(enhanced[i])
+        return true
+    }
+
+    /**
+     * Four second windows, three second stride, the first and last half second of each window
+     * thrown away. Only one window is ever in memory, so the cost is set by the window and not by
+     * the file: about 1.5 megabytes a segment instead of one array the size of the whole track.
+     */
     private fun sliding(
         active: OrtSession,
         context: Context,
-        scaled: DoubleArray,
+        samples: ShortArray,
+        rate: Int,
+        modelLength: Int,
+        sink: ShortArray,
         onProgress: ((Int) -> Unit)?
-    ): DoubleArray? {
+    ): Boolean {
         val window = CHUNK_SECONDS * MODEL_RATE
         val stride = STRIDE_SECONDS * MODEL_RATE
         val giveUp = (window - stride) / 2
-        val pad = max(0, window - scaled.size % stride)
-        val padded = DoubleArray(scaled.size + pad)
-        System.arraycopy(scaled, 0, padded, 0, scaled.size)
-        val out = DoubleArray(padded.size)
-        val total = max(1, ((padded.size - window) / stride) + 1)
+        val segment = DoubleArray(window)
+        val total = max(1, ((modelLength - window).coerceAtLeast(0) / stride) + 1)
         var start = 0
         var done = 0
-        while (start + window <= padded.size) {
-            val segment = DoubleArray(window)
-            System.arraycopy(padded, start, segment, 0, window)
-            val enhanced = enhance(active, context, segment, null) ?: return null
-            if (start == 0) {
-                System.arraycopy(enhanced, 0, out, start, window - giveUp)
-            } else {
-                System.arraycopy(enhanced, giveUp, out, start + giveUp, window - giveUp * 2)
+        while (start < modelLength) {
+            for (i in 0 until window) {
+                val m = start + i
+                segment[i] = if (m < modelLength) readSample(samples, m, rate) * AiNoiseDsp.MAX_WAV else 0.0
+            }
+            val enhanced = enhance(active, context, segment, null) ?: return false
+            val from = if (start == 0) 0 else start + giveUp
+            val to = min(modelLength, start + window - giveUp)
+            var m = from
+            while (m < to) {
+                val index = m - start
+                if (index >= 0 && index < enhanced.size) sink[m] = toShortValue(enhanced[index])
+                m++
             }
             start += stride
             done++
             onProgress?.invoke(((done * 100) / total).coerceIn(0, 100))
         }
-        return out.copyOf(scaled.size)
+        return true
     }
+
+    /** The input at a model-rate index, interpolated exactly as the whole-file resample did. */
+    private fun readSample(samples: ShortArray, index: Int, rate: Int): Double {
+        val position = index.toDouble() * rate.toDouble() / MODEL_RATE.toDouble()
+        val whole = position.toInt()
+        val fraction = position - whole
+        val a = samples[min(whole, samples.size - 1)] / 32768.0
+        val b = samples[min(whole + 1, samples.size - 1)] / 32768.0
+        return a + (b - a) * fraction
+    }
+
+    /** The model-rate result back to the project's own rate, into exactly the caller's length. */
+    private fun resampleTo(input: ShortArray, size: Int): ShortArray {
+        val out = ShortArray(size)
+        if (input.isEmpty()) return out
+        val step = input.size.toDouble() / size.toDouble()
+        for (i in 0 until size) {
+            val position = i * step
+            val index = position.toInt()
+            val fraction = position - index
+            val a = input[min(index, input.size - 1)] / 32767.0
+            val b = input[min(index + 1, input.size - 1)] / 32767.0
+            out[i] = ((a + (b - a) * fraction) * 32767.0).roundToInt().coerceIn(-32768, 32767).toShort()
+        }
+        return out
+    }
+
+    private fun toShortValue(value: Double): Short =
+        value.roundToInt().coerceIn(-32768, 32767).toShort()
 
     private fun describe(t: Throwable): String {
         val builder = StringBuilder()
@@ -348,32 +421,4 @@ object AiNoiseReducer {
         "none" to OrtSession.SessionOptions.OptLevel.NO_OPT
     )
 
-    private fun toDouble(samples: ShortArray): DoubleArray =
-        DoubleArray(samples.size) { samples[it] / 32768.0 }
-
-    private fun toShort(values: DoubleArray, size: Int): ShortArray {
-        val out = ShortArray(size)
-        val count = min(size, values.size)
-        for (i in 0 until count) {
-            out[i] = (values[i] * 32767.0).roundToInt().coerceIn(-32768, 32767).toShort()
-        }
-        return out
-    }
-
-    /** Linear resampling, run once up and once back. */
-    private fun resample(input: DoubleArray, from: Int, to: Int): DoubleArray {
-        if (from == to || input.isEmpty()) return input
-        val outLength = max(1, (input.size.toDouble() * to / from).roundToInt())
-        val out = DoubleArray(outLength)
-        val step = from.toDouble() / to.toDouble()
-        for (i in 0 until outLength) {
-            val position = i * step
-            val index = position.toInt()
-            val fraction = position - index
-            val a = input[min(index, input.size - 1)]
-            val b = input[min(index + 1, input.size - 1)]
-            out[i] = a + (b - a) * fraction
-        }
-        return out
-    }
 }

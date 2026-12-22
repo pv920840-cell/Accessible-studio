@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.sp
 import com.example.accessibility.AccessibilityHelper
 import com.example.accessibility.EffectProgress
 import com.example.accessibility.EffectSpeech
+import com.example.util.StudioErrorReport
 import com.example.accessibility.accessibleChipSemantics
 import com.example.audio.AdaptiveSpectralDenoiser
 import com.example.audio.ExpanderBand
@@ -97,6 +98,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/** How much of a track a preview renders when no range is marked. */
+private const val PREVIEW_CAP_SECONDS = 30
 
 enum class EffectsWorkspaceCategory(
     val id: String,
@@ -321,10 +325,21 @@ fun AudioWorkspaceEffectsSection(
         previewScope.launch {
             isPreviewGenerating = true
             try {
-                val previewPcm = EffectSpeech.track(view, context, "Preview of " + label) {
+                // A preview plays at most the first thirty seconds when nothing is marked, so
+                // pressing Preview can never render a whole long track to play a few seconds.
+                val cap = PREVIEW_CAP_SECONDS * srSnap
+                val capped = !subRangeSnap && pcmSnap.size > cap
+                val what = if (capped) {
+                    "Preview of the first " + PREVIEW_CAP_SECONDS + " seconds of " + label
+                } else {
+                    "Preview of " + label
+                }
+                val previewPcm = EffectSpeech.track(view, context, what) {
                     withContext(Dispatchers.Default) {
                         val region = if (subRangeSnap) {
                             StudioAudioProcessor.cropToSelection(pcmSnap, sMs, eMs, srSnap)
+                        } else if (capped) {
+                            pcmSnap.copyOf(cap)
                         } else {
                             pcmSnap
                         }
@@ -333,7 +348,7 @@ fun AudioWorkspaceEffectsSection(
                 }
                 activePreviewKey = key
                 isAbPlayingPreview = false
-                onAuditionPreviewBuffer(previewPcm, "Preview $label")
+                onAuditionPreviewBuffer(previewPcm, what)
             } catch (t: Throwable) {
                 if (t is CancellationException) throw t
                 val msg = if (t is OutOfMemoryError) {
@@ -341,6 +356,7 @@ fun AudioWorkspaceEffectsSection(
                 } else {
                     "Preview failed: ${t.localizedMessage ?: "Unsupported audio range"}"
                 }
+                StudioErrorReport.report(context, "previewing an effect", t, detail = "preview of " + label, spoken = msg)
                 Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                 AccessibilityHelper.announceAction(view, context, msg)
             } finally {

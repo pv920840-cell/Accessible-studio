@@ -1,11 +1,8 @@
 {
-              "en": [
-    "AI Noise Reduction is new in Audio Repair: a downloaded AI model takes the noise out and keeps the voices as they are.",
-    "The model is about 77 megabytes and is fetched the first time it is used. Check the AI model runs one second of test audio through it and says what happened, and Delete the AI model frees the space.",
-    "If the model cannot run, the regular cleaner is used instead, the card says why, and Copy Error copies the details.",
-    "Podcast Clean uses the exact approved settings, the Apply button names the cleaner it will run, and the Band Expander names its five bands Rumble, Fan and traffic, Voice body, Voice detail and Hiss.",
-    "Repair Assistant's Apply now finishes and goes back, and the endless in progress is gone from the long operations.",
-    "Exports and opening a project now say when they start, how far along they are in quarters, and when they finish."
+  "en": [
+    "Recordings longer than twenty minutes now open and play, prepared once with the progress spoken.",
+    "A long recording can be edited: mark a range and keep it, delete it or silence it, put a pause in, split it in two, or save it as a WAV.",
+    "Volume, fade in and out, normalize, tone, even out the loud and quiet parts, and room now work on a long recording too."
   ],
   "history": [
     "A third cleaner called Podcast Clean takes the fan and the hiss out and keeps every voice as it is.",
@@ -214,6 +211,12 @@
     "Loudness adds minus 14 LUFS for YouTube and Reels beside minus 16 in manual normalize.",
     "Music in vocals: move the music left in the vocal into the instrumental file, with a preview.",
     "Every AI model in the app now has its developer, its license and a link, on a Credits and licenses screen in About.",
-    "What's New now comes from a list that each change adds its own line to, in English and Hindi."
+    "What's New now comes from a list that each change adds its own line to, in English and Hindi.",
+    "AI Noise Reduction is new in Audio Repair: a downloaded AI model takes the noise out and keeps the voices as they are.",
+    "The model is about 77 megabytes and is fetched the first time it is used. Check the AI model runs one second of test audio through it and says what happened, and Delete the AI model frees the space.",
+    "If the model cannot run, the regular cleaner is used instead, the card says why, and Copy Error copies the details.",
+    "Podcast Clean uses the exact approved settings, the Apply button names the cleaner it will run, and the Band Expander names its five bands Rumble, Fan and traffic, Voice body, Voice detail and Hiss.",
+    "Repair Assistant's Apply now finishes and goes back, and the endless in progress is gone from the long operations.",
+    "Exports and opening a project now say when they start, how far along they are in quarters, and when they finish."
   ]
 }

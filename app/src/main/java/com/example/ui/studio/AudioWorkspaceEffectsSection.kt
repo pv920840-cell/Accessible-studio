@@ -62,6 +62,7 @@ import com.example.audio.PodcastStrength
 import com.example.audio.NeuralCleanerHolder
 import com.example.ui.components.DenoiseCleaner
 import com.example.audio.AudioEditSettings
+import com.example.audio.AudioEffectPresetsCatalog
 import com.example.audio.AudioEffectsProEngine
 import com.example.audio.EqPreset
 import com.example.audio.SpectralDenoiseParams
@@ -210,6 +211,7 @@ fun AudioWorkspaceEffectsSection(
     var focusedRackKey by remember { mutableStateOf<StudioSingleEffectKey?>(null) }
     var focusedDspEffect by remember { mutableStateOf<StudioDspEffectType?>(null) }
     var showProChains by remember { mutableStateOf(false) }
+    var showPresetBrowser by remember { mutableStateOf(false) }
 
     val listFocusRequester = remember { FocusRequester() }
     var shouldRestoreListFocus by remember { mutableStateOf(false) }
@@ -1448,7 +1450,36 @@ fun AudioWorkspaceEffectsSection(
                         )
                     }
                 }
+                OutlinedButton(
+                    onClick = {
+                        showPresetBrowser = true
+                        AccessibilityHelper.announceAction(view, context, "Presets opened")
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("btn_fx_presets_browser")
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            contentDescription = "Presets, browse ready-made effect chains, " +
+                                AudioEffectPresetsCatalog.groups.size + " groups"
+                        }
+                ) {
+                    Text("Presets", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                }
             }
+        }
+
+        if (showPresetBrowser) {
+            AudioPresetBrowserDialog(
+                groups = AudioEffectPresetsCatalog.groups,
+                onDismiss = { showPresetBrowser = false },
+                onApply = { preset ->
+                    scopedTransform("Applied " + preset.name) { source ->
+                        preset.applyTransform(source, WavAudioProcessor(), 0L, 0L)
+                    }
+                }
+            )
         }
 
         val categoriesToShow = remember(activeCategory) {

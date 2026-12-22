@@ -74,7 +74,6 @@ enum class CategoryUtilityEffectKey(
     DE_CLIP("de_clip", "De-Clip (Rebuilds Clipped Tops)", "De-Clip", EffectsWorkspaceCategory.REPAIR),
     DE_WIND("de_wind", "De-Wind (Wind and Handling Rumble)", "De-Wind", EffectsWorkspaceCategory.REPAIR),
     SPEECH_NOISE_MODE("speech_noise_mode", "Speech Noise Reduction (Learns the Noise Itself)", "Speech Noise", EffectsWorkspaceCategory.REPAIR),
-    NOISE_GATE("noise_gate", "Studio Noise Gate", "Noise Gate", EffectsWorkspaceCategory.REPAIR),
     DE_HUM("de_hum", "De-Hum & Mains Notch Filter", "De-Hum Notch", EffectsWorkspaceCategory.REPAIR),
     DE_CLICK("de_click", "Pop/Click Repair", "Pop/Click", EffectsWorkspaceCategory.REPAIR),
     DC_OFFSET("dc_offset", "DC Offset", "DC Offset", EffectsWorkspaceCategory.REPAIR),
@@ -335,12 +334,6 @@ internal fun CategoryUtilitySingleEffectPanel(
             CategoryUtilityEffectKey.REPAIR_ASSISTANT -> {
                 onQueueScopedEffect("Repair Assistant", false) { src, sr ->
                     ModelFreeRepairs.repairAssistant(src, sr).pcm
-                }
-            }
-            CategoryUtilityEffectKey.NOISE_GATE -> {
-                val lin = 10.0.pow((gateDb / 20.0)).toFloat().coerceIn(0.002f, 0.4f)
-                onQueueScopedEffect("Noise Gate (${gateDb.roundToInt()} dB)", false) { src, sr ->
-                    audioProcessor.applyNoiseGate(src, lin, sr)
                 }
             }
             CategoryUtilityEffectKey.DE_HUM -> {
@@ -994,74 +987,6 @@ internal fun CategoryUtilitySingleEffectPanel(
                         },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_apply_repair_assistant")
                     ) { Text("Apply Repair Assistant", fontWeight = FontWeight.Bold) }
-                }
-
-                CategoryUtilityEffectKey.NOISE_GATE -> {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .accessibleToggleRow(view, "Studio Noise Gate", editSettings.noiseGateEnabled, "Silences background below threshold") {
-                                onUpdateEditSettings(editSettings.copy(noiseGateEnabled = it))
-                            },
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Enable Noise Gate (${gateDb.roundToInt()} dB)", fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                        Switch(
-                            checked = editSettings.noiseGateEnabled,
-                            onCheckedChange = { onUpdateEditSettings(editSettings.copy(noiseGateEnabled = it)) },
-                            modifier = Modifier.testTag("switch_fx_noise_gate")
-                        )
-                    }
-                    FeatureGuideButton("Studio Noise Gate", onOpenNoiseGateGuide, testTag = "btn_guide_fx_noise_gate")
-                    AccessibleEffectSlider(
-                        title = "Noise Gate Threshold",
-                        value = gateDb,
-                        onValueChange = { nextDb ->
-                            onUpdateEditSettings(editSettings.copy(noiseGateThreshold = nextDb))
-                            val lin = 10.0.pow((nextDb / 20.0)).toFloat().coerceIn(0.002f, 0.4f)
-                            onQueueScopedEffect("Noise Gate (${nextDb.roundToInt()} dB)", false) { src, sr ->
-                                audioProcessor.applyNoiseGate(src, lin, sr)
-                            }
-                        },
-                        valueRange = -70f..-15f,
-                        step = 1f,
-                        displayValue = "${gateDb.roundToInt()} dB",
-                        spokenDescription = "Noise Gate threshold ${gateDb.roundToInt()} decibels",
-                        testTag = "slider_fx_noise_gate_thresh"
-                    )
-                    PreviewEffectButton(activePreviewKey == "repair_noise_gate", "Noise Gate", "btn_fx_preview_noise_gate") {
-                        val lin = 10.0.pow((gateDb / 20.0)).toFloat().coerceIn(0.002f, 0.4f)
-                        onTogglePreview("repair_noise_gate", "Noise Gate") { src -> audioProcessor.applyNoiseGate(src, lin, sampleRate) }
-                    }
-                    EffectPresetDropdown(
-                        effectId = "ws_noise_gate",
-                        effectTitle = "Noise Gate",
-                        currentValues = 10.0.pow((gateDb / 20.0).toDouble()).toFloat().coerceIn(0.002f, 0.4f),
-                        presets = EffectPanelPresetsCatalog.noiseGatePresets,
-                        defaultOption = EffectPanelPresetsCatalog.noiseGateDefault,
-                        valuesEqual = { a, b -> EffectPresetResolver.approxEqual(a, b, 0.008f) },
-                        onApplyPreset = { lin ->
-                            val nextDb = (20.0 * kotlin.math.log10(lin.coerceIn(0.002f, 0.4f).toDouble())).toFloat().coerceIn(-70f, -15f)
-                            onUpdateEditSettings(editSettings.copy(noiseGateEnabled = true, noiseGateThreshold = nextDb))
-                        }
-                    )
-                    OutlinedButton(
-                        onClick = {
-                            val lin = EffectPanelPresetsCatalog.noiseGateDefault.values
-                            val nextDb = (20.0 * kotlin.math.log10(lin.coerceIn(0.002f, 0.4f).toDouble())).toFloat().coerceIn(-70f, -15f)
-                            onUpdateEditSettings(editSettings.copy(noiseGateEnabled = true, noiseGateThreshold = nextDb))
-                            AccessibilityHelper.announceAction(view, message = "Noise Gate reset to its defaults.")
-                        },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_reset_ws_noise_gate")
-                    ) { Text("Reset sliders", fontWeight = FontWeight.Bold) }
-                    Button(
-                        onClick = {
-                            val lin = 10.0.pow((gateDb / 20.0)).toFloat().coerceIn(0.002f, 0.4f)
-                            applyScopedAndClose("Applied Studio Noise Gate") { src -> audioProcessor.applyNoiseGate(src, lin, sampleRate) }
-                        },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_apply_noise_gate")
-                    ) { Text("Apply Noise Gate", fontWeight = FontWeight.Bold) }
                 }
 
                 CategoryUtilityEffectKey.DE_HUM -> {

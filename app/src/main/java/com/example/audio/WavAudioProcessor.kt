@@ -82,7 +82,8 @@ data class AudioExportOptions(
     val bitrateKbps: Int = 192,
     val title: String = "",
     val artist: String = "",
-    val album: String = ""
+    val album: String = "",
+    val trackNumber: String = ""
 )
 
 class WavAudioProcessor(val context: Context? = null) {
@@ -1464,6 +1465,8 @@ class WavAudioProcessor(val context: Context? = null) {
                 )
             }
             onProgress(0.92f)
+
+            ExportTags.apply(tempFile, finalName.substringAfterLast('.', "wav"), exportOptions)
 
             if (context != null) {
                 StorageExportManager.saveAudioFile(

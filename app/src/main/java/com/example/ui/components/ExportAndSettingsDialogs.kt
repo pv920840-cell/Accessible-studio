@@ -138,6 +138,10 @@ fun AccessibleExportDialog(
     var selectedSampleRate by remember { mutableIntStateOf(44100) }
     var selectedBitDepth by remember { mutableIntStateOf(16) }
     var stereoOutput by remember { mutableStateOf(false) }
+    var tagTitle by remember { mutableStateOf("") }
+    var tagArtist by remember { mutableStateOf("") }
+    var tagAlbum by remember { mutableStateOf("") }
+    var tagTrack by remember { mutableStateOf("") }
 
     var selectedVideoFormat by remember(initialVideoFormat) { mutableStateOf(initialVideoFormat) }
     var selectedVideoPreset by remember(initialVideoQualityPreset) { mutableStateOf(initialVideoQualityPreset) }
@@ -282,6 +286,54 @@ fun AccessibleExportDialog(
                         .fillMaxWidth()
                         .testTag("input_export_filename")
                 )
+                if (!isVideo) {
+                    Text(
+                        "File details. These are written inside the file, so they travel with it.",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                    OutlinedTextField(
+                        value = tagTitle,
+                        onValueChange = { tagTitle = it },
+                        enabled = !isExporting,
+                        label = { Text("Title") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("input_export_title")
+                    )
+                    OutlinedTextField(
+                        value = tagArtist,
+                        onValueChange = { tagArtist = it },
+                        enabled = !isExporting,
+                        label = { Text("Artist") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("input_export_artist")
+                    )
+                    OutlinedTextField(
+                        value = tagAlbum,
+                        onValueChange = { tagAlbum = it },
+                        enabled = !isExporting,
+                        label = { Text("Album") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("input_export_album")
+                    )
+                    OutlinedTextField(
+                        value = tagTrack,
+                        onValueChange = { tagTrack = it },
+                        enabled = !isExporting,
+                        label = { Text("Track Number") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("input_export_track")
+                    )
+                }
+
 
                 if (isVideo) {
                     Text("Video Container Format:", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
@@ -509,7 +561,11 @@ fun AccessibleExportDialog(
                                         AudioExportOptions(
                                             sampleRate = if (selectedAudioFormat == "OPUS") 48000 else selectedSampleRate,
                                             bitDepth = selectedBitDepth,
-                                            stereoOutput = stereoOutput
+                                            stereoOutput = stereoOutput,
+                                            title = tagTitle.trim(),
+                                            artist = tagArtist.trim(),
+                                            album = tagAlbum.trim(),
+                                            trackNumber = tagTrack.trim()
                                         )
                                     )
                                 } else {

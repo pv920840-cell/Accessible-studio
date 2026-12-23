@@ -91,6 +91,7 @@ import com.example.audio.SpectralDenoiseParams
 import com.example.audio.SpectralNoiseProfile
 import com.example.audio.LongRecording
 import com.example.audio.LongRecordingDecoder
+import com.example.audio.ToneFinder
 import com.example.audio.StudioAudioProcessor
 import com.example.audio.WavAudioProcessor
 import com.example.data.MediaRepository
@@ -191,6 +192,13 @@ fun AudioFeatureWorkspaceScreen(
     var longMidDb by remember(session.projectId) { mutableStateOf(0f) }
     var longTrebleDb by remember(session.projectId) { mutableStateOf(0f) }
     var longRoomPercent by remember(session.projectId) { mutableStateOf(25) }
+    var ringSummary by remember(session.projectId) { mutableStateOf("") }
+    var ringHz by remember(session.projectId) { mutableStateOf(0.0) }
+    var longUndoFiles by remember(session.projectId) { mutableStateOf<List<java.io.File>>(emptyList()) }
+    var backingRecording by remember(session.projectId) { mutableStateOf<LongRecording?>(null) }
+    var backingTitle by remember(session.projectId) { mutableStateOf("") }
+    var backingPlaying by remember(session.projectId) { mutableStateOf(false) }
+    var takeFiles by remember(session.projectId) { mutableStateOf(com.example.audio.Takes.list(context, session.projectId)) }
     var editSettings by remember(session.projectId) { mutableStateOf(session.editSettings) }
     var fxSettings by remember(session.projectId) { mutableStateOf(session.fxSettings) }
     var selectedEq by remember(session.projectId) { mutableStateOf(session.selectedEq) }
@@ -479,6 +487,150 @@ fun AudioFeatureWorkspaceScreen(
         else -> "no change"
     }
 
+    /**
+     * Keeps a copy of a long recording's work file before a change, so it can be put back.
+     * The copy itself runs off the main thread; the list of copies is updated on it.
+     */
+    suspend fun snapshotLongRecording() {
+        val recording = longRecording ?: return
+        val previous = longUndoFiles
+        val target = withContext(Dispatchers.IO) {
+            try {
+                val folder = java.io.File(context.cacheDir, "long_undo")
+                folder.mkdirs()
+                val file = java.io.File(folder, "snapshot_" + System.currentTimeMillis() + ".pcm")
+                recording.copyTo(file)
+                file
+            } catch (_: Throwable) {
+                null
+            }
+        }
+        if (target == null) return
+        val kept = (previous + target).takeLast(2)
+        longUndoFiles = kept
+        withContext(Dispatchers.IO) {
+            for (old in previous) {
+                if (!kept.contains(old)) {
+                    try {
+                        old.delete()
+                    } catch (_: Throwable) {
+                    }
+                }
+            }
+        }
+    }
+
+    /** Puts a long recording back the way it was before the last change. */
+    fun undoLongRecording() {
+        val recording = longRecording ?: return
+        val newest = longUndoFiles.lastOrNull()
+        if (newest == null) {
+            AccessibilityHelper.announceAction(view, context, "There is nothing to undo on this recording.")
+            return
+        }
+        val restored = LongRecording.open(newest, recording.sampleRate, recording.title)
+        if (restored == null) {
+            AccessibilityHelper.announceAction(view, context, "The undo copy could not be opened, so the recording is unchanged.")
+            return
+        }
+        longUndoFiles = longUndoFiles.dropLast(1)
+        longRecording = restored
+        trimStartMs = 0L
+        trimEndMs = restored.durationMs
+        longMarkStartMs = -1L
+        longMarkEndMs = -1L
+        playerManager.loadRecording(restored)
+        hasChanges = true
+        AccessibilityHelper.announceAction(view, context, "Undone. The recording is as it was before the last change.")
+    }
+
+    /** Finds the one ringing frequency and says it in words. */
+    fun findRingingTone() {
+        val recording = longRecording
+        val rate = workingSampleRate.coerceAtLeast(8000)
+        val hasRange = trimEndMs > trimStartMs
+        val from = if (hasRange) (trimStartMs.toDouble() / 1000.0 * rate).toInt() else 0
+        val to = if (hasRange) (trimEndMs.toDouble() / 1000.0 * rate).toInt() else workingPcm.size
+        scope.launch {
+            isProcessing = true
+            try {
+                val tone = withContext(Dispatchers.Default) {
+                    if (recording != null) {
+                        ToneFinder.findIn(recording)
+                    } else {
+                        ToneFinder.find(workingPcm, rate, from, to)
+                    }
+                }
+                if (tone == null) {
+                    ringHz = 0.0
+                    ringSummary = "No single ringing tone stood out in this recording."
+                } else {
+                    ringHz = tone.frequencyHz
+                    ringSummary = ToneFinder.sentence(tone)
+                }
+                AccessibilityHelper.announceAction(view, context, ringSummary)
+            } catch (_: Throwable) {
+                ringHz = 0.0
+                ringSummary = "The ringing tone could not be found."
+                AccessibilityHelper.announceAction(view, context, ringSummary)
+            } finally {
+                isProcessing = false
+            }
+        }
+    }
+
+    /** Cuts the frequency that was found, with a notch, without drawing anything. */
+    fun cutRingingTone() {
+        val hz = ringHz
+        if (hz <= 0.0) return
+        val recording = longRecording
+        if (recording != null) {
+            AccessibilityHelper.announceAction(
+                view,
+                context,
+                "Cutting a single frequency on a long recording is coming. Reduce the Room works on it now."
+            )
+            return
+        }
+        val rate = workingSampleRate.coerceAtLeast(8000)
+        applyTransform("Cut the ringing tone") { src ->
+            com.example.audio.StudioAudioProcessor.applySpectrumCut(src, hz.toFloat(), 0.5f, 18f, rate)
+        }
+    }
+
+
+    val backingTrackLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { picked ->
+        if (picked == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            isProcessing = true
+            try {
+                val guess = withContext(Dispatchers.IO) {
+                    audioProcessor.queryAudioDisplayName(picked) ?: "Backing track"
+                }
+                val prepared = withContext(Dispatchers.IO) {
+                    LongRecordingDecoder.decode(context, picked, StudioAudioProcessor.SAMPLE_RATE, guess)
+                }
+                if (prepared == null) {
+                    AccessibilityHelper.announceAction(view, context, "That backing track could not be prepared. Try a different file.")
+                    return@launch
+                }
+                backingRecording?.delete()
+                backingRecording = prepared
+                backingTitle = guess
+                backingPlaying = false
+                AccessibilityHelper.announceAction(
+                    view,
+                    context,
+                    "Backing track ready: " + guess + ". Press Play the Backing Track, then start recording."
+                )
+            } finally {
+                isProcessing = false
+            }
+        }
+    }
+
     /** Speaks progress at each quarter while a long effect runs. */
     fun longProgress(label: String): (Int) -> Unit = { percent ->
         if (percent == 25 || percent == 50 || percent == 75) {
@@ -495,6 +647,7 @@ fun AudioFeatureWorkspaceScreen(
         scope.launch {
             isProcessing = true
             try {
+                snapshotLongRecording()
                 val next = withContext(Dispatchers.Default) { work(current, longProgress(label)) }
                 if (next == null) {
                     AccessibilityHelper.announceAction(view, context, "That effect could not be applied, so the recording is as it was.")
@@ -513,6 +666,115 @@ fun AudioFeatureWorkspaceScreen(
                 AccessibilityHelper.announceAction(view, context, "That effect could not be applied, so the recording is as it was.")
             } finally {
                 isProcessing = false
+            }
+        }
+    }
+
+    /** Keeps what is open now as a take. */
+    fun keepTake() {
+        if (workingPcm.isEmpty()) {
+            AccessibilityHelper.announceAction(view, context, "Open or record something first, then keep it as a take.")
+            return
+        }
+        val saved = com.example.audio.Takes.save(context, session.projectId, workingPcm, workingSampleRate.coerceAtLeast(8000))
+        if (saved == null) {
+            AccessibilityHelper.announceAction(view, context, "The take could not be kept.")
+            return
+        }
+        takeFiles = com.example.audio.Takes.list(context, session.projectId)
+        AccessibilityHelper.announceAction(view, context, "Kept as take " + takeFiles.size + ".")
+    }
+
+    /** Replaces the marked range with a take. */
+    fun useTake(index: Int) {
+        val file = takeFiles.getOrNull(index) ?: return
+        val loaded = com.example.audio.Takes.load(file)
+        if (loaded == null) {
+            AccessibilityHelper.announceAction(view, context, "That take could not be read.")
+            return
+        }
+        val takePcm = loaded.first
+        val takeRate = loaded.second
+        val rate = workingSampleRate.coerceAtLeast(8000)
+        if (takeRate != rate) {
+            AccessibilityHelper.announceAction(view, context, "That take was made at a different sample rate, so it cannot be dropped in.")
+            return
+        }
+        val from = (trimStartMs.toDouble() / 1000.0 * rate).toInt().coerceIn(0, workingPcm.size)
+        val to = (trimEndMs.toDouble() / 1000.0 * rate).toInt().coerceIn(0, workingPcm.size)
+        if (to - from < 2) {
+            AccessibilityHelper.announceAction(view, context, "Mark a range first, then use the take for it.")
+            return
+        }
+        applyTransform("Used take " + (index + 1) + " for the marked range") { base ->
+            val merged = base.copyOf()
+            var at = from
+            var fromTake = 0
+            while (at < to && fromTake < takePcm.size) {
+                merged[at] = takePcm[fromTake]
+                at++
+                fromTake++
+            }
+            merged
+        }
+    }
+
+    /** Vocodes the recording: a steady tone or a hiss carries the words. */
+    fun vocodeRecording(withHiss: Boolean) {
+        val label = if (withHiss) "Vocoded with a hiss" else "Vocoded with a tone"
+        val recording = longRecording
+        if (recording != null) {
+            applyLongEffect(label) { rec, progress ->
+                com.example.audio.Vocoder.apply(context, rec, 120f, withHiss, 1f, progress)
+            }
+        } else {
+            applyTransform(label) { src ->
+                com.example.audio.Vocoder.apply(src, workingSampleRate.coerceAtLeast(8000), 120f, withHiss, 1f)
+            }
+        }
+    }
+
+    /** Chooses the music that will play while recording. */
+    fun chooseBackingTrack() {
+        backingTrackLauncher.launch(arrayOf("audio/*"))
+    }
+
+    /** Plays the backing track so it can be recorded over. */
+    fun playBackingTrack() {
+        val track = backingRecording ?: return
+        playerManager.loadRecording(track)
+        playerManager.play()
+        backingPlaying = true
+        AccessibilityHelper.announceAction(
+            view,
+            context,
+            "Playing " + backingTitle + ". Start recording now, then press Stop the Backing Track when you are done."
+        )
+    }
+
+    /** Stops the backing track and puts the recording back in the player. */
+    fun stopBackingTrack() {
+        playerManager.stop()
+        backingPlaying = false
+        val main = longRecording
+        if (main != null) {
+            playerManager.loadRecording(main)
+        } else if (workingPcm.isNotEmpty()) {
+            playerManager.loadPcmData(workingPcm, workingSampleRate)
+        }
+        AccessibilityHelper.announceAction(view, context, "Backing track stopped.")
+    }
+
+    /** Takes some of the room off the recording, short or long. */
+    fun reduceTheRoom() {
+        val recording = longRecording
+        if (recording != null) {
+            applyLongEffect("Reduced the room") { rec, progress ->
+                com.example.audio.RoomReducer.reduce(context, rec, 0.6f, progress)
+            }
+        } else {
+            applyTransform("Reduced the room") { src ->
+                com.example.audio.RoomReducer.reduce(src, workingSampleRate.coerceAtLeast(8000), 0.6f)
             }
         }
     }
@@ -552,6 +814,7 @@ fun AudioFeatureWorkspaceScreen(
         scope.launch {
             isProcessing = true
             try {
+                snapshotLongRecording()
                 val next = withContext(Dispatchers.Default) { work(current) }
                 if (next == null) {
                     AccessibilityHelper.announceAction(view, context, "That change could not be made, so the recording is as it was.")
@@ -771,9 +1034,13 @@ fun AudioFeatureWorkspaceScreen(
                     )
                 }
 
-                if (undoStack.isNotEmpty()) {
+                if (undoStack.isNotEmpty() || longUndoFiles.isNotEmpty()) {
                     IconButton(
                         onClick = {
+                            if (longRecording != null) {
+                                undoLongRecording()
+                                return@IconButton
+                            }
                             val prev = undoStack.removeAt(undoStack.lastIndex)
                             val prevDur = ((prev.size.toDouble() / workingSampleRate.toDouble()) * 1000.0).toLong()
                             workingPcm = prev
@@ -924,6 +1191,7 @@ fun AudioFeatureWorkspaceScreen(
                         scope.launch {
                             isProcessing = true
                             try {
+                                snapshotLongRecording()
                                 withContext(Dispatchers.Default) { longNow.mute(longStartSample, longEndSample) }
                                 longMarkStartMs = -1L
                                 longMarkEndMs = -1L
@@ -1077,6 +1345,32 @@ fun AudioFeatureWorkspaceScreen(
                             }
                         }
                     }
+                )
+            }
+
+            if (workingPcm.isNotEmpty() || longRecording != null) {
+                RoomAndRingPanel(
+                    ringSummary = ringSummary,
+                    canCutRing = ringHz > 0.0 && longRecording == null,
+                    onReduceRoom = { reduceTheRoom() },
+                    onFindRing = { findRingingTone() },
+                    onCutRing = { cutRingingTone() },
+                    onVocode = { vocodeRecording(false) },
+                    onVocodeWithHiss = { vocodeRecording(true) }
+                )
+                BackingTrackPanel(
+                    trackTitle = backingTitle,
+                    isPlaying = backingPlaying,
+                    onChoose = { chooseBackingTrack() },
+                    onPlay = { playBackingTrack() },
+                    onStop = { stopBackingTrack() }
+                )
+                TakesPanel(
+                    takeLabels = takeFiles.mapIndexed { index, take ->
+                        "take " + (index + 1) + ", " + com.example.audio.Takes.seconds(take) + " seconds"
+                    },
+                    onKeep = { keepTake() },
+                    onUse = { index -> useTake(index) }
                 )
             }
 

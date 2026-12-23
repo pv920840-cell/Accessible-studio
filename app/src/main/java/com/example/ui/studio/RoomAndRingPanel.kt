@@ -21,11 +21,13 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.ui.components.AccessibleEffectSlider
+import kotlin.math.roundToInt
 
 /**
  * Two repairs that a person who cannot see the spectrum still needs.
  *
- * Reduce the Room shortens the tail after each word, which is what a bare room leaves behind.
+ * Reduce the Room takes a few decibels of room off the gaps between words, and the slider takes more.
  * What Is Ringing looks for the one frequency standing above everything else, a hum or a whine, and
  * says it in words; then the same frequency can be cut without ever drawing a curve.
  */
@@ -33,6 +35,9 @@ import androidx.compose.ui.unit.dp
 fun RoomAndRingPanel(
     ringSummary: String,
     canCutRing: Boolean,
+    roomStrength: Float,
+    onRoomStrengthChange: (Float) -> Unit,
+    onResetRoomStrength: () -> Unit,
     onReduceRoom: () -> Unit,
     onFindRing: () -> Unit,
     onCutRing: () -> Unit,
@@ -60,11 +65,34 @@ fun RoomAndRingPanel(
                 modifier = Modifier.semantics { heading() }
             )
             Text(
-                text = "Reduce the Room takes the echo off the end of each word. What Is Ringing " +
-                    "finds a hum or a whine and tells you the frequency.",
+                text = "Reduce the Room takes a few decibels of room off the gaps between words. " +
+                    "The slider takes more. A heavily reverberant recording needs a proper recording " +
+                    "rather than this. What Is Ringing finds a hum or a whine and tells you the frequency.",
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.testTag("txt_room_and_ring_note")
             )
+            AccessibleEffectSlider(
+                title = "How Much Room to Take Off",
+                value = roomStrength * 100f,
+                onValueChange = { onRoomStrengthChange((it / 100f).coerceIn(0f, 1f)) },
+                valueRange = 0f..100f,
+                step = 5f,
+                displayValue = "${(roomStrength * 100f).roundToInt()} percent",
+                spokenDescription = "Room to take off, ${(roomStrength * 100f).roundToInt()} percent. " +
+                    "Higher takes more of the room off the gaps and more of the voice with it.",
+                testTag = "slider_room_strength"
+            )
+            OutlinedButton(
+                onClick = { onResetRoomStrength() },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("btn_reset_room_strength")
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        contentDescription = "Reset the room strength to the middle setting"
+                    }
+            ) { Text("Reset the Room Strength", fontWeight = FontWeight.Bold) }
             Button(
                 onClick = { onReduceRoom() },
                 modifier = Modifier
@@ -73,7 +101,7 @@ fun RoomAndRingPanel(
                     .testTag("btn_reduce_room")
                     .semantics(mergeDescendants = true) {
                         role = Role.Button
-                        contentDescription = "Reduce the room, taking the echo off the end of each word"
+                        contentDescription = "Reduce the room, taking room off the gaps between words"
                     }
             ) { Text("Reduce the Room", fontWeight = FontWeight.Bold) }
             OutlinedButton(

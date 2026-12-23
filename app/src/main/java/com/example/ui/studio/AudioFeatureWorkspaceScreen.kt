@@ -193,6 +193,7 @@ fun AudioFeatureWorkspaceScreen(
     var longTrebleDb by remember(session.projectId) { mutableStateOf(0f) }
     var longRoomPercent by remember(session.projectId) { mutableStateOf(25) }
     var ringSummary by remember(session.projectId) { mutableStateOf("") }
+    var roomStrength by remember(session.projectId) { mutableFloatStateOf(0.5f) }
     var ringHz by remember(session.projectId) { mutableStateOf(0.0) }
     var longUndoFiles by remember(session.projectId) { mutableStateOf<List<java.io.File>>(emptyList()) }
     var backingRecording by remember(session.projectId) { mutableStateOf<LongRecording?>(null) }
@@ -767,14 +768,76 @@ fun AudioFeatureWorkspaceScreen(
 
     /** Takes some of the room off the recording, short or long. */
     fun reduceTheRoom() {
+        val percent = (roomStrength * 100f).toInt()
+        AccessibilityHelper.announceAction(
+            view,
+            context,
+            "Taking room off at " + percent + " percent. Higher takes more room and more of the voice."
+        )
         val recording = longRecording
         if (recording != null) {
             applyLongEffect("Reduced the room") { rec, progress ->
-                com.example.audio.RoomReducer.reduce(context, rec, 0.6f, progress)
+                com.example.audio.RoomReducer.reduce(context, rec, roomStrength, progress)
             }
         } else {
             applyTransform("Reduced the room") { src ->
-                com.example.audio.RoomReducer.reduce(src, workingSampleRate.coerceAtLeast(8000), 0.6f)
+                com.example.audio.RoomReducer.reduce(src, workingSampleRate.coerceAtLeast(8000), roomStrength)
+            }
+        }
+    }
+
+    /** One press from an ordinary recording to a finished one. */
+    fun makeBroadcastReady() {
+        if (longRecording != null) {
+            AccessibilityHelper.announceAction(
+                view,
+                context,
+                "Make It Broadcast Ready works on a recording under twenty minutes. This one is longer."
+            )
+            return
+        }
+        if (workingPcm.isEmpty()) {
+            AccessibilityHelper.announceAction(view, context, "Open or record something first.")
+            return
+        }
+        if (isProcessing) return
+        val source = workingPcm
+        val rate = workingSampleRate.coerceAtLeast(8000)
+        scope.launch {
+            isProcessing = true
+            var quarter = 0
+            try {
+                val outcome = withContext(Dispatchers.Default) {
+                    com.example.audio.BroadcastReady.run(source, rate) { percent ->
+                        val step = percent / 25
+                        if (step > quarter) {
+                            quarter = step
+                            view.post {
+                                AccessibilityHelper.announceAction(view, context, "Broadcast ready, " + percent + " percent.")
+                            }
+                        }
+                    }
+                }
+                val refused = outcome.refused
+                if (refused != null) {
+                    AccessibilityHelper.announceAction(view, context, refused)
+                    return@launch
+                }
+                pushUndoSnapshot(source)
+                pendingQueueEdit = null
+                trimMarkersDirtySinceLastEdit = false
+                hasExplicitEndMarker = false
+                gapInitialMarkMs = null
+                playFromMovedStartMarker = false
+                workingPcm = outcome.pcm
+                trimStartMs = 0L
+                trimEndMs = ((outcome.pcm.size.toDouble() / rate.toDouble()) * 1000.0).toLong().coerceAtLeast(0L)
+                hasChanges = true
+                AccessibilityHelper.announceAction(view, context, outcome.summary)
+            } catch (_: Throwable) {
+                AccessibilityHelper.announceAction(view, context, "That could not be finished, so the recording is as it was.")
+            } finally {
+                isProcessing = false
             }
         }
     }
@@ -1352,6 +1415,9 @@ fun AudioFeatureWorkspaceScreen(
                 RoomAndRingPanel(
                     ringSummary = ringSummary,
                     canCutRing = ringHz > 0.0 && longRecording == null,
+                    roomStrength = roomStrength,
+                    onRoomStrengthChange = { roomStrength = it },
+                    onResetRoomStrength = { roomStrength = 0.5f },
                     onReduceRoom = { reduceTheRoom() },
                     onFindRing = { findRingingTone() },
                     onCutRing = { cutRingingTone() },
@@ -1372,6 +1438,10 @@ fun AudioFeatureWorkspaceScreen(
                     onKeep = { keepTake() },
                     onUse = { index -> useTake(index) }
                 )
+            }
+
+            if (workingPcm.isNotEmpty() && tool != AudioFeatureTool.RECORD_VOICE) {
+                BroadcastReadyPanel(onRun = { makeBroadcastReady() })
             }
 
             // Direct Entry Inline Audio Loader (NEVER shown on RECORD_VOICE or VOICE_OVER!)

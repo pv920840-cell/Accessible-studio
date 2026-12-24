@@ -642,7 +642,11 @@ fun AudioFeatureWorkspaceScreen(
     }
 
     /** Runs one of the long recording effects off the main thread and swaps in the result. */
-    fun applyLongEffect(label: String, work: (LongRecording, (Int) -> Unit) -> LongRecording?) {
+    fun applyLongEffect(
+        label: String,
+        doneLine: (() -> String)? = null,
+        work: (LongRecording, (Int) -> Unit) -> LongRecording?
+    ) {
         val current = longRecording ?: return
         if (isProcessing) return
         scope.launch {
@@ -661,7 +665,12 @@ fun AudioFeatureWorkspaceScreen(
                 trimEndMs = next.durationMs
                 playerManager.loadRecording(next)
                 hasChanges = true
-                AccessibilityHelper.announceAction(view, context, label + ". Done.")
+                val line = doneLine?.invoke()
+                AccessibilityHelper.announceAction(
+                    view,
+                    context,
+                    if (line.isNullOrBlank()) label + ". Done." else line
+                )
                 if (next !== current) current.delete()
             } catch (_: Throwable) {
                 AccessibilityHelper.announceAction(view, context, "That effect could not be applied, so the recording is as it was.")
@@ -782,6 +791,76 @@ fun AudioFeatureWorkspaceScreen(
         } else {
             applyTransform("Reduced the room") { src ->
                 com.example.audio.RoomReducer.reduce(src, workingSampleRate.coerceAtLeast(8000), roomStrength)
+            }
+        }
+    }
+
+    /** Takes the dead air out of the recording, long or short, and says what it did. */
+    fun removeSilence(settings: com.example.audio.SilenceSettings) {
+        if (isProcessing) return
+        val recording = longRecording
+        if (recording != null) {
+            var line = ""
+            applyLongEffect(
+                label = "Removed silence",
+                doneLine = { line }
+            ) { rec, progress ->
+                val result = com.example.audio.SilenceRemover.removeSilenceLong(context, rec, settings, progress)
+                line = com.example.audio.SilenceRemover.describe(result.second)
+                result.first
+            }
+            return
+        }
+        if (workingPcm.isEmpty()) {
+            AccessibilityHelper.announceAction(view, context, "Open or record something first.")
+            return
+        }
+        val source = workingPcm
+        val rate = workingSampleRate.coerceAtLeast(8000)
+        scope.launch {
+            isProcessing = true
+            try {
+                val result = withContext(Dispatchers.Default) {
+                    com.example.audio.SilenceRemover.removeSilenceOutcome(source, rate, settings)
+                }
+                val newDur = ((result.first.size.toDouble() / rate.toDouble()) * 1000.0).toLong().coerceAtLeast(0L)
+                pushUndoSnapshot(source)
+                workingPcm = result.first
+                trimMarkersDirtySinceLastEdit = false
+                hasExplicitEndMarker = false
+                trimStartMs = 0L
+                trimEndMs = newDur
+                pendingSeekAfterPcmUpdate = 0L
+                playerManager.loadPcmData(result.first, rate)
+                hasChanges = true
+                AccessibilityHelper.announceAction(
+                    view,
+                    context,
+                    com.example.audio.SilenceRemover.describe(result.second)
+                )
+            } catch (_: Throwable) {
+                AccessibilityHelper.announceAction(view, context, "That could not be applied, so the recording is as it was.")
+            } finally {
+                isProcessing = false
+            }
+        }
+    }
+
+    /** Trims the silence at the start and the end, long or short. */
+    fun trimTheEnds(thresholdDb: Float, keepMs: Long) {
+        val recording = longRecording
+        if (recording != null) {
+            applyLongEffect("Trimmed the silence at the ends") { rec, progress ->
+                com.example.audio.SilenceRemover.trimEdgesLong(context, rec, thresholdDb, keepMs, progress)
+            }
+        } else {
+            applyTransform("Trimmed the silence at the ends") { src ->
+                com.example.audio.SilenceRemover.trimEdges(
+                    src,
+                    workingSampleRate.coerceAtLeast(8000),
+                    thresholdDb,
+                    keepMs
+                )
             }
         }
     }
@@ -1423,6 +1502,11 @@ fun AudioFeatureWorkspaceScreen(
                     onCutRing = { cutRingingTone() },
                     onVocode = { vocodeRecording(false) },
                     onVocodeWithHiss = { vocodeRecording(true) }
+                )
+                RemoveSilencePanel(
+                    busy = isProcessing,
+                    onRemoveSilence = { settings -> removeSilence(settings) },
+                    onTrimEdges = { thresholdDb, keepMs -> trimTheEnds(thresholdDb, keepMs) }
                 )
                 BackingTrackPanel(
                     trackTitle = backingTitle,

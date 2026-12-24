@@ -1154,15 +1154,15 @@ object FeatureGuideCatalog {
         )
 
         FeatureGuideTopic.AUDIO_SILENCE_TRIMMER -> SingleFeatureGuideContent(
-            title = "Silence Trimmer / Strip Silence",
-            overview = "Removes dead silence at track boundaries or tightens all silent pauses throughout your audio.",
+            title = "Remove Silence",
+            overview = "Takes the dead air out of a recording and joins what is left. Your words are never touched; only sound below the threshold is shortened.",
             steps = listOf(
-                "1. Choose \"Trim Start & End\" or \"Strip All Gaps\".",
-                "2. Set the Silence Threshold (dB), Min Silence duration, and Max Kept Pause length.",
-                "3. Tap Preview Result to hear how crisp your pacing sounds, then tap Apply (or Queue Edit)."
+                "1. Set the Silence Threshold. Anything quieter than this counts as silence.",
+                "2. Set how long a pause must be before it is shortened, and how much of it to keep.",
+                "3. Set the longest pause to leave and the fade at each join, then tap Remove Silence Now. Ends Only trims the start and the end and leaves the rest alone."
             ),
-            keyControls = "Trim vs Strip All chips, Threshold dB slider, Min Silence & Target Pause sliders, Preview & Apply.",
-            studioTip = "Around -38 dB to -42 dB safely catches dead room air without clipping soft breaths."
+            keyControls = "Threshold, How Long a Pause Must Be, How Much of It to Keep, Longest Pause to Keep, Fade at Each Join, Silence to Leave at the Ends, Remove Silence Now, Ends Only, Reset.",
+            studioTip = "Around -40 dB to -42 dB catches dead room air without clipping soft breaths. Keeping about a tenth of each pause sounds natural; keeping none sounds clipped and hurried."
         )
 
         FeatureGuideTopic.AUDIO_FORMAT_CONVERTER -> SingleFeatureGuideContent(

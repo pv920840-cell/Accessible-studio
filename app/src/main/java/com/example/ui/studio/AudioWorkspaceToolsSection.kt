@@ -2358,109 +2358,18 @@ fun AudioWorkspaceToolsSection(
         }
 
         AudioFeatureTool.SILENCE_TRIMMER -> {
-            var thresholdDb by remember { mutableFloatStateOf(-40f) }
-            var minSilenceMs by remember { mutableLongStateOf(450L) }
-            var targetGapMs by remember { mutableLongStateOf(160L) }
-            LaunchedEffect(thresholdDb, minSilenceMs, targetGapMs) {
-                val capThresh = thresholdDb
-                val capMin = minSilenceMs
-                val capGap = targetGapMs
-                onUpdatePendingQueueEdit?.invoke(
-                    QueuedAudioEdit(
-                        toolTitle = AudioFeatureTool.SILENCE_TRIMMER.title,
-                        summary = "Truncate pauses < ${capThresh.roundToInt()} dBFS",
-                        transform = { src, sr -> StudioAudioProcessor.truncateSilence(src, capThresh, capMin, capGap, sr) }
-                    )
-                )
-            }
-            Card(modifier = Modifier.fillMaxWidth().testTag("card_workspace_silence_trimmer")) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Silence Trimmer / Strip Silence", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                    AccessibleEffectSlider(
-                        title = "Threshold",
-                        value = thresholdDb,
-                        onValueChange = { thresholdDb = it },
-                        valueRange = -60f..-20f,
-                        step = 1f,
-                        displayValue = "${thresholdDb.roundToInt()} dBFS",
-                        spokenDescription = "Silence threshold ${thresholdDb.roundToInt()} decibels full scale",
-                        testTag = "slider_silence_threshold"
-                    )
-                    AccessibleEffectSlider(
-                        title = "Min Pause Length",
-                        value = minSilenceMs.toFloat(),
-                        onValueChange = { minSilenceMs = it.toLong() },
-                        valueRange = 200f..1500f,
-                        step = 50f,
-                        displayValue = "${minSilenceMs}ms",
-                        spokenDescription = "Minimum pause length $minSilenceMs milliseconds",
-                        testTag = "slider_silence_min_pause"
-                    )
-                    AccessibleEffectSlider(
-                        title = "Keep Gap",
-                        value = targetGapMs.toFloat(),
-                        onValueChange = { targetGapMs = it.toLong() },
-                        valueRange = 40f..400f,
-                        step = 20f,
-                        displayValue = "${targetGapMs}ms",
-                        spokenDescription = "Keep gap $targetGapMs milliseconds",
-                        testTag = "slider_silence_keep_gap"
-                    )
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        OutlinedButton(
-                            onClick = {
-                                onApplyPcmTransform("Trimmed start and end silence") {
-                                    StudioAudioProcessor.trimLeadingTrailingSilence(it, thresholdDb, 50L, sampleRate)
-                                }
-                            },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .testTag("btn_silence_trimmer_edges")
-                                .semantics(mergeDescendants = true) {
-                                    role = Role.Button
-                                    contentDescription = "Edges Only. Trim leading and trailing silence."
-                                }
-                        ) {
-                            Text(
-                                text = "Edges Only",
-                                maxLines = 2,
-                                softWrap = true,
-                                textAlign = TextAlign.Center
-                            )
-                        }
-                        Button(
-                            onClick = {
-                                onApplyPcmTransform("Truncated silence pauses") {
-                                    StudioAudioProcessor.truncateSilence(it, thresholdDb, minSilenceMs, targetGapMs, sampleRate)
-                                }
-                            },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .testTag("btn_silence_trimmer_apply")
-                                .semantics(mergeDescendants = true) {
-                                    role = Role.Button
-                                    contentDescription = "Strip Pauses. Truncate long silent pauses across audio."
-                                }
-                        ) {
-                            Text(
-                                text = "Strip Pauses",
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 2,
-                                softWrap = true,
-                                textAlign = TextAlign.Center
-                            )
-                        }
+            RemoveSilencePanel(
+                onRemoveSilence = { settings ->
+                    onApplyPcmTransform("Removed silence") { src ->
+                        com.example.audio.SilenceRemover.removeSilence(src, sampleRate, settings)
+                    }
+                },
+                onTrimEdges = { thresholdDb, keepMs ->
+                    onApplyPcmTransform("Trimmed the silence at the ends") { src ->
+                        com.example.audio.SilenceRemover.trimEdges(src, sampleRate, thresholdDb, keepMs)
                     }
                 }
-            }
+            )
         }
 
         AudioFeatureTool.FORMAT_CONVERTER -> {

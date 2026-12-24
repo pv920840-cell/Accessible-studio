@@ -1,8 +1,8 @@
 {
   "en": [
-    "Make It Broadcast Ready: one press repairs clicks and clips, takes the noise out, sets the level and stops the peaks, then says what it did.",
-    "Reduce the Room now works on the spectrum instead of the level, with a slider for how much room to take off. It takes a few decibels off the gaps between words; a heavily reverberant recording needs a proper recording rather than this.",
-    "Other editors make a new file for every tool you use. Here every edit stays in the one audio file you opened, and you export a single file."
+    "Remove Silence replaces the old Strip Silence. Set the threshold, how long a pause must be, how much of it to keep, the longest pause to leave, and a fade at each join; it takes the dead air out and joins what is left, and your words are never touched.",
+    "Remove Silence works on a long recording as well as a short one, a chunk at a time, and ends by saying how many pauses it shortened and how much time it saved. Ends Only trims the silence at the start and the end and leaves the rest alone.",
+    "The README now names the app the way people search for it, as a blind audio editor and an accessible video editor for Android."
   ],
   "history": [
     "A third cleaner called Podcast Clean takes the fan and the hiss out and keeps every voice as it is.",
@@ -227,6 +227,9 @@
     "A real vocoder, with a steady tone or a hiss carrying the words, beside the old preset that stays.",
     "A backing track plays while you record over it, chosen with one button and stopped with another.",
     "Takes: keep each pass, then mark a range and use the take you like best for it.",
-    "Title, artist, album and track are typed at export and written inside the MP3 and the FLAC."
+    "Title, artist, album and track are typed at export and written inside the MP3 and the FLAC.",
+    "Make It Broadcast Ready: one press repairs clicks and clips, takes the noise out, sets the level and stops the peaks, then says what it did.",
+    "Reduce the Room now works on the spectrum instead of the level, with a slider for how much room to take off. It takes a few decibels off the gaps between words; a heavily reverberant recording needs a proper recording rather than this.",
+    "Other editors make a new file for every tool you use. Here every edit stays in the one audio file you opened, and you export a single file."
   ]
 }

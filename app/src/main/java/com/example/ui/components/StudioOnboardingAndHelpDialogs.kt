@@ -76,7 +76,7 @@ Accessible Studio gives you 56 features, 38 for video and 18 for audio, and ever
 • Trim, Multi Trim, Delete Part, Multi Delete, Splitter, Auto Splitter, Join, Copy, Cut, Mute Selection, Paste, Ripple Delete, Undo and Redo all use the marked range, or the whole track when nothing is marked.
 • Mute Selection silences from the Start marker to the playhead, then moves Start to where the silence ends. Place Start where the vocal begins, play on to the next part, and press Mute Selection again; repeat down the song. If the playhead is outside the Start and Finish markers, it silences the whole selection instead.
 • The Splitter cuts at the points you set. Auto Splitter cuts every so many seconds, into a number of equal parts, or at about a size per file.
-• Silence Trimmer has Edges Only, which removes the silence at the start and the end, and Strip Pauses, which shortens long gaps in the middle and keeps a natural pause.
+• Remove Silence has Ends Only, which removes the silence at the start and the end, and Remove Silence Now, which shortens long pauses in the middle and keeps a natural pause you set.
 • Cue Points and Bookmarks has one Play and Pause button beside Previous Cue, Next Cue and Drop Cue Marker, so you can listen and place a marker without stopping.
 
 3. Listening and moving around
@@ -111,7 +111,7 @@ Accessible Studio gives you 56 features, 38 for video and 18 for audio, and ever
 7. Video
 • The Multi-Track Timeline is the hub for video. It lists every clip on five rows: Video, Original Audio, Narration, Music and Sound Effects. Each row has Select, Duplicate, Move and Delete, and the music and sound effect rows have a Volume slider.
 • Set A and Set B loop a stretch of the timeline. Snap makes a move land on a clip edge, a marker or the playhead, and says which one.
-• The cut tools are Trimmer, Multi Trim, Delete Part, Multi Delete, Splitter, Auto Splitter and the video Silence Trimmer.
+• The cut tools are Trimmer, Multi Trim, Delete Part, Multi Delete, Splitter, Auto Splitter and the video Silence Remover.
 • A project can hold more than one video clip. Add a clip, move it earlier or later, duplicate it or delete it, and the export joins the clips in order without re-encoding. When two clips cannot join, the app says which property differs: resolution, frame rate, audio sample rate or channel count.
 • Speed runs a clip from 0.25 times to 4 times with the pitch kept. A speed ramp runs a clip from one speed to another, and the single speed is used when no ramp is set.
 • Picture in Picture plays a second video small over the picture, in the corner you choose, with its own size and its own start and end.

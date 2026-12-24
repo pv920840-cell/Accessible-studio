@@ -168,10 +168,10 @@ fun VideoTimelineHubToolSections(
                     onClick = { onOpenToolShortcut(VideoStudioFeatureButton.AUTO_SPLITTER) }
                 ),
                 TimelineHubToolAction(
-                    label = "Silence Trimmer",
-                    subtitle = "Strip Silence",
+                    label = "Silence Remover",
+                    subtitle = "Remove Silence",
                     tag = "btn_hub_shortcut_silence_trimmer",
-                    spokenDescription = "Open Silence Trimmer and Strip Silence scanner.",
+                    spokenDescription = "Open the Silence Remover and the Remove Silence scanner.",
                     icon = Icons.Default.VolumeOff,
                     onClick = { onOpenToolShortcut(VideoStudioFeatureButton.SILENCE_REMOVER) }
                 ),

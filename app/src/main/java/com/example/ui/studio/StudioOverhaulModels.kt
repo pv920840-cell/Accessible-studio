@@ -93,8 +93,8 @@ enum class AudioFeatureTool(
         tag = "hub_feature_audio_join_merge"
     ),
     SILENCE_TRIMMER(
-        title = "Silence Trimmer / Strip Silence",
-        subtitle = "Trim dead air at start/end or shorten internal pauses with threshold & gap control",
+        title = "Remove Silence",
+        subtitle = "Take the dead air out and join what is left: threshold, pause length, how much to keep, the longest pause and a fade at each join",
         tag = "hub_feature_audio_silence_trimmer"
     ),
     FORMAT_CONVERTER(

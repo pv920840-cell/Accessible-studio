@@ -2347,7 +2347,7 @@ fun VideoFeatureWorkspaceScreen(
                                                         Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                                                     }
                                                 } catch (_: OutOfMemoryError) {
-                                                    val msg = "Video audio too large for memory scan. Try a shorter clip or Silence Trimmer chunk mode."
+                                                    val msg = "Video audio too large for memory scan. Try a shorter clip, or use Remove Silence on the audio in the audio editor."
                                                     AccessibilityHelper.announceAction(view, message = msg)
                                                     Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                                                 } catch (t: Throwable) {

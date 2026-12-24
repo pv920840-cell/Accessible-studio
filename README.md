@@ -4,6 +4,10 @@ A free, offline audio and video editor for Android, built for blind and low-visi
 anyone who works with a screen reader. It is designed around TalkBack: controls are reachable by
 swipe, and actions, values, progress and errors are spoken.
 
+Searching for a blind audio editor, a screen reader audio editor, a TalkBack audio editor or an
+accessible audio editor for Android? This is one, and the same holds on the video side: an
+accessible video editor for Android, with every control spoken.
+
 It runs entirely on the phone. No account, no ads, no trackers, and no internet needed for editing
 or exporting.
 
@@ -13,12 +17,17 @@ or exporting.
   reverb, with presets and a full effect chain.
 - Separate vocals and instruments with on-device AI models, and save each stem as a WAV file.
 - Export audio as MP3, WAV, 32-bit float WAV, AIFF, FLAC, M4A, AAC or Opus, each with a real encoder.
-- Edit video too: trim, cut, lay a music bed under it, and export MP4.
+- Edit video too: trim, cut, lay a music bed under it, and export MP4. The video side is a blind
+  video editor in the same way the audio side is: everything you need is a swipe and a spoken
+  result, never a shape on a screen.
 
 ## Who it is for
 
 Blind and low-vision Android users, screen reader users, podcasters and voice-over artists who want
 an editor that does not fight them, and anyone who wants a free editor that works without internet.
+
+It is an audio editor for the blind because that is what it was built as: the speech comes first and
+the screen is the second way to use it, not the other way round.
 
 ## Get it
 

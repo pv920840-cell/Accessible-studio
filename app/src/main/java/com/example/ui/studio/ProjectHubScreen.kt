@@ -551,7 +551,16 @@ fun ProjectHubScreen(
                             AudioFeatureTool.FORMAT_CONVERTER,
                             AudioFeatureTool.MIX_TRACKS,
                             AudioFeatureTool.VOICE_OVER,
-                            AudioFeatureTool.EFFECTS_CLEANING
+                            AudioFeatureTool.EFFECTS_CLEANING,
+                            AudioFeatureTool.FORMAT_CONVERTER,
+                            AudioFeatureTool.MIX_TRACKS,
+                            AudioFeatureTool.VOICE_OVER,
+                            AudioFeatureTool.MUSIC_REBALANCE,
+                            AudioFeatureTool.RECORD_VOICE,
+                            AudioFeatureTool.TONE_GENERATOR,
+                            AudioFeatureTool.INSERT_SILENCE,
+                            AudioFeatureTool.CUE_POINTS,
+                            AudioFeatureTool.AUDIO_STATS
                         ),
                         key = { it.name }
                     ) { tool ->

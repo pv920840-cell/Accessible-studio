@@ -1552,7 +1552,40 @@ fun AudioFeatureWorkspaceScreen(
                 )
             }
 
-            if (workingPcm.isNotEmpty() || longRecording != null) {
+            // These panels used to be drawn for every tool whenever audio was loaded, with no
+            // button of their own. Each one now has a button, and only appears when it is chosen.
+            var extraPanel by androidx.compose.runtime.remember {
+                androidx.compose.runtime.mutableStateOf<String?>(null)
+            }
+            val showExtras = tool == AudioFeatureTool.EFFECTS_CLEANING
+            if (showExtras && (workingPcm.isNotEmpty() || longRecording != null)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = { extraPanel = if (extraPanel == "silence") null else "silence" },
+                        modifier = Modifier.testTag("btn_fx_remove_silence")
+                    ) { Text("Remove Silence") }
+                    Button(
+                        onClick = { extraPanel = if (extraPanel == "room") null else "room" },
+                        modifier = Modifier.testTag("btn_fx_room_and_ring")
+                    ) { Text("Room & Ring") }
+                    Button(
+                        onClick = { extraPanel = if (extraPanel == "backing") null else "backing" },
+                        modifier = Modifier.testTag("btn_fx_backing_track")
+                    ) { Text("Backing Track") }
+                    Button(
+                        onClick = { extraPanel = if (extraPanel == "takes") null else "takes" },
+                        modifier = Modifier.testTag("btn_fx_takes")
+                    ) { Text("Takes") }
+                    Button(
+                        onClick = { extraPanel = if (extraPanel == "broadcast") null else "broadcast" },
+                        modifier = Modifier.testTag("btn_fx_broadcast_ready")
+                    ) { Text("Make It Broadcast Ready") }
+                }
+            }
+            if (showExtras && extraPanel == "room" && (workingPcm.isNotEmpty() || longRecording != null)) {
                 RoomAndRingPanel(
                     ringSummary = ringSummary,
                     canCutRing = ringHz > 0.0 && longRecording == null,
@@ -1565,11 +1598,15 @@ fun AudioFeatureWorkspaceScreen(
                     onVocode = { vocodeRecording(false) },
                     onVocodeWithHiss = { vocodeRecording(true) }
                 )
+            }
+            if (showExtras && extraPanel == "silence") {
                 RemoveSilencePanel(
                     busy = isProcessing,
                     onRemoveSilence = { settings -> removeSilence(settings) },
                     onTrimEdges = { thresholdDb, keepMs -> trimTheEnds(thresholdDb, keepMs) }
                 )
+            }
+            if (showExtras && extraPanel == "backing") {
                 BackingTrackPanel(
                     trackTitle = backingTitle,
                     isPlaying = backingPlaying,
@@ -1577,6 +1614,8 @@ fun AudioFeatureWorkspaceScreen(
                     onPlay = { playBackingTrack() },
                     onStop = { stopBackingTrack() }
                 )
+            }
+            if (showExtras && extraPanel == "takes") {
                 TakesPanel(
                     takeLabels = takeFiles.mapIndexed { index, take ->
                         "take " + (index + 1) + ", " + com.example.audio.Takes.seconds(take) + " seconds"
@@ -1585,8 +1624,7 @@ fun AudioFeatureWorkspaceScreen(
                     onUse = { index -> useTake(index) }
                 )
             }
-
-            if (workingPcm.isNotEmpty() && tool != AudioFeatureTool.RECORD_VOICE) {
+            if (showExtras && extraPanel == "broadcast" && workingPcm.isNotEmpty()) {
                 BroadcastReadyPanel(onRun = { makeBroadcastReady() })
             }
 

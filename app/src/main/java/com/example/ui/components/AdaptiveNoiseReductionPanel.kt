@@ -184,7 +184,9 @@ fun AdaptiveNoiseReductionPanel(
     onBandAnticipateChange: ((Boolean) -> Unit)? = null,
     bandSmoother: Boolean = true,
     onBandSmootherChange: ((Boolean) -> Unit)? = null,
-    neuralAvailable: Boolean = true
+    neuralAvailable: Boolean = true,
+    neuralStrength: Int = 100,
+    onNeuralStrengthChange: ((Int) -> Unit)? = null
 ) {
     // The Apply button names the cleaner it will actually run, not one fixed name.
     val activeCleaner = if (!neuralAvailable && cleaner == DenoiseCleaner.NEURAL) DenoiseCleaner.SPECTRAL else cleaner
@@ -274,7 +276,9 @@ fun AdaptiveNoiseReductionPanel(
                 onCleanerChange = onCleanerChange,
                 neuralAvailable = neuralAvailable,
                 podcastStrength = podcastStrength,
-                onPodcastStrengthChange = onPodcastStrengthChange
+                onPodcastStrengthChange = onPodcastStrengthChange,
+                neuralStrength = neuralStrength,
+                onNeuralStrengthChange = onNeuralStrengthChange
             )
 
             if (cleaner == DenoiseCleaner.BAND && onBandSettingsChange != null) {
@@ -1093,7 +1097,9 @@ private fun CleanerChoiceRow(
     onCleanerChange: ((DenoiseCleaner) -> Unit)?,
     neuralAvailable: Boolean,
     podcastStrength: PodcastStrength = PodcastStrength.MEDIUM,
-    onPodcastStrengthChange: ((PodcastStrength) -> Unit)? = null
+    onPodcastStrengthChange: ((PodcastStrength) -> Unit)? = null,
+    neuralStrength: Int = 100,
+    onNeuralStrengthChange: ((Int) -> Unit)? = null
 ) {
     val view = LocalView.current
     val active = if (!neuralAvailable && cleaner == DenoiseCleaner.NEURAL) DenoiseCleaner.SPECTRAL else cleaner
@@ -1229,6 +1235,24 @@ private fun CleanerChoiceRow(
                     )
                 }
             }
+        }
+        if (active == DenoiseCleaner.NEURAL && onNeuralStrengthChange != null) {
+            Text(
+                text = "Voice Cleaner strength",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.semantics { heading() }
+            )
+            AccessibleEffectSlider(
+                title = "Voice Cleaner strength",
+                value = neuralStrength.toFloat(),
+                onValueChange = { onNeuralStrengthChange(Math.round(it)) },
+                valueRange = 0f..100f,
+                step = 5f,
+                displayValue = neuralStrength.toString() + " percent",
+                spokenDescription = "How hard the Voice Cleaner works. One hundred removes the most noise. Lower keeps more of the recording.",
+                testTag = "slider_neural_strength"
+            )
         }
     }
 }

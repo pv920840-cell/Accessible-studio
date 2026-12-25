@@ -63,6 +63,7 @@ import com.example.audio.MultiBandExpander
 import com.example.audio.PodcastCleaner
 import com.example.audio.PodcastStrength
 import com.example.audio.NeuralCleanerHolder
+import com.example.audio.NeuralStrengthPreference
 import com.example.ui.components.DenoiseCleaner
 import com.example.audio.AudioEditSettings
 import com.example.audio.AudioEffectPresetsCatalog
@@ -286,6 +287,7 @@ fun AudioWorkspaceEffectsSection(
 
     var denoiseCleaner by remember { mutableStateOf(DenoiseCleaner.SPECTRAL) }
     var podcastStrength by remember { mutableStateOf(PodcastStrength.MEDIUM) }
+    var neuralStrength by remember { mutableStateOf(NeuralStrengthPreference.load(context)) }
     var bandSettings by remember { mutableStateOf(MultiBandExpander.defaultSettings()) }
     var bandAnticipate by remember { mutableStateOf(true) }
     var bandSmoother by remember { mutableStateOf(true) }
@@ -755,6 +757,11 @@ fun AudioWorkspaceEffectsSection(
                         neuralAvailable = neuralCleanerReady,
                         podcastStrength = podcastStrength,
                         onPodcastStrengthChange = { podcastStrength = it },
+                        neuralStrength = neuralStrength,
+                        onNeuralStrengthChange = {
+                            neuralStrength = it
+                            NeuralStrengthPreference.save(context, it)
+                        },
                         bandSettings = bandSettings,
                         onBandSettingsChange = { bandSettings = it },
                         bandAnticipate = bandAnticipate,
@@ -921,7 +928,7 @@ fun AudioWorkspaceEffectsSection(
                                 }
                             } else if (useNeural) {
                                 scopedTransform("Applied Voice Cleaner") { src ->
-                                    NeuralCleanerHolder.denoise(context, src, sampleRate)
+                                    NeuralCleanerHolder.denoise(context, src, sampleRate, neuralStrength)
                                         ?: AdaptiveSpectralDenoiser.processOffline(
                                             samples = src,
                                             sampleRate = sampleRate,

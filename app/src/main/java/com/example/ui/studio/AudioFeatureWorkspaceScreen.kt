@@ -1572,14 +1572,6 @@ fun AudioFeatureWorkspaceScreen(
                         modifier = Modifier.testTag("btn_fx_room_and_ring")
                     ) { Text("Room & Ring") }
                     Button(
-                        onClick = { extraPanel = if (extraPanel == "backing") null else "backing" },
-                        modifier = Modifier.testTag("btn_fx_backing_track")
-                    ) { Text("Backing Track") }
-                    Button(
-                        onClick = { extraPanel = if (extraPanel == "takes") null else "takes" },
-                        modifier = Modifier.testTag("btn_fx_takes")
-                    ) { Text("Takes") }
-                    Button(
                         onClick = { extraPanel = if (extraPanel == "broadcast") null else "broadcast" },
                         modifier = Modifier.testTag("btn_fx_broadcast_ready")
                     ) { Text("Make It Broadcast Ready") }
@@ -1606,7 +1598,7 @@ fun AudioFeatureWorkspaceScreen(
                     onTrimEdges = { thresholdDb, keepMs -> trimTheEnds(thresholdDb, keepMs) }
                 )
             }
-            if (showExtras && extraPanel == "backing") {
+            if (tool == AudioFeatureTool.BACKING_TRACK) {
                 BackingTrackPanel(
                     trackTitle = backingTitle,
                     isPlaying = backingPlaying,
@@ -1615,7 +1607,7 @@ fun AudioFeatureWorkspaceScreen(
                     onStop = { stopBackingTrack() }
                 )
             }
-            if (showExtras && extraPanel == "takes") {
+            if (tool == AudioFeatureTool.TAKES) {
                 TakesPanel(
                     takeLabels = takeFiles.mapIndexed { index, take ->
                         "take " + (index + 1) + ", " + com.example.audio.Takes.seconds(take) + " seconds"

@@ -820,6 +820,8 @@ private fun audioToolIcon(tool: AudioFeatureTool): ImageVector = when (tool) {
     AudioFeatureTool.INSERT_SILENCE -> Icons.Default.Add
     AudioFeatureTool.CUE_POINTS -> Icons.Default.Bookmarks
     AudioFeatureTool.AUDIO_STATS -> Icons.Default.Equalizer
+    AudioFeatureTool.BACKING_TRACK -> Icons.Default.Mic
+    AudioFeatureTool.TAKES -> Icons.Default.PlaylistAdd
     AudioFeatureTool.FULL_DAW_STUDIO -> Icons.Default.Audiotrack
 }
 

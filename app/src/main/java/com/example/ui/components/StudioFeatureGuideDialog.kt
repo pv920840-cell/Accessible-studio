@@ -312,6 +312,8 @@ object FeatureGuideCatalog {
     }
 
     fun forAudioTool(tool: AudioFeatureTool): FeatureGuideTopic = when (tool) {
+        AudioFeatureTool.BACKING_TRACK -> FeatureGuideTopic.AUDIO_EFFECTS_CLEANING
+        AudioFeatureTool.TAKES -> FeatureGuideTopic.AUDIO_EFFECTS_CLEANING
         AudioFeatureTool.TRIM_CUT -> FeatureGuideTopic.AUDIO_TRIM_CUT
         AudioFeatureTool.MULTI_TRIM -> FeatureGuideTopic.AUDIO_MULTI_TRIM
         AudioFeatureTool.DELETE_PART_MULTI -> FeatureGuideTopic.AUDIO_DELETE_PART_MULTI

@@ -142,6 +142,16 @@ enum class AudioFeatureTool(
         subtitle = "Drop timestamped cue markers and jump Previous or Next Cue",
         tag = "hub_feature_audio_cue_points"
     ),
+    BACKING_TRACK(
+        title = "Backing Track",
+        subtitle = "Play a track while you record over it: the music goes to your headphones and the microphone records you on top",
+        tag = "hub_feature_audio_backing_track"
+    ),
+    TAKES(
+        title = "Takes",
+        subtitle = "Every recording you keep over a backing track is a take: listen to them, keep the ones you want, and use any of them",
+        tag = "hub_feature_audio_takes"
+    ),
     AUDIO_STATS(
         title = "Peak & RMS Stats",
         subtitle = "Analyze peak dBFS, RMS loudness, headroom & clipping safety",

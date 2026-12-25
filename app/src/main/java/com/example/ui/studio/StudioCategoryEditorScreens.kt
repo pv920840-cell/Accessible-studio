@@ -338,6 +338,28 @@ fun AudioEditorScreen(
                     )
                 }
 
+                item(key = "audio_tool_backing_track") {
+                    CategoryFeatureButton(
+                        title = AudioFeatureTool.BACKING_TRACK.title,
+                        subtitle = AudioFeatureTool.BACKING_TRACK.subtitle,
+                        icon = Icons.Default.Mic,
+                        isHighContrast = isHighContrast,
+                        tag = "btn_audio_editor_backing_track",
+                        onClick = { onOpenAudioTool(AudioFeatureTool.BACKING_TRACK) }
+                    )
+                }
+
+                item(key = "audio_tool_takes") {
+                    CategoryFeatureButton(
+                        title = AudioFeatureTool.TAKES.title,
+                        subtitle = AudioFeatureTool.TAKES.subtitle,
+                        icon = Icons.Default.PlaylistAdd,
+                        isHighContrast = isHighContrast,
+                        tag = "btn_audio_editor_takes",
+                        onClick = { onOpenAudioTool(AudioFeatureTool.TAKES) }
+                    )
+                }
+
                 item(key = "audio_tool_format_converter") {
                 CategoryFeatureButton(
                 title = AudioFeatureTool.FORMAT_CONVERTER.title,

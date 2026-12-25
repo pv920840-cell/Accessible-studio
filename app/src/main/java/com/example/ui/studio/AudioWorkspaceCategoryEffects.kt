@@ -333,7 +333,7 @@ internal fun CategoryUtilitySingleEffectPanel(
             CategoryUtilityEffectKey.SPEECH_NOISE_MODE -> {
                 val strength = speechNrStrength
                 onQueueScopedEffect("Speech Noise Reduction (${(strength * 100f).roundToInt()}%)", false) { src, sr ->
-                    ModelFreeRepairs.speechNoiseReduction(src, sr, strength).pcm
+                    com.example.audio.ProfiledNoiseReduction.process(src, sr, strength).pcm
                 }
             }
             CategoryUtilityEffectKey.PODCAST_CLEAN -> Unit
@@ -765,7 +765,7 @@ internal fun CategoryUtilitySingleEffectPanel(
                     PreviewEffectButton(activePreviewKey == "repair_speech_noise", "Speech Noise", "btn_fx_preview_speech_noise") {
                         onTogglePreview("repair_speech_noise", "Speech Noise") { src ->
                             ProfileNoiseCleaner.process(src, sampleRate, speechNrStrength * 100f)?.pcm
-                                ?: ModelFreeRepairs.speechNoiseReduction(src, sampleRate, speechNrStrength).pcm
+                                ?: com.example.audio.ProfiledNoiseReduction.process(src, sampleRate, speechNrStrength).pcm
                         }
                     }
                     Button(
@@ -787,7 +787,7 @@ internal fun CategoryUtilitySingleEffectPanel(
                                             )
                                             cleaned.pcm
                                         } else {
-                                            val result = ModelFreeRepairs.speechNoiseReduction(src, sampleRate, speechNrStrength) { percent ->
+                                            val result = com.example.audio.ProfiledNoiseReduction.process(src, sampleRate, speechNrStrength) { percent ->
                                                 nrPercent = percent
                                                 EffectProgress.report(percent)
                                             }

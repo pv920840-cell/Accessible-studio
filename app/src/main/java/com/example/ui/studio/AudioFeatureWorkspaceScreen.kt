@@ -633,10 +633,17 @@ fun AudioFeatureWorkspaceScreen(
     }
 
     /** Speaks progress at each quarter while a long effect runs. */
-    fun longProgress(label: String): (Int) -> Unit = { percent ->
-        if (percent == 25 || percent == 50 || percent == 75) {
-            view.post {
-                AccessibilityHelper.announceAction(view, context, label + ", " + percent + " percent.")
+    fun longProgress(label: String): (Int) -> Unit {
+        // A chunked pass reports whatever number it happens to reach, so waiting for an exact 25
+        // meant most effects never spoke at all. Speak each quarter the first time it is passed.
+        var spoken = 0
+        return { percent ->
+            val quarter = (percent.coerceIn(0, 100) / 25) * 25
+            if (quarter > spoken && quarter > 0) {
+                spoken = quarter
+                view.post {
+                    AccessibilityHelper.announceAction(view, context, label + ", " + quarter + " percent.")
+                }
             }
         }
     }
@@ -648,9 +655,32 @@ fun AudioFeatureWorkspaceScreen(
         work: (LongRecording, (Int) -> Unit) -> LongRecording?
     ) {
         val current = longRecording ?: return
-        if (isProcessing) return
+        if (isProcessing) {
+            AccessibilityHelper.announceAction(view, context, "One moment, something else is still running.")
+            com.example.util.StudioErrorReport.report(
+                context,
+                label,
+                null,
+                "Pressed while another operation was still running.",
+                "One moment, something else is still running."
+            )
+            return
+        }
+        AccessibilityHelper.announceAction(view, context, label + ". Starting.")
         scope.launch {
             isProcessing = true
+            // A slow pass used to be silent from the press to the end. Say it is still going, every
+            // ten seconds, so a long effect can never look like a dead button.
+            val ticker = launch {
+                var seconds = 0
+                while (true) {
+                    kotlinx.coroutines.delay(10_000L)
+                    seconds += 10
+                    view.post {
+                        AccessibilityHelper.announceAction(view, context, "Still working, " + seconds + " seconds.")
+                    }
+                }
+            }
             try {
                 snapshotLongRecording()
                 val next = withContext(Dispatchers.Default) { work(current, longProgress(label)) }
@@ -672,9 +702,17 @@ fun AudioFeatureWorkspaceScreen(
                     if (line.isNullOrBlank()) label + ". Done." else line
                 )
                 if (next !== current) current.delete()
-            } catch (_: Throwable) {
+            } catch (t: Throwable) {
+                com.example.util.StudioErrorReport.report(
+                    context,
+                    label,
+                    t,
+                    "The long effect stopped.",
+                    "That effect could not be applied, so the recording is as it was."
+                )
                 AccessibilityHelper.announceAction(view, context, "That effect could not be applied, so the recording is as it was.")
             } finally {
+                ticker.cancel()
                 isProcessing = false
             }
         }
@@ -879,20 +917,38 @@ fun AudioFeatureWorkspaceScreen(
             AccessibilityHelper.announceAction(view, context, "Open or record something first.")
             return
         }
-        if (isProcessing) return
+        if (isProcessing) {
+            AccessibilityHelper.announceAction(view, context, "One moment, something else is still running.")
+            com.example.util.StudioErrorReport.report(
+                context,
+                "Broadcast Ready",
+                null,
+                "Pressed while another operation was still running.",
+                "One moment, something else is still running."
+            )
+            return
+        }
+        AccessibilityHelper.announceAction(view, context, "Working on it. Broadcast Ready takes a moment.")
+        com.example.util.StudioErrorReport.report(
+            context,
+            "Broadcast Ready pressed",
+            null,
+            "The button was pressed; the chain is starting.",
+            "Working on it."
+        )
         val source = workingPcm
         val rate = workingSampleRate.coerceAtLeast(8000)
         scope.launch {
             isProcessing = true
-            var quarter = 0
+            var spoken = 0
             try {
                 val outcome = withContext(Dispatchers.Default) {
                     com.example.audio.BroadcastReady.run(source, rate) { percent ->
-                        val step = percent / 25
-                        if (step > quarter) {
-                            quarter = step
+                        val step = (percent.coerceIn(0, 100) / 20) * 20
+                        if (step > spoken) {
+                            spoken = step
                             view.post {
-                                AccessibilityHelper.announceAction(view, context, "Broadcast ready, " + percent + " percent.")
+                                AccessibilityHelper.announceAction(view, context, "Broadcast ready, " + step + " percent.")
                             }
                         }
                     }
@@ -913,8 +969,15 @@ fun AudioFeatureWorkspaceScreen(
                 trimEndMs = ((outcome.pcm.size.toDouble() / rate.toDouble()) * 1000.0).toLong().coerceAtLeast(0L)
                 hasChanges = true
                 AccessibilityHelper.announceAction(view, context, outcome.summary)
-            } catch (_: Throwable) {
-                AccessibilityHelper.announceAction(view, context, "That could not be finished, so the recording is as it was.")
+            } catch (t: Throwable) {
+                val failure = com.example.util.StudioErrorReport.report(
+                    context,
+                    "Broadcast Ready",
+                    t,
+                    "The one-press chain stopped.",
+                    "That could not be finished, so the recording is as it was."
+                )
+                AccessibilityHelper.announceAction(view, context, failure.spoken)
             } finally {
                 isProcessing = false
             }

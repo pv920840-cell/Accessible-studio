@@ -1,6 +1,8 @@
 {
   "en": [
-    "Make It Broadcast Ready now finds the fan's own tones in the recording's quiet parts and notches each one where it actually sits, then shapes the tone, compresses gently and takes the hiss off above three kilohertz, before the voice chain it already ran."
+    "Every effect on a long recording now speaks a quarter each time it passes one, instead of staying silent until it finishes.",
+    "Make It Broadcast Ready says it has started the moment you press it, names each step as it goes, and if a step cannot be done it says which one and carries on rather than leaving the recording untouched and quiet.",
+    "A button pressed while something else is still running now says so out loud, and anything that stops is written into the error report you can copy, so a silent button can be looked up instead of guessed at."
   ],
   "history": [
     "A third cleaner called Podcast Clean takes the fan and the hiss out and keeps every voice as it is.",
@@ -233,6 +235,7 @@
     "Remove Silence works on a long recording as well as a short one, a chunk at a time, and ends by saying how many pauses it shortened and how much time it saved. Ends Only trims the silence at the start and the end and leaves the rest alone.",
     "The README now names the app the way people search for it, as a blind audio editor and an accessible video editor for Android.",
     "Speech noise reduction now learns the noise from the quiet lead-in, smooths its gain across three neighbouring frequencies so the watery flutter is gone, and puts back up to twelve decibels of the fullness the subtraction takes out of the voice.",
-    "The AI cleaner now overlaps its four second windows at three and three quarter seconds instead of three, which measured 141 against 178 milliseconds of work per second of audio on the same file with the same result."
+    "The AI cleaner now overlaps its four second windows at three and three quarter seconds instead of three, which measured 141 against 178 milliseconds of work per second of audio on the same file with the same result.",
+    "Make It Broadcast Ready now finds the fan's own tones in the recording's quiet parts and notches each one where it actually sits, then shapes the tone, compresses gently and takes the hiss off above three kilohertz, before the voice chain it already ran."
   ]
 }

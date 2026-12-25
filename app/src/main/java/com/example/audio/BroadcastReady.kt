@@ -30,6 +30,24 @@ object BroadcastReady {
     private const val MIN_PEAK = 300
 
     /**
+     * Runs one stage of the chain, writing down the stage name if it cannot be done, and returning a
+     * fallback so the rest of the chain still runs. A silent button is a broken button, so a failure
+     * here is always recorded and always named.
+     */
+    private fun <T> guarded(stage: String, fallback: T, work: () -> T): T = try {
+        work()
+    } catch (t: Throwable) {
+        com.example.util.StudioErrorReport.report(
+            null,
+            "Broadcast Ready: " + stage,
+            t,
+            "The " + stage + " step of the one-press chain stopped.",
+            "The " + stage + " step could not be done."
+        )
+        fallback
+    }
+
+    /**
      * Runs the whole chain. [onProgress] gets 0 to 100 in steps of five or more, so a screen reader
      * hears quarters and not a stream of numbers.
      */
@@ -56,13 +74,19 @@ object BroadcastReady {
         }
 
         onProgress(5)
-        val repaired = ModelFreeRepairs.repairAssistant(pcm, rate)
+        val repaired = guarded("repair", ModelFreeRepairs.Result(pcm, 0, -1L)) {
+            ModelFreeRepairs.repairAssistant(pcm, rate)
+        }
         var out = repaired.pcm
         onProgress(20)
 
         // The fan's own tones, read from the noise the recording carries, then notched where they sit.
-        val profile = PodcastCleaner.learnedProfile(out, rate)
-        val notched = BroadcastChain.notchFanTones(out, rate, profile)
+        // Each step is guarded on its own: one that cannot be done is written down and skipped, so the
+        // rest of the chain still runs and the recording is never left untouched without a word.
+        val profile = guarded("noise profile", null) { PodcastCleaner.learnedProfile(out, rate) }
+        val notched = guarded("fan tones", BroadcastChain.NotchResult(out, emptyList())) {
+            BroadcastChain.notchFanTones(out, rate, profile)
+        }
         out = notched.pcm
         val fanWords = if (notched.hertz.isEmpty()) {
             "no fan tones found, "
@@ -75,15 +99,15 @@ object BroadcastReady {
         if (cleaned != null && cleaned.isNotEmpty()) out = cleaned
         onProgress(50)
 
-        out = BroadcastChain.applyToneCurve(out, rate, BroadcastChain.LOW_ROLLOFF)
-        out = BroadcastChain.applyToneCurve(out, rate, BroadcastChain.BASS_BOOST)
-        out = BroadcastChain.applyToneCurve(out, rate, BroadcastChain.TREBLE_BOOST_HALF)
+        out = guarded("low rolloff", out) { BroadcastChain.applyToneCurve(out, rate, BroadcastChain.LOW_ROLLOFF) }
+        out = guarded("bass boost", out) { BroadcastChain.applyToneCurve(out, rate, BroadcastChain.BASS_BOOST) }
+        out = guarded("treble boost", out) { BroadcastChain.applyToneCurve(out, rate, BroadcastChain.TREBLE_BOOST_HALF) }
         onProgress(65)
 
-        out = BroadcastChain.compressor(out, rate)
+        out = guarded("compressor", out) { BroadcastChain.compressor(out, rate) }
         onProgress(75)
 
-        out = BroadcastChain.deHiss(out, rate, profile)
+        out = guarded("de-hiss", out) { BroadcastChain.deHiss(out, rate, profile) }
         onProgress(85)
 
         out = StudioAudioProcessor.applyPodcastVoicePreset(out, rate)

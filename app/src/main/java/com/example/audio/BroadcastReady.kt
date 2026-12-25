@@ -99,15 +99,17 @@ object BroadcastReady {
         if (cleaned != null && cleaned.isNotEmpty()) out = cleaned
         onProgress(50)
 
-        out = guarded("low rolloff", out) { BroadcastChain.applyToneCurve(out, rate, BroadcastChain.LOW_ROLLOFF) }
-        out = guarded("bass boost", out) { BroadcastChain.applyToneCurve(out, rate, BroadcastChain.BASS_BOOST) }
-        out = guarded("treble boost", out) { BroadcastChain.applyToneCurve(out, rate, BroadcastChain.TREBLE_BOOST_HALF) }
+        out = guarded("tone shape", out) {
+            BroadcastChain.toneShape(out, rate) { fraction ->
+                onProgress(50 + (fraction * 15) / 100)
+            }
+        }
         onProgress(65)
 
         out = guarded("compressor", out) { BroadcastChain.compressor(out, rate) }
         onProgress(75)
 
-        out = guarded("de-hiss", out) { BroadcastChain.deHiss(out, rate, profile) }
+        out = guarded("de-hiss", out) { BroadcastChain.deHiss(out, rate) }
         onProgress(85)
 
         out = StudioAudioProcessor.applyPodcastVoicePreset(out, rate)

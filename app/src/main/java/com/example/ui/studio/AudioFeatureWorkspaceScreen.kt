@@ -928,7 +928,6 @@ fun AudioFeatureWorkspaceScreen(
             )
             return
         }
-        AccessibilityHelper.announceAction(view, context, "Working on it. Broadcast Ready takes a moment.")
         com.example.util.StudioErrorReport.report(
             context,
             "Broadcast Ready pressed",
@@ -942,14 +941,14 @@ fun AudioFeatureWorkspaceScreen(
             isProcessing = true
             var spoken = 0
             try {
-                val outcome = withContext(Dispatchers.Default) {
-                    com.example.audio.BroadcastReady.run(source, rate) { percent ->
-                        val step = (percent.coerceIn(0, 100) / 20) * 20
-                        if (step > spoken) {
-                            spoken = step
-                            view.post {
-                                AccessibilityHelper.announceAction(view, context, "Broadcast ready, " + step + " percent.")
-                            }
+                val outcome = com.example.accessibility.EffectSpeech.track(
+                    view,
+                    context,
+                    "Broadcast Ready"
+                ) {
+                    withContext(Dispatchers.Default) {
+                        com.example.audio.BroadcastReady.run(source, rate) { percent ->
+                            com.example.accessibility.EffectProgress.report(percent)
                         }
                     }
                 }

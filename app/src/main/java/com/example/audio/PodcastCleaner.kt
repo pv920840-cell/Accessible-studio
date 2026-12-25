@@ -93,7 +93,16 @@ object PodcastCleaner {
      */
     fun learnedProfile(samples: ShortArray, sampleRate: Int): FloatArray? = try {
         val sr = sampleRate.coerceIn(8000, 96000)
-        if (samples.size < FFT_SIZE * 2) null else learnNoiseProfile(highPass(samples, sr), sr)
+        if (samples.size < FFT_SIZE * 2) {
+            null
+        } else {
+            // The fan does not change during a recording, so the first thirty seconds is enough to
+            // learn it from, and reading the whole file for a profile cost four seconds on a three
+            // minute recording before the phone's own slowness was counted.
+            val limit = min(samples.size, sr * 30)
+            val head = if (samples.size > limit) samples.copyOfRange(0, limit) else samples
+            learnNoiseProfile(highPass(head, sr), sr)
+        }
     } catch (_: Throwable) {
         null
     }

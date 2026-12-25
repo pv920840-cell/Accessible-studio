@@ -86,6 +86,18 @@ object PodcastCleaner {
 
     // --------------------------------------------------------------- rumble cut
 
+    /**
+     * The noise profile this cleaner learns, handed out so the one-press chain can notch the fan's
+     * own tones. One value per bin of a 2048 point transform, so a bin is the sample rate divided
+     * by 2048. Null when the recording is too short to learn from.
+     */
+    fun learnedProfile(samples: ShortArray, sampleRate: Int): FloatArray? = try {
+        val sr = sampleRate.coerceIn(8000, 96000)
+        if (samples.size < FFT_SIZE * 2) null else learnNoiseProfile(highPass(samples, sr), sr)
+    } catch (_: Throwable) {
+        null
+    }
+
     private fun highPass(samples: ShortArray, sampleRate: Int): ShortArray {
         // Two second-order sections make the fourth-order Butterworth: Q 0.5412 then 1.3066.
         val qs = doubleArrayOf(0.54119610, 1.30656296)

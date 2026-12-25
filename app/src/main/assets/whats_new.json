@@ -1,13 +1,13 @@
 {
   "en": [
+    "Fixed a crash on the Project Hub: two of the new cards were added twice, which closed the Hub as soon as it opened.",
     "Remove Silence, Room and Ring, Backing Track, Takes and Make It Broadcast Ready now have their own buttons inside Effects. They used to appear on every screen without a button of their own.",
     "The Trim screen now carries only trimming: Trim, Multi Trim, Delete Part, Splitter, Auto Splitter and Join or Merge.",
     "Everything else it used to list now has its own place on the Project Hub: Convert, Mix, Voice Over and Auto-Ducking, Stem Extractor, Voice Recorder, Tone and Noise Generator, Insert Silence, Cue Points and Bookmarks, Peak and RMS Stats, and Batch Processing.",
     "Remove Silence is no longer on the Trim screen.",
     "Voice Cleaner now has a strength slider. One hundred percent removes the most noise, and lower keeps more of the recording as it came in.",
     "It also protects quiet voices: where the cleaner would have pushed a stretch right down, the ordinary cleaner's version is used instead, so a second voice in the background is not swallowed.",
-    "Make It Broadcast Ready now finishes in seconds instead of minutes: the tone shape and the de-hiss are built the cheap way, and the noise profile is read from the first thirty seconds instead of the whole recording.",
-    "It also talks the whole way through now, saying it has started and that it is still working every ten seconds, so a long step can never look like a dead button."
+    "Make It Broadcast Ready now finishes in seconds instead of minutes: the tone shape and the de-hiss are built the cheap way, and the noise profile is read from the first thirty seconds instead of the whole recording."
   ],
   "history": [
     "A third cleaner called Podcast Clean takes the fan and the hiss out and keeps every voice as it is.",

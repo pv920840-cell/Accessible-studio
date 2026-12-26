@@ -134,9 +134,10 @@ private suspend fun exportFileBackedAudio(
     val baseName = chosenName.substringBeforeLast('.').ifBlank { chosenName }
     val wanted = format.trim().uppercase().ifBlank { "WAV" }
     val info = StreamingAudioFile.info(srcFile)
-    val samples = info?.dataBytes?.div(2L) ?: 0L
-    val neededBytes = samples * 2L * 3L
-    val fitsInMemory = samples > 0L && neededBytes <= Runtime.getRuntime().maxMemory() / 2L
+    val frameBytes = info?.frameBytes?.toLong() ?: 2L
+    val frames = info?.frames ?: 0L
+    val neededBytes = frames * frameBytes * 3L
+    val fitsInMemory = frames > 0L && neededBytes <= Runtime.getRuntime().maxMemory() / 2L
 
     if (wanted == "WAV" || !fitsInMemory) {
         val stagingFile = File(context.cacheDir, "export_stage_${System.currentTimeMillis()}.wav")
@@ -171,7 +172,14 @@ private suspend fun exportFileBackedAudio(
         }
     }
 
-    val pcm = withContext(Dispatchers.IO) {
+    val stereoPair = if (info?.channels == 2) {
+        withContext(Dispatchers.IO) {
+            processor.decodeUriToStereoPcm(Uri.fromFile(srcFile), info.sampleRate)
+        }
+    } else {
+        null
+    }
+    val pcm = stereoPair?.first ?: withContext(Dispatchers.IO) {
         processor.decodeUriToPcm(Uri.fromFile(srcFile), info!!.sampleRate)
     }
     if (pcm.isEmpty()) throw IllegalStateException("Could not read working audio file for export.")
@@ -181,7 +189,8 @@ private suspend fun exportFileBackedAudio(
         format = wanted,
         onProgress = onProgress,
         exportOptions = options,
-        onNotice = onNotice
+        onNotice = onNotice,
+        rightPcm = stereoPair?.second
     )
 }
 
@@ -524,7 +533,8 @@ fun StudioRootCoordinator(
     fun openAudioProjectIntoHub(
         project: StudioProjectSummary,
         preloadedPcm: ShortArray? = null,
-        targetAudioTool: AudioFeatureTool? = null
+        targetAudioTool: AudioFeatureTool? = null,
+        preloadedRightPcm: ShortArray? = null
     ) {
         scope.launch {
             try {
@@ -535,7 +545,7 @@ fun StudioRootCoordinator(
                 val existingLongFile = if (preloadedPcm == null) {
                     val candidateFile = project.filePath?.let { File(it) }?.takeIf { it.exists() }
                     val info = candidateFile?.let { StreamingAudioFile.info(it) }
-                    if (candidateFile != null && info != null && info.channels == 1 && StreamingAudioFile.isLongDuration(info.durationMs)) {
+                    if (candidateFile != null && info != null && info.channels in 1..2 && StreamingAudioFile.isLongDuration(info.durationMs)) {
                         candidateFile to info
                     } else {
                         val uri = project.sourceUri ?: candidateFile?.let { Uri.fromFile(it) }
@@ -570,13 +580,22 @@ fun StudioRootCoordinator(
                     activeVideoSession = null
                     upsertSessionProject(project.copy(filePath = workFile.absolutePath, durationMillis = wavInfo.durationMs))
                 } else {
-                    val pcm = preloadedPcm ?: run {
+                    val stereoDecoded = if (preloadedPcm == null) {
+                        val uri = project.sourceUri ?: project.filePath?.let { Uri.fromFile(File(it)) }
+                        if (uri != null) audioProcessor.decodeUriToStereoPcm(uri) else null
+                    } else null
+                    val pcm = preloadedPcm ?: stereoDecoded?.first ?: run {
                         val uri = project.sourceUri ?: project.filePath?.let { Uri.fromFile(File(it)) }
                         if (uri != null) audioProcessor.decodeUriToPcm(uri) else ShortArray(0)
                     }
+                    val rightPcm = if (preloadedPcm != null) {
+                        preloadedRightPcm?.takeIf { it.size == pcm.size }
+                    } else {
+                        stereoDecoded?.second?.takeIf { it.size == pcm.size }
+                    }
                     val sr = StudioAudioProcessor.SAMPLE_RATE
                     val durMs = ((pcm.size.toDouble() / sr) * 1000.0).toLong()
-                    audioPlayer.loadPcmData(pcm, sr)
+                    audioPlayer.loadPcmData(pcm, sr, rightPcm)
                     activeAudioSession = AudioProjectSessionState(
                         projectId = project.id,
                         title = project.title,
@@ -585,7 +604,8 @@ fun StudioRootCoordinator(
                         sampleRate = sr,
                         trimStartMs = 0L,
                         trimEndMs = durMs,
-                        hasUnsavedChanges = false
+                        hasUnsavedChanges = false,
+                        rightPcm = rightPcm
                     )
                     activeVideoSession = null
                     upsertSessionProject(project.copy(durationMillis = durMs))
@@ -967,7 +987,8 @@ fun StudioRootCoordinator(
                 createLoadingProgress = null
                 LongOperationSpeech.started(view, context, "Decoding " + displayName)
                 var lastDecodeStep = 0
-                val pcm = audioProcessor.decodeUriToPcm(uri) { fraction ->
+                val stereoDecoded = audioProcessor.decodeUriToStereoPcm(uri)
+                val pcm = stereoDecoded?.first ?: audioProcessor.decodeUriToPcm(uri) { fraction ->
                     val safeFraction = fraction.coerceIn(0f, 1f)
                     val pct = (safeFraction * 100f).toInt()
                     createLoadingProgress = safeFraction
@@ -976,6 +997,7 @@ fun StudioRootCoordinator(
                         view, context, "Decoding " + displayName, safeFraction, lastDecodeStep
                     )
                 }
+                val rightPcm = stereoDecoded?.second?.takeIf { it.size == pcm.size }
                 isCreateLoading = false
                 createLoadingMsg = ""
                 createLoadingProgress = null
@@ -989,7 +1011,7 @@ fun StudioRootCoordinator(
                         sourceUri = uri,
                         filePath = null,
                         durationMillis = durMs,
-                        fileSizeBytes = pcm.size * 2L,
+                        fileSizeBytes = pcm.size * 2L * if (rightPcm != null) 2L else 1L,
                         lastModifiedMillis = System.currentTimeMillis(),
                         statusBadge = "Active"
                     )
@@ -998,9 +1020,13 @@ fun StudioRootCoordinator(
                         view,
                         context,
                         "Decoding",
-                        "Opened " + chosenTitle + ", " + AccessibilityHelper.formatTimeSpoken(durMs) + "."
+                        if (rightPcm != null) {
+                            "Opened " + chosenTitle + " in stereo, " + AccessibilityHelper.formatTimeSpoken(durMs) + "."
+                        } else {
+                            "Opened " + chosenTitle + ", " + AccessibilityHelper.formatTimeSpoken(durMs) + "."
+                        }
                     )
-                    openAudioProjectIntoHub(summary, preloadedPcm = pcm, targetAudioTool = nextTool)
+                    openAudioProjectIntoHub(summary, preloadedPcm = pcm, targetAudioTool = nextTool, preloadedRightPcm = rightPcm)
                 } else {
                     Toast.makeText(context, "Could not decode selected audio file.", Toast.LENGTH_LONG).show()
                 }
@@ -1900,7 +1926,9 @@ fun StudioRootCoordinator(
                                     outputFileName = chosenName,
                                     format = format,
                                     exportOptions = AudioExportOptions(sampleRate = sr),
-                                    onProgress = { hubExportProgress = it }
+                                    onProgress = { hubExportProgress = it },
+                                    onNotice = { AccessibilityHelper.announceForAccessibility(context, it) },
+                                    rightPcm = asess.rightPcm
                                 )
                             }
                         }
@@ -1962,7 +1990,9 @@ fun StudioRootCoordinator(
                                     spokenExportStep = LongOperationSpeech.progress(
                                         view, context, "Exporting " + chosenName, p, spokenExportStep
                                     )
-                                }
+                                },
+                                onNotice = { AccessibilityHelper.announceForAccessibility(context, it) },
+                                rightPcm = asess.rightPcm
                             )
                         }
                         hubExportedFile = outFile

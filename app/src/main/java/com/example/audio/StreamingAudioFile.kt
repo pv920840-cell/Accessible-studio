@@ -126,6 +126,18 @@ object StreamingAudioFile {
         onProgress: (percent: Int) -> Unit
     ): Boolean {
         val wav = info(input) ?: return false
+        if (wav.channels != 1) return false
+        return processWithProgress(input, output, { transform }, onProgress)
+    }
+
+    fun processWithProgress(
+        input: File,
+        output: File,
+        transformFactory: () -> BlockTransform,
+        onProgress: (percent: Int) -> Unit
+    ): Boolean {
+        val wav = info(input) ?: return false
+        if (wav.channels !in 1..2) return false
         val sameFile = try {
             input.canonicalPath == output.canonicalPath
         } catch (_: Throwable) {
@@ -135,10 +147,18 @@ object StreamingAudioFile {
 
         val frameBytes = wav.frameBytes
         val alignedBytes = (wav.dataBytes / frameBytes) * frameBytes
-        val blockSamples = (BLOCK / wav.channels).coerceAtLeast(1) * wav.channels
+        val blockFrames = (BLOCK / wav.channels).coerceAtLeast(1)
+        val blockSamples = blockFrames * wav.channels
         val blockBytes = blockSamples * 2
         val byteBuf = ByteArray(blockBytes)
-        val shortBuf = ShortArray(blockSamples)
+
+        val isStereo = wav.channels == 2
+        val monoBuf = if (!isStereo) ShortArray(blockSamples) else null
+        val monoChain = if (!isStereo) transformFactory() else null
+        val leftBuf = if (isStereo) ShortArray(blockFrames) else null
+        val rightBuf = if (isStereo) ShortArray(blockFrames) else null
+        val leftChain = if (isStereo) transformFactory() else null
+        val rightChain = if (isStereo) transformFactory() else null
 
         try {
             output.parentFile?.mkdirs()
@@ -159,27 +179,62 @@ object StreamingAudioFile {
                         val usableBytes = (read / frameBytes) * frameBytes
                         if (usableBytes <= 0) break
 
-                        val sampleCount = usableBytes / 2
-                        var b = 0
-                        var s = 0
-                        while (s < sampleCount) {
-                            val lo = byteBuf[b].toInt() and 0xFF
-                            val hi = byteBuf[b + 1].toInt()
-                            shortBuf[s] = ((hi shl 8) or lo).toShort()
-                            b += 2
-                            s++
-                        }
+                        if (!isStereo) {
+                            val shortBuf = monoBuf!!
+                            val sampleCount = usableBytes / 2
+                            var b = 0
+                            var s = 0
+                            while (s < sampleCount) {
+                                val lo = byteBuf[b].toInt() and 0xFF
+                                val hi = byteBuf[b + 1].toInt()
+                                shortBuf[s] = ((hi shl 8) or lo).toShort()
+                                b += 2
+                                s++
+                            }
 
-                        transform.process(shortBuf, sampleCount, wav.sampleRate)
+                            monoChain!!.process(shortBuf, sampleCount, wav.sampleRate)
 
-                        b = 0
-                        s = 0
-                        while (s < sampleCount) {
-                            val v = shortBuf[s].toInt()
-                            byteBuf[b] = (v and 0xFF).toByte()
-                            byteBuf[b + 1] = ((v ushr 8) and 0xFF).toByte()
-                            b += 2
-                            s++
+                            b = 0
+                            s = 0
+                            while (s < sampleCount) {
+                                val v = shortBuf[s].toInt()
+                                byteBuf[b] = (v and 0xFF).toByte()
+                                byteBuf[b + 1] = ((v ushr 8) and 0xFF).toByte()
+                                b += 2
+                                s++
+                            }
+                        } else {
+                            val lBuf = leftBuf!!
+                            val rBuf = rightBuf!!
+                            val frames = usableBytes / 4
+                            var b = 0
+                            var f = 0
+                            while (f < frames) {
+                                val lLo = byteBuf[b].toInt() and 0xFF
+                                val lHi = byteBuf[b + 1].toInt()
+                                lBuf[f] = ((lHi shl 8) or lLo).toShort()
+                                val rLo = byteBuf[b + 2].toInt() and 0xFF
+                                val rHi = byteBuf[b + 3].toInt()
+                                rBuf[f] = ((rHi shl 8) or rLo).toShort()
+                                b += 4
+                                f++
+                            }
+
+                            leftChain!!.process(lBuf, frames, wav.sampleRate)
+                            rightChain!!.process(rBuf, frames, wav.sampleRate)
+
+                            b = 0
+                            f = 0
+                            while (f < frames) {
+                                val lv = lBuf[f].toInt()
+                                byteBuf[b] = (lv and 0xFF).toByte()
+                                byteBuf[b + 1] = ((lv ushr 8) and 0xFF).toByte()
+                                val rv = rBuf[f].toInt()
+                                byteBuf[b + 2] = (rv and 0xFF).toByte()
+                                byteBuf[b + 3] = ((rv ushr 8) and 0xFF).toByte()
+                                b += 4
+                                f++
+                            }
                         }
 
                         outs.write(byteBuf, 0, usableBytes)
@@ -275,7 +330,7 @@ object StreamingAudioFile {
             if (uri.scheme == "file") {
                 val src = uri.path?.let { File(it) } ?: return null
                 val wav = info(src) ?: return null
-                if (wav.channels != 1 || !isLongDuration(wav.durationMs)) return null
+                if (wav.channels !in 1..2 || !isLongDuration(wav.durationMs)) return null
                 workDir.mkdirs()
                 val safeName = baseNameHint.replace(Regex("[^A-Za-z0-9._-]"), "_").take(40).ifBlank { "audio" }
                 val dest = File(workDir, "${safeName}_${System.currentTimeMillis()}.wav")
@@ -284,7 +339,7 @@ object StreamingAudioFile {
                     dest.delete()
                     return null
                 }
-                if (copiedInfo.channels != 1 || !isLongDuration(copiedInfo.durationMs)) {
+                if (copiedInfo.channels !in 1..2 || !isLongDuration(copiedInfo.durationMs)) {
                     dest.delete()
                     return null
                 }
@@ -311,7 +366,7 @@ object StreamingAudioFile {
                     try { probe.delete() } catch (_: Throwable) {}
                 } ?: return null
 
-                if (probeInfo.channels != 1 || !isLongDuration(probeInfo.durationMs)) return null
+                if (probeInfo.channels !in 1..2 || !isLongDuration(probeInfo.durationMs)) return null
 
                 workDir.mkdirs()
                 val safeName = baseNameHint.replace(Regex("[^A-Za-z0-9._-]"), "_").take(40).ifBlank { "audio" }
@@ -337,7 +392,7 @@ object StreamingAudioFile {
                     try { dest.delete() } catch (_: Throwable) {}
                     return null
                 }
-                if (finalInfo.channels != 1 || !isLongDuration(finalInfo.durationMs)) {
+                if (finalInfo.channels !in 1..2 || !isLongDuration(finalInfo.durationMs)) {
                     try { dest.delete() } catch (_: Throwable) {}
                     return null
                 }

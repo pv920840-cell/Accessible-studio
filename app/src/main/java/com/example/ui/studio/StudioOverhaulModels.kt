@@ -316,8 +316,15 @@ data class AudioProjectSessionState(
     val learnedNoiseProfile: com.example.audio.SpectralNoiseProfile? = null,
     val hasUnsavedChanges: Boolean = false,
     val sourceFilePath: String? = null,
-    val durationMsOverride: Long = 0L
+    val durationMsOverride: Long = 0L,
+    val rightPcm: ShortArray? = null
 ) {
+    val isStereo: Boolean
+        get() = rightPcm != null && rightPcm.size == pcm.size
+
+    val channels: Int
+        get() = if (isStereo) 2 else 1
+
     val isFileBacked: Boolean
         get() = !sourceFilePath.isNullOrBlank() && java.io.File(sourceFilePath).exists()
 

@@ -142,6 +142,21 @@ object Vocoder {
         return samples
     }
 
+    /** Vocodes a stereo recording using separate band and carrier state per channel. */
+    fun applyStereo(
+        left: ShortArray,
+        right: ShortArray,
+        sampleRate: Int,
+        carrierHz: Float = 120f,
+        useNoise: Boolean = false,
+        mix: Float = 1f
+    ): Pair<ShortArray, ShortArray> {
+        if (left.isEmpty() || right.size != left.size) return left to right
+        State(sampleRate, carrierHz, useNoise, mix).process(left, left.size)
+        State(sampleRate, carrierHz, useNoise, mix).process(right, right.size)
+        return left to right
+    }
+
     /** Vocodes a long recording into a new work file, a chunk at a time. */
     fun apply(
         context: Context,
@@ -152,6 +167,47 @@ object Vocoder {
         onProgress: (Int) -> Unit = {}
     ): LongRecording? {
         if (source.sampleCount <= 0L) return null
+        val ch = source.channels.coerceIn(1, 2)
+        if (ch == 2) {
+            val chunkFrames = 32768
+            val interleaved = ShortArray(chunkFrames * 2)
+            val bufL = ShortArray(chunkFrames)
+            val bufR = ShortArray(chunkFrames)
+            var writer: LongRecording.Writer? = null
+            return try {
+                writer = LongRecording.writer(context, source.sampleRate, 2)
+                val stateL = State(source.sampleRate, carrierHz, useNoise, mix)
+                val stateR = State(source.sampleRate, carrierHz, useNoise, mix)
+                var position = 0L
+                var lastPercent = -1
+                while (position < source.sampleCount) {
+                    val wanted = minOf(chunkFrames.toLong(), source.sampleCount - position).toInt()
+                    val got = source.read(position, interleaved, wanted)
+                    if (got <= 0) break
+                    for (i in 0 until got) {
+                        bufL[i] = interleaved[i * 2]
+                        bufR[i] = interleaved[i * 2 + 1]
+                    }
+                    stateL.process(bufL, got)
+                    stateR.process(bufR, got)
+                    for (i in 0 until got) {
+                        interleaved[i * 2] = bufL[i]
+                        interleaved[i * 2 + 1] = bufR[i]
+                    }
+                    writer.append(interleaved, got)
+                    position += got
+                    val percent = ((position * 100L) / source.sampleCount).toInt()
+                    if (percent != lastPercent) {
+                        lastPercent = percent
+                        onProgress(percent)
+                    }
+                }
+                writer.finish(source.title)
+            } catch (_: Throwable) {
+                writer?.close()
+                null
+            }
+        }
         val buffer = ShortArray(65536)
         var writer: LongRecording.Writer? = null
         return try {

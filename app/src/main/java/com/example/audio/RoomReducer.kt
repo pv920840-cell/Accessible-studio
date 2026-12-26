@@ -175,9 +175,21 @@ object RoomReducer {
         return work.copyOfRange(SIZE, SIZE + samples.size)
     }
 
+    /** Reduces the room across a stereo recording using separate filter state per channel. */
+    fun reduceStereo(
+        left: ShortArray,
+        right: ShortArray,
+        sampleRate: Int,
+        amount: Float = 0.5f
+    ): Pair<ShortArray, ShortArray> {
+        if (left.isEmpty() || right.size != left.size || amount <= 0f) return left to right
+        return reduce(left, sampleRate, amount) to reduce(right, sampleRate, amount)
+    }
+
     /**
      * Reduces the room across a whole long recording, a chunk at a time, into a new work file.
-     * The state is carried across the chunks so the joins are seamless.
+     * The state is carried across the chunks so the joins are seamless. For stereo, left and
+     * right each run through their own independent state so their filters never mix.
      */
     fun reduce(
         context: Context,
@@ -186,6 +198,78 @@ object RoomReducer {
         onProgress: (Int) -> Unit = {}
     ): LongRecording? {
         if (source.sampleCount <= 0L) return null
+        val ch = source.channels.coerceIn(1, 2)
+        if (ch == 2) {
+            val chunkFrames = 32768
+            val inInterleaved = ShortArray(chunkFrames * 2)
+            val outInterleaved = ShortArray(chunkFrames * 2)
+            val inL = ShortArray(chunkFrames)
+            val inR = ShortArray(chunkFrames)
+            val outL = ShortArray(chunkFrames)
+            val outR = ShortArray(chunkFrames)
+            val slice = ShortArray(chunkFrames * 2)
+            var writer: LongRecording.Writer? = null
+            return try {
+                writer = LongRecording.writer(context, source.sampleRate, 2)
+                val stateL = State(source.sampleRate, amount)
+                val stateR = State(source.sampleRate, amount)
+                var skip = SIZE
+                var position = 0L
+                var lastPercent = -1
+
+                fun writeFrames(count: Int) {
+                    if (count <= 0) return
+                    var start = 0
+                    var left = count
+                    if (skip > 0) {
+                        val drop = min(skip, left)
+                        skip -= drop
+                        start += drop
+                        left -= drop
+                    }
+                    if (left > 0) {
+                        System.arraycopy(outInterleaved, start * 2, slice, 0, left * 2)
+                        writer?.append(slice, left)
+                    }
+                }
+
+                while (position < source.sampleCount) {
+                    val wanted = min(chunkFrames.toLong(), source.sampleCount - position).toInt()
+                    val got = source.read(position, inInterleaved, wanted)
+                    if (got <= 0) break
+                    for (i in 0 until got) {
+                        inL[i] = inInterleaved[i * 2]
+                        inR[i] = inInterleaved[i * 2 + 1]
+                    }
+                    stateL.process(inL, got, outL)
+                    stateR.process(inR, got, outR)
+                    for (i in 0 until got) {
+                        outInterleaved[i * 2] = outL[i]
+                        outInterleaved[i * 2 + 1] = outR[i]
+                    }
+                    writeFrames(got)
+                    position += got
+                    val percent = ((position * 100L) / source.sampleCount).toInt()
+                    if (percent != lastPercent) {
+                        lastPercent = percent
+                        onProgress(percent)
+                    }
+                }
+                java.util.Arrays.fill(inL, 0, SIZE, 0)
+                java.util.Arrays.fill(inR, 0, SIZE, 0)
+                stateL.process(inL, SIZE, outL)
+                stateR.process(inR, SIZE, outR)
+                for (i in 0 until SIZE) {
+                    outInterleaved[i * 2] = outL[i]
+                    outInterleaved[i * 2 + 1] = outR[i]
+                }
+                writeFrames(SIZE)
+                writer.finish(source.title)
+            } catch (_: Throwable) {
+                writer?.close()
+                null
+            }
+        }
         val buffer = ShortArray(65536)
         val produced = ShortArray(65536)
         val slice = ShortArray(65536)

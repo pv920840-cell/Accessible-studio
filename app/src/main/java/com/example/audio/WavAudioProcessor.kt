@@ -289,6 +289,134 @@ class WavAudioProcessor(val context: Context? = null) {
             }
         }
 
+        /**
+         * Decodes a 2-channel RIFF WAV directly into separate left and right 16-bit PCM arrays.
+         * Returns null if the file is not a valid stereo WAV so callers keep mono paths unchanged.
+         */
+        fun tryDecodeRiffWavDirectStereo(file: File, targetSampleRate: Int = 44100): Pair<ShortArray, ShortArray>? {
+            return try {
+                val fileLen = file.length()
+                if (fileLen < 44L) return null
+                java.io.BufferedInputStream(file.inputStream(), 16384).use { bis ->
+                    val riffHdr = ByteArray(12)
+                    if (bis.readNBytesCompat(riffHdr, 0, 12) < 12) return null
+                    if (String(riffHdr, 0, 4, Charsets.US_ASCII) != "RIFF") return null
+                    if (String(riffHdr, 8, 4, Charsets.US_ASCII) != "WAVE") return null
+
+                    var audioFormat = 1
+                    var channels = 1
+                    var sampleRate = 44100
+                    var bitsPerSample = 16
+                    var dataSize = -1
+                    var offset = 12L
+                    val chunkHdr = ByteArray(8)
+                    val chunkBb = ByteBuffer.wrap(chunkHdr).order(ByteOrder.LITTLE_ENDIAN)
+
+                    while (offset + 8L <= fileLen) {
+                        if (bis.readNBytesCompat(chunkHdr, 0, 8) < 8) break
+                        offset += 8L
+                        val chunkId = String(chunkHdr, 0, 4, Charsets.US_ASCII)
+                        val chunkSize = chunkBb.getInt(4).toLong() and 0xFFFFFFFFL
+                        if (chunkId == "fmt " && chunkSize >= 16L) {
+                            val fmtLen = min(chunkSize, 1024L).toInt()
+                            val fmtBuf = ByteArray(fmtLen)
+                            if (bis.readNBytesCompat(fmtBuf, 0, fmtLen) < 16) return null
+                            val fBb = ByteBuffer.wrap(fmtBuf).order(ByteOrder.LITTLE_ENDIAN)
+                            audioFormat = fBb.getShort(0).toInt() and 0xFFFF
+                            channels = fBb.getShort(2).toInt().coerceAtLeast(1)
+                            sampleRate = fBb.getInt(4).coerceAtLeast(8000)
+                            bitsPerSample = fBb.getShort(14).toInt() and 0xFFFF
+                            val extraFmt = chunkSize - fmtLen + (chunkSize and 1L)
+                            if (extraFmt > 0L) bis.skipFullyCompat(extraFmt)
+                            offset += chunkSize + (chunkSize and 1L)
+                        } else if (chunkId == "data") {
+                            dataSize = min(chunkSize, (fileLen - offset).coerceAtLeast(0L))
+                                .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                            break
+                        } else {
+                            val skipLen = chunkSize + (chunkSize and 1L)
+                            if (skipLen > 0L) bis.skipFullyCompat(skipLen)
+                            offset += skipLen
+                        }
+                    }
+
+                    if (channels != 2 || dataSize <= 0) return null
+                    val bytesPerSample = when {
+                        audioFormat == 1 && bitsPerSample == 24 -> 3
+                        audioFormat == 3 && bitsPerSample == 32 -> 4
+                        audioFormat == 1 && bitsPerSample == 16 -> 2
+                        else -> return null
+                    }
+                    val bytesPerFrame = bytesPerSample * 2
+                    val totalFrames = dataSize / bytesPerFrame
+                    if (totalFrames <= 0) return null
+
+                    val leftRaw = ShortArray(totalFrames)
+                    val rightRaw = ShortArray(totalFrames)
+                    val framesPerChunk = (16384 / bytesPerFrame).coerceIn(256, 4096)
+                    val bufBytes = ByteArray(framesPerChunk * bytesPerFrame)
+                    var framesRemaining = totalFrames
+                    var outIdx = 0
+
+                    while (framesRemaining > 0) {
+                        val wantFrames = min(framesRemaining, framesPerChunk)
+                        val wantBytes = wantFrames * bytesPerFrame
+                        val readBytes = bis.readNBytesCompat(bufBytes, 0, wantBytes)
+                        val gotFrames = readBytes / bytesPerFrame
+                        if (gotFrames <= 0) break
+
+                        when (bytesPerSample) {
+                            3 -> {
+                                for (f in 0 until gotFrames) {
+                                    val baseL = f * bytesPerFrame
+                                    val baseR = baseL + 3
+                                    val l24 = (bufBytes[baseL + 2].toInt() shl 16) or
+                                        ((bufBytes[baseL + 1].toInt() and 0xFF) shl 8) or
+                                        (bufBytes[baseL].toInt() and 0xFF)
+                                    val r24 = (bufBytes[baseR + 2].toInt() shl 16) or
+                                        ((bufBytes[baseR + 1].toInt() and 0xFF) shl 8) or
+                                        (bufBytes[baseR].toInt() and 0xFF)
+                                    leftRaw[outIdx] = (l24 shr 8).coerceIn(-32767, 32767).toShort()
+                                    rightRaw[outIdx] = (r24 shr 8).coerceIn(-32767, 32767).toShort()
+                                    outIdx++
+                                }
+                            }
+                            4 -> {
+                                val fb = ByteBuffer.wrap(bufBytes, 0, gotFrames * bytesPerFrame).order(ByteOrder.LITTLE_ENDIAN)
+                                for (f in 0 until gotFrames) {
+                                    leftRaw[outIdx] = (fb.float.toDouble().coerceIn(-1.0, 1.0) * 32767.0).toInt().coerceIn(-32767, 32767).toShort()
+                                    rightRaw[outIdx] = (fb.float.toDouble().coerceIn(-1.0, 1.0) * 32767.0).toInt().coerceIn(-32767, 32767).toShort()
+                                    outIdx++
+                                }
+                            }
+                            else -> {
+                                val sb = ByteBuffer.wrap(bufBytes, 0, gotFrames * bytesPerFrame).order(ByteOrder.LITTLE_ENDIAN)
+                                for (f in 0 until gotFrames) {
+                                    leftRaw[outIdx] = sb.short
+                                    rightRaw[outIdx] = sb.short
+                                    outIdx++
+                                }
+                            }
+                        }
+                        framesRemaining -= gotFrames
+                    }
+
+                    val actualL = if (outIdx < leftRaw.size) leftRaw.copyOf(outIdx) else leftRaw
+                    val actualR = if (outIdx < rightRaw.size) rightRaw.copyOf(outIdx) else rightRaw
+                    if (actualL.isEmpty() || actualL.size != actualR.size) return null
+                    if (sampleRate != targetSampleRate && sampleRate > 0) {
+                        val resampledL = StudioAudioProcessor.resamplePcmLinear(actualL, sampleRate, targetSampleRate)
+                        val resampledR = StudioAudioProcessor.resamplePcmLinear(actualR, sampleRate, targetSampleRate)
+                        if (resampledL.isEmpty() || resampledL.size != resampledR.size) null else resampledL to resampledR
+                    } else {
+                        actualL to actualR
+                    }
+                }
+            } catch (_: Throwable) {
+                null
+            }
+        }
+
         private fun java.io.InputStream.readNBytesCompat(dst: ByteArray, offset: Int, length: Int): Int {
             var total = 0
             while (total < length) {
@@ -403,17 +531,76 @@ class WavAudioProcessor(val context: Context? = null) {
         targetSampleRate: Int = StudioAudioProcessor.SAMPLE_RATE
     ): Pair<ShortArray, ShortArray>? = withContext(Dispatchers.IO) {
         val ctx = context ?: return@withContext null
-        val rightChunks = ArrayList<ShortArray>()
-        val rateOut = IntArray(1)
-        val left = try {
-            tryDecodeWithMediaExtractor(ctx, uri, null, targetSampleRate, rightChunks, rateOut)
+        try {
+            ctx.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                val fdFile = File("/proc/self/fd/${pfd.fd}")
+                if (fdFile.exists()) {
+                    tryDecodeRiffWavDirectStereo(fdFile, targetSampleRate)?.let { return@withContext it }
+                }
+            }
+        } catch (_: Throwable) {}
+
+        run {
+            val leftChunks = ArrayList<ShortArray>()
+            val rightChunks = ArrayList<ShortArray>()
+            val rateOut = IntArray(1)
+            val left = try {
+                tryDecodeWithMediaExtractor(
+                    ctx,
+                    uri = uri,
+                    filePath = null,
+                    targetSampleRate = targetSampleRate,
+                    rightChunks = rightChunks,
+                    sourceRateOut = rateOut,
+                    leftChunks = leftChunks
+                )
+            } catch (_: Throwable) {
+                null
+            }
+            if (left != null && rightChunks.isNotEmpty()) {
+                val srcRate = if (rateOut[0] >= 8000) rateOut[0] else targetSampleRate
+                val right = assembleAndResampleMonoChunks(rightChunks, srcRate, targetSampleRate)
+                if (left.isNotEmpty() && right.isNotEmpty() && left.size == right.size) {
+                    return@withContext left to right
+                }
+            }
+        }
+
+        var temp: File? = null
+        try {
+            ctx.contentResolver.openInputStream(uri)?.use { input ->
+                val stageFile = File.createTempFile("decode_stereo_", ".media", ctx.cacheDir)
+                temp = stageFile
+                stageFile.outputStream().use { out ->
+                    input.copyTo(out)
+                }
+                tryDecodeRiffWavDirectStereo(stageFile, targetSampleRate)?.let { return@withContext it }
+                val leftChunks = ArrayList<ShortArray>()
+                val rightChunks = ArrayList<ShortArray>()
+                val rateOut = IntArray(1)
+                val left = tryDecodeWithMediaExtractor(
+                    ctx,
+                    uri = null,
+                    filePath = stageFile.absolutePath,
+                    targetSampleRate = targetSampleRate,
+                    rightChunks = rightChunks,
+                    sourceRateOut = rateOut,
+                    leftChunks = leftChunks
+                )
+                if (left != null && rightChunks.isNotEmpty()) {
+                    val srcRate = if (rateOut[0] >= 8000) rateOut[0] else targetSampleRate
+                    val right = assembleAndResampleMonoChunks(rightChunks, srcRate, targetSampleRate)
+                    if (left.isNotEmpty() && right.isNotEmpty() && left.size == right.size) {
+                        return@withContext left to right
+                    }
+                }
+            }
         } catch (_: Throwable) {
-            null
-        } ?: return@withContext null
-        if (rightChunks.isEmpty()) return@withContext null
-        val srcRate = if (rateOut[0] >= 8000) rateOut[0] else targetSampleRate
-        val right = assembleAndResampleMonoChunks(rightChunks, srcRate, targetSampleRate)
-        if (left.isEmpty() || right.isEmpty() || left.size != right.size) null else left to right
+        } finally {
+            try { temp?.delete() } catch (_: Throwable) {}
+        }
+
+        null
     }
 
     /**
@@ -794,7 +981,8 @@ class WavAudioProcessor(val context: Context? = null) {
         targetSampleRate: Int,
         rightChunks: MutableList<ShortArray>? = null,
         sourceRateOut: IntArray? = null,
-        onProgress: (Float) -> Unit = {}
+        onProgress: (Float) -> Unit = {},
+        leftChunks: MutableList<ShortArray>? = null
     ): ShortArray? {
         var extractor: MediaExtractor? = null
         var codec: MediaCodec? = null
@@ -916,13 +1104,23 @@ class WavAudioProcessor(val context: Context? = null) {
                                 scratchBytes = ByteArray(info.size)
                             }
                             outBuf.get(scratchBytes, 0, info.size)
-                            val monoChunk = downmixPcmBytesToMono(scratchBytes, info.size, channelCount, pcmEncoding)
-                            if (monoChunk.isNotEmpty()) {
-                                chunks.add(monoChunk)
-                            }
-                            if (rightChunks != null && channelCount >= 2) {
-                                val pair = deinterleaveStereo(scratchBytes, info.size, channelCount, pcmEncoding)
-                                if (pair != null) rightChunks.add(pair.second)
+                            if (rightChunks != null && leftChunks != null) {
+                                if (channelCount >= 2) {
+                                    val pair = deinterleaveStereo(scratchBytes, info.size, channelCount, pcmEncoding)
+                                    if (pair != null) {
+                                        leftChunks.add(pair.first)
+                                        rightChunks.add(pair.second)
+                                    }
+                                }
+                            } else {
+                                val monoChunk = downmixPcmBytesToMono(scratchBytes, info.size, channelCount, pcmEncoding)
+                                if (monoChunk.isNotEmpty()) {
+                                    chunks.add(monoChunk)
+                                }
+                                if (rightChunks != null && channelCount >= 2) {
+                                    val pair = deinterleaveStereo(scratchBytes, info.size, channelCount, pcmEncoding)
+                                    if (pair != null) rightChunks.add(pair.second)
+                                }
                             }
                         }
                         codec.releaseOutputBuffer(outIdx, false)
@@ -937,7 +1135,11 @@ class WavAudioProcessor(val context: Context? = null) {
             }
 
             if (sourceRateOut != null && sourceRateOut.isNotEmpty()) sourceRateOut[0] = sourceSampleRate
-            val assembled = assembleAndResampleMonoChunks(chunks, sourceSampleRate, targetSampleRate)
+            val assembled = if (rightChunks != null && leftChunks != null) {
+                assembleAndResampleMonoChunks(leftChunks, sourceSampleRate, targetSampleRate)
+            } else {
+                assembleAndResampleMonoChunks(chunks, sourceSampleRate, targetSampleRate)
+            }
             if (assembled.isNotEmpty()) assembled else null
         } catch (_: Throwable) {
             null
@@ -1316,6 +1518,48 @@ class WavAudioProcessor(val context: Context? = null) {
         return pcm
     }
 
+    private fun writeWavFloat32Stereo(
+        file: File,
+        left: ShortArray,
+        right: ShortArray,
+        sampleRate: Int
+    ) {
+        val frames = minOf(left.size, right.size)
+        val dataBytes = frames.toLong() * 2L * 4L
+        java.io.BufferedOutputStream(FileOutputStream(file), 1 shl 16).use { out ->
+            val hdr = ByteBuffer.allocate(46).order(ByteOrder.LITTLE_ENDIAN)
+            hdr.put("RIFF".toByteArray(Charsets.US_ASCII))
+            hdr.putInt((4L + 8L + 18L + 8L + dataBytes).toInt())
+            hdr.put("WAVE".toByteArray(Charsets.US_ASCII))
+            hdr.put("fmt ".toByteArray(Charsets.US_ASCII))
+            hdr.putInt(18)
+            hdr.putShort(3) // IEEE float
+            hdr.putShort(2) // stereo
+            hdr.putInt(sampleRate)
+            hdr.putInt(sampleRate * 8)
+            hdr.putShort(8)
+            hdr.putShort(32)
+            hdr.putShort(0)
+            hdr.put("data".toByteArray(Charsets.US_ASCII))
+            hdr.putInt(dataBytes.toInt())
+            // Copy header manually since chunk above is 46 bytes (12 + 26 + 8)
+            out.write(hdr.array())
+            val buf = ByteBuffer.allocate(4096 * 8).order(ByteOrder.LITTLE_ENDIAN)
+            var frame = 0
+            while (frame < frames) {
+                val take = minOf(4096, frames - frame)
+                buf.clear()
+                for (i in 0 until take) {
+                    buf.putFloat((left[frame + i].toFloat() / 32768f).coerceIn(-1f, 1f))
+                    buf.putFloat((right[frame + i].toFloat() / 32768f).coerceIn(-1f, 1f))
+                }
+                out.write(buf.array(), 0, take * 8)
+                frame += take
+            }
+            out.flush()
+        }
+    }
+
     suspend fun exportSingleAudioFile(
         mainPcm: ShortArray,
         bgTrackConfig: BgTrackConfig? = null,
@@ -1325,7 +1569,8 @@ class WavAudioProcessor(val context: Context? = null) {
         format: String,
         onProgress: (Float) -> Unit = {},
         exportOptions: AudioExportOptions = AudioExportOptions(),
-        onNotice: ((String) -> Unit)? = null
+        onNotice: ((String) -> Unit)? = null,
+        rightPcm: ShortArray? = null
     ): File = withContext(Dispatchers.IO) {
         if (mainPcm.isEmpty()) {
             throw IllegalStateException("Cannot export empty audio track.")
@@ -1333,19 +1578,75 @@ class WavAudioProcessor(val context: Context? = null) {
         onProgress(0.15f)
 
         val sr = exportOptions.sampleRate.coerceIn(8000, 96000)
-        var rendered = processPcm(mainPcm, settings, sr, channels = 1)
-        if (rendered.isEmpty()) rendered = mainPcm.copyOf()
+        val isStereoInput = rightPcm != null && rightPcm.size == mainPcm.size
+        var renderedL: ShortArray? = null
+        var renderedR: ShortArray? = null
+        var rendered: ShortArray
 
-        if (bgPcm != null && bgPcm.isNotEmpty() && bgTrackConfig != null) {
-            rendered = AudioEffectsProEngine.applySmartMusicBedAutoDuck(
-                voiceTrack = rendered,
-                musicPcm = bgPcm,
-                musicBaseVolume = bgTrackConfig.volume,
-                autoDuckEnabled = false,
-                loopMusic = bgTrackConfig.loop,
-                sampleRate = sr,
-                startOffsetMs = bgTrackConfig.startOffsetMs
-            )
+        if (isStereoInput && rightPcm != null) {
+            var procL = processPcm(mainPcm, settings, sr, channels = 1)
+            if (procL.isEmpty()) procL = mainPcm.copyOf()
+            var procR = processPcm(rightPcm, settings, sr, channels = 1)
+            if (procR.isEmpty()) procR = rightPcm.copyOf()
+            if (bgPcm != null && bgPcm.isNotEmpty() && bgTrackConfig != null) {
+                procL = AudioEffectsProEngine.applySmartMusicBedAutoDuck(
+                    voiceTrack = procL,
+                    musicPcm = bgPcm,
+                    musicBaseVolume = bgTrackConfig.volume,
+                    autoDuckEnabled = false,
+                    loopMusic = bgTrackConfig.loop,
+                    sampleRate = sr,
+                    startOffsetMs = bgTrackConfig.startOffsetMs
+                )
+                procR = AudioEffectsProEngine.applySmartMusicBedAutoDuck(
+                    voiceTrack = procR,
+                    musicPcm = bgPcm,
+                    musicBaseVolume = bgTrackConfig.volume,
+                    autoDuckEnabled = false,
+                    loopMusic = bgTrackConfig.loop,
+                    sampleRate = sr,
+                    startOffsetMs = bgTrackConfig.startOffsetMs
+                )
+            }
+            if (procL.size == procR.size) {
+                renderedL = procL
+                renderedR = procR
+                rendered = ShortArray(procL.size) { i ->
+                    ((procL[i].toInt() + procR[i].toInt()) / 2).toShort()
+                }
+            } else {
+                val monoMix = ShortArray(mainPcm.size) { i ->
+                    ((mainPcm[i].toInt() + rightPcm[i].toInt()) / 2).toShort()
+                }
+                rendered = processPcm(monoMix, settings, sr, channels = 1)
+                if (rendered.isEmpty()) rendered = monoMix
+                if (bgPcm != null && bgPcm.isNotEmpty() && bgTrackConfig != null) {
+                    rendered = AudioEffectsProEngine.applySmartMusicBedAutoDuck(
+                        voiceTrack = rendered,
+                        musicPcm = bgPcm,
+                        musicBaseVolume = bgTrackConfig.volume,
+                        autoDuckEnabled = false,
+                        loopMusic = bgTrackConfig.loop,
+                        sampleRate = sr,
+                        startOffsetMs = bgTrackConfig.startOffsetMs
+                    )
+                }
+            }
+        } else {
+            rendered = processPcm(mainPcm, settings, sr, channels = 1)
+            if (rendered.isEmpty()) rendered = mainPcm.copyOf()
+
+            if (bgPcm != null && bgPcm.isNotEmpty() && bgTrackConfig != null) {
+                rendered = AudioEffectsProEngine.applySmartMusicBedAutoDuck(
+                    voiceTrack = rendered,
+                    musicPcm = bgPcm,
+                    musicBaseVolume = bgTrackConfig.volume,
+                    autoDuckEnabled = false,
+                    loopMusic = bgTrackConfig.loop,
+                    sampleRate = sr,
+                    startOffsetMs = bgTrackConfig.startOffsetMs
+                )
+            }
         }
         onProgress(0.65f)
 
@@ -1372,6 +1673,9 @@ class WavAudioProcessor(val context: Context? = null) {
             File(stagingDir, targetName)
         }
         val outChannels = if (exportOptions.stereoOutput) 2 else 1
+        val keepStereoWav = renderedL != null && renderedR != null
+        val encoderChannels = if (isStereoInput && ext != "wav") 1 else outChannels
+        val encoderExpand = if (isStereoInput && ext != "wav") false else exportOptions.stereoOutput
         var finalName = targetName
         var fallbackNotice: String? = null
         val savedFile = try {
@@ -1380,36 +1684,36 @@ class WavAudioProcessor(val context: Context? = null) {
                     pcm = rendered,
                     outFile = tempFile,
                     sampleRate = sr,
-                    channels = outChannels,
+                    channels = encoderChannels,
                     bitrateBps = exportOptions.bitrateKbps.coerceIn(64, 320) * 1000
                 )
                 "m4a" -> encodePcmToM4aFile(
                     pcm = rendered,
                     outFile = tempFile,
                     sampleRate = sr,
-                    channels = outChannels,
+                    channels = encoderChannels,
                     bitrateBps = exportOptions.bitrateKbps.coerceIn(64, 320) * 1000,
-                    expandMonoToStereo = exportOptions.stereoOutput
+                    expandMonoToStereo = encoderExpand
                 )
                 "mp3" -> Mp3LameEncoder.encode(
                     pcm = rendered,
                     outFile = tempFile,
                     sampleRate = sr,
-                    channels = outChannels,
+                    channels = encoderChannels,
                     bitrateKbps = exportOptions.bitrateKbps
                 )
                 "flac" -> FlacEncoder.encode(
                     pcm = rendered,
                     outFile = tempFile,
                     sampleRate = sr,
-                    channels = outChannels
+                    channels = encoderChannels
                 )
                 "opus" -> {
                     val viaBundledLibrary = sr == OpusLibraryEncoder.REQUIRED_SAMPLE_RATE &&
                         OpusLibraryEncoder.encode(
                             pcm = rendered,
                             outFile = tempFile,
-                            channels = outChannels,
+                            channels = encoderChannels,
                             bitrateKbps = exportOptions.bitrateKbps
                         )
                     if (viaBundledLibrary) {
@@ -1419,7 +1723,7 @@ class WavAudioProcessor(val context: Context? = null) {
                             pcm = rendered,
                             outFile = tempFile,
                             sampleRate = sr,
-                            channels = outChannels,
+                            channels = encoderChannels,
                             bitrateKbps = exportOptions.bitrateKbps
                         )
                     }
@@ -1429,40 +1733,70 @@ class WavAudioProcessor(val context: Context? = null) {
                         file = tempFile,
                         pcm = rendered,
                         sampleRate = sr,
-                        channels = outChannels,
+                        channels = encoderChannels,
                         bitDepth = exportOptions.bitDepth,
-                        expandMonoToStereo = exportOptions.stereoOutput
+                        expandMonoToStereo = encoderExpand
                     )
                     true
                 }
                 "wav" -> if (exportOptions.bitDepth >= 32) {
-                    AudioExportWriters.writeWavFloat32(
-                        file = tempFile,
-                        pcm = rendered,
-                        sampleRate = sr,
-                        channels = outChannels,
-                        expandMonoToStereo = exportOptions.stereoOutput
-                    )
+                    if (keepStereoWav && renderedL != null && renderedR != null) {
+                        writeWavFloat32Stereo(tempFile, renderedL, renderedR, sr)
+                    } else {
+                        AudioExportWriters.writeWavFloat32(
+                            file = tempFile,
+                            pcm = rendered,
+                            sampleRate = sr,
+                            channels = outChannels,
+                            expandMonoToStereo = exportOptions.stereoOutput
+                        )
+                    }
                     true
                 } else {
                     false
                 }
                 else -> false
             }
+            if (encoded && isStereoInput && ext != "wav") {
+                fallbackNotice = "Saved as mono $cleanFormat. Choose WAV to keep both stereo channels."
+            }
             if (!encoded) {
                 if (ext != "wav") {
                     finalName = "$base.wav"
-                    fallbackNotice = "This phone cannot make $cleanFormat files. Saved as WAV instead."
+                    fallbackNotice = if (keepStereoWav) {
+                        "This phone cannot make $cleanFormat files. Saved as stereo WAV instead."
+                    } else {
+                        "This phone cannot make $cleanFormat files. Saved as WAV instead."
+                    }
+                } else if (isStereoInput && !keepStereoWav) {
+                    fallbackNotice = "Saved as mono WAV because an effect changed the channel length."
                 }
-                writeWavFile(
-                    file = tempFile,
-                    pcm = rendered,
-                    sampleRate = sr,
-                    channels = outChannels,
-                    bitDepth = exportOptions.bitDepth,
-                    options = exportOptions,
-                    expandMonoToStereo = exportOptions.stereoOutput
-                )
+                if (keepStereoWav && renderedL != null && renderedR != null) {
+                    val interleaved = ShortArray(renderedL.size * 2)
+                    for (i in renderedL.indices) {
+                        interleaved[i * 2] = renderedL[i]
+                        interleaved[i * 2 + 1] = renderedR[i]
+                    }
+                    writeWavFile(
+                        file = tempFile,
+                        pcm = interleaved,
+                        sampleRate = sr,
+                        channels = 2,
+                        bitDepth = exportOptions.bitDepth,
+                        options = exportOptions,
+                        expandMonoToStereo = false
+                    )
+                } else {
+                    writeWavFile(
+                        file = tempFile,
+                        pcm = rendered,
+                        sampleRate = sr,
+                        channels = outChannels,
+                        bitDepth = exportOptions.bitDepth,
+                        options = exportOptions,
+                        expandMonoToStereo = exportOptions.stereoOutput
+                    )
+                }
             }
             onProgress(0.92f)
 

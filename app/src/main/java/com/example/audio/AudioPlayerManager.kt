@@ -36,6 +36,8 @@ class AudioPlayerManager(private val context: Context) {
     private var playbackJob: Job? = null
     private var previewPulseJob: Job? = null
     private var pcmData: ShortArray? = null
+    private var rightPcmData: ShortArray? = null
+    private var pcmChannels: Int = 1
     private val playbackGeneration = AtomicLong(0L)
     private var activeAudioFocusRequest: AudioFocusRequest? = null
 
@@ -180,6 +182,8 @@ class AudioPlayerManager(private val context: Context) {
         previewPulseJob = null
         stop()
         pcmData = null
+        rightPcmData = null
+        pcmChannels = recording.channels.coerceIn(1, 2)
         this.recording = recording
         _sampleRate.value = recording.sampleRate.coerceIn(8000, 96000)
         _durationMs.value = recording.durationMs
@@ -270,12 +274,19 @@ class AudioPlayerManager(private val context: Context) {
         }
     }
 
-    fun loadPcmData(samples: ShortArray, sampleRate: Int = _sampleRate.value) {
+    fun loadPcmData(samples: ShortArray, sampleRate: Int = _sampleRate.value, rightSamples: ShortArray? = null) {
         recording = null
         previewPulseJob?.cancel()
         previewPulseJob = null
         stop()
         pcmData = samples
+        if (rightSamples != null && rightSamples.size == samples.size) {
+            rightPcmData = rightSamples
+            pcmChannels = 2
+        } else {
+            rightPcmData = null
+            pcmChannels = 1
+        }
         val safeSr = sampleRate.coerceIn(8000, 96000)
         _sampleRate.value = safeSr
         val dur = ((samples.size.toDouble() / safeSr) * 1000.0).toLong()
@@ -288,6 +299,8 @@ class AudioPlayerManager(private val context: Context) {
         previewPulseJob = null
         stop()
         pcmData = null
+        rightPcmData = null
+        pcmChannels = 1
         val gen = playbackGeneration.incrementAndGet()
         try {
             mediaPlayer = MediaPlayer().apply {
@@ -387,14 +400,18 @@ class AudioPlayerManager(private val context: Context) {
         } catch (_: Throwable) {}
     }
 
-    private fun buildInitializedAudioTrack(sr: Int): AudioTrack {
+    private fun buildInitializedAudioTrack(sr: Int, channels: Int = 1): AudioTrack {
+        val ch = channels.coerceIn(1, 2)
+        val channelMask = if (ch == 2) AudioFormat.CHANNEL_OUT_STEREO else AudioFormat.CHANNEL_OUT_MONO
+        val frameBytes = ch * 2
         val minBufSize = AudioTrack.getMinBufferSize(
             sr,
-            AudioFormat.CHANNEL_OUT_MONO,
+            channelMask,
             AudioFormat.ENCODING_PCM_16BIT
         )
-        val rawBufSize = if (minBufSize > 0) (minBufSize * 3).coerceAtLeast(8192) else 8192
-        val streamBufferSize = if (rawBufSize % 2 != 0) rawBufSize + 1 else rawBufSize
+        val rawBufSize = if (minBufSize > 0) (minBufSize * 3).coerceAtLeast(8192 * ch) else 8192 * ch
+        val rem = rawBufSize % frameBytes
+        val streamBufferSize = if (rem != 0) rawBufSize + (frameBytes - rem) else rawBufSize
 
         val primary = AudioTrack.Builder()
             .setAudioAttributes(
@@ -407,7 +424,7 @@ class AudioPlayerManager(private val context: Context) {
                 AudioFormat.Builder()
                     .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                     .setSampleRate(sr)
-                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .setChannelMask(channelMask)
                     .build()
             )
             .setBufferSizeInBytes(streamBufferSize)
@@ -419,7 +436,9 @@ class AudioPlayerManager(private val context: Context) {
         }
         try { primary.release() } catch (_: Throwable) {}
 
-        val fallbackBuf = streamBufferSize.coerceAtLeast(16384)
+        val fallbackRaw = streamBufferSize.coerceAtLeast(16384 * ch)
+        val fbRem = fallbackRaw % frameBytes
+        val fallbackBuf = if (fbRem != 0) fallbackRaw + (frameBytes - fbRem) else fallbackRaw
         val fallback = AudioTrack.Builder()
             .setAudioAttributes(
                 AudioAttributes.Builder()
@@ -431,7 +450,7 @@ class AudioPlayerManager(private val context: Context) {
                 AudioFormat.Builder()
                     .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                     .setSampleRate(sr)
-                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .setChannelMask(channelMask)
                     .build()
             )
             .setBufferSizeInBytes(fallbackBuf)
@@ -439,7 +458,7 @@ class AudioPlayerManager(private val context: Context) {
             .build()
         if (fallback.state != AudioTrack.STATE_INITIALIZED) {
             try { fallback.release() } catch (_: Throwable) {}
-            throw IllegalStateException("AudioTrack failed to initialize (sampleRate=$sr)")
+            throw IllegalStateException("AudioTrack failed to initialize (sampleRate=$sr, channels=$ch)")
         }
         return fallback
     }
@@ -486,9 +505,10 @@ class AudioPlayerManager(private val context: Context) {
 
         requestPlaybackAudioFocus()
 
+        val ch = recording.channels.coerceIn(1, 2)
         val track: AudioTrack
         try {
-            track = buildInitializedAudioTrack(sr)
+            track = buildInitializedAudioTrack(sr, ch)
             track.setVolume(_volumeLevel.value.coerceIn(0f, 1.0f))
             try {
                 track.playbackRate = (sr * _playbackRate.value).toInt().coerceIn(8000, 192000)
@@ -504,7 +524,8 @@ class AudioPlayerManager(private val context: Context) {
         }
 
         playbackJob = scope.launch(Dispatchers.Default) {
-            val chunk = ShortArray(4096)
+            val chunkFrames = if (ch == 1) 4096 else 2048
+            val chunk = ShortArray(chunkFrames * ch)
             var currentIdx = startSample
             var lastEmitted = ((currentIdx.toDouble() / sr) * 1000.0).toLong()
             try {
@@ -529,13 +550,13 @@ class AudioPlayerManager(private val context: Context) {
                         }
                         break
                     }
-                    val want = minOf(chunk.size, endSample - currentIdx)
+                    val want = minOf(chunkFrames, endSample - currentIdx)
                     val got = recording.read(currentIdx.toLong(), chunk, want)
                     if (got <= 0) break
                     val written = synchronized(trackLock) {
                         if (customAudioTrack === track && playbackGeneration.get() == myGen) {
                             try {
-                                track.write(chunk, 0, got)
+                                track.write(chunk, 0, got * ch)
                             } catch (_: Throwable) {
                                 -1
                             }
@@ -544,7 +565,9 @@ class AudioPlayerManager(private val context: Context) {
                         }
                     }
                     if (written <= 0) break
-                    currentIdx += written
+                    val writtenFrames = written / ch
+                    if (writtenFrames <= 0) break
+                    currentIdx += writtenFrames
                     val posMs = ((currentIdx.toDouble() / sr) * 1000.0).toLong()
                     if (kotlin.math.abs(posMs - lastEmitted) >= 120L || currentIdx >= endSample) {
                         lastEmitted = posMs
@@ -595,9 +618,12 @@ class AudioPlayerManager(private val context: Context) {
 
         requestPlaybackAudioFocus()
 
+        val right = rightPcmData?.takeIf { it.size == samples.size }
+        val isStereo = right != null
+        val ch = if (isStereo) 2 else 1
         val track: AudioTrack
         try {
-            track = buildInitializedAudioTrack(sr)
+            track = buildInitializedAudioTrack(sr, ch)
             track.setVolume(_volumeLevel.value.coerceIn(0f, 1.0f))
             try {
                 track.playbackRate = (sr * _playbackRate.value).toInt().coerceIn(8000, 192000)
@@ -618,6 +644,9 @@ class AudioPlayerManager(private val context: Context) {
             val processedChunkBuf = ShortArray(normalChunkSize)
             val scrubChunkSize = 1024 // ~23ms low-latency grain for instant scrub response
             val scrubBuf = ShortArray(scrubChunkSize)
+            val stereoOutBuf = if (isStereo) ShortArray(normalChunkSize * 2) else ShortArray(0)
+            val stereoScrubBuf = if (isStereo) ShortArray(scrubChunkSize * 2) else ShortArray(0)
+            val monoDenoiseScratch = if (isStereo) ShortArray(normalChunkSize) else ShortArray(0)
             var currentIdx = startSample
             var scrubSamplePos = startSample.toDouble()
             var scrubActivated = false
@@ -679,21 +708,45 @@ class AudioPlayerManager(private val context: Context) {
                             val useRealtimeDenoise = realtimeDenoiseEnabled
                             val srcBuffer: ShortArray
                             val srcOffset: Int
-                            if (useRealtimeDenoise) {
+                            val writeShorts: Int
+                            if (isStereo && right != null) {
+                                if (useRealtimeDenoise) {
+                                    for (k in 0 until writeCount) {
+                                        monoDenoiseScratch[k] = ((samples[currentIdx + k].toInt() + right[currentIdx + k].toInt()) / 2).toShort()
+                                    }
+                                    val proc = getOrCreateRealtimeProcessor(sr)
+                                    proc.processChunk(monoDenoiseScratch, 0, writeCount, processedChunkBuf)
+                                    for (k in 0 until writeCount) {
+                                        val s = processedChunkBuf[k]
+                                        stereoOutBuf[k * 2] = s
+                                        stereoOutBuf[k * 2 + 1] = s
+                                    }
+                                } else {
+                                    for (k in 0 until writeCount) {
+                                        stereoOutBuf[k * 2] = samples[currentIdx + k]
+                                        stereoOutBuf[k * 2 + 1] = right[currentIdx + k]
+                                    }
+                                }
+                                srcBuffer = stereoOutBuf
+                                srcOffset = 0
+                                writeShorts = writeCount * 2
+                            } else if (useRealtimeDenoise) {
                                 val proc = getOrCreateRealtimeProcessor(sr)
                                 proc.processChunk(samples, currentIdx, writeCount, processedChunkBuf)
                                 srcBuffer = processedChunkBuf
                                 srcOffset = 0
+                                writeShorts = writeCount
                             } else {
                                 srcBuffer = samples
                                 srcOffset = currentIdx
+                                writeShorts = writeCount
                             }
 
                             val writeStartNs = System.nanoTime()
                             val rawWritten = synchronized(trackLock) {
                                 if (customAudioTrack === track && playbackGeneration.get() == myGen) {
                                     try {
-                                        track.write(srcBuffer, srcOffset, writeCount)
+                                        track.write(srcBuffer, srcOffset, writeShorts)
                                     } catch (_: Throwable) {
                                         -1
                                     }
@@ -704,7 +757,7 @@ class AudioPlayerManager(private val context: Context) {
                             val written = if (rawWritten <= 0 && isVirtualRobolectricTrack && customAudioTrack === track && playbackGeneration.get() == myGen) {
                                 writeCount
                             } else {
-                                rawWritten
+                                if (isStereo) rawWritten / 2 else rawWritten
                             }
                             if (written > 0 && playbackGeneration.get() == myGen) {
                                 currentIdx += written
@@ -734,19 +787,29 @@ class AudioPlayerManager(private val context: Context) {
                                 val idx0 = exactPos.toInt().coerceIn(0, samples.size - 1)
                                 val idx1 = (idx0 + 1).coerceAtMost(samples.size - 1)
                                 val frac = (exactPos - idx0).toFloat()
-                                val interp = samples[idx0] * (1f - frac) + samples[idx1] * frac
                                 val edge = when {
                                     k < fadeLen -> k.toFloat() / fadeLen
                                     scrubChunkSize - k < fadeLen -> (scrubChunkSize - k).toFloat() / fadeLen
                                     else -> 1f
                                 }
-                                scrubBuf[k] = (interp * edge).toInt().coerceIn(-32767, 32767).toShort()
+                                val interpL = samples[idx0] * (1f - frac) + samples[idx1] * frac
+                                if (isStereo && right != null) {
+                                    val interpR = right[idx0] * (1f - frac) + right[idx1] * frac
+                                    stereoScrubBuf[k * 2] = (interpL * edge).toInt().coerceIn(-32767, 32767).toShort()
+                                    stereoScrubBuf[k * 2 + 1] = (interpR * edge).toInt().coerceIn(-32767, 32767).toShort()
+                                } else {
+                                    scrubBuf[k] = (interpL * edge).toInt().coerceIn(-32767, 32767).toShort()
+                                }
                             }
                             val writeStartNs = System.nanoTime()
                             val rawWritten = synchronized(trackLock) {
                                 if (customAudioTrack === track && playbackGeneration.get() == myGen) {
                                     try {
-                                        track.write(scrubBuf, 0, scrubChunkSize)
+                                        if (isStereo) {
+                                            track.write(stereoScrubBuf, 0, scrubChunkSize * 2)
+                                        } else {
+                                            track.write(scrubBuf, 0, scrubChunkSize)
+                                        }
                                     } catch (_: Throwable) {
                                         -1
                                     }
@@ -757,7 +820,7 @@ class AudioPlayerManager(private val context: Context) {
                             val written = if (rawWritten <= 0 && isVirtualRobolectricTrack && customAudioTrack === track && playbackGeneration.get() == myGen) {
                                 scrubChunkSize
                             } else {
-                                rawWritten
+                                if (isStereo) rawWritten / 2 else rawWritten
                             }
                             if (written > 0 && playbackGeneration.get() == myGen) {
                                 scrubSamplePos = (scrubSamplePos + scrubChunkSize * speed.toDouble()).coerceAtMost(samples.size.toDouble())
@@ -789,19 +852,29 @@ class AudioPlayerManager(private val context: Context) {
                                 val idx0 = exactPos.toInt().coerceIn(0, samples.size - 1)
                                 val idx1 = (idx0 + 1).coerceAtMost(samples.size - 1)
                                 val frac = (exactPos - idx0).toFloat()
-                                val interp = samples[idx0] * (1f - frac) + samples[idx1] * frac
                                 val edge = when {
                                     k < fadeLen -> k.toFloat() / fadeLen
                                     scrubChunkSize - k < fadeLen -> (scrubChunkSize - k).toFloat() / fadeLen
                                     else -> 1f
                                 }
-                                scrubBuf[k] = (interp * edge).toInt().coerceIn(-32767, 32767).toShort()
+                                val interpL = samples[idx0] * (1f - frac) + samples[idx1] * frac
+                                if (isStereo && right != null) {
+                                    val interpR = right[idx0] * (1f - frac) + right[idx1] * frac
+                                    stereoScrubBuf[k * 2] = (interpL * edge).toInt().coerceIn(-32767, 32767).toShort()
+                                    stereoScrubBuf[k * 2 + 1] = (interpR * edge).toInt().coerceIn(-32767, 32767).toShort()
+                                } else {
+                                    scrubBuf[k] = (interpL * edge).toInt().coerceIn(-32767, 32767).toShort()
+                                }
                             }
                             val writeStartNs = System.nanoTime()
                             val rawWritten = synchronized(trackLock) {
                                 if (customAudioTrack === track && playbackGeneration.get() == myGen) {
                                     try {
-                                        track.write(scrubBuf, 0, scrubChunkSize)
+                                        if (isStereo) {
+                                            track.write(stereoScrubBuf, 0, scrubChunkSize * 2)
+                                        } else {
+                                            track.write(scrubBuf, 0, scrubChunkSize)
+                                        }
                                     } catch (_: Throwable) {
                                         -1
                                     }
@@ -812,7 +885,7 @@ class AudioPlayerManager(private val context: Context) {
                             val written = if (rawWritten <= 0 && isVirtualRobolectricTrack && customAudioTrack === track && playbackGeneration.get() == myGen) {
                                 scrubChunkSize
                             } else {
-                                rawWritten
+                                if (isStereo) rawWritten / 2 else rawWritten
                             }
                             if (written > 0 && playbackGeneration.get() == myGen) {
                                 scrubSamplePos = (scrubSamplePos - scrubChunkSize * speed.toDouble()).coerceAtLeast(0.0)
@@ -990,8 +1063,12 @@ class AudioPlayerManager(private val context: Context) {
         _scrubDirection.value = ScrubDirection.NONE
         stopAudioTrack()
 
-        val slice = ShortArray(targetSamples)
+        val right = rightPcmData?.takeIf { it.size == pcm.size }
+        val isStereo = right != null
+        val ch = if (isStereo) 2 else 1
+        val drainPad = minOf((sr / 25).coerceAtLeast(128), 1600)
         val fadeSamples = minOf(targetSamples / 2, ((sr * 0.004).toInt()).coerceAtLeast(1))
+        val outputBuf = ShortArray((targetSamples + drainPad) * ch)
         for (i in 0 until targetSamples) {
             var env = 1.0f
             if (fadeSamples > 0) {
@@ -1005,18 +1082,18 @@ class AudioPlayerManager(private val context: Context) {
                     env = minOf(env, 0.5f - 0.5f * kotlin.math.cos(Math.PI * t).toFloat())
                 }
             }
-            slice[i] = (pcm[reqStartSample + i] * env).toInt().coerceIn(-32767, 32767).toShort()
+            if (isStereo && right != null) {
+                outputBuf[i * 2] = (pcm[reqStartSample + i] * env).toInt().coerceIn(-32767, 32767).toShort()
+                outputBuf[i * 2 + 1] = (right[reqStartSample + i] * env).toInt().coerceIn(-32767, 32767).toShort()
+            } else {
+                outputBuf[i] = (pcm[reqStartSample + i] * env).toInt().coerceIn(-32767, 32767).toShort()
+            }
         }
-
-        // Trailing silent drain pad so AudioTrack outputs the last millisecond cleanly without pop
-        val drainPad = minOf((sr / 25).coerceAtLeast(128), 1600)
-        val outputBuf = ShortArray(slice.size + drainPad)
-        System.arraycopy(slice, 0, outputBuf, 0, slice.size)
 
         requestPlaybackAudioFocus()
         val track: AudioTrack
         try {
-            track = buildInitializedAudioTrack(sr)
+            track = buildInitializedAudioTrack(sr, ch)
             track.setVolume(_volumeLevel.value.coerceIn(0f, 1.0f))
             customAudioTrack = track
             track.play()
@@ -1033,7 +1110,7 @@ class AudioPlayerManager(private val context: Context) {
         playbackJob = scope.launch(Dispatchers.Default) {
             try {
                 var offset = 0
-                val chunk = 1024
+                val chunk = 1024 * ch
                 while (isActive && _isPlaying.value && playbackGeneration.get() == myGen && offset < outputBuf.size) {
                     val count = minOf(chunk, outputBuf.size - offset)
                     val rawWritten = synchronized(trackLock) {
@@ -1046,7 +1123,7 @@ class AudioPlayerManager(private val context: Context) {
                     offset += written
                 }
                 if (isActive && playbackGeneration.get() == myGen && !isVirtualRobolectricTrack) {
-                    val sliceWaitMs = ((slice.size.toDouble() / sr) * 1000.0).toLong().coerceIn(20L, 4500L)
+                    val sliceWaitMs = ((targetSamples.toDouble() / sr) * 1000.0).toLong().coerceIn(20L, 4500L)
                     delay(sliceWaitMs)
                 }
             } finally {

@@ -145,9 +145,125 @@ object SilenceRemover {
         return out to SilenceOutcome(pauses, saved)
     }
 
+    /**
+     * Removes silence from a stereo recording by measuring pauses on a mono mixdown `(L + R) / 2`
+     * and applying the exact same cut plan and per-frame fades to both channels so they never drift.
+     */
+    fun removeSilenceOutcomeStereo(
+        left: ShortArray,
+        right: ShortArray,
+        sampleRate: Int,
+        settings: SilenceSettings
+    ): Triple<ShortArray, ShortArray, SilenceOutcome> {
+        val s = settings(settings)
+        if (left.isEmpty() || right.size != left.size) {
+            return Triple(left, right, SilenceOutcome(0, 0L))
+        }
+        val sr = sampleRate.coerceAtLeast(8000)
+        val frames = left.size
+        val mono = ShortArray(frames)
+        for (i in 0 until frames) {
+            mono[i] = ((left[i].toInt() + right[i].toInt()) / 2).toShort()
+        }
+        val found = spans(mono, sr, s)
+        if (found.isEmpty()) {
+            return Triple(left, right, SilenceOutcome(0, 0L))
+        }
+        val fade = ((s.crossfadeMs.toDouble() / 1000.0) * sr).toInt().coerceAtLeast(0)
+        val edge = ((s.keepEdgeMs.toDouble() / 1000.0) * sr).toLong().coerceAtLeast(0L)
+        var outLength = frames.toLong()
+        val plan = ArrayList<LongArray>(found.size)
+        for (span in found) {
+            var keep = kept(span[1], sr, s)
+            val isFirstEdge = span[0] == 0L
+            val isLastEdge = span[0] + span[1] >= frames
+            if (isFirstEdge || isLastEdge) keep = min(keep, min(edge, span[1]))
+            plan.add(longArrayOf(span[0], span[1], keep))
+            outLength -= (span[1] - keep)
+        }
+        if (outLength <= 0L || outLength > frames) {
+            return Triple(left, right, SilenceOutcome(found.size, 0L))
+        }
+        val outL = ShortArray(outLength.toInt())
+        val outR = ShortArray(outLength.toInt())
+        var write = 0
+        var read = 0L
+        for (entry in plan) {
+            val start = entry[0]
+            val length = entry[1]
+            val keep = entry[2]
+            var copy = start - read
+            while (copy > 0) {
+                val take = min(copy, 8192L).toInt()
+                System.arraycopy(left, read.toInt(), outL, write, take)
+                System.arraycopy(right, read.toInt(), outR, write, take)
+                write += take
+                read += take
+                copy -= take
+            }
+            var k = 0L
+            while (k < keep) {
+                val at = (start + k).toInt()
+                var gain = 1f
+                if (fade > 0) {
+                    if (k < fade) gain *= (k.toFloat() / fade.toFloat()).coerceIn(0f, 1f)
+                    val fromEnd = keep - k
+                    if (fromEnd <= fade) gain *= (fromEnd.toFloat() / fade.toFloat()).coerceIn(0f, 1f)
+                }
+                outL[write] = (left[at].toFloat() * gain).toInt().coerceIn(-32767, 32767).toShort()
+                outR[write] = (right[at].toFloat() * gain).toInt().coerceIn(-32767, 32767).toShort()
+                write++
+                k++
+            }
+            read = start + length
+        }
+        while (read < frames && write < outL.size) {
+            val take = min(frames - read, (outL.size - write).toLong()).toInt()
+            System.arraycopy(left, read.toInt(), outL, write, take)
+            System.arraycopy(right, read.toInt(), outR, write, take)
+            write += take
+            read += take
+        }
+        val finalL = if (write == outL.size) outL else outL.copyOf(write)
+        val finalR = if (write == outR.size) outR else outR.copyOf(write)
+        val saved = ((frames - finalL.size).toLong() * 1000L / sr).coerceAtLeast(0L)
+        return Triple(finalL, finalR, SilenceOutcome(found.size, saved))
+    }
+
     /** Trims the silence at the very start and end, leaving [keepMs] of it. */
     fun trimEdges(samples: ShortArray, sampleRate: Int, thresholdDb: Float, keepMs: Long): ShortArray =
         StudioAudioProcessor.trimLeadingTrailingSilence(samples, thresholdDb, keepMs, sampleRate)
+
+    /**
+     * Trims the silence at the very start and end of a stereo recording using a mono mixdown for
+     * detection and slicing both channels at the exact same frame boundaries.
+     */
+    fun trimEdgesStereo(
+        left: ShortArray,
+        right: ShortArray,
+        sampleRate: Int,
+        thresholdDb: Float,
+        keepMs: Long
+    ): Pair<ShortArray, ShortArray> {
+        if (left.isEmpty() || right.size != left.size) return left to right
+        val sr = sampleRate.coerceAtLeast(8000)
+        val threshold = thresholdAmplitude(thresholdDb)
+        val keep = ((keepMs.toDouble() / 1000.0) * sr).toLong().coerceAtLeast(0L)
+        var first = -1
+        var last = -1
+        for (i in left.indices) {
+            val amp = abs((left[i].toInt() + right[i].toInt()) / 2)
+            if (amp >= threshold) {
+                if (first < 0) first = i
+                last = i
+            }
+        }
+        if (first < 0 || last < first) return left to right
+        val start = (first.toLong() - keep).coerceAtLeast(0L).toInt()
+        val end = (last.toLong() + keep + 1L).coerceAtMost(left.size.toLong()).toInt()
+        if (start == 0 && end == left.size) return left to right
+        return left.copyOfRange(start, end) to right.copyOfRange(start, end)
+    }
 
     /**
      * Removes the silence from a long recording, a chunk at a time, into a new work file.
@@ -164,12 +280,13 @@ object SilenceRemover {
         val s = settings(settings)
         if (source.sampleCount <= 0L || source.sampleRate <= 0) return null to SilenceOutcome(0, 0L)
         val sr = source.sampleRate
+        val ch = source.channels.coerceIn(1, 2)
         val threshold = thresholdAmplitude(s.thresholdDb)
         val minSamples = ((s.minSilenceMs.toDouble() / 1000.0) * sr).toLong().coerceAtLeast(1L)
         val fade = ((s.crossfadeMs.toDouble() / 1000.0) * sr).toInt().coerceAtLeast(0)
         val edge = ((s.keepEdgeMs.toDouble() / 1000.0) * sr).toLong().coerceAtLeast(0L)
 
-        val scan = ShortArray(65536)
+        val scan = ShortArray(65536 * ch)
         val plan = ArrayList<LongArray>()
         var position = 0L
         var runStart = -1L
@@ -180,7 +297,12 @@ object SilenceRemover {
             if (got <= 0) break
             var i = 0
             while (i < got) {
-                if (abs(scan[i].toInt()) < threshold) {
+                val amp = if (ch == 1) {
+                    abs(scan[i].toInt())
+                } else {
+                    abs((scan[i * 2].toInt() + scan[i * 2 + 1].toInt()) / 2)
+                }
+                if (amp < threshold) {
                     if (runStart < 0L) runStart = position + i
                 } else if (runStart >= 0L) {
                     val length = position + i - runStart
@@ -202,7 +324,7 @@ object SilenceRemover {
         }
 
         var written = 0L
-        for ((index, entry) in plan.withIndex()) {
+        for (entry in plan) {
             var keep = kept(entry[1], sr, s)
             val isFirstEdge = entry[0] == 0L
             val isLastEdge = entry[0] + entry[1] >= source.sampleCount
@@ -215,11 +337,11 @@ object SilenceRemover {
             return null to SilenceOutcome(0, 0L)
         }
 
-        val buffer = ShortArray(65536)
-        val outBuffer = ShortArray(65536 + 512)
+        val buffer = ShortArray(65536 * ch)
+        val outBuffer = ShortArray((65536 + 512) * ch)
         var writer: LongRecording.Writer? = null
         try {
-            writer = LongRecording.writer(context, sr)
+            writer = LongRecording.writer(context, sr, ch)
 
             fun emit(from: Long, count: Long) {
                 var at = from
@@ -242,19 +364,32 @@ object SilenceRemover {
                 val keep = entry[2]
                 if (start > cursor) emit(cursor, start - cursor)
                 if (keep > 0L) {
-                    val got = source.read(start, buffer, min(keep, 65536L).toInt())
-                    var k = 0
-                    while (k < got) {
-                        var value = buffer[k].toFloat()
-                        if (fade > 0) {
-                            if (k < fade) value *= (k.toFloat() / fade.toFloat()).coerceIn(0f, 1f)
-                            val fromEnd = got - k
-                            if (fromEnd <= fade) value *= (fromEnd.toFloat() / fade.toFloat()).coerceIn(0f, 1f)
+                    var offset = 0L
+                    while (offset < keep) {
+                        val take = min(keep - offset, 65536L).toInt()
+                        val got = source.read(start + offset, buffer, take)
+                        if (got <= 0) break
+                        var k = 0
+                        while (k < got) {
+                            val globalK = offset + k
+                            var gain = 1f
+                            if (fade > 0) {
+                                if (globalK < fade) gain *= (globalK.toFloat() / fade.toFloat()).coerceIn(0f, 1f)
+                                val fromEnd = keep - globalK
+                                if (fromEnd <= fade) gain *= (fromEnd.toFloat() / fade.toFloat()).coerceIn(0f, 1f)
+                            }
+                            if (ch == 1) {
+                                outBuffer[k] = (buffer[k].toFloat() * gain).toInt().coerceIn(-32767, 32767).toShort()
+                            } else {
+                                val base = k * 2
+                                outBuffer[base] = (buffer[base].toFloat() * gain).toInt().coerceIn(-32767, 32767).toShort()
+                                outBuffer[base + 1] = (buffer[base + 1].toFloat() * gain).toInt().coerceIn(-32767, 32767).toShort()
+                            }
+                            k++
                         }
-                        outBuffer[k] = value.toInt().coerceIn(-32767, 32767).toShort()
-                        k++
+                        writer?.append(outBuffer, got)
+                        offset += got
                     }
-                    writer?.append(outBuffer, got)
                 }
                 cursor = start + length
                 val done = cursor.toDouble() / source.sampleCount.toDouble()
@@ -287,9 +422,10 @@ object SilenceRemover {
     ): LongRecording? {
         if (source.sampleCount <= 0L || source.sampleRate <= 0) return null
         val sr = source.sampleRate
+        val ch = source.channels.coerceIn(1, 2)
         val threshold = thresholdAmplitude(thresholdDb)
         val keep = ((keepMs.toDouble() / 1000.0) * sr).toLong().coerceAtLeast(0L)
-        val scan = ShortArray(65536)
+        val scan = ShortArray(65536 * ch)
         var first = -1L
         var last = -1L
         var position = 0L
@@ -299,7 +435,12 @@ object SilenceRemover {
             if (got <= 0) break
             var i = 0
             while (i < got) {
-                if (abs(scan[i].toInt()) >= threshold) {
+                val amp = if (ch == 1) {
+                    abs(scan[i].toInt())
+                } else {
+                    abs((scan[i * 2].toInt() + scan[i * 2 + 1].toInt()) / 2)
+                }
+                if (amp >= threshold) {
                     if (first < 0L) first = position + i
                     last = position + i
                 }
@@ -311,10 +452,10 @@ object SilenceRemover {
         if (first < 0L || last < first) return null
         val start = (first - keep).coerceAtLeast(0L)
         val end = (last + keep + 1L).coerceAtMost(source.sampleCount)
-        val buffer = ShortArray(65536)
+        val buffer = ShortArray(65536 * ch)
         var writer: LongRecording.Writer? = null
         return try {
-            writer = LongRecording.writer(context, sr)
+            writer = LongRecording.writer(context, sr, ch)
             var at = start
             var lastPercent = -1
             while (at < end) {

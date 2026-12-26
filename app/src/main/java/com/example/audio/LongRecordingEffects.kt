@@ -27,7 +27,7 @@ object LongRecordingEffects {
     /** Big enough to be quick, small enough that a chunk costs nothing in memory. */
     const val CHUNK = 65536
 
-    /** Volume in decibels, over the whole recording or over [startSample] until [endSample]. */
+    /** Volume in decibels, over the whole recording or over [startSample] until [endSample] frames. */
     fun gain(
         context: Context,
         source: LongRecording,
@@ -36,20 +36,24 @@ object LongRecordingEffects {
         endSample: Long = source.sampleCount,
         onProgress: (Int) -> Unit = {}
     ): LongRecording? {
+        val ch = source.channels.coerceIn(1, 2)
         val factor = 10.0.pow(gainDb / 20.0).toFloat()
         val from = startSample.coerceIn(0L, source.sampleCount)
         val to = endSample.coerceIn(from, source.sampleCount)
-        return pass(context, source, onProgress) { chunk, offset ->
-            for (i in chunk.indices) {
-                val at = offset + i
+        return pass(context, source, onProgress) { chunk, offset, frames ->
+            for (f in 0 until frames) {
+                val at = offset + f
                 if (at in from until to) {
-                    chunk[i] = (chunk[i] * factor).toInt().coerceIn(-32767, 32767).toShort()
+                    val base = f * ch
+                    for (c in 0 until ch) {
+                        chunk[base + c] = (chunk[base + c] * factor).toInt().coerceIn(-32767, 32767).toShort()
+                    }
                 }
             }
         }
     }
 
-    /** Fades up from silence across the marked stretch. */
+    /** Fades up from silence across the marked stretch of frames. */
     fun fadeIn(
         context: Context,
         source: LongRecording,
@@ -57,21 +61,25 @@ object LongRecordingEffects {
         endSample: Long,
         onProgress: (Int) -> Unit = {}
     ): LongRecording? {
+        val ch = source.channels.coerceIn(1, 2)
         val from = startSample.coerceIn(0L, source.sampleCount)
         val to = endSample.coerceIn(from, source.sampleCount)
         val range = (to - from).coerceAtLeast(1L)
-        return pass(context, source, onProgress) { chunk, offset ->
-            for (i in chunk.indices) {
-                val at = offset + i
+        return pass(context, source, onProgress) { chunk, offset, frames ->
+            for (f in 0 until frames) {
+                val at = offset + f
                 if (at in from until to) {
                     val factor = (at - from).toFloat() / range.toFloat()
-                    chunk[i] = (chunk[i] * factor).toInt().coerceIn(-32767, 32767).toShort()
+                    val base = f * ch
+                    for (c in 0 until ch) {
+                        chunk[base + c] = (chunk[base + c] * factor).toInt().coerceIn(-32767, 32767).toShort()
+                    }
                 }
             }
         }
     }
 
-    /** Fades down to silence across the marked stretch. */
+    /** Fades down to silence across the marked stretch of frames. */
     fun fadeOut(
         context: Context,
         source: LongRecording,
@@ -79,15 +87,19 @@ object LongRecordingEffects {
         endSample: Long,
         onProgress: (Int) -> Unit = {}
     ): LongRecording? {
+        val ch = source.channels.coerceIn(1, 2)
         val from = startSample.coerceIn(0L, source.sampleCount)
         val to = endSample.coerceIn(from, source.sampleCount)
         val range = (to - from).coerceAtLeast(1L)
-        return pass(context, source, onProgress) { chunk, offset ->
-            for (i in chunk.indices) {
-                val at = offset + i
+        return pass(context, source, onProgress) { chunk, offset, frames ->
+            for (f in 0 until frames) {
+                val at = offset + f
                 if (at in from until to) {
                     val factor = (to - at).toFloat() / range.toFloat()
-                    chunk[i] = (chunk[i] * factor).toInt().coerceIn(-32767, 32767).toShort()
+                    val base = f * ch
+                    for (c in 0 until ch) {
+                        chunk[base + c] = (chunk[base + c] * factor).toInt().coerceIn(-32767, 32767).toShort()
+                    }
                 }
             }
         }
@@ -104,14 +116,17 @@ object LongRecordingEffects {
         onProgress: (Int) -> Unit = {}
     ): LongRecording? {
         if (source.sampleCount <= 0L) return null
-        val buffer = ShortArray(CHUNK)
+        val ch = source.channels.coerceIn(1, 2)
+        val chunkFrames = if (ch == 1) CHUNK else CHUNK / 2
+        val buffer = ShortArray(chunkFrames * ch)
         var peak = 0
         var position = 0L
         while (position < source.sampleCount) {
-            val wanted = minOf(CHUNK.toLong(), source.sampleCount - position).toInt()
+            val wanted = minOf(chunkFrames.toLong(), source.sampleCount - position).toInt()
             val got = source.read(position, buffer, wanted)
             if (got <= 0) break
-            for (i in 0 until got) {
+            val totalSamples = got * ch
+            for (i in 0 until totalSamples) {
                 val a = abs(buffer[i].toInt())
                 if (a > peak) peak = a
             }
@@ -121,8 +136,9 @@ object LongRecordingEffects {
         if (peak == 0 || peak > 32760) return null
         val target = (32767f * targetRatio.coerceIn(0.1f, 1.0f)).toInt()
         val factor = target.toFloat() / peak.toFloat()
-        return pass(context, source, { percent -> onProgress(50 + percent / 2) }) { chunk, _ ->
-            for (i in chunk.indices) {
+        return pass(context, source, { percent -> onProgress(50 + percent / 2) }) { chunk, _, frames ->
+            val totalSamples = frames * ch
+            for (i in 0 until totalSamples) {
                 chunk[i] = (chunk[i] * factor).toInt().coerceIn(-32767, 32767).toShort()
             }
         }
@@ -162,21 +178,27 @@ object LongRecordingEffects {
             a1[band] = (-2.0 * cosW) / a0
             a2[band] = (1.0 - alpha / a) / a0
         }
-        // One pair of filter memories per band, carried from chunk to chunk, so the sound is
-        // continuous across the join instead of clicking at every boundary.
-        val z1 = DoubleArray(7)
-        val z2 = DoubleArray(7)
-        return pass(context, source, onProgress) { chunk, _ ->
-            for (i in chunk.indices) {
-                var x = chunk[i].toDouble()
-                for (band in 0 until 7) {
-                    if (gainsDb[band] == 0f) continue
-                    val y = b0[band] * x + z1[band]
-                    z1[band] = b1[band] * x - a1[band] * y + z2[band]
-                    z2[band] = b2[band] * x - a2[band] * y
-                    x = y
+        // One pair of filter memories per band per channel, carried from chunk to chunk, so the
+        // sound is continuous across the join and stereo channels never share filter state.
+        val ch = source.channels.coerceIn(1, 2)
+        val z1 = Array(ch) { DoubleArray(7) }
+        val z2 = Array(ch) { DoubleArray(7) }
+        return pass(context, source, onProgress) { chunk, _, frames ->
+            for (f in 0 until frames) {
+                val base = f * ch
+                for (c in 0 until ch) {
+                    val cz1 = z1[c]
+                    val cz2 = z2[c]
+                    var x = chunk[base + c].toDouble()
+                    for (band in 0 until 7) {
+                        if (gainsDb[band] == 0f) continue
+                        val y = b0[band] * x + cz1[band]
+                        cz1[band] = b1[band] * x - a1[band] * y + cz2[band]
+                        cz2[band] = b2[band] * x - a2[band] * y
+                        x = y
+                    }
+                    chunk[base + c] = x.roundToInt().coerceIn(-32767, 32767).toShort()
                 }
-                chunk[i] = x.roundToInt().coerceIn(-32767, 32767).toShort()
             }
         }
     }
@@ -196,28 +218,34 @@ object LongRecordingEffects {
         val makeupGain = 10.0.pow(makeupGainDb / 20.0).toFloat()
         val attackAlpha = 0.1f
         val releaseAlpha = 0.001f
-        var envelope = 0f
-        return pass(context, source, onProgress) { chunk, _ ->
-            for (i in chunk.indices) {
-                val s = chunk[i].toFloat()
-                val absSample = abs(s)
-                envelope = if (absSample > envelope) {
-                    envelope * (1f - attackAlpha) + absSample * attackAlpha
-                } else {
-                    envelope * (1f - releaseAlpha) + absSample * releaseAlpha
+        val ch = source.channels.coerceIn(1, 2)
+        val envelopes = FloatArray(ch)
+        return pass(context, source, onProgress) { chunk, _, frames ->
+            for (f in 0 until frames) {
+                val base = f * ch
+                for (c in 0 until ch) {
+                    val s = chunk[base + c].toFloat()
+                    val absSample = abs(s)
+                    var envelope = envelopes[c]
+                    envelope = if (absSample > envelope) {
+                        envelope * (1f - attackAlpha) + absSample * attackAlpha
+                    } else {
+                        envelope * (1f - releaseAlpha) + absSample * releaseAlpha
+                    }
+                    envelopes[c] = envelope
+                    var gain = 1.0f
+                    if (envelope > threshLinear) {
+                        val excess = envelope - threshLinear
+                        val compressedExcess = excess / safeRatio
+                        val targetLevel = threshLinear + compressedExcess
+                        gain = targetLevel / envelope
+                    }
+                    var out = s * gain * makeupGain
+                    if (peakLimiter && abs(out) > 32000f) {
+                        out = atan(out / 32000f) * 32000f
+                    }
+                    chunk[base + c] = out.toInt().coerceIn(-32767, 32767).toShort()
                 }
-                var gain = 1.0f
-                if (envelope > threshLinear) {
-                    val excess = envelope - threshLinear
-                    val compressedExcess = excess / safeRatio
-                    val targetLevel = threshLinear + compressedExcess
-                    gain = targetLevel / envelope
-                }
-                var out = s * gain * makeupGain
-                if (peakLimiter && abs(out) > 32000f) {
-                    out = atan(out / 32000f) * 32000f
-                }
-                chunk[i] = out.toInt().coerceIn(-32767, 32767).toShort()
             }
         }
     }
@@ -242,68 +270,83 @@ object LongRecordingEffects {
             (1277 * scale).toInt().coerceAtLeast(32),
             (1356 * scale).toInt().coerceAtLeast(40)
         )
-        val combBuffers = Array(combDelays.size) { FloatArray(combDelays[it]) }
-        val combIndices = IntArray(combDelays.size)
-        val combLp = FloatArray(combDelays.size)
+        val ch = source.channels.coerceIn(1, 2)
+        val combBuffers = Array(ch) { Array(combDelays.size) { FloatArray(combDelays[it]) } }
+        val combIndices = Array(ch) { IntArray(combDelays.size) }
+        val combLp = Array(ch) { FloatArray(combDelays.size) }
         val feedback = (0.62f + roomSize.coerceIn(0f, 1f) * 0.24f).coerceIn(0.3f, 0.88f)
         val damp = damping.coerceIn(0.05f, 0.92f)
         val wet = mix.coerceIn(0f, 1f)
-        val ap1 = FloatArray((225 * scale).toInt().coerceAtLeast(8))
-        val ap2 = FloatArray((556 * scale).toInt().coerceAtLeast(16))
-        var ap1i = 0
-        var ap2i = 0
+        val ap1Size = (225 * scale).toInt().coerceAtLeast(8)
+        val ap2Size = (556 * scale).toInt().coerceAtLeast(16)
+        val ap1 = Array(ch) { FloatArray(ap1Size) }
+        val ap2 = Array(ch) { FloatArray(ap2Size) }
+        val ap1i = IntArray(ch)
+        val ap2i = IntArray(ch)
         val apG = 0.5f
-        return pass(context, source, onProgress) { chunk, _ ->
-            for (i in chunk.indices) {
-                val dry = chunk[i].toFloat()
-                var wetSum = 0f
-                for (c in combDelays.indices) {
-                    val buf = combBuffers[c]
-                    val idx = combIndices[c]
-                    val delayed = buf[idx]
-                    combLp[c] = delayed * (1f - damp) + combLp[c] * damp
-                    buf[idx] = dry + combLp[c] * feedback
-                    combIndices[c] = (idx + 1) % buf.size
-                    wetSum += delayed
+        return pass(context, source, onProgress) { chunk, _, frames ->
+            for (f in 0 until frames) {
+                val base = f * ch
+                for (cIdx in 0 until ch) {
+                    val dry = chunk[base + cIdx].toFloat()
+                    var wetSum = 0f
+                    val chCombs = combBuffers[cIdx]
+                    val chCombIdx = combIndices[cIdx]
+                    val chCombLp = combLp[cIdx]
+                    for (c in combDelays.indices) {
+                        val buf = chCombs[c]
+                        val idx = chCombIdx[c]
+                        val delayed = buf[idx]
+                        chCombLp[c] = delayed * (1f - damp) + chCombLp[c] * damp
+                        buf[idx] = dry + chCombLp[c] * feedback
+                        chCombIdx[c] = (idx + 1) % buf.size
+                        wetSum += delayed
+                    }
+                    var rev = wetSum * 0.25f
+                    val chAp1 = ap1[cIdx]
+                    val chAp2 = ap2[cIdx]
+                    val i1 = ap1i[cIdx]
+                    val d1 = chAp1[i1]
+                    val y1 = -rev * apG + d1
+                    chAp1[i1] = rev + d1 * apG
+                    ap1i[cIdx] = (i1 + 1) % chAp1.size
+                    val i2 = ap2i[cIdx]
+                    val d2 = chAp2[i2]
+                    val y2 = -y1 * apG + d2
+                    chAp2[i2] = y1 + d2 * apG
+                    ap2i[cIdx] = (i2 + 1) % chAp2.size
+                    rev = y2
+                    val mixed = dry * (1f - wet) + rev * wet
+                    chunk[base + cIdx] = mixed.roundToInt().coerceIn(-32767, 32767).toShort()
                 }
-                var rev = wetSum * 0.25f
-                val d1 = ap1[ap1i]
-                val y1 = -rev * apG + d1
-                ap1[ap1i] = rev + d1 * apG
-                ap1i = (ap1i + 1) % ap1.size
-                val d2 = ap2[ap2i]
-                val y2 = -y1 * apG + d2
-                ap2[ap2i] = y1 + d2 * apG
-                ap2i = (ap2i + 1) % ap2.size
-                rev = y2
-                val mixed = dry * (1f - wet) + rev * wet
-                chunk[i] = mixed.roundToInt().coerceIn(-32767, 32767).toShort()
             }
         }
     }
 
     /**
-     * Reads the whole recording a chunk at a time, lets [work] change the chunk in place, and
-     * writes the result into a fresh work file. This is the only place that touches the file.
+     * Reads the whole recording a chunk of frames at a time, lets [work] change the chunk in place,
+     * and writes the result into a fresh work file. This is the only place that touches the file.
      */
     private fun pass(
         context: Context,
         source: LongRecording,
         onProgress: (Int) -> Unit,
-        work: (ShortArray, Long) -> Unit
+        work: (ShortArray, Long, Int) -> Unit
     ): LongRecording? {
         if (source.sampleCount <= 0L) return null
-        val buffer = ShortArray(CHUNK)
+        val ch = source.channels.coerceIn(1, 2)
+        val chunkFrames = if (ch == 1) CHUNK else CHUNK / 2
+        val buffer = ShortArray(chunkFrames * ch)
         var writer: LongRecording.Writer? = null
         return try {
-            writer = LongRecording.writer(context, source.sampleRate)
+            writer = LongRecording.writer(context, source.sampleRate, ch)
             var position = 0L
             var lastPercent = -1
             while (position < source.sampleCount) {
-                val wanted = minOf(CHUNK.toLong(), source.sampleCount - position).toInt()
+                val wanted = minOf(chunkFrames.toLong(), source.sampleCount - position).toInt()
                 val got = source.read(position, buffer, wanted)
                 if (got <= 0) break
-                work(buffer, position)
+                work(buffer, position, got)
                 writer.append(buffer, got)
                 position += got
                 val percent = ((position * 100L) / source.sampleCount).toInt()

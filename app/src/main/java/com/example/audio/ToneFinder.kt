@@ -144,16 +144,23 @@ object ToneFinder {
     fun findIn(recording: LongRecording, maxHz: Double = 12000.0): Tone? {
         val total = recording.sampleCount
         if (total < 2048L) return null
+        val ch = recording.channels.coerceIn(1, 2)
         val size = WINDOW
         val windows = minOf(8, maxOf(1, (total / size).toInt()))
         val gathered = ShortArray(size * windows)
         var filled = 0
-        val scratch = ShortArray(size)
+        val scratch = ShortArray(size * ch)
         for (w in 0 until windows) {
             val start = if (windows == 1) 0L else (w.toLong() * (total - size) / (windows - 1).toLong())
             val got = recording.read(start, scratch, size)
             if (got <= 0) continue
-            for (i in 0 until got) gathered[filled + i] = scratch[i]
+            if (ch == 1) {
+                for (i in 0 until got) gathered[filled + i] = scratch[i]
+            } else {
+                for (i in 0 until got) {
+                    gathered[filled + i] = ((scratch[i * 2].toInt() + scratch[i * 2 + 1].toInt()) / 2).toShort()
+                }
+            }
             filled += got
         }
         if (filled < 2048) return null

@@ -275,12 +275,16 @@ object StreamingAudioFile {
             if (uri.scheme == "file") {
                 val src = uri.path?.let { File(it) } ?: return null
                 val wav = info(src) ?: return null
-                if (!isLongDuration(wav.durationMs)) return null
+                if (wav.channels != 1 || !isLongDuration(wav.durationMs)) return null
                 workDir.mkdirs()
                 val safeName = baseNameHint.replace(Regex("[^A-Za-z0-9._-]"), "_").take(40).ifBlank { "audio" }
                 val dest = File(workDir, "${safeName}_${System.currentTimeMillis()}.wav")
                 if (!copyFile(src, dest)) return null
                 val copiedInfo = info(dest) ?: run {
+                    dest.delete()
+                    return null
+                }
+                if (copiedInfo.channels != 1 || !isLongDuration(copiedInfo.durationMs)) {
                     dest.delete()
                     return null
                 }
@@ -307,7 +311,7 @@ object StreamingAudioFile {
                     try { probe.delete() } catch (_: Throwable) {}
                 } ?: return null
 
-                if (!isLongDuration(probeInfo.durationMs)) return null
+                if (probeInfo.channels != 1 || !isLongDuration(probeInfo.durationMs)) return null
 
                 workDir.mkdirs()
                 val safeName = baseNameHint.replace(Regex("[^A-Za-z0-9._-]"), "_").take(40).ifBlank { "audio" }
@@ -333,7 +337,7 @@ object StreamingAudioFile {
                     try { dest.delete() } catch (_: Throwable) {}
                     return null
                 }
-                if (!isLongDuration(finalInfo.durationMs)) {
+                if (finalInfo.channels != 1 || !isLongDuration(finalInfo.durationMs)) {
                     try { dest.delete() } catch (_: Throwable) {}
                     return null
                 }

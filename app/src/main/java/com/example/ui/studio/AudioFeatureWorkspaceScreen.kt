@@ -279,9 +279,36 @@ fun AudioFeatureWorkspaceScreen(
         }
     }
 
+    // Sync the long recording card handle when opening a file-backed mono 16-bit WAV session.
+    LaunchedEffect(session.projectId, session.sourceFilePath) {
+        val path = session.sourceFilePath ?: return@LaunchedEffect
+        if (workingPcm.isNotEmpty() || longRecording?.file?.absolutePath == path) return@LaunchedEffect
+        val opened = withContext(Dispatchers.IO) {
+            val file = File(path)
+            val info = if (file.exists()) StreamingAudioFile.info(file) else null
+            if (info != null && info.channels == 1) {
+                LongRecording.openWav(file, info.sampleRate, info.frames, info.dataOffset, session.title)
+            } else {
+                null
+            }
+        }
+        if (opened != null && workingFilePath == path && workingPcm.isEmpty() && longRecording == null) {
+            longRecording = opened
+            workingSampleRate = opened.sampleRate
+            workingFileDurationMs = opened.durationMs
+            if (trimEndMs <= 0L) trimEndMs = opened.durationMs
+            playerManager.loadRecording(opened)
+        }
+    }
+
     // Load working PCM or stream working file into PlayerManager cleanly when workspace opens or buffer changes
-    LaunchedEffect(workingPcm, workingFilePath, workingSampleRate) {
-        if (isFileBacked && workingFilePath != null) {
+    LaunchedEffect(workingPcm, workingFilePath, workingSampleRate, longRecording) {
+        val currentLong = longRecording
+        if (isFileBacked && workingFilePath != null && currentLong != null && currentLong.file.absolutePath == workingFilePath) {
+            isAuditioningPreview = false
+            isMarkerStepAuditioning = false
+            playerManager.loadRecording(currentLong)
+        } else if (isFileBacked && workingFilePath != null) {
             isAuditioningPreview = false
             isMarkerStepAuditioning = false
             playerManager.loadUri(Uri.fromFile(File(workingFilePath!!)))
@@ -347,8 +374,14 @@ fun AudioFeatureWorkspaceScreen(
                 }
                 if (longWav != null) {
                     val (file, wavInfo) = longWav
+                    val openedWav = if (wavInfo.channels == 1) {
+                        LongRecording.openWav(file, wavInfo.sampleRate, wavInfo.frames, wavInfo.dataOffset, titleGuess)
+                    } else {
+                        null
+                    }
                     longRecording?.delete()
-                    longRecording = null
+                    longRecording = openedWav
+                    longUndoFiles = emptyList()
                     undoStack.clear()
                     fileUndoStack.clear()
                     workingTitle = titleGuess
@@ -359,14 +392,25 @@ fun AudioFeatureWorkspaceScreen(
                     workingSampleRate = wavInfo.sampleRate
                     trimStartMs = 0L
                     trimEndMs = wavInfo.durationMs
+                    longMarkStartMs = -1L
+                    longMarkEndMs = -1L
                     trimMarkersDirtySinceLastEdit = false
                     hasExplicitEndMarker = false
                     gapInitialMarkMs = null
                     playFromMovedStartMarker = false
                     pendingSeekAfterPcmUpdate = null
                     viewportSpanMs = null
+                    openedWav?.let { playerManager.loadRecording(it) }
                     hasChanges = true
-                    AccessibilityHelper.announceAction(view, context, "Loaded $titleGuess")
+                    AccessibilityHelper.announceAction(
+                        view,
+                        context,
+                        if (openedWav != null) {
+                            "Loaded " + titleGuess + ". This is a long recording. The long recording card below has its edits: keep the marked range, delete it, silence it, insert a pause, split, and save."
+                        } else {
+                            "Loaded $titleGuess"
+                        }
+                    )
                     return@launch
                 }
                 val lengthMs = withContext(Dispatchers.IO) {
@@ -414,6 +458,9 @@ fun AudioFeatureWorkspaceScreen(
                 val sr = StudioAudioProcessor.SAMPLE_RATE
                 val newDur = ((decoded.size.toDouble() / sr.toDouble()) * 1000.0).toLong()
                 if (decoded.isNotEmpty()) {
+                    longRecording?.delete()
+                    longRecording = null
+                    longUndoFiles = emptyList()
                     workingTitle = title
                     workingBaseFile = title.substringBeforeLast('.')
                     workingFilePath = null
@@ -554,6 +601,39 @@ fun AudioFeatureWorkspaceScreen(
         }
     }
 
+    /**
+     * Keeps a copy of a long recording's work file before a change, so it can be put back.
+     * The copy itself runs off the main thread; the list of copies is updated on it.
+     */
+    suspend fun snapshotLongRecording() {
+        val recording = longRecording ?: return
+        val previous = longUndoFiles
+        val target = withContext(Dispatchers.IO) {
+            try {
+                val folder = java.io.File(context.cacheDir, "long_undo")
+                folder.mkdirs()
+                val file = java.io.File(folder, "snapshot_" + System.currentTimeMillis() + ".pcm")
+                recording.copyTo(file)
+                file
+            } catch (_: Throwable) {
+                null
+            }
+        }
+        if (target == null) return
+        val kept = (previous + target).takeLast(2)
+        longUndoFiles = kept
+        withContext(Dispatchers.IO) {
+            for (old in previous) {
+                if (!kept.contains(old)) {
+                    try {
+                        old.delete()
+                    } catch (_: Throwable) {
+                    }
+                }
+            }
+        }
+    }
+
     fun applyStreamTransform(
         announcement: String,
         transformFactory: () -> StreamingAudioFile.BlockTransform,
@@ -624,23 +704,41 @@ fun AudioFeatureWorkspaceScreen(
             }
 
             if (streamedOk && outputFile != null && outputInfo != null) {
+                val outFile = outputFile
+                val outInfo = outputInfo
                 if (currentFile != null) {
-                    pushFileUndoSnapshot(currentFile)
+                    if (longRecording != null) {
+                        snapshotLongRecording()
+                    } else {
+                        pushFileUndoSnapshot(currentFile)
+                    }
                 } else if (prevPcm.isNotEmpty()) {
                     pushUndoSnapshot(prevPcm)
                 }
                 try { tempInput?.delete() } catch (_: Throwable) {}
-                workingFilePath = outputFile.absolutePath
-                workingFileDurationMs = outputInfo.durationMs
-                workingSampleRate = outputInfo.sampleRate
+                val newLongRec = if (outInfo.channels == 1) {
+                    LongRecording.openWav(outFile, outInfo.sampleRate, outInfo.frames, outInfo.dataOffset, workingTitle)
+                } else {
+                    null
+                }
+                if (newLongRec != null) {
+                    longRecording?.delete()
+                    longRecording = newLongRec
+                }
+                workingFilePath = outFile.absolutePath
+                workingFileDurationMs = outInfo.durationMs
+                workingSampleRate = outInfo.sampleRate
                 workingPcm = ShortArray(0)
-                trimStartMs = trimStartMs.coerceIn(0L, outputInfo.durationMs)
-                trimEndMs = if (trimEndMs <= 0L || trimEndMs > outputInfo.durationMs) outputInfo.durationMs else trimEndMs
+                trimStartMs = trimStartMs.coerceIn(0L, outInfo.durationMs)
+                trimEndMs = if (trimEndMs <= 0L || trimEndMs > outInfo.durationMs) outInfo.durationMs else trimEndMs
                 trimMarkersDirtySinceLastEdit = false
                 hasExplicitEndMarker = false
                 gapInitialMarkMs = null
                 playFromMovedStartMarker = false
                 pendingQueueEdit = null
+                if (newLongRec != null) {
+                    playerManager.loadRecording(newLongRec)
+                }
                 hasChanges = true
                 statusText = announcement
                 if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.CLICK)
@@ -663,6 +761,9 @@ fun AudioFeatureWorkspaceScreen(
                         val decoded = withContext(Dispatchers.IO) {
                             audioProcessor.decodeUriToPcm(Uri.fromFile(currentFile), srSnapshot)
                         }
+                        longRecording?.delete()
+                        longRecording = null
+                        longUndoFiles = emptyList()
                         workingPcm = decoded
                         workingFilePath = null
                         workingFileDurationMs = 0L
@@ -695,34 +796,42 @@ fun AudioFeatureWorkspaceScreen(
     }
 
     /**
-     * Keeps a copy of a long recording's work file before a change, so it can be put back.
-     * The copy itself runs off the main thread; the list of copies is updated on it.
+     * Writes a card-edited raw work file out as a new working WAV off the main thread so the card
+     * and the played audio stay identical. Deletes the temporary raw file when [deleteSourceOnFinish]
+     * is true; on failure deletes any partial WAV and leaves the caller's existing audio untouched.
      */
-    suspend fun snapshotLongRecording() {
-        val recording = longRecording ?: return
-        val previous = longUndoFiles
-        val target = withContext(Dispatchers.IO) {
+    suspend fun commitLongRecordingToWorkingWav(
+        next: LongRecording,
+        deleteSourceOnFinish: Boolean = true
+    ): Pair<File, LongRecording>? {
+        val baseHint = (workingBaseFile ?: "audio")
+            .replace(Regex("[^A-Za-z0-9._-]"), "_")
+            .take(36)
+            .ifBlank { "audio" }
+        return withContext(Dispatchers.IO) {
+            val targetWav = File(fileUndoDir.apply { mkdirs() }, "${baseHint}_card_${System.currentTimeMillis()}.wav")
             try {
-                val folder = java.io.File(context.cacheDir, "long_undo")
-                folder.mkdirs()
-                val file = java.io.File(folder, "snapshot_" + System.currentTimeMillis() + ".pcm")
-                recording.copyTo(file)
-                file
-            } catch (_: Throwable) {
-                null
-            }
-        }
-        if (target == null) return
-        val kept = (previous + target).takeLast(2)
-        longUndoFiles = kept
-        withContext(Dispatchers.IO) {
-            for (old in previous) {
-                if (!kept.contains(old)) {
-                    try {
-                        old.delete()
-                    } catch (_: Throwable) {
-                    }
+                next.saveWav(targetWav)
+                val info = StreamingAudioFile.info(targetWav)
+                val wavRec = if (info != null && info.channels == 1) {
+                    LongRecording.openWav(targetWav, info.sampleRate, info.frames, info.dataOffset, next.title)
+                } else {
+                    null
                 }
+                if (wavRec == null) {
+                    try { targetWav.delete() } catch (_: Throwable) {}
+                    if (deleteSourceOnFinish) next.delete()
+                    null
+                } else {
+                    if (deleteSourceOnFinish && next.file.absolutePath != targetWav.absolutePath) {
+                        next.delete()
+                    }
+                    targetWav to wavRec
+                }
+            } catch (_: Throwable) {
+                try { targetWav.delete() } catch (_: Throwable) {}
+                if (deleteSourceOnFinish) next.delete()
+                null
             }
         }
     }
@@ -730,6 +839,7 @@ fun AudioFeatureWorkspaceScreen(
     /** Puts a long recording back the way it was before the last change. */
     fun undoLongRecording() {
         val recording = longRecording ?: return
+        if (isProcessing) return
         val newest = longUndoFiles.lastOrNull()
         if (newest == null) {
             AccessibilityHelper.announceAction(view, context, "There is nothing to undo on this recording.")
@@ -738,6 +848,41 @@ fun AudioFeatureWorkspaceScreen(
         val restored = LongRecording.open(newest, recording.sampleRate, recording.title)
         if (restored == null) {
             AccessibilityHelper.announceAction(view, context, "The undo copy could not be opened, so the recording is unchanged.")
+            return
+        }
+        if (isFileBacked) {
+            scope.launch {
+                isProcessing = true
+                try {
+                    val committed = commitLongRecordingToWorkingWav(restored, deleteSourceOnFinish = false)
+                    if (committed == null) {
+                        AccessibilityHelper.announceAction(
+                            view,
+                            context,
+                            "The change could not be saved, so the recording is as it was."
+                        )
+                        return@launch
+                    }
+                    val (newWavFile, newWavRec) = committed
+                    longUndoFiles = longUndoFiles.dropLast(1)
+                    withContext(Dispatchers.IO) {
+                        try { newest.delete() } catch (_: Throwable) {}
+                    }
+                    workingFilePath = newWavFile.absolutePath
+                    workingFileDurationMs = newWavRec.durationMs
+                    workingSampleRate = newWavRec.sampleRate
+                    longRecording = newWavRec
+                    trimStartMs = 0L
+                    trimEndMs = newWavRec.durationMs
+                    longMarkStartMs = -1L
+                    longMarkEndMs = -1L
+                    playerManager.loadRecording(newWavRec)
+                    hasChanges = true
+                    AccessibilityHelper.announceAction(view, context, "Undone. The recording is as it was before the last change.")
+                } finally {
+                    isProcessing = false
+                }
+            }
             return
         }
         longUndoFiles = longUndoFiles.dropLast(1)
@@ -894,12 +1039,31 @@ fun AudioFeatureWorkspaceScreen(
                     AccessibilityHelper.announceAction(view, context, "That effect could not be applied, so the recording is as it was.")
                     return@launch
                 }
-                longRecording = next
+                val finalRec: LongRecording
+                if (isFileBacked && next !== current) {
+                    val committed = commitLongRecordingToWorkingWav(next)
+                    if (committed == null) {
+                        AccessibilityHelper.announceAction(
+                            view,
+                            context,
+                            "The change could not be saved, so the recording is as it was."
+                        )
+                        return@launch
+                    }
+                    val (newWavFile, newWavRec) = committed
+                    workingFilePath = newWavFile.absolutePath
+                    workingFileDurationMs = newWavRec.durationMs
+                    workingSampleRate = newWavRec.sampleRate
+                    finalRec = newWavRec
+                } else {
+                    finalRec = next
+                }
+                longRecording = finalRec
                 longMarkStartMs = -1L
                 longMarkEndMs = -1L
                 trimStartMs = 0L
-                trimEndMs = next.durationMs
-                playerManager.loadRecording(next)
+                trimEndMs = finalRec.durationMs
+                playerManager.loadRecording(finalRec)
                 hasChanges = true
                 val line = doneLine?.invoke()
                 AccessibilityHelper.announceAction(
@@ -1230,12 +1394,31 @@ fun AudioFeatureWorkspaceScreen(
                     AccessibilityHelper.announceAction(view, context, "That change could not be made, so the recording is as it was.")
                     return@launch
                 }
-                longRecording = next
+                val finalRec: LongRecording
+                if (isFileBacked && next !== current) {
+                    val committed = commitLongRecordingToWorkingWav(next)
+                    if (committed == null) {
+                        AccessibilityHelper.announceAction(
+                            view,
+                            context,
+                            "The change could not be saved, so the recording is as it was."
+                        )
+                        return@launch
+                    }
+                    val (newWavFile, newWavRec) = committed
+                    workingFilePath = newWavFile.absolutePath
+                    workingFileDurationMs = newWavRec.durationMs
+                    workingSampleRate = newWavRec.sampleRate
+                    finalRec = newWavRec
+                } else {
+                    finalRec = next
+                }
+                longRecording = finalRec
                 trimStartMs = 0L
-                trimEndMs = next.durationMs
+                trimEndMs = finalRec.durationMs
                 longMarkStartMs = -1L
                 longMarkEndMs = -1L
-                playerManager.loadRecording(next)
+                playerManager.loadRecording(finalRec)
                 hasChanges = true
                 AccessibilityHelper.announceAction(view, context, announcement)
                 if (next !== current) current.delete()
@@ -1288,7 +1471,7 @@ fun AudioFeatureWorkspaceScreen(
             clipboardPcm = clipboardPcm,
             cuePoints = cuePoints,
             learnedNoiseProfile = learnedNoiseProfile,
-            hasUnsavedChanges = hasChanges || undoStack.isNotEmpty() || fileUndoStack.isNotEmpty(),
+            hasUnsavedChanges = hasChanges || undoStack.isNotEmpty() || fileUndoStack.isNotEmpty() || longUndoFiles.isNotEmpty(),
             sourceFilePath = workingFilePath,
             durationMsOverride = if (isFileBacked) workingFileDurationMs else 0L
         )
@@ -1453,7 +1636,7 @@ fun AudioFeatureWorkspaceScreen(
                 if (undoStack.isNotEmpty() || longUndoFiles.isNotEmpty() || fileUndoStack.isNotEmpty()) {
                     IconButton(
                         onClick = {
-                            if (longRecording != null) {
+                            if (longRecording != null && longUndoFiles.isNotEmpty()) {
                                 undoLongRecording()
                                 return@IconButton
                             }
@@ -1461,21 +1644,38 @@ fun AudioFeatureWorkspaceScreen(
                                 val prevFile = fileUndoStack.removeAt(fileUndoStack.lastIndex)
                                 val info = StreamingAudioFile.info(prevFile)
                                 val prevDur = info?.durationMs ?: workingFileDurationMs
+                                val restoredLong = if (info != null && info.channels == 1) {
+                                    LongRecording.openWav(prevFile, info.sampleRate, info.frames, info.dataOffset, workingTitle)
+                                } else {
+                                    null
+                                }
+                                longRecording?.delete()
+                                longRecording = restoredLong
                                 workingFilePath = prevFile.absolutePath
                                 workingFileDurationMs = prevDur
                                 workingSampleRate = info?.sampleRate ?: workingSampleRate
                                 workingPcm = ShortArray(0)
                                 trimStartMs = 0L
                                 trimEndMs = prevDur
+                                longMarkStartMs = -1L
+                                longMarkEndMs = -1L
                                 trimMarkersDirtySinceLastEdit = false
                                 hasExplicitEndMarker = false
                                 gapInitialMarkMs = null
                                 playFromMovedStartMarker = false
                                 pendingSeekAfterPcmUpdate = null
+                                if (restoredLong != null) {
+                                    playerManager.loadRecording(restoredLong)
+                                }
                                 hasChanges = true
                                 AccessibilityHelper.announceAction(view, context, "Undid last audio edit")
                                 return@IconButton
                             }
+                            if (longRecording != null) {
+                                undoLongRecording()
+                                return@IconButton
+                            }
+                            if (undoStack.isEmpty()) return@IconButton
                             val prev = undoStack.removeAt(undoStack.lastIndex)
                             val prevDur = ((prev.size.toDouble() / workingSampleRate.toDouble()) * 1000.0).toLong()
                             workingFilePath = null
@@ -1884,6 +2084,9 @@ fun AudioFeatureWorkspaceScreen(
                         OutlinedButton(
                             onClick = {
                                 val sr = StudioAudioProcessor.SAMPLE_RATE
+                                longRecording?.delete()
+                                longRecording = null
+                                longUndoFiles = emptyList()
                                 workingTitle = "Blank Track 5s"
                                 workingBaseFile = "BlankTrack"
                                 workingFilePath = null
@@ -2810,6 +3013,9 @@ fun AudioFeatureWorkspaceScreen(
                             },
                             onLoadMainAudioPcm = { decoded, sr, title ->
                                 val newDur = ((decoded.size.toDouble() / sr.toDouble()) * 1000.0).toLong().coerceAtLeast(0L)
+                                longRecording?.delete()
+                                longRecording = null
+                                longUndoFiles = emptyList()
                                 undoStack.clear()
                                 fileUndoStack.clear()
                                 workingFilePath = null
@@ -2945,6 +3151,9 @@ fun AudioFeatureWorkspaceScreen(
                                         }
                                         val dur = ((decoded.size.toDouble() / StudioAudioProcessor.SAMPLE_RATE) * 1000.0).toLong()
                                         if (decoded.isNotEmpty()) {
+                                            longRecording?.delete()
+                                            longRecording = null
+                                            longUndoFiles = emptyList()
                                             workingFilePath = null
                                             workingFileDurationMs = 0L
                                             fileUndoStack.clear()

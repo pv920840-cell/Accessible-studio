@@ -15,13 +15,16 @@ import java.io.RandomAccessFile
  * back, and nothing ever holds the whole recording, so an hour costs the same as a minute.
  *
  * The work file is raw samples, two bytes each, mono, at the recording's own rate. It is made in
- * the app's own storage and deleted when the recording is closed.
+ * the app's own storage and deleted when the recording is closed. A recording opened in place over
+ * an existing WAV file carries its sample-data offset and is never deleted by this class.
  */
 class LongRecording private constructor(
     val file: File,
     val sampleRate: Int,
     val sampleCount: Long,
-    val title: String
+    val title: String,
+    private val dataOffset: Long = 0L,
+    private val ownsFile: Boolean = true
 ) {
 
     val durationMs: Long
@@ -34,7 +37,7 @@ class LongRecording private constructor(
         val wanted = minOf(count.toLong(), sampleCount - start).toInt()
         if (wanted <= 0) return 0
         RandomAccessFile(file, "r").use { input ->
-            input.seek(start * 2L)
+            input.seek(dataOffset + start * 2L)
             val bytes = ByteArray(wanted * 2)
             var read = 0
             while (read < bytes.size) {
@@ -56,7 +59,7 @@ class LongRecording private constructor(
     fun write(startSample: Long, data: ShortArray, count: Int = data.size) {
         if (count <= 0) return
         RandomAccessFile(file, "rw").use { output ->
-            output.seek(startSample.coerceAtLeast(0L) * 2L)
+            output.seek(dataOffset + startSample.coerceAtLeast(0L) * 2L)
             val bytes = ByteArray(count * 2)
             for (i in 0 until count) {
                 val value = data[i].toInt()
@@ -71,12 +74,16 @@ class LongRecording private constructor(
     fun copyTo(target: File) {
         target.parentFile?.mkdirs()
         val buffer = ByteArray(256 * 1024)
-        file.inputStream().use { input ->
+        var remaining = sampleCount * 2L
+        RandomAccessFile(file, "r").use { input ->
+            input.seek(dataOffset)
             BufferedOutputStream(FileOutputStream(target), buffer.size).use { output ->
-                while (true) {
-                    val read = input.read(buffer)
+                while (remaining > 0L) {
+                    val want = minOf(buffer.size.toLong(), remaining).toInt()
+                    val read = input.read(buffer, 0, want)
                     if (read <= 0) break
                     output.write(buffer, 0, read)
+                    remaining -= read.toLong()
                 }
                 output.flush()
             }
@@ -90,14 +97,18 @@ class LongRecording private constructor(
             throw IllegalStateException("the recording is too long for a single WAV file")
         }
         target.parentFile?.mkdirs()
+        var remaining = dataBytes
         BufferedOutputStream(FileOutputStream(target), 256 * 1024).use { output ->
             output.write(wavHeader(dataBytes))
-            file.inputStream().use { input ->
+            RandomAccessFile(file, "r").use { input ->
+                input.seek(dataOffset)
                 val buffer = ByteArray(256 * 1024)
-                while (true) {
-                    val read = input.read(buffer)
+                while (remaining > 0L) {
+                    val want = minOf(buffer.size.toLong(), remaining).toInt()
+                    val read = input.read(buffer, 0, want)
                     if (read <= 0) break
                     output.write(buffer, 0, read)
+                    remaining -= read.toLong()
                 }
             }
             output.flush()
@@ -234,10 +245,13 @@ class LongRecording private constructor(
         }
     }
 
-    fun delete(): Boolean = try {
-        file.delete()
-    } catch (_: Throwable) {
-        false
+    fun delete(): Boolean {
+        if (!ownsFile) return false
+        return try {
+            file.delete()
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     /** Appends decoded pieces to a new work file, then hands back the finished recording. */
@@ -322,6 +336,26 @@ class LongRecording private constructor(
             val samples = file.length() / 2L
             if (samples <= 0L) return null
             return LongRecording(file, sampleRate, samples, title)
+        }
+
+        /** Opens an existing 16-bit mono WAV file in place without copying or taking ownership. */
+        fun openWav(
+            file: File,
+            sampleRate: Int,
+            sampleCount: Long,
+            dataOffset: Long,
+            title: String
+        ): LongRecording? {
+            if (!file.isFile || sampleRate <= 0 || sampleCount <= 0L || dataOffset < 0L) return null
+            if (sampleCount > (file.length() - dataOffset) / 2L) return null
+            return LongRecording(
+                file = file,
+                sampleRate = sampleRate,
+                sampleCount = sampleCount,
+                title = title,
+                dataOffset = dataOffset,
+                ownsFile = false
+            )
         }
 
         /** Removes any work files left behind by a run that ended badly. */

@@ -535,7 +535,7 @@ fun StudioRootCoordinator(
                 val existingLongFile = if (preloadedPcm == null) {
                     val candidateFile = project.filePath?.let { File(it) }?.takeIf { it.exists() }
                     val info = candidateFile?.let { StreamingAudioFile.info(it) }
-                    if (candidateFile != null && info != null && StreamingAudioFile.isLongDuration(info.durationMs)) {
+                    if (candidateFile != null && info != null && info.channels == 1 && StreamingAudioFile.isLongDuration(info.durationMs)) {
                         candidateFile to info
                     } else {
                         val uri = project.sourceUri ?: candidateFile?.let { Uri.fromFile(it) }

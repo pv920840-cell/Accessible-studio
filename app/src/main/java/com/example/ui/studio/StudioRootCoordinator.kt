@@ -60,6 +60,7 @@ import com.example.audio.AudioEditSettings
 import com.example.audio.AudioExportOptions
 import com.example.audio.AudioPlayerManager
 import com.example.audio.AudioRecorderManager
+import com.example.audio.StreamingAudioFile
 import com.example.audio.StudioAudioProcessor
 import com.example.audio.WavAudioProcessor
 import com.example.data.MediaRepository
@@ -455,26 +456,65 @@ fun StudioRootCoordinator(
                 audioPlayer.stop()
                 videoMultiMusicPreview.stopAll()
                 videoPlayer.pause()
-                val pcm = preloadedPcm ?: run {
-                    val uri = project.sourceUri ?: project.filePath?.let { Uri.fromFile(File(it)) }
-                    if (uri != null) audioProcessor.decodeUriToPcm(uri) else ShortArray(0)
-                }
-                val sr = StudioAudioProcessor.SAMPLE_RATE
-                val durMs = ((pcm.size.toDouble() / sr) * 1000.0).toLong()
                 val baseName = StudioPreferences.extractBaseFileName(project.title).takeIf { it.isNotBlank() }
-                audioPlayer.loadPcmData(pcm, sr)
-                activeAudioSession = AudioProjectSessionState(
-                    projectId = project.id,
-                    title = project.title,
-                    baseFileName = baseName,
-                    pcm = pcm,
-                    sampleRate = sr,
-                    trimStartMs = 0L,
-                    trimEndMs = durMs,
-                    hasUnsavedChanges = false
-                )
-                activeVideoSession = null
-                upsertSessionProject(project.copy(durationMillis = durMs))
+                val existingLongFile = if (preloadedPcm == null) {
+                    val candidateFile = project.filePath?.let { File(it) }?.takeIf { it.exists() }
+                    val info = candidateFile?.let { StreamingAudioFile.info(it) }
+                    if (candidateFile != null && info != null && StreamingAudioFile.isLongDuration(info.durationMs)) {
+                        candidateFile to info
+                    } else {
+                        val uri = project.sourceUri ?: candidateFile?.let { Uri.fromFile(it) }
+                        if (uri != null) {
+                            withContext(Dispatchers.IO) {
+                                StreamingAudioFile.copyUriToWorkingWavIfLong(
+                                    context = context,
+                                    uri = uri,
+                                    workDir = File(context.filesDir, "working_audio"),
+                                    baseNameHint = baseName ?: project.title
+                                )
+                            }
+                        } else null
+                    }
+                } else null
+
+                if (existingLongFile != null) {
+                    val (workFile, wavInfo) = existingLongFile
+                    audioPlayer.loadUri(Uri.fromFile(workFile))
+                    activeAudioSession = AudioProjectSessionState(
+                        projectId = project.id,
+                        title = project.title,
+                        baseFileName = baseName,
+                        pcm = ShortArray(0),
+                        sampleRate = wavInfo.sampleRate,
+                        trimStartMs = 0L,
+                        trimEndMs = wavInfo.durationMs,
+                        hasUnsavedChanges = false,
+                        sourceFilePath = workFile.absolutePath,
+                        durationMsOverride = wavInfo.durationMs
+                    )
+                    activeVideoSession = null
+                    upsertSessionProject(project.copy(filePath = workFile.absolutePath, durationMillis = wavInfo.durationMs))
+                } else {
+                    val pcm = preloadedPcm ?: run {
+                        val uri = project.sourceUri ?: project.filePath?.let { Uri.fromFile(File(it)) }
+                        if (uri != null) audioProcessor.decodeUriToPcm(uri) else ShortArray(0)
+                    }
+                    val sr = StudioAudioProcessor.SAMPLE_RATE
+                    val durMs = ((pcm.size.toDouble() / sr) * 1000.0).toLong()
+                    audioPlayer.loadPcmData(pcm, sr)
+                    activeAudioSession = AudioProjectSessionState(
+                        projectId = project.id,
+                        title = project.title,
+                        baseFileName = baseName,
+                        pcm = pcm,
+                        sampleRate = sr,
+                        trimStartMs = 0L,
+                        trimEndMs = durMs,
+                        hasUnsavedChanges = false
+                    )
+                    activeVideoSession = null
+                    upsertSessionProject(project.copy(durationMillis = durMs))
+                }
                 if (targetAudioTool != null) {
                     activeFeatureWorkspace = ActiveFeatureWorkspace.AudioTool(targetAudioTool)
                     destination = StudioRootDestination.FEATURE_WORKSPACE
@@ -561,15 +601,25 @@ fun StudioRootCoordinator(
         upsertSessionProject(optimistic)
         scope.launch {
             val savedSummary = withContext(Dispatchers.IO) {
-                StudioProjectStorage.saveAudioProject(
-                    context = context,
-                    project = optimistic,
-                    pcm = aSession?.pcm ?: ShortArray(0),
-                    sampleRate = aSession?.sampleRate ?: StudioAudioProcessor.SAMPLE_RATE,
-                    writeWav = { file, samples, sr, ch ->
-                        audioProcessor.writeWavFile(file, samples, sr, ch)
-                    }
-                )
+                if (aSession != null && aSession.isFileBacked) {
+                    val srcFile = File(aSession.sourceFilePath!!)
+                    optimistic.copy(
+                        filePath = srcFile.absolutePath,
+                        sourceUri = Uri.fromFile(srcFile),
+                        durationMillis = aSession.effectiveDurationMs,
+                        fileSizeBytes = srcFile.length()
+                    )
+                } else {
+                    StudioProjectStorage.saveAudioProject(
+                        context = context,
+                        project = optimistic,
+                        pcm = aSession?.pcm ?: ShortArray(0),
+                        sampleRate = aSession?.sampleRate ?: StudioAudioProcessor.SAMPLE_RATE,
+                        writeWav = { file, samples, sr, ch ->
+                            audioProcessor.writeWavFile(file, samples, sr, ch)
+                        }
+                    )
+                }
             }
             upsertSessionProject(savedSummary)
         }
@@ -801,6 +851,43 @@ fun StudioRootCoordinator(
                 val displayName = explicitTitle?.takeIf { it.isNotBlank() }
                     ?: audioProcessor.queryAudioDisplayName(uri)
                     ?: "Imported Audio"
+                createLoadingMsg = "Checking $displayName..."
+                createLoadingProgress = null
+                val longWav = withContext(Dispatchers.IO) {
+                    StreamingAudioFile.copyUriToWorkingWavIfLong(
+                        context = context,
+                        uri = uri,
+                        workDir = File(context.filesDir, "working_audio"),
+                        baseNameHint = displayName.substringBeforeLast('.')
+                    )
+                }
+                if (longWav != null) {
+                    val (workFile, wavInfo) = longWav
+                    isCreateLoading = false
+                    createLoadingMsg = ""
+                    createLoadingProgress = null
+                    val chosenTitle = createNameDraft.trim().ifBlank { displayName }
+                    val summary = StudioProjectSummary(
+                        id = "audio_${UUID.randomUUID()}",
+                        title = chosenTitle,
+                        mediaType = ProjectMediaType.AUDIO,
+                        sourceUri = Uri.fromFile(workFile),
+                        filePath = workFile.absolutePath,
+                        durationMillis = wavInfo.durationMs,
+                        fileSizeBytes = workFile.length(),
+                        lastModifiedMillis = System.currentTimeMillis(),
+                        statusBadge = "Active"
+                    )
+                    createNameDraft = ""
+                    LongOperationSpeech.finished(
+                        view,
+                        context,
+                        "Opening",
+                        "Opened " + chosenTitle + ", " + AccessibilityHelper.formatTimeSpoken(wavInfo.durationMs) + "."
+                    )
+                    openAudioProjectIntoHub(summary, preloadedPcm = null, targetAudioTool = nextTool)
+                    return@launch
+                }
                 createLoadingMsg = "Decoding $displayName..."
                 createLoadingProgress = null
                 LongOperationSpeech.started(view, context, "Decoding " + displayName)
@@ -1040,7 +1127,7 @@ fun StudioRootCoordinator(
                         onSaveProject = { saveCurrentAudioProject() },
                         onExportAudio = {
                             val aSession = activeAudioSession
-                            if (aSession == null || aSession.pcm.isEmpty()) {
+                            if (aSession == null || !aSession.hasAudio) {
                                 Toast.makeText(context, "Audio track is empty. Record or import audio first.", Toast.LENGTH_SHORT).show()
                             } else {
                                 hubExportProgress = 0f
@@ -1223,7 +1310,7 @@ fun StudioRootCoordinator(
                         )
                     } else {
                         val aSession = activeAudioSession
-                        val dur = audioDurationMs.takeIf { it > 0L } ?: (aSession?.let { ((it.pcm.size.toDouble() / it.sampleRate) * 1000.0).toLong() } ?: 0L)
+                        val dur = audioDurationMs.takeIf { it > 0L } ?: (aSession?.effectiveDurationMs ?: 0L)
                         ProjectHubScreen(
                             project = proj,
                             durationMs = dur,
@@ -1234,8 +1321,12 @@ fun StudioRootCoordinator(
                             onTogglePreviewPlay = {
                                 if (audioIsPlaying) {
                                     audioPlayer.pause()
-                                } else if (aSession != null && aSession.pcm.isNotEmpty()) {
-                                    if (!audioPlayer.hasPcmData()) audioPlayer.loadPcmData(aSession.pcm, aSession.sampleRate)
+                                } else if (aSession != null && aSession.hasAudio) {
+                                    if (aSession.isFileBacked) {
+                                        audioPlayer.loadUri(Uri.fromFile(File(aSession.sourceFilePath!!)))
+                                    } else if (!audioPlayer.hasPcmData()) {
+                                        audioPlayer.loadPcmData(aSession.pcm, aSession.sampleRate)
+                                    }
                                     audioPlayer.play()
                                 }
                             },
@@ -1248,7 +1339,7 @@ fun StudioRootCoordinator(
                             onOpenBatchProcessing = onOpenBatchProcessing,
                             onSaveProject = { saveCurrentAudioProject() },
                             onExportProject = {
-                                if (aSession == null || aSession.pcm.isEmpty()) {
+                                if (aSession == null || !aSession.hasAudio) {
                                     Toast.makeText(context, "Audio track is empty. Record or import audio first.", Toast.LENGTH_SHORT).show()
                                 } else {
                                     hubExportProgress = 0f
@@ -1301,11 +1392,12 @@ fun StudioRootCoordinator(
                                         try {
                                             activeAudioSession = updated
                                             val safeSr = updated.sampleRate.coerceAtLeast(8000)
-                                            val newDur = ((updated.pcm.size.toDouble() / safeSr) * 1000.0).toLong()
+                                            val newDur = updated.effectiveDurationMs
                                             activeProject?.let { cur ->
                                                 upsertSessionProject(
                                                     cur.copy(
                                                         title = updated.title,
+                                                        filePath = updated.sourceFilePath ?: cur.filePath,
                                                         durationMillis = newDur,
                                                         lastModifiedMillis = System.currentTimeMillis(),
                                                         statusBadge = if (updated.hasUnsavedChanges) "Edited" else cur.statusBadge
@@ -1313,7 +1405,11 @@ fun StudioRootCoordinator(
                                                 )
                                             }
                                             try {
-                                                audioPlayer.loadPcmData(updated.pcm, safeSr)
+                                                if (updated.isFileBacked) {
+                                                    audioPlayer.loadUri(Uri.fromFile(File(updated.sourceFilePath!!)))
+                                                } else {
+                                                    audioPlayer.loadPcmData(updated.pcm, safeSr)
+                                                }
                                             } catch (_: Throwable) {}
                                             destination = StudioRootDestination.PROJECT_HUB
                                             if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.SUCCESS)
@@ -1329,7 +1425,11 @@ fun StudioRootCoordinator(
                                     },
                                     onCancelBack = {
                                         try {
-                                            aSession.let { audioPlayer.loadPcmData(it.pcm, it.sampleRate.coerceAtLeast(8000)) }
+                                            if (aSession.isFileBacked) {
+                                                audioPlayer.loadUri(Uri.fromFile(File(aSession.sourceFilePath!!)))
+                                            } else {
+                                                aSession.let { audioPlayer.loadPcmData(it.pcm, it.sampleRate.coerceAtLeast(8000)) }
+                                            }
                                         } catch (_: Throwable) {}
                                         destination = StudioRootDestination.PROJECT_HUB
                                     },
@@ -1699,22 +1799,63 @@ fun StudioRootCoordinator(
                             }
                         } else {
                             val asess = activeAudioSession ?: throw IllegalStateException("No active audio project to export.")
-                            if (asess.pcm.isEmpty()) throw IllegalStateException("Audio track is empty.")
-                            val sr = asess.sampleRate.coerceAtLeast(8000)
-                            val fullDurMs = ((asess.pcm.size.toDouble() / sr) * 1000.0).toLong().coerceAtLeast(1L)
-                            audioProcessor.exportSingleAudioFile(
-                                mainPcm = asess.pcm,
-                                bgTrackConfig = null,
-                                bgPcm = null,
-                                settings = AudioEditSettings(
-                                    trimStartMs = 0L,
-                                    trimEndMs = fullDurMs
-                                ),
-                                outputFileName = chosenName,
-                                format = format,
-                                exportOptions = AudioExportOptions(sampleRate = sr),
-                                onProgress = { hubExportProgress = it }
-                            )
+                            if (!asess.hasAudio) throw IllegalStateException("Audio track is empty.")
+                            if (asess.isFileBacked) {
+                                val srcFile = File(asess.sourceFilePath!!)
+                                val baseName = chosenName.substringBeforeLast('.').ifBlank { chosenName }
+                                val targetFileName = "$baseName.wav"
+                                val stagingFile = File(context.cacheDir, "export_stage_${System.currentTimeMillis()}.wav")
+                                var lastQuarter = 0
+                                val copied = withContext(Dispatchers.IO) {
+                                    StreamingAudioFile.copyFileWithProgress(srcFile, stagingFile) { pct ->
+                                        val frac = (pct / 100f).coerceIn(0f, 0.95f)
+                                        hubExportProgress = frac
+                                        val quarter = when {
+                                            pct >= 100 -> 4
+                                            pct >= 75 -> 3
+                                            pct >= 50 -> 2
+                                            pct >= 25 -> 1
+                                            else -> 0
+                                        }
+                                        if (quarter > lastQuarter) {
+                                            lastQuarter = quarter
+                                            AccessibilityHelper.announceForAccessibility(context, "Exporting ${quarter * 25}%")
+                                        }
+                                    }
+                                }
+                                if (!copied) throw IllegalStateException("Could not read working audio file for export.")
+                                try {
+                                    val saved = withContext(Dispatchers.IO) {
+                                        StorageExportManager.saveAudioFile(
+                                            context = context,
+                                            sourceFile = stagingFile,
+                                            targetFileName = targetFileName,
+                                            mimeType = "audio/wav",
+                                            titleTag = baseName
+                                        )
+                                    }
+                                    hubExportProgress = 1f
+                                    saved
+                                } finally {
+                                    try { stagingFile.delete() } catch (_: Throwable) {}
+                                }
+                            } else {
+                                val sr = asess.sampleRate.coerceAtLeast(8000)
+                                val fullDurMs = ((asess.pcm.size.toDouble() / sr) * 1000.0).toLong().coerceAtLeast(1L)
+                                audioProcessor.exportSingleAudioFile(
+                                    mainPcm = asess.pcm,
+                                    bgTrackConfig = null,
+                                    bgPcm = null,
+                                    settings = AudioEditSettings(
+                                        trimStartMs = 0L,
+                                        trimEndMs = fullDurMs
+                                    ),
+                                    outputFileName = chosenName,
+                                    format = format,
+                                    exportOptions = AudioExportOptions(sampleRate = sr),
+                                    onProgress = { hubExportProgress = it }
+                                )
+                            }
                         }
                         hubExportedFile = outFile
                         isHubExporting = false
@@ -1743,27 +1884,59 @@ fun StudioRootCoordinator(
                     try {
                         var spokenExportStep = 0
                         val asess = activeAudioSession ?: throw IllegalStateException("No active audio project to export.")
-                        if (asess.pcm.isEmpty()) throw IllegalStateException("Audio track is empty.")
-                        val sr = asess.sampleRate.coerceAtLeast(8000)
-                        val fullDurMs = ((asess.pcm.size.toDouble() / sr) * 1000.0).toLong().coerceAtLeast(1L)
-                        val outFile = audioProcessor.exportSingleAudioFile(
-                            mainPcm = asess.pcm,
-                            bgTrackConfig = null,
-                            bgPcm = null,
-                            settings = AudioEditSettings(
-                                trimStartMs = 0L,
-                                trimEndMs = fullDurMs
-                            ),
-                            outputFileName = chosenName,
-                            format = format,
-                            exportOptions = exportOptions,
-                            onProgress = { p ->
-                                hubExportProgress = p
-                                spokenExportStep = LongOperationSpeech.progress(
-                                    view, context, "Exporting " + chosenName, p, spokenExportStep
-                                )
+                        if (!asess.hasAudio) throw IllegalStateException("Audio track is empty.")
+                        val outFile = if (asess.isFileBacked) {
+                            val srcFile = File(asess.sourceFilePath!!)
+                            val baseName = chosenName.substringBeforeLast('.').ifBlank { chosenName }
+                            val targetFileName = "$baseName.wav"
+                            val stagingFile = File(context.cacheDir, "export_stage_${System.currentTimeMillis()}.wav")
+                            val copied = withContext(Dispatchers.IO) {
+                                StreamingAudioFile.copyFileWithProgress(srcFile, stagingFile) { pct ->
+                                    val frac = (pct / 100f).coerceIn(0f, 0.95f)
+                                    hubExportProgress = frac
+                                    spokenExportStep = LongOperationSpeech.progress(
+                                        view, context, "Exporting " + targetFileName, frac, spokenExportStep
+                                    )
+                                }
                             }
-                        )
+                            if (!copied) throw IllegalStateException("Could not read working audio file for export.")
+                            try {
+                                val saved = withContext(Dispatchers.IO) {
+                                    StorageExportManager.saveAudioFile(
+                                        context = context,
+                                        sourceFile = stagingFile,
+                                        targetFileName = targetFileName,
+                                        mimeType = "audio/wav",
+                                        titleTag = baseName
+                                    )
+                                }
+                                hubExportProgress = 1f
+                                saved
+                            } finally {
+                                try { stagingFile.delete() } catch (_: Throwable) {}
+                            }
+                        } else {
+                            val sr = asess.sampleRate.coerceAtLeast(8000)
+                            val fullDurMs = ((asess.pcm.size.toDouble() / sr) * 1000.0).toLong().coerceAtLeast(1L)
+                            audioProcessor.exportSingleAudioFile(
+                                mainPcm = asess.pcm,
+                                bgTrackConfig = null,
+                                bgPcm = null,
+                                settings = AudioEditSettings(
+                                    trimStartMs = 0L,
+                                    trimEndMs = fullDurMs
+                                ),
+                                outputFileName = chosenName,
+                                format = format,
+                                exportOptions = exportOptions,
+                                onProgress = { p ->
+                                    hubExportProgress = p
+                                    spokenExportStep = LongOperationSpeech.progress(
+                                        view, context, "Exporting " + chosenName, p, spokenExportStep
+                                    )
+                                }
+                            )
+                        }
                         hubExportedFile = outFile
                         isHubExporting = false
                         mediaRepository.refreshExports()

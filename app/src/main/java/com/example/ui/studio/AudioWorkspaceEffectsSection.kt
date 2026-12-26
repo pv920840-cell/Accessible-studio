@@ -92,6 +92,13 @@ import com.example.ui.components.PitchPolarityEffectCard
 import com.example.ui.components.ReverbEffectCard
 import com.example.ui.components.SingleFeatureGuideDialog
 import com.example.ui.components.StudioMasteringDspRackCard
+import com.example.audio.ChorusBlockTransform
+import com.example.audio.DeClickBlockTransform
+import com.example.audio.Eq7BandBlockTransform
+import com.example.audio.FlangerBlockTransform
+import com.example.audio.LiveEffectChain
+import com.example.audio.ReverbBlockTransform
+import com.example.audio.StreamingAudioFile
 import com.example.ui.components.StudioSingleEffectKey
 import com.example.ui.theme.LocalHighContrast
 import kotlinx.coroutines.CancellationException
@@ -205,7 +212,8 @@ fun AudioWorkspaceEffectsSection(
     isAuditioningPreview: Boolean = false,
     onStopPreview: (() -> Unit)? = null,
     onTogglePlayback: (() -> Unit)? = null,
-    onUpdatePendingQueueEdit: ((QueuedAudioEdit?) -> Unit)? = null
+    onUpdatePendingQueueEdit: ((QueuedAudioEdit?) -> Unit)? = null,
+    onApplyBlockTransform: ((announcement: String, transformFactory: () -> StreamingAudioFile.BlockTransform, fallbackTransform: (ShortArray) -> ShortArray) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -418,6 +426,23 @@ fun AudioWorkspaceEffectsSection(
             } else {
                 fn(source)
             }
+        }
+    }
+
+    fun scopedBlockTransform(
+        label: String,
+        transformFactory: () -> StreamingAudioFile.BlockTransform,
+        fn: (ShortArray) -> ShortArray
+    ) {
+        if (queueEffects && !isSubRange) {
+            queueWholeTrackChange(label, fn)
+            return
+        }
+        val blockRunner = onApplyBlockTransform
+        if (!isSubRange && blockRunner != null) {
+            blockRunner(label, transformFactory, fn)
+        } else {
+            scopedTransform(label, fn)
         }
     }
 
@@ -951,7 +976,10 @@ fun AudioWorkspaceEffectsSection(
                             closeSingleEffectPanel(announceBack = false)
                         },
                         onApplyDeClick = {
-                            scopedTransform("Applied De-Click and De-Crackle") { src ->
+                            scopedBlockTransform(
+                                label = "Applied De-Click and De-Crackle",
+                                transformFactory = { DeClickBlockTransform() }
+                            ) { src ->
                                 StudioAudioProcessor.deClickDeCrackle(src)
                             }
                             closeSingleEffectPanel(announceBack = false)
@@ -1001,14 +1029,105 @@ fun AudioWorkspaceEffectsSection(
                         },
                         onOpenNoiseGateGuide = { showNoiseGateGuide = true },
                         onOpenSpeedReverseGuide = { showSpeedReverseGuide = true },
-                        measuredDcOffsetPct = measuredDcOffsetPct
+                        measuredDcOffsetPct = measuredDcOffsetPct,
+                        onApplyBlockTransform = onApplyBlockTransform
                     )
                 }
 
                 focusedDspEffect != null || showProChains -> {
                     StudioMasteringDspRackCard(
                         sampleRate = sampleRate,
-                        onApplyDspTransform = { ann, fn -> scopedTransform(ann, fn) },
+                        onApplyDspTransform = { ann, fn ->
+                            val eff = focusedDspEffect
+                            val cfg = sharedDspConfig
+                            if (!showProChains && eff != null) {
+                                when (eff) {
+                                    StudioDspEffectType.PARAMETRIC_EQ -> scopedBlockTransform(
+                                        label = ann,
+                                        transformFactory = {
+                                            LiveEffectChain(
+                                                LiveEffectChain.Spec(
+                                                    eqEnabled = true,
+                                                    eqLowShelfDb = cfg.paramLowShelfDb,
+                                                    eqLowMidDb = cfg.paramLowMidDb,
+                                                    eqHighMidDb = cfg.paramHighMidDb,
+                                                    eqHighShelfDb = cfg.paramHighShelfDb
+                                                )
+                                            )
+                                        },
+                                        fn = fn
+                                    )
+                                    StudioDspEffectType.COMPRESSOR -> scopedBlockTransform(
+                                        label = ann,
+                                        transformFactory = {
+                                            LiveEffectChain(
+                                                LiveEffectChain.Spec(
+                                                    compressorEnabled = true,
+                                                    compressorThresholdDb = cfg.compThresholdDb,
+                                                    compressorRatio = cfg.compRatio,
+                                                    compressorMakeupGainDb = cfg.compMakeupDb,
+                                                    compressorPeakLimiter = true
+                                                )
+                                            )
+                                        },
+                                        fn = fn
+                                    )
+                                    StudioDspEffectType.NOISE_GATE -> scopedBlockTransform(
+                                        label = ann,
+                                        transformFactory = {
+                                            LiveEffectChain(
+                                                LiveEffectChain.Spec(
+                                                    gateEnabled = true,
+                                                    gateThresholdDb = cfg.gateThresholdDb,
+                                                    gateRangeDb = cfg.gateRangeDb
+                                                )
+                                            )
+                                        },
+                                        fn = fn
+                                    )
+                                    StudioDspEffectType.MASTERING_LIMITER -> scopedBlockTransform(
+                                        label = ann,
+                                        transformFactory = {
+                                            LiveEffectChain(
+                                                LiveEffectChain.Spec(
+                                                    limiterEnabled = true,
+                                                    limiterCeilingDb = cfg.limiterCeilingDb
+                                                )
+                                            )
+                                        },
+                                        fn = fn
+                                    )
+                                    StudioDspEffectType.STEREO_DELAY -> scopedBlockTransform(
+                                        label = ann,
+                                        transformFactory = {
+                                            LiveEffectChain(
+                                                LiveEffectChain.Spec(
+                                                    echoEnabled = true,
+                                                    echoDelayMs = cfg.delayMs,
+                                                    echoFeedback = cfg.delayFeedback,
+                                                    echoMix = cfg.delayMix
+                                                )
+                                            )
+                                        },
+                                        fn = fn
+                                    )
+                                    StudioDspEffectType.CONVOLUTION_REVERB -> scopedBlockTransform(
+                                        label = ann,
+                                        transformFactory = {
+                                            ReverbBlockTransform(
+                                                roomSize = cfg.reverbRoomSize,
+                                                damping = cfg.reverbDamping,
+                                                mix = cfg.reverbMix
+                                            )
+                                        },
+                                        fn = fn
+                                    )
+                                    else -> scopedTransform(ann, fn)
+                                }
+                            } else {
+                                scopedTransform(ann, fn)
+                            }
+                        },
                         onAuditionDspTransform = { ann, fn -> onAuditionTransform(ann, fn) },
                         focusedEffect = focusedDspEffect,
                         showChainBuilderOnly = showProChains,
@@ -1072,8 +1191,23 @@ fun AudioWorkspaceEffectsSection(
                             },
                             isPreviewPlaying = activePreviewKey == "rack_echo" && isPlayingAudio && isAuditioningPreview,
                             onApplySingleEffect = {
-                                scopedTransform("Applied Echo delay") { src ->
-                                    audioProcessor.applyEcho(src, editSettings.echoDelayMs, editSettings.echoFeedback, editSettings.echoMix, sampleRate)
+                                val d = editSettings.echoDelayMs
+                                val fb = editSettings.echoFeedback
+                                val mx = editSettings.echoMix
+                                scopedBlockTransform(
+                                    label = "Applied Echo delay",
+                                    transformFactory = {
+                                        LiveEffectChain(
+                                            LiveEffectChain.Spec(
+                                                echoEnabled = true,
+                                                echoDelayMs = d,
+                                                echoFeedback = fb,
+                                                echoMix = mx
+                                            )
+                                        )
+                                    }
+                                ) { src ->
+                                    audioProcessor.applyEcho(src, d, fb, mx, sampleRate)
                                 }
                                 closeSingleEffectPanel(announceBack = false)
                             }
@@ -1116,8 +1250,14 @@ fun AudioWorkspaceEffectsSection(
                             },
                             isPreviewPlaying = activePreviewKey == "rack_reverb" && isPlayingAudio && isAuditioningPreview,
                             onApplySingleEffect = {
-                                scopedTransform("Applied Reverb") { src ->
-                                    audioProcessor.applyReverb(src, editSettings.reverbRoomSize, editSettings.reverbDamping, editSettings.reverbMix, sampleRate)
+                                val rs = editSettings.reverbRoomSize
+                                val dp = editSettings.reverbDamping
+                                val mx = editSettings.reverbMix
+                                scopedBlockTransform(
+                                    label = "Applied Reverb",
+                                    transformFactory = { ReverbBlockTransform(rs, dp, mx) }
+                                ) { src ->
+                                    audioProcessor.applyReverb(src, rs, dp, mx, sampleRate)
                                 }
                                 closeSingleEffectPanel(announceBack = false)
                             }
@@ -1147,14 +1287,24 @@ fun AudioWorkspaceEffectsSection(
                             },
                             isPreviewPlaying = activePreviewKey == "rack_compressor" && isPlayingAudio && isAuditioningPreview,
                             onApplySingleEffect = {
-                                scopedTransform("Applied Dynamics Compressor") { src ->
-                                    StudioAudioProcessor.applyCompressor(
-                                        src,
-                                        fxSettings.compressorThresholdDb,
-                                        fxSettings.compressorRatio,
-                                        fxSettings.compressorMakeupGainDb,
-                                        peakLimiter = false
-                                    )
+                                val th = fxSettings.compressorThresholdDb
+                                val ra = fxSettings.compressorRatio
+                                val mk = fxSettings.compressorMakeupGainDb
+                                scopedBlockTransform(
+                                    label = "Applied Dynamics Compressor",
+                                    transformFactory = {
+                                        LiveEffectChain(
+                                            LiveEffectChain.Spec(
+                                                compressorEnabled = true,
+                                                compressorThresholdDb = th,
+                                                compressorRatio = ra,
+                                                compressorMakeupGainDb = mk,
+                                                compressorPeakLimiter = false
+                                            )
+                                        )
+                                    }
+                                ) { src ->
+                                    StudioAudioProcessor.applyCompressor(src, th, ra, mk, peakLimiter = false)
                                 }
                                 closeSingleEffectPanel(announceBack = false)
                             }
@@ -1178,8 +1328,19 @@ fun AudioWorkspaceEffectsSection(
                             },
                             isPreviewPlaying = activePreviewKey == "rack_peak_limiter" && isPlayingAudio && isAuditioningPreview,
                             onApplySingleEffect = {
-                                scopedTransform("Applied Peak Limiter") { src ->
-                                    StudioAudioProcessor.applyTruePeakLimiter(src, fxSettings.peakLimiterCeilingDb)
+                                val ceil = fxSettings.peakLimiterCeilingDb
+                                scopedBlockTransform(
+                                    label = "Applied Peak Limiter",
+                                    transformFactory = {
+                                        LiveEffectChain(
+                                            LiveEffectChain.Spec(
+                                                limiterEnabled = true,
+                                                limiterCeilingDb = ceil
+                                            )
+                                        )
+                                    }
+                                ) { src ->
+                                    StudioAudioProcessor.applyTruePeakLimiter(src, ceil)
                                 }
                                 closeSingleEffectPanel(announceBack = false)
                             }
@@ -1203,15 +1364,15 @@ fun AudioWorkspaceEffectsSection(
                             },
                             isPreviewPlaying = activePreviewKey == "rack_flanger" && isPlayingAudio && isAuditioningPreview,
                             onApplySingleEffect = {
-                                scopedTransform("Applied Flanger") { src ->
-                                    StudioAudioProcessor.applyFlanger(
-                                        src,
-                                        fxSettings.flangerRateHz,
-                                        fxSettings.flangerDepthMs,
-                                        fxSettings.flangerFeedback,
-                                        fxSettings.flangerMix,
-                                        sampleRate
-                                    )
+                                val r = fxSettings.flangerRateHz
+                                val d = fxSettings.flangerDepthMs
+                                val fb = fxSettings.flangerFeedback
+                                val mx = fxSettings.flangerMix
+                                scopedBlockTransform(
+                                    label = "Applied Flanger",
+                                    transformFactory = { FlangerBlockTransform(r, d, fb, mx) }
+                                ) { src ->
+                                    StudioAudioProcessor.applyFlanger(src, r, d, fb, mx, sampleRate)
                                 }
                                 closeSingleEffectPanel(announceBack = false)
                             }
@@ -1235,14 +1396,14 @@ fun AudioWorkspaceEffectsSection(
                             },
                             isPreviewPlaying = activePreviewKey == "rack_chorus" && isPlayingAudio && isAuditioningPreview,
                             onApplySingleEffect = {
-                                scopedTransform("Applied Chorus") { src ->
-                                    StudioAudioProcessor.applyChorus(
-                                        src,
-                                        fxSettings.chorusRateHz,
-                                        fxSettings.chorusDepthMs,
-                                        fxSettings.chorusMix,
-                                        sampleRate
-                                    )
+                                val r = fxSettings.chorusRateHz
+                                val d = fxSettings.chorusDepthMs
+                                val mx = fxSettings.chorusMix
+                                scopedBlockTransform(
+                                    label = "Applied Chorus",
+                                    transformFactory = { ChorusBlockTransform(r, d, mx) }
+                                ) { src ->
+                                    StudioAudioProcessor.applyChorus(src, r, d, mx, sampleRate)
                                 }
                                 closeSingleEffectPanel(announceBack = false)
                             }
@@ -1266,8 +1427,21 @@ fun AudioWorkspaceEffectsSection(
                             },
                             isPreviewPlaying = activePreviewKey == "rack_distortion" && isPlayingAudio && isAuditioningPreview,
                             onApplySingleEffect = {
-                                scopedTransform("Applied Overdrive Distortion") { src ->
-                                    StudioAudioProcessor.applyDistortion(src, fxSettings.distortionDrive, fxSettings.distortionTone)
+                                val dr = fxSettings.distortionDrive
+                                val tn = fxSettings.distortionTone
+                                scopedBlockTransform(
+                                    label = "Applied Overdrive Distortion",
+                                    transformFactory = {
+                                        LiveEffectChain(
+                                            LiveEffectChain.Spec(
+                                                overdriveEnabled = true,
+                                                overdriveDrive = dr,
+                                                overdriveTone = tn
+                                            )
+                                        )
+                                    }
+                                ) { src ->
+                                    StudioAudioProcessor.applyDistortion(src, dr, tn)
                                 }
                                 closeSingleEffectPanel(announceBack = false)
                             }
@@ -1300,17 +1474,18 @@ fun AudioWorkspaceEffectsSection(
                             },
                             isPreviewPlaying = activePreviewKey == "rack_eq7band" && isPlayingAudio && isAuditioningPreview,
                             onApplySingleEffect = {
-                                scopedTransform("Applied 7-Band Graphic EQ") { src ->
-                                    StudioAudioProcessor.apply7BandEq(
-                                        src,
-                                        fxSettings.eqBand60Hz,
-                                        fxSettings.eqBand150Hz,
-                                        fxSettings.eqBand400Hz,
-                                        fxSettings.eqBand1kHz,
-                                        fxSettings.eqBand2_5kHz,
-                                        fxSettings.eqBand6kHz,
-                                        fxSettings.eqBand15kHz
-                                    )
+                                val b60 = fxSettings.eqBand60Hz
+                                val b150 = fxSettings.eqBand150Hz
+                                val b400 = fxSettings.eqBand400Hz
+                                val b1k = fxSettings.eqBand1kHz
+                                val b2k5 = fxSettings.eqBand2_5kHz
+                                val b6k = fxSettings.eqBand6kHz
+                                val b15k = fxSettings.eqBand15kHz
+                                scopedBlockTransform(
+                                    label = "Applied 7-Band Graphic EQ",
+                                    transformFactory = { Eq7BandBlockTransform(b60, b150, b400, b1k, b2k5, b6k, b15k) }
+                                ) { src ->
+                                    StudioAudioProcessor.apply7BandEq(src, b60, b150, b400, b1k, b2k5, b6k, b15k)
                                 }
                                 closeSingleEffectPanel(announceBack = false)
                             }

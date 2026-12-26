@@ -92,8 +92,10 @@ import com.example.audio.SpectralNoiseProfile
 import com.example.audio.LongRecording
 import com.example.audio.LongRecordingDecoder
 import com.example.audio.ToneFinder
+import com.example.audio.StreamingAudioFile
 import com.example.audio.StudioAudioProcessor
 import com.example.audio.WavAudioProcessor
+import java.io.File
 import com.example.data.MediaRepository
 import com.example.data.StudioSettingsState
 import com.example.ui.components.AccessibleAudioWaveform
@@ -169,17 +171,24 @@ fun AudioFeatureWorkspaceScreen(
     var workingTitle by remember(session.projectId) { mutableStateOf(session.title) }
     var workingBaseFile by remember(session.projectId) { mutableStateOf(session.baseFileName) }
     var workingPcm by remember(session.projectId) { mutableStateOf(session.pcm) }
+    var workingFilePath by remember(session.projectId) { mutableStateOf(session.sourceFilePath) }
     var workingSampleRate by remember(session.projectId) { mutableStateOf(session.sampleRate.coerceAtLeast(8000)) }
+    var workingFileDurationMs by remember(session.projectId) { mutableLongStateOf(session.durationMsOverride) }
+    val isFileBacked = workingFilePath != null && File(workingFilePath!!).exists()
+    val hasAudioLoaded = workingPcm.isNotEmpty() || isFileBacked
     // A recording too long to hold in memory lives in a work file, and this is the handle to it.
     // workingPcm stays empty in that case, and every editing tool refuses with one plain line.
     var longRecording by remember(session.projectId) { mutableStateOf<LongRecording?>(null) }
-    val initialDurationMs = remember(workingPcm, workingSampleRate, longRecording) {
+    val initialDurationMs = remember(workingPcm, workingSampleRate, longRecording, workingFileDurationMs, isFileBacked) {
         val longMs = longRecording?.durationMs ?: 0L
-        if (longMs > 0L) longMs
-        else if (workingPcm.isEmpty()) 0L
-        else ((workingPcm.size.toDouble() / workingSampleRate.coerceAtLeast(8000).toDouble()) * 1000.0)
-            .toLong()
-            .coerceAtLeast(1L)
+        when {
+            longMs > 0L -> longMs
+            isFileBacked && workingFileDurationMs > 0L -> workingFileDurationMs
+            workingPcm.isEmpty() -> 0L
+            else -> ((workingPcm.size.toDouble() / workingSampleRate.coerceAtLeast(8000).toDouble()) * 1000.0)
+                .toLong()
+                .coerceAtLeast(1L)
+        }
     }
     var trimStartMs by remember(session.projectId) { mutableLongStateOf(session.trimStartMs.coerceIn(0L, initialDurationMs)) }
     var trimEndMs by remember(session.projectId) {
@@ -232,9 +241,12 @@ fun AudioFeatureWorkspaceScreen(
     var pendingSeekAfterPcmUpdate by remember(session.projectId) { mutableStateOf<Long?>(null) }
 
     val undoStack = remember(session.projectId) { mutableStateListOf<ShortArray>() }
+    val fileUndoStack = remember(session.projectId) { mutableStateListOf<File>() }
+    val fileUndoDir = remember(context) { File(context.filesDir, "working_audio_undo") }
     DisposableEffect(session.projectId) {
         onDispose {
             undoStack.clear()
+            fileUndoStack.clear()
         }
     }
     var isProcessing by remember { mutableStateOf(false) }
@@ -267,9 +279,13 @@ fun AudioFeatureWorkspaceScreen(
         }
     }
 
-    // Load working PCM into PlayerManager cleanly when workspace opens or buffer changes
-    LaunchedEffect(workingPcm, workingSampleRate) {
-        if (workingPcm.isNotEmpty()) {
+    // Load working PCM or stream working file into PlayerManager cleanly when workspace opens or buffer changes
+    LaunchedEffect(workingPcm, workingFilePath, workingSampleRate) {
+        if (isFileBacked && workingFilePath != null) {
+            isAuditioningPreview = false
+            isMarkerStepAuditioning = false
+            playerManager.loadUri(Uri.fromFile(File(workingFilePath!!)))
+        } else if (workingPcm.isNotEmpty()) {
             isAuditioningPreview = false
             isMarkerStepAuditioning = false
             playerManager.loadPcmData(workingPcm, workingSampleRate)
@@ -290,11 +306,15 @@ fun AudioFeatureWorkspaceScreen(
         }
     }
 
-    // Restore main working PCM when audition preview stops so transport Play plays the real track
+    // Restore main working PCM or working file when audition preview stops so transport Play plays the real track
     LaunchedEffect(isPlaying, isAuditioningPreview) {
-        if (!isPlaying && isAuditioningPreview && workingPcm.isNotEmpty()) {
+        if (!isPlaying && isAuditioningPreview) {
             isAuditioningPreview = false
-            playerManager.loadPcmData(workingPcm, workingSampleRate)
+            if (isFileBacked && workingFilePath != null) {
+                playerManager.loadUri(Uri.fromFile(File(workingFilePath!!)))
+            } else if (workingPcm.isNotEmpty()) {
+                playerManager.loadPcmData(workingPcm, workingSampleRate)
+            }
         }
     }
 
@@ -317,6 +337,38 @@ fun AudioFeatureWorkspaceScreen(
                 val titleGuess = withContext(Dispatchers.IO) {
                     audioProcessor.queryAudioDisplayName(uri) ?: "Imported Audio"
                 }
+                val longWav = withContext(Dispatchers.IO) {
+                    StreamingAudioFile.copyUriToWorkingWavIfLong(
+                        context = context,
+                        uri = uri,
+                        workDir = File(context.filesDir, "working_audio"),
+                        baseNameHint = titleGuess.substringBeforeLast('.')
+                    )
+                }
+                if (longWav != null) {
+                    val (file, wavInfo) = longWav
+                    longRecording?.delete()
+                    longRecording = null
+                    undoStack.clear()
+                    fileUndoStack.clear()
+                    workingTitle = titleGuess
+                    workingBaseFile = titleGuess.substringBeforeLast('.')
+                    workingPcm = ShortArray(0)
+                    workingFilePath = file.absolutePath
+                    workingFileDurationMs = wavInfo.durationMs
+                    workingSampleRate = wavInfo.sampleRate
+                    trimStartMs = 0L
+                    trimEndMs = wavInfo.durationMs
+                    trimMarkersDirtySinceLastEdit = false
+                    hasExplicitEndMarker = false
+                    gapInitialMarkMs = null
+                    playFromMovedStartMarker = false
+                    pendingSeekAfterPcmUpdate = null
+                    viewportSpanMs = null
+                    hasChanges = true
+                    AccessibilityHelper.announceAction(view, context, "Loaded $titleGuess")
+                    return@launch
+                }
                 val lengthMs = withContext(Dispatchers.IO) {
                     LongRecordingDecoder.durationMs(context, uri)
                 }
@@ -337,6 +389,9 @@ fun AudioFeatureWorkspaceScreen(
                     }
                     longRecording?.delete()
                     longRecording = prepared
+                    workingFilePath = null
+                    workingFileDurationMs = 0L
+                    fileUndoStack.clear()
                     workingTitle = titleGuess
                     workingBaseFile = titleGuess.substringBeforeLast('.')
                     workingPcm = ShortArray(0)
@@ -361,6 +416,9 @@ fun AudioFeatureWorkspaceScreen(
                 if (decoded.isNotEmpty()) {
                     workingTitle = title
                     workingBaseFile = title.substringBeforeLast('.')
+                    workingFilePath = null
+                    workingFileDurationMs = 0L
+                    fileUndoStack.clear()
                     workingPcm = decoded
                     workingSampleRate = sr
                     trimStartMs = 0L
@@ -476,6 +534,154 @@ fun AudioFeatureWorkspaceScreen(
                 liveProgress = -1
                 liveSeconds = 0
                 isProcessing = false
+            }
+        }
+    }
+
+    fun pushFileUndoSnapshot(file: File) {
+        if (!file.exists()) return
+        fileUndoStack.add(file)
+        while (fileUndoStack.size > 2) {
+            val evicted = fileUndoStack.removeAt(0)
+            if (evicted.absolutePath != workingFilePath && evicted.absolutePath != session.sourceFilePath) {
+                try {
+                    if (evicted.parentFile?.absolutePath == fileUndoDir.absolutePath) {
+                        evicted.delete()
+                    }
+                } catch (_: Throwable) {
+                }
+            }
+        }
+    }
+
+    fun applyStreamTransform(
+        announcement: String,
+        transformFactory: () -> StreamingAudioFile.BlockTransform,
+        fallbackTransform: (ShortArray) -> ShortArray
+    ) {
+        val currentFilePath = workingFilePath
+        val currentFile = currentFilePath?.let { File(it) }?.takeIf { it.exists() }
+        val exceedsThreshold = currentFile != null ||
+            workingPcm.size.toLong() > StreamingAudioFile.thresholdSamples(workingSampleRate)
+
+        // Short files take the exact existing in-memory path untouched.
+        if (!exceedsThreshold) {
+            applyTransform(announcement, resetTrimFlags = true, transform = fallbackTransform)
+            return
+        }
+
+        if (isProcessing) return
+        isProcessing = true
+        liveProgress = 0
+        liveSeconds = 0
+        val srSnapshot = workingSampleRate
+        val prevPcm = workingPcm
+        val baseHint = (workingBaseFile ?: "audio").replace(Regex("[^A-Za-z0-9._-]"), "_").take(36).ifBlank { "audio" }
+
+        scope.launch {
+            var tempInput: File? = null
+            var streamedOk = false
+            var outputFile: File? = null
+            var outputInfo: StreamingAudioFile.WavInfo? = null
+            var lastQuarter = 0
+            try {
+                val inputFile = currentFile ?: withContext(Dispatchers.IO) {
+                    val tmp = File(fileUndoDir.apply { mkdirs() }, "${baseHint}_in_${System.currentTimeMillis()}.wav")
+                    audioProcessor.writeWavFile(tmp, prevPcm, srSnapshot, 1)
+                    tempInput = tmp
+                    tmp
+                }
+                val out = File(fileUndoDir.apply { mkdirs() }, "${baseHint}_fx_${System.currentTimeMillis()}.wav")
+                streamedOk = withContext(Dispatchers.IO) {
+                    StreamingAudioFile.processWithProgress(
+                        input = inputFile,
+                        output = out,
+                        transform = transformFactory()
+                    ) { pct ->
+                        liveProgress = pct
+                        val quarter = when {
+                            pct >= 100 -> 4
+                            pct >= 75 -> 3
+                            pct >= 50 -> 2
+                            pct >= 25 -> 1
+                            else -> 0
+                        }
+                        if (quarter > lastQuarter) {
+                            lastQuarter = quarter
+                            AccessibilityHelper.announceAction(view, context, "Processing ${quarter * 25}%")
+                        }
+                    }
+                }
+                if (streamedOk) {
+                    outputFile = out
+                    outputInfo = withContext(Dispatchers.IO) { StreamingAudioFile.info(out) }
+                } else {
+                    try { if (out.exists()) out.delete() } catch (_: Throwable) {}
+                }
+            } catch (t: Throwable) {
+                if (t is kotlinx.coroutines.CancellationException) throw t
+                streamedOk = false
+            }
+
+            if (streamedOk && outputFile != null && outputInfo != null) {
+                if (currentFile != null) {
+                    pushFileUndoSnapshot(currentFile)
+                } else if (prevPcm.isNotEmpty()) {
+                    pushUndoSnapshot(prevPcm)
+                }
+                try { tempInput?.delete() } catch (_: Throwable) {}
+                workingFilePath = outputFile.absolutePath
+                workingFileDurationMs = outputInfo.durationMs
+                workingSampleRate = outputInfo.sampleRate
+                workingPcm = ShortArray(0)
+                trimStartMs = trimStartMs.coerceIn(0L, outputInfo.durationMs)
+                trimEndMs = if (trimEndMs <= 0L || trimEndMs > outputInfo.durationMs) outputInfo.durationMs else trimEndMs
+                trimMarkersDirtySinceLastEdit = false
+                hasExplicitEndMarker = false
+                gapInitialMarkMs = null
+                playFromMovedStartMarker = false
+                pendingQueueEdit = null
+                hasChanges = true
+                statusText = announcement
+                if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.CLICK)
+                AccessibilityHelper.announceAction(view, context, announcement)
+                EffectProgress.clear()
+                liveProgress = -1
+                liveSeconds = 0
+                isProcessing = false
+            } else {
+                // Streaming failed: fall back to the existing in-memory path rather than failing the edit.
+                try { tempInput?.delete() } catch (_: Throwable) {}
+                EffectProgress.clear()
+                liveProgress = -1
+                liveSeconds = 0
+                if (prevPcm.isNotEmpty()) {
+                    isProcessing = false
+                    applyTransform(announcement, resetTrimFlags = true, transform = fallbackTransform)
+                } else if (currentFile != null) {
+                    try {
+                        val decoded = withContext(Dispatchers.IO) {
+                            audioProcessor.decodeUriToPcm(Uri.fromFile(currentFile), srSnapshot)
+                        }
+                        workingPcm = decoded
+                        workingFilePath = null
+                        workingFileDurationMs = 0L
+                        isProcessing = false
+                        applyTransform(announcement, resetTrimFlags = true, transform = fallbackTransform)
+                    } catch (t: Throwable) {
+                        if (t is kotlinx.coroutines.CancellationException) throw t
+                        val msg = if (t is OutOfMemoryError) {
+                            "Not enough memory to process this recording."
+                        } else {
+                            "Processing failed: ${t.localizedMessage ?: "Audio error"}"
+                        }
+                        AccessibilityHelper.announceAction(view, context, msg)
+                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                        isProcessing = false
+                    }
+                } else {
+                    isProcessing = false
+                }
             }
         }
     }
@@ -1082,14 +1288,20 @@ fun AudioFeatureWorkspaceScreen(
             clipboardPcm = clipboardPcm,
             cuePoints = cuePoints,
             learnedNoiseProfile = learnedNoiseProfile,
-            hasUnsavedChanges = hasChanges || undoStack.isNotEmpty()
+            hasUnsavedChanges = hasChanges || undoStack.isNotEmpty() || fileUndoStack.isNotEmpty(),
+            sourceFilePath = workingFilePath,
+            durationMsOverride = if (isFileBacked) workingFileDurationMs else 0L
         )
     }
 
     fun ensureMainBufferLoadedForTransport() {
-        if (isAuditioningPreview && workingPcm.isNotEmpty()) {
+        if (isAuditioningPreview) {
             isAuditioningPreview = false
-            playerManager.loadPcmData(workingPcm, workingSampleRate)
+            if (isFileBacked && workingFilePath != null) {
+                playerManager.loadUri(Uri.fromFile(File(workingFilePath!!)))
+            } else if (workingPcm.isNotEmpty()) {
+                playerManager.loadPcmData(workingPcm, workingSampleRate)
+            }
         }
     }
 
@@ -1231,22 +1443,43 @@ fun AudioFeatureWorkspaceScreen(
                         modifier = Modifier.testTag("workspace_title")
                     )
                     Text(
-                        text = if (workingPcm.isEmpty() && longRecording == null) "No audio loaded" else "$workingTitle • ${AccessibilityHelper.formatTimeVisual(initialDurationMs)}",
+                        text = if (!hasAudioLoaded && longRecording == null) "No audio loaded" else "$workingTitle • ${AccessibilityHelper.formatTimeVisual(initialDurationMs)}",
                         style = MaterialTheme.typography.bodySmall,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
 
-                if (undoStack.isNotEmpty() || longUndoFiles.isNotEmpty()) {
+                if (undoStack.isNotEmpty() || longUndoFiles.isNotEmpty() || fileUndoStack.isNotEmpty()) {
                     IconButton(
                         onClick = {
                             if (longRecording != null) {
                                 undoLongRecording()
                                 return@IconButton
                             }
+                            if (fileUndoStack.isNotEmpty()) {
+                                val prevFile = fileUndoStack.removeAt(fileUndoStack.lastIndex)
+                                val info = StreamingAudioFile.info(prevFile)
+                                val prevDur = info?.durationMs ?: workingFileDurationMs
+                                workingFilePath = prevFile.absolutePath
+                                workingFileDurationMs = prevDur
+                                workingSampleRate = info?.sampleRate ?: workingSampleRate
+                                workingPcm = ShortArray(0)
+                                trimStartMs = 0L
+                                trimEndMs = prevDur
+                                trimMarkersDirtySinceLastEdit = false
+                                hasExplicitEndMarker = false
+                                gapInitialMarkMs = null
+                                playFromMovedStartMarker = false
+                                pendingSeekAfterPcmUpdate = null
+                                hasChanges = true
+                                AccessibilityHelper.announceAction(view, context, "Undid last audio edit")
+                                return@IconButton
+                            }
                             val prev = undoStack.removeAt(undoStack.lastIndex)
                             val prevDur = ((prev.size.toDouble() / workingSampleRate.toDouble()) * 1000.0).toLong()
+                            workingFilePath = null
+                            workingFileDurationMs = 0L
                             workingPcm = prev
                             trimStartMs = 0L
                             trimEndMs = prevDur
@@ -1621,7 +1854,7 @@ fun AudioFeatureWorkspaceScreen(
             }
 
             // Direct Entry Inline Audio Loader (NEVER shown on RECORD_VOICE or VOICE_OVER!)
-            if (tool != AudioFeatureTool.RECORD_VOICE && tool != AudioFeatureTool.VOICE_OVER && workingPcm.isEmpty() && longRecording == null) {
+            if (tool != AudioFeatureTool.RECORD_VOICE && tool != AudioFeatureTool.VOICE_OVER && !hasAudioLoaded && longRecording == null) {
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1653,6 +1886,9 @@ fun AudioFeatureWorkspaceScreen(
                                 val sr = StudioAudioProcessor.SAMPLE_RATE
                                 workingTitle = "Blank Track 5s"
                                 workingBaseFile = "BlankTrack"
+                                workingFilePath = null
+                                workingFileDurationMs = 0L
+                                fileUndoStack.clear()
                                 workingPcm = ShortArray(sr * 5)
                                 workingSampleRate = sr
                                 trimStartMs = 0L
@@ -2303,7 +2539,7 @@ fun AudioFeatureWorkspaceScreen(
                 }
 
                 AudioFeatureTool.EFFECTS_CLEANING -> {
-                    if (workingPcm.isNotEmpty()) {
+                    if (hasAudioLoaded) {
                         AudioWorkspaceEffectsSection(
                             pcm = workingPcm,
                             sampleRate = workingSampleRate,
@@ -2345,6 +2581,9 @@ fun AudioFeatureWorkspaceScreen(
                             },
                             onApplyPcmTransform = { ann, fn -> applyTransform(ann, resetTrimFlags = true, transform = fn) },
                             onApplyFullTrackTransform = { ann, fn -> applyTransform(ann, resetTrimFlags = true, transform = fn) },
+                            onApplyBlockTransform = { ann, transformFactory, fallbackFn ->
+                                applyStreamTransform(ann, transformFactory, fallbackFn)
+                            },
                             onAuditionTransform = { ann, fn ->
                                 val srcSnap = workingPcm
                                 val srSnap = workingSampleRate
@@ -2572,6 +2811,9 @@ fun AudioFeatureWorkspaceScreen(
                             onLoadMainAudioPcm = { decoded, sr, title ->
                                 val newDur = ((decoded.size.toDouble() / sr.toDouble()) * 1000.0).toLong().coerceAtLeast(0L)
                                 undoStack.clear()
+                                fileUndoStack.clear()
+                                workingFilePath = null
+                                workingFileDurationMs = 0L
                                 workingTitle = title
                                 workingBaseFile = title.substringBeforeLast('.')
                                 workingPcm = decoded
@@ -2703,6 +2945,9 @@ fun AudioFeatureWorkspaceScreen(
                                         }
                                         val dur = ((decoded.size.toDouble() / StudioAudioProcessor.SAMPLE_RATE) * 1000.0).toLong()
                                         if (decoded.isNotEmpty()) {
+                                            workingFilePath = null
+                                            workingFileDurationMs = 0L
+                                            fileUndoStack.clear()
                                             workingTitle = exp.title
                                             workingBaseFile = exp.title
                                             workingPcm = decoded

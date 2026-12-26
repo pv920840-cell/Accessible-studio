@@ -22,8 +22,8 @@ android {
     applicationId = "com.aistudio.accessiblestudio.qmztxp"
     minSdk = 24
     targetSdk = 36
-    versionCode = 91
-    versionName = "1.5.4.0.37"
+    versionCode = 92
+    versionName = "1.5.4.0.38"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

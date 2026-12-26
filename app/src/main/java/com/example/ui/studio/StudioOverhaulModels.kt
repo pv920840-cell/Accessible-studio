@@ -314,8 +314,25 @@ data class AudioProjectSessionState(
     val cuePoints: List<com.example.audio.CuePoint> = emptyList(),
     val queuedEdits: List<QueuedAudioEdit> = emptyList(),
     val learnedNoiseProfile: com.example.audio.SpectralNoiseProfile? = null,
-    val hasUnsavedChanges: Boolean = false
-)
+    val hasUnsavedChanges: Boolean = false,
+    val sourceFilePath: String? = null,
+    val durationMsOverride: Long = 0L
+) {
+    val isFileBacked: Boolean
+        get() = !sourceFilePath.isNullOrBlank() && java.io.File(sourceFilePath).exists()
+
+    val hasAudio: Boolean
+        get() = pcm.isNotEmpty() || isFileBacked
+
+    val effectiveDurationMs: Long
+        get() = when {
+            durationMsOverride > 0L -> durationMsOverride
+            pcm.isNotEmpty() -> ((pcm.size.toDouble() / sampleRate.coerceAtLeast(8000).toDouble()) * 1000.0)
+                .toLong()
+                .coerceAtLeast(1L)
+            else -> 0L
+        }
+}
 
 data class VideoProjectSessionState(
     val projectId: String,

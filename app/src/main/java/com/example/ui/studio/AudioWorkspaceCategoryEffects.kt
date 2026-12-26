@@ -51,6 +51,9 @@ import com.example.audio.ModelFreeRepairs
 import com.example.audio.ProfileNoiseCleaner
 import com.example.audio.StudioAudioProcessor
 import com.example.audio.WsolaStretch
+import com.example.audio.DeClickBlockTransform
+import com.example.audio.SingleBandParametricEqBlockTransform
+import com.example.audio.StreamingAudioFile
 import com.example.audio.WavAudioProcessor
 import com.example.ui.components.AccessibleEffectSlider
 import com.example.ui.components.EffectPanelPresetsCatalog
@@ -164,7 +167,8 @@ internal fun CategoryUtilitySingleEffectPanel(
     onScopedCompute: ((fn: (ShortArray) -> ShortArray, onResult: (ShortArray) -> Unit) -> Unit)? = null,
     onOpenNoiseGateGuide: () -> Unit,
     onOpenSpeedReverseGuide: () -> Unit,
-    measuredDcOffsetPct: Float = 0f
+    measuredDcOffsetPct: Float = 0f,
+    onApplyBlockTransform: ((announcement: String, transformFactory: () -> StreamingAudioFile.BlockTransform, fallbackTransform: (ShortArray) -> ShortArray) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -236,6 +240,20 @@ internal fun CategoryUtilitySingleEffectPanel(
 
     fun applyScopedAndClose(label: String, fn: (ShortArray) -> ShortArray) {
         onScopedTransform(label, fn)
+        onAfterApplyEffect()
+    }
+
+    fun applyBlockScopedAndClose(
+        label: String,
+        transformFactory: () -> StreamingAudioFile.BlockTransform,
+        fn: (ShortArray) -> ShortArray
+    ) {
+        val blockRunner = onApplyBlockTransform
+        if (!isSubRange && blockRunner != null) {
+            blockRunner(label, transformFactory, fn)
+        } else {
+            onScopedTransform(label, fn)
+        }
         onAfterApplyEffect()
     }
 
@@ -1109,7 +1127,10 @@ internal fun CategoryUtilitySingleEffectPanel(
                     Button(
                         onClick = {
                             val s = deClickSens
-                            applyScopedAndClose("Applied Pop/Click Repair ($s)") { src -> StudioAudioProcessor.deClickDeCrackle(src, s) }
+                            applyBlockScopedAndClose(
+                                label = "Applied Pop/Click Repair ($s)",
+                                transformFactory = { DeClickBlockTransform(s) }
+                            ) { src -> StudioAudioProcessor.deClickDeCrackle(src, s) }
                         },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_de_click")
                     ) { Text("Apply Pop/Click", fontWeight = FontWeight.Bold) }
@@ -1617,7 +1638,10 @@ internal fun CategoryUtilitySingleEffectPanel(
                     Button(
                         onClick = {
                             val h = paramHz; val q = paramQ; val g = paramGainDb
-                            applyScopedAndClose("Applied Parametric EQ (${h.roundToInt()} Hz)") { src -> AudioEffectsProEngine.applySingleBandParametricEq(src, h, q, g, sampleRate) }
+                            applyBlockScopedAndClose(
+                                label = "Applied Parametric EQ (${h.roundToInt()} Hz)",
+                                transformFactory = { SingleBandParametricEqBlockTransform(h, q, g) }
+                            ) { src -> AudioEffectsProEngine.applySingleBandParametricEq(src, h, q, g, sampleRate) }
                         },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_apply_parametric_eq")
                     ) { Text("Apply Parametric EQ", fontWeight = FontWeight.Bold) }

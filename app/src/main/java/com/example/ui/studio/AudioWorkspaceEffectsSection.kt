@@ -109,6 +109,9 @@ import kotlinx.coroutines.withContext
 
 /** How much of a track a preview renders when no range is marked. */
 private const val PREVIEW_CAP_SECONDS = 30
+// How much audio the live de-noise slider re-renders each time it settles, so a change is
+// heard at once without rendering a whole track again.
+private const val LIVE_PREVIEW_SECONDS = 4
 
 enum class EffectsWorkspaceCategory(
     val id: String,
@@ -206,6 +209,8 @@ fun AudioWorkspaceEffectsSection(
     onApplyFullTrackTransform: (announcement: String, transform: (ShortArray) -> ShortArray) -> Unit,
     onAuditionTransform: (announcement: String, transform: (ShortArray) -> ShortArray) -> Unit,
     onAuditionPreviewBuffer: (ShortArray, String) -> Unit,
+    /** Plays a buffer as a preview without announcing anything, for live slider updates. */
+    onLivePreviewBuffer: ((ShortArray) -> Unit)? = null,
     learnedNoiseProfile: SpectralNoiseProfile? = null,
     onLearnedNoiseProfileChange: ((SpectralNoiseProfile?) -> Unit)? = null,
     isPlayingAudio: Boolean = false,
@@ -241,6 +246,11 @@ fun AudioWorkspaceEffectsSection(
     var isAbPlayingPreview by remember { mutableStateOf(false) }
     var activePreviewKey by remember { mutableStateOf<String?>(null) }
     var isPreviewGenerating by remember { mutableStateOf(false) }
+    // The live slider: while the de-noise preview is playing, a short piece is re-rendered each
+    // time the slider settles, so the change is heard straight away.
+    var livePreviewJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    var livePreviewGeneration by remember { mutableStateOf(0) }
+    var livePreviewSpokeOnce by remember { mutableStateOf(false) }
     LaunchedEffect(isPlayingAudio, isAuditioningPreview) {
         if (!isPlayingAudio || !isAuditioningPreview) {
             isAbPlayingPreview = false
@@ -815,12 +825,60 @@ fun AudioWorkspaceEffectsSection(
                                     noiseProfile = capturedProf
                                 )
                             }
+                            // While the preview is playing, the piece he is listening to is
+                            // de-noised again with the new setting, so the slider is heard at once
+                            // instead of only after Apply.
+                            if (isAbPlayingPreview && isPlayingAudio && pcm.isNotEmpty() &&
+                                onLivePreviewBuffer != null && !next.bypass
+                            ) {
+                                livePreviewGeneration += 1
+                                val generation = livePreviewGeneration
+                                val paramsForLive = next.copy(bypass = false)
+                                val pcmForLive = pcm
+                                val srForLive = sampleRate.coerceAtLeast(8000)
+                                val startForLive = ((trimStartMs.toDouble() / 1000.0) * srForLive)
+                                    .toInt()
+                                    .coerceIn(0, pcmForLive.size)
+                                livePreviewJob?.cancel()
+                                livePreviewJob = previewScope.launch {
+                                    // A short wait lets a dragged slider settle before any work is done.
+                                    delay(250L)
+                                    if (generation != livePreviewGeneration) return@launch
+                                    val buf = withContext(Dispatchers.Default) {
+                                        val window = (srForLive.toLong() * LIVE_PREVIEW_SECONDS).toInt()
+                                        val end = (startForLive + window).coerceAtMost(pcmForLive.size)
+                                        if (end - startForLive <= 0) {
+                                            ShortArray(0)
+                                        } else {
+                                            AdaptiveSpectralDenoiser.processOffline(
+                                                samples = pcmForLive.copyOfRange(startForLive, end),
+                                                sampleRate = srForLive,
+                                                channels = 1,
+                                                params = paramsForLive,
+                                                noiseProfile = capturedProf
+                                            )
+                                        }
+                                    }
+                                    if (generation != livePreviewGeneration || buf.isEmpty()) return@launch
+                                    onLivePreviewBuffer?.invoke(buf)
+                                    if (!livePreviewSpokeOnce) {
+                                        livePreviewSpokeOnce = true
+                                        AccessibilityHelper.announceAction(
+                                            view,
+                                            context,
+                                            "Live preview. The slider now changes what you hear."
+                                        )
+                                    }
+                                }
+                            }
                         },
                         learnedProfile = activeNoiseProfile,
                         isPlayingLivePreview = isAbPlayingPreview && isPlayingAudio,
                         onToggleLivePreview = {
                             if (isAbPlayingPreview && isPlayingAudio) {
                                 isAbPlayingPreview = false
+                                livePreviewGeneration += 1
+                                livePreviewJob?.cancel()
                                 onStopPreview?.invoke()
                             } else if (!isPreviewGenerating) {
                                 val pcmSnap = pcm
@@ -847,6 +905,7 @@ fun AudioWorkspaceEffectsSection(
                                             )
                                         }
                                         isAbPlayingPreview = true
+                                        livePreviewSpokeOnce = false
                                         onAuditionPreviewBuffer(
                                             buf,
                                             if (paramsSnap.bypass) "A/B Preview Original" else "A/B Preview De-Noised"

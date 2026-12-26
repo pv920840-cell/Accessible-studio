@@ -84,7 +84,7 @@ class AudioPlayerManager(private val context: Context) {
     @Volatile
     private var mixMainGain: Float = 1.0f
     @Volatile
-    private var mixOverlayGain: Float = 0.85f
+    private var mixOverlayGains: List<Float> = listOf(0.85f)
     @Volatile
     private var mixLimiterEnabled: Boolean = true
 
@@ -96,10 +96,45 @@ class AudioPlayerManager(private val context: Context) {
         applyLimiter: Boolean? = null
     ) {
         mixMainGain = (if (mainVolume.isFinite()) mainVolume else 1.0f).coerceIn(0f, 2.0f)
-        mixOverlayGain = (if (overlayVolume.isFinite()) overlayVolume else 0.85f).coerceIn(0f, 2.0f)
+        mixOverlayGains = listOf((if (overlayVolume.isFinite()) overlayVolume else 0.85f).coerceIn(0f, 2.0f))
         if (applyLimiter != null) {
             mixLimiterEnabled = applyLimiter
         }
+    }
+
+    /**
+     * The same live volume control for a mix with more than one extra track: the main gain and one
+     * gain per extra track, applied to what is already playing.
+     */
+    fun updateMixPreviewGains(
+        mainVolume: Float,
+        overlayGains: List<Float>,
+        applyLimiter: Boolean? = null
+    ) {
+        mixMainGain = (if (mainVolume.isFinite()) mainVolume else 1.0f).coerceIn(0f, 2.0f)
+        mixOverlayGains = overlayGains.map { (if (it.isFinite()) it else 0.85f).coerceIn(0f, 2.0f) }
+        if (applyLimiter != null) {
+            mixLimiterEnabled = applyLimiter
+        }
+    }
+
+    /** One extra track in a live mix preview, with where it starts and where it was trimmed. */
+    data class MixPreviewTrack(
+        val pcm: ShortArray,
+        val offsetSamples: Int,
+        val skipSamples: Int,
+        val fadeSamples: Int
+    )
+
+    /** Works out where an extra track lands, so a preview and the applied mix agree. */
+    fun buildMixPreviewTrack(pcm: ShortArray, startMs: Long, sampleRate: Int): MixPreviewTrack {
+        val safeSr = sampleRate.coerceIn(8000, 96000)
+        val rawPos = kotlin.math.round((startMs.toDouble() / 1000.0) * safeSr).toLong()
+        val skip = if (rawPos < 0L) (-rawPos).coerceAtMost(pcm.size.toLong()).toInt() else 0
+        val pos = if (rawPos >= 0L) rawPos.coerceAtMost((Int.MAX_VALUE / 4).toLong()).toInt() else 0
+        val len = (pcm.size - skip).coerceAtLeast(0)
+        val fade = if (skip > 0 && len > 0) minOf(len, (safeSr * 0.005).toInt().coerceAtLeast(1)) else 0
+        return MixPreviewTrack(pcm = pcm, offsetSamples = pos, skipSamples = skip, fadeSamples = fade)
     }
 
     fun setRealtimeDenoiseEnabled(enabled: Boolean) {
@@ -1152,9 +1187,11 @@ class AudioPlayerManager(private val context: Context) {
         overlayVolume: Float = 0.85f,
         applyPeakLimiter: Boolean = true,
         sampleRate: Int = _sampleRate.value,
-        startFromMs: Long = 0L
+        startFromMs: Long = 0L,
+        extraTracks: List<MixPreviewTrack> = emptyList(),
+        overlayGains: List<Float>? = null
     ) {
-        if (main.isEmpty() && overlay.isEmpty()) {
+        if (main.isEmpty() && overlay.isEmpty() && extraTracks.all { it.pcm.isEmpty() }) {
             stop()
             return
         }
@@ -1168,20 +1205,16 @@ class AudioPlayerManager(private val context: Context) {
         stopAudioTrack()
 
         val sr = sampleRate.coerceIn(8000, 96000)
-        val rawPosSampleLong = kotlin.math.round((startMs.toDouble() / 1000.0) * sr).toLong()
-        val skipOverlayStart = if (rawPosSampleLong < 0L) {
-            (-rawPosSampleLong).coerceAtMost(overlay.size.toLong()).toInt()
-        } else {
-            0
+        val tracks = ArrayList<MixPreviewTrack>(1 + extraTracks.size)
+        tracks.add(buildMixPreviewTrack(overlay, startMs, sr))
+        tracks.addAll(extraTracks)
+        var neededLen = main.size.toLong()
+        for (trackEntry in tracks) {
+            val trackEnd = trackEntry.offsetSamples.toLong() +
+                (trackEntry.pcm.size - trackEntry.skipSamples).coerceAtLeast(0).toLong()
+            if (trackEnd > neededLen) neededLen = trackEnd
         }
-        val effectivePosSample = if (rawPosSampleLong >= 0L) {
-            rawPosSampleLong.coerceAtMost((Int.MAX_VALUE / 4).toLong()).toInt()
-        } else {
-            0
-        }
-        val effectiveOverlayLen = (overlay.size - skipOverlayStart).coerceAtLeast(0)
-        val endOverlaySampleLong = effectivePosSample.toLong() + effectiveOverlayLen.toLong()
-        val totalLen = maxOf(main.size.toLong(), endOverlaySampleLong)
+        val totalLen = neededLen
             .coerceIn(0L, (Int.MAX_VALUE - 1024).toLong())
             .toInt()
         if (totalLen <= 0) {
@@ -1193,17 +1226,15 @@ class AudioPlayerManager(private val context: Context) {
             .toInt()
             .coerceIn(0, (totalLen - 1).coerceAtLeast(0))
 
-        updateMixPreviewVolumes(mainVolume, overlayVolume, applyPeakLimiter)
+        updateMixPreviewGains(
+            mainVolume = mainVolume,
+            overlayGains = overlayGains ?: List(tracks.size) { overlayVolume },
+            applyLimiter = applyPeakLimiter
+        )
         mixPreviewActive = true
         _sampleRate.value = sr
         _durationMs.value = ((totalLen.toDouble() / sr) * 1000.0).toLong().coerceAtLeast(1L)
         _currentPositionMs.value = ((initialIdx.toDouble() / sr) * 1000.0).toLong()
-
-        val trimFadeSamples = if (skipOverlayStart > 0 && effectiveOverlayLen > 0) {
-            minOf(effectiveOverlayLen, (sr * 0.005).toInt().coerceAtLeast(1))
-        } else {
-            0
-        }
 
         requestPlaybackAudioFocus()
         val track: AudioTrack
@@ -1239,25 +1270,28 @@ class AudioPlayerManager(private val context: Context) {
                 while (isActive && _isPlaying.value && playbackGeneration.get() == myGen && idx < totalLen) {
                     val count = minOf(chunkSize, totalLen - idx)
                     val curMainVol = mixMainGain
-                    val curOverlayVol = mixOverlayGain
+                    val curGains = mixOverlayGains
                     val limiterOn = mixLimiterEnabled
 
                     for (k in 0 until count) {
                         val i = idx + k
-                        val baseVal = if (i < main.size) main[i] * curMainVol else 0f
-                        val relIdx = i - effectivePosSample
-                        val overIdx = relIdx + skipOverlayStart
-                        val overlayVal = if (relIdx >= 0 && overIdx in overlay.indices) {
-                            val edgeFade = if (trimFadeSamples > 0 && relIdx < trimFadeSamples) {
-                                relIdx.toFloat() / trimFadeSamples.toFloat()
-                            } else {
-                                1.0f
+                        var mixed = if (i < main.size) main[i] * curMainVol else 0f
+                        var trackIndex = 0
+                        while (trackIndex < tracks.size) {
+                            val trackEntry = tracks[trackIndex]
+                            val relIdx = i - trackEntry.offsetSamples
+                            val overIdx = relIdx + trackEntry.skipSamples
+                            if (relIdx >= 0 && overIdx in trackEntry.pcm.indices) {
+                                val gain = if (trackIndex < curGains.size) curGains[trackIndex] else 0.85f
+                                val edgeFade = if (trackEntry.fadeSamples > 0 && relIdx < trackEntry.fadeSamples) {
+                                    relIdx.toFloat() / trackEntry.fadeSamples.toFloat()
+                                } else {
+                                    1.0f
+                                }
+                                mixed += trackEntry.pcm[overIdx] * gain * edgeFade
                             }
-                            overlay[overIdx] * curOverlayVol * edgeFade
-                        } else {
-                            0f
+                            trackIndex++
                         }
-                        var mixed = baseVal + overlayVal
                         if (limiterOn) {
                             val ax = kotlin.math.abs(mixed)
                             if (ax > kneeStart) {

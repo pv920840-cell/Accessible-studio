@@ -108,6 +108,14 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
+/** One extra track in the Mix tool, beyond the second track that has its own controls. */
+private data class MixExtraTrack(
+    val title: String,
+    val pcm: ShortArray,
+    val volume: Float,
+    val offsetMs: Long
+)
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AudioWorkspaceToolsSection(
@@ -154,6 +162,8 @@ fun AudioWorkspaceToolsSection(
             var mixOffsetMs by remember { mutableLongStateOf(0L) }
             var stepMs by remember { mutableLongStateOf(250L) }
             var applyLimiter by remember { mutableStateOf(true) }
+            // A third track and beyond. The second track keeps the controls it has always had.
+            var extraTracks by remember { mutableStateOf(listOf<MixExtraTrack>()) }
             val isMixPlaying by playerManager.isPlaying.collectAsState()
 
             val pickMixLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
@@ -179,22 +189,56 @@ fun AudioWorkspaceToolsSection(
                 }
             }
 
+            val addTrackLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+                uri ?: return@rememberLauncherForActivityResult
+                scope.launch {
+                    try {
+                        val (decoded, title) = withContext(Dispatchers.IO) {
+                            val d = audioProcessor.decodeUriToPcm(uri, sampleRate)
+                            val t = audioProcessor.queryAudioDisplayName(uri) ?: "Extra Track"
+                            d to t
+                        }
+                        if (decoded.isNotEmpty()) {
+                            extraTracks = extraTracks + MixExtraTrack(title, decoded, 0.85f, 0L)
+                            AccessibilityHelper.announceAction(
+                                view,
+                                context,
+                                "Added " + title + ". " + (extraTracks.size + 1) + " tracks are mixed now."
+                            )
+                        } else {
+                            Toast.makeText(context, "Could not decode the selected track.", Toast.LENGTH_LONG).show()
+                        }
+                    } catch (t: Throwable) {
+                        if (t is CancellationException) throw t
+                        Toast.makeText(context, "Failed to load track: ${t.localizedMessage ?: "Unsupported format"}", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+
             val signedSec = String.format(Locale.US, "%+.2f s (%+d ms)", mixOffsetMs / 1000.0, mixOffsetMs)
             val signedDisplay = if (mixOffsetMs == 0L) "0.00 s (0 ms)" else signedSec
 
-            LaunchedEffect(overlayPcm, mixOffsetMs, mainVol, overlayVol, applyLimiter) {
+            LaunchedEffect(overlayPcm, mixOffsetMs, mainVol, overlayVol, applyLimiter, extraTracks) {
                 if (overlayPcm.isNotEmpty()) {
                     val capturedOverlay = overlayPcm
                     val capOffset = mixOffsetMs
                     val capMain = mainVol
                     val capOver = overlayVol
                     val capLim = applyLimiter
+                    val capExtras = extraTracks
+                    val trackCount = 1 + capExtras.size
                     onUpdatePendingQueueEdit?.invoke(
                         QueuedAudioEdit(
                             toolTitle = AudioFeatureTool.MIX_TRACKS.title,
-                            summary = "Mix $overlayTitle at $signedDisplay",
+                            summary = if (trackCount == 1) "Mix $overlayTitle at $signedDisplay"
+                            else "Mix $trackCount tracks at $signedDisplay",
                             transform = { src, sr ->
-                                StudioAudioProcessor.mixAudioTracks(src, capturedOverlay, capOffset, capMain, capOver, capLim, sr)
+                                val overlays = ArrayList<StudioAudioProcessor.MixOverlay>(1 + capExtras.size)
+                                overlays.add(StudioAudioProcessor.MixOverlay(capturedOverlay, capOffset, capOver))
+                                for (extra in capExtras) {
+                                    overlays.add(StudioAudioProcessor.MixOverlay(extra.pcm, extra.offsetMs, extra.volume))
+                                }
+                                StudioAudioProcessor.mixManyAudioTracks(src, capMain, overlays, capLim, sr)
                             }
                         )
                     )
@@ -324,6 +368,69 @@ fun AudioWorkspaceToolsSection(
                         spokenDescription = "Second track volume ${(overlayVol * 100).toInt()} percent",
                         testTag = "slider_mix_overlay_vol"
                     )
+                    extraTracks.forEachIndexed { index, extra ->
+                        Card(
+                            modifier = Modifier.fillMaxWidth().testTag("card_mix_extra_$index"),
+                            colors = CardDefaults.cardColors(
+                                containerColor = if (isHighContrast) Color(0xFF141414) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                            )
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    "Track ${index + 3}: ${extra.title}",
+                                    fontWeight = FontWeight.SemiBold,
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                                AccessibleEffectSlider(
+                                    title = "Track ${index + 3} Volume",
+                                    value = extra.volume,
+                                    onValueChange = { next ->
+                                        extraTracks = extraTracks.toMutableList().also { list ->
+                                            list[index] = extra.copy(volume = next)
+                                        }
+                                        if (playerManager.isMixPreviewActive()) {
+                                            playerManager.updateMixPreviewGains(
+                                                mainVol,
+                                                listOf(overlayVol) + extraTracks.map { it.volume },
+                                                applyLimiter
+                                            )
+                                        }
+                                    },
+                                    valueRange = 0f..1.5f,
+                                    step = 0.05f,
+                                    displayValue = "${(extra.volume * 100).toInt()}%",
+                                    spokenDescription = "Track ${index + 3} volume ${(extra.volume * 100).toInt()} percent",
+                                    testTag = "slider_mix_extra_vol_$index"
+                                )
+                                AccessibleEffectSlider(
+                                    title = "Track ${index + 3} Offset (ms)",
+                                    value = extra.offsetMs.toFloat(),
+                                    onValueChange = { next ->
+                                        extraTracks = extraTracks.toMutableList().also { list ->
+                                            list[index] = extra.copy(offsetMs = next.toLong())
+                                        }
+                                    },
+                                    valueRange = -5000f..5000f,
+                                    step = stepMs.toFloat().coerceAtLeast(50f),
+                                    displayValue = String.format(Locale.US, "%+d ms", extra.offsetMs),
+                                    spokenDescription = "Track ${index + 3} offset ${extra.offsetMs} milliseconds",
+                                    testTag = "slider_mix_extra_offset_$index"
+                                )
+                                OutlinedButton(
+                                    onClick = {
+                                        val removed = extra.title
+                                        extraTracks = extraTracks.toMutableList().also { it.removeAt(index) }
+                                        AccessibilityHelper.announceAction(view, context, "Removed $removed from the mix")
+                                    },
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_mix_remove_$index")
+                                ) { Text("Remove Track ${index + 3}") }
+                            }
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = { addTrackLauncher.launch(arrayOf("audio/*")) },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_mix_add_track")
+                    ) { Text("Add Another Track") }
                     Row(
                         modifier = Modifier.fillMaxWidth().accessibleToggleRow(view, "Anti-Clip Peak Limiter", applyLimiter) { nextLim ->
                             applyLimiter = nextLim
@@ -362,7 +469,11 @@ fun AudioWorkspaceToolsSection(
                                         overlayVolume = overlayVol,
                                         applyPeakLimiter = applyLimiter,
                                         sampleRate = sampleRate,
-                                        startFromMs = startPos
+                                        startFromMs = startPos,
+                                        extraTracks = extraTracks.map {
+                                            playerManager.buildMixPreviewTrack(it.pcm, it.offsetMs, sampleRate)
+                                        },
+                                        overlayGains = listOf(overlayVol) + extraTracks.map { it.volume }
                                     )
                                     AccessibilityHelper.announceAction(view, context, "Playing live audio mix preview")
                                 }
@@ -375,8 +486,15 @@ fun AudioWorkspaceToolsSection(
                                     Toast.makeText(context, "Pick a second audio file or copy audio first", Toast.LENGTH_SHORT).show()
                                 } else {
                                     playerManager.stop()
-                                    onApplyPcmTransform("Mixed tracks at $signedDisplay") { src ->
-                                        StudioAudioProcessor.mixAudioTracks(src, overlayPcm, mixOffsetMs, mainVol, overlayVol, applyLimiter, sampleRate)
+                                    val mixLine = if (extraTracks.isEmpty()) "Mixed tracks at $signedDisplay"
+                                    else "Mixed ${extraTracks.size + 2} tracks at $signedDisplay"
+                                    onApplyPcmTransform(mixLine) { src ->
+                                        val overlays = ArrayList<StudioAudioProcessor.MixOverlay>(1 + extraTracks.size)
+                                        overlays.add(StudioAudioProcessor.MixOverlay(overlayPcm, mixOffsetMs, overlayVol))
+                                        for (extra in extraTracks) {
+                                            overlays.add(StudioAudioProcessor.MixOverlay(extra.pcm, extra.offsetMs, extra.volume))
+                                        }
+                                        StudioAudioProcessor.mixManyAudioTracks(src, mainVol, overlays, applyLimiter, sampleRate)
                                     }
                                 }
                             },

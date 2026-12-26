@@ -1426,6 +1426,77 @@ object StudioAudioProcessor {
      * (positive shifts overlay later; negative skips leading overlay samples so it aligns earlier),
      * click-free entry taper on trimmed starts, and optional anti-clip peak limiting.
      */
+
+    /** One extra track for [mixManyAudioTracks], with where it starts and how loud it is. */
+    data class MixOverlay(
+        val pcm: ShortArray,
+        val startMs: Long = 0L,
+        val volume: Float = 0.85f
+    )
+
+    /**
+     * Mixes any number of extra tracks under [main]. One overlay goes through [mixAudioTracks]
+     * so a two-track mix is byte for byte what it was before; more than one is summed here and
+     * then limited the same way.
+     */
+    fun mixManyAudioTracks(
+        main: ShortArray,
+        mainVolume: Float = 1.0f,
+        overlays: List<MixOverlay>,
+        applyPeakLimiter: Boolean = true,
+        sampleRate: Int = SAMPLE_RATE
+    ): ShortArray {
+        if (overlays.isEmpty()) return main.copyOf()
+        if (overlays.size == 1) {
+            val only = overlays[0]
+            return mixAudioTracks(main, only.pcm, only.startMs, mainVolume, only.volume, applyPeakLimiter, sampleRate)
+        }
+        if (main.isEmpty() && overlays.all { it.pcm.isEmpty() }) return ShortArray(0)
+        val safeSr = sampleRate.coerceIn(8000, 192000)
+        val safeMainVol = (if (mainVolume.isFinite()) mainVolume else 1.0f).coerceIn(0f, 2.0f)
+        val offsets = IntArray(overlays.size)
+        val skips = IntArray(overlays.size)
+        var needed = main.size.toLong()
+        for ((index, track) in overlays.withIndex()) {
+            val rawPos = kotlin.math.round((track.startMs.toDouble() / 1000.0) * safeSr).toLong()
+            val skip = if (rawPos < 0L) (-rawPos).coerceAtMost(track.pcm.size.toLong()).toInt() else 0
+            val pos = if (rawPos >= 0L) rawPos.coerceAtMost((Int.MAX_VALUE / 4).toLong()).toInt() else 0
+            offsets[index] = pos
+            skips[index] = skip
+            val end = pos.toLong() + (track.pcm.size - skip).coerceAtLeast(0).toLong()
+            if (end > needed) needed = end
+        }
+        val neededLength = needed.coerceIn(0L, (Int.MAX_VALUE - 1024).toLong()).toInt()
+        if (neededLength <= 0) return ShortArray(0)
+        val output = ShortArray(neededLength)
+        if (main.isNotEmpty()) {
+            for (i in 0 until minOf(main.size, neededLength)) {
+                output[i] = (main[i] * safeMainVol).toInt().coerceIn(-32767, 32767).toShort()
+            }
+        }
+        for ((index, track) in overlays.withIndex()) {
+            if (track.pcm.isEmpty()) continue
+            val pos = offsets[index]
+            val skip = skips[index]
+            val len = (track.pcm.size - skip).coerceAtLeast(0)
+            if (len <= 0) continue
+            val vol = (if (track.volume.isFinite()) track.volume else 0.85f).coerceIn(0f, 2.0f)
+            val fade = if (skip > 0) min(len, (safeSr * 0.005).toInt().coerceAtLeast(1)) else 0
+            for (k in 0 until len) {
+                val i = pos + k
+                if (i < 0 || i >= neededLength) continue
+                val edge = if (fade > 0 && k < fade) k.toFloat() / fade.toFloat() else 1.0f
+                val mixed = output[i] + track.pcm[skip + k] * vol * edge
+                output[i] = mixed.toInt().coerceIn(-32767, 32767).toShort()
+            }
+        }
+        return if (applyPeakLimiter && output.isNotEmpty()) {
+            applyTruePeakLimiter(output, -0.5f)
+        } else {
+            output
+        }
+    }
+
     fun mixAudioTracks(
         main: ShortArray,
         overlay: ShortArray,

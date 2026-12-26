@@ -2992,6 +2992,11 @@ fun AudioFeatureWorkspaceScreen(
                                 playerManager.play(startFromMs = 0L, endLimitMs = null, loopSegment = false)
                                 AccessibilityHelper.announceAction(view, context, ann)
                             },
+                            onLivePreviewBuffer = { buffer ->
+                                isAuditioningPreview = true
+                                playerManager.loadPcmData(buffer, workingSampleRate)
+                                playerManager.play(startFromMs = 0L, endLimitMs = null, loopSegment = false)
+                            },
                             onUpdatePendingQueueEdit = { pendingQueueEdit = it }
                         )
                     }

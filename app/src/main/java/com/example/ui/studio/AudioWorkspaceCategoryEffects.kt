@@ -41,6 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.accessibility.AccessibilityHelper
+import com.example.data.EffectPanelSettingsStore
 import com.example.accessibility.EffectProgress
 import com.example.accessibility.accessibleChipSemantics
 import com.example.accessibility.accessibleToggleRow
@@ -183,21 +184,21 @@ internal fun CategoryUtilitySingleEffectPanel(
         if (raw <= 0f) raw.coerceIn(-70f, -15f)
         else (20.0 * kotlin.math.log10(raw.coerceIn(0.001f, 0.9f).toDouble())).toFloat().coerceIn(-70f, -15f)
     }
-    var plosiveStrength by remember { mutableFloatStateOf(0.7f) }
-    var clickStrength by remember { mutableFloatStateOf(0.6f) }
-    var crackleStrength by remember { mutableFloatStateOf(0.6f) }
-    var clipStrength by remember { mutableFloatStateOf(0.7f) }
-    var windStrength by remember { mutableFloatStateOf(0.7f) }
+    var plosiveStrength by EffectPanelSettingsStore.state("plosiveStrength", 0.7f)
+    var clickStrength by EffectPanelSettingsStore.state("clickStrength", 0.6f)
+    var crackleStrength by EffectPanelSettingsStore.state("crackleStrength", 0.6f)
+    var clipStrength by EffectPanelSettingsStore.state("clipStrength", 0.7f)
+    var windStrength by EffectPanelSettingsStore.state("windStrength", 0.7f)
     // 75 percent is the setting he approved: the subtraction amount there is exactly 8.
-    var speechNrStrength by remember { mutableFloatStateOf(0.75f) }
-    var humFreqHz by remember { mutableFloatStateOf(60f) }
-    var humBandwidthHz by remember { mutableFloatStateOf(80f) }
-    var deClickSens by remember { mutableIntStateOf(4200) }
-    var dcAutoZero by remember { mutableStateOf(true) }
-    var dcBiasShift by remember { mutableFloatStateOf(0f) }
-    var dopplerIntensity by remember { mutableFloatStateOf(0.70f) }
-    var dopplerProximity by remember { mutableFloatStateOf(0.75f) }
-    var dopplerPasses by remember { mutableIntStateOf(1) }
+    var speechNrStrength by EffectPanelSettingsStore.state("speechNrStrength", 0.75f)
+    var humFreqHz by EffectPanelSettingsStore.state("humFreqHz", 60f)
+    var humBandwidthHz by EffectPanelSettingsStore.state("humBandwidthHz", 80f)
+    var deClickSens by EffectPanelSettingsStore.state("deClickSens", 4200)
+    var dcAutoZero by EffectPanelSettingsStore.state("dcAutoZero", true)
+    var dcBiasShift by EffectPanelSettingsStore.state("dcBiasShift", 0f)
+    var dopplerIntensity by EffectPanelSettingsStore.state("dopplerIntensity", 0.70f)
+    var dopplerProximity by EffectPanelSettingsStore.state("dopplerProximity", 0.75f)
+    var dopplerPasses by EffectPanelSettingsStore.state("dopplerPasses", 1)
 
     // Volume states
     var customGainDb by remember { mutableFloatStateOf(3.0f) }
@@ -205,9 +206,9 @@ internal fun CategoryUtilitySingleEffectPanel(
     var loudnessBoostDb by remember { mutableFloatStateOf(4.0f) }
     var expanderThreshDb by remember { mutableFloatStateOf(-28f) }
     var expanderRatio by remember { mutableFloatStateOf(2.0f) }
-    var shapeType by remember { mutableStateOf(AudioEffectsProEngine.VolumeShapeType.BELL_BOOST) }
-    var shapeDepth by remember { mutableFloatStateOf(0.45f) }
-    var fadeDurMs by remember { mutableLongStateOf(1500L) }
+    var shapeType by EffectPanelSettingsStore.state("shapeType", AudioEffectsProEngine.VolumeShapeType.BELL_BOOST)
+    var shapeDepth by EffectPanelSettingsStore.state("shapeDepth", 0.45f)
+    var fadeDurMs by EffectPanelSettingsStore.state("fadeDurMs", 1500L)
 
     // EQ states
     var paramHz by remember { mutableFloatStateOf(1000f) }
@@ -220,8 +221,8 @@ internal fun CategoryUtilitySingleEffectPanel(
     var spectrumCentreHz by remember { mutableFloatStateOf(1000f) }
     var spectrumWidthOct by remember { mutableFloatStateOf(1.0f) }
     var spectrumDepthDb by remember { mutableFloatStateOf(12.0f) }
-    var smootherAmount by remember { mutableFloatStateOf(0.6f) }
-    var smootherThreshold by remember { mutableFloatStateOf(0.15f) }
+    var smootherAmount by EffectPanelSettingsStore.state("smootherAmount", 0.6f)
+    var smootherThreshold by EffectPanelSettingsStore.state("smootherThreshold", 0.15f)
     var interpolateSmooth by remember { mutableStateOf(false) }
 
     // Voice & Creative states

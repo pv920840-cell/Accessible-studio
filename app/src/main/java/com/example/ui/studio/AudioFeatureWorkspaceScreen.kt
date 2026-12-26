@@ -96,6 +96,8 @@ import com.example.audio.StreamingAudioFile
 import com.example.audio.StudioAudioProcessor
 import com.example.audio.WavAudioProcessor
 import java.io.File
+import com.example.data.EffectPanelSettingsStore
+import com.example.data.FxDefaultsStore
 import com.example.data.MediaRepository
 import com.example.data.StudioSettingsState
 import com.example.ui.components.AccessibleAudioWaveform
@@ -211,10 +213,22 @@ fun AudioFeatureWorkspaceScreen(
     var backingPlaying by remember(session.projectId) { mutableStateOf(false) }
     var takeFiles by remember(session.projectId) { mutableStateOf(com.example.audio.Takes.list(context, session.projectId)) }
     var editSettings by remember(session.projectId) { mutableStateOf(session.editSettings) }
-    var fxSettings by remember(session.projectId) { mutableStateOf(session.fxSettings) }
-    var selectedEq by remember(session.projectId) { mutableStateOf(session.selectedEq) }
+    // The effect panels keep their values here, so closing a panel no longer throws them away.
+    remember(session.projectId) { EffectPanelSettingsStore.openProject(context, session.projectId) }
+    // His own saved rack and EQ, so a project opens where he left them rather than at the factory.
+    var fxSettings by remember(session.projectId) { mutableStateOf(FxDefaultsStore.loadFx(context) ?: session.fxSettings) }
+    var selectedEq by remember(session.projectId) { mutableStateOf(FxDefaultsStore.loadEq(context)) }
     var clipboardPcm by remember(session.projectId) { mutableStateOf(session.clipboardPcm) }
     var cuePoints by remember(session.projectId) { mutableStateOf(session.cuePoints) }
+
+    // His saved rack and EQ are written down once the changes settle.
+    LaunchedEffect(fxSettings, selectedEq) {
+        kotlinx.coroutines.delay(600L)
+        FxDefaultsStore.save(context, fxSettings, selectedEq)
+    }
+    DisposableEffect(Unit) {
+        onDispose { EffectPanelSettingsStore.save(context) }
+    }
 
     fun spokenCount(n: Int): String = when (n) {
         0 -> "No"; 1 -> "One"; 2 -> "Two"; 3 -> "Three"; 4 -> "Four"; 5 -> "Five"

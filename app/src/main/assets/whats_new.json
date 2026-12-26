@@ -1,10 +1,9 @@
 {
   "en": [
-    "Stereo 16-bit WAV files now open, play, and edit in both channels for both long and short recordings.",
-    "Streaming effects and whole-file effects process the left and right channels separately so stereo stays clean and in phase.",
-    "Remove Silence and Ends Only measure pauses from a combined mono level and apply the exact same cuts and fades to both channels.",
-    "Exporting a stereo recording as WAV keeps both channels. Exporting as MP3, FLAC, M4A, AAC, Opus, or AIFF saves mono and speaks a clear notice.",
-    "Short stereo recordings now keep both channels when opened and played, and any effect that cannot run in stereo falls back to mono and says so.",
-    "Repaired version.json to match build 1.5.4.0.42 (version code 102) and updated What's New for this build."
+    "The de-noise preview has a live slider: move it and the cleaned sound changes as you move it.",
+    "Mix takes more than two tracks. Press Add Another Track as many times as you like, and every track has its own volume and offset.",
+    "Every effect panel keeps its settings now, so closing one and opening another no longer loses what you set.",
+    "Your effect settings are saved with the project and come back when you reopen it.",
+    "The rack and EQ you saved as your own defaults now open in the workspace too, instead of the factory settings."
   ]
 }

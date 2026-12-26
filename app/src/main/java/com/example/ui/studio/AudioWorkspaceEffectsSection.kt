@@ -53,6 +53,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.accessibility.AccessibilityHelper
+import com.example.data.EffectPanelSettingsStore
 import com.example.accessibility.EffectProgress
 import com.example.accessibility.EffectSpeech
 import com.example.util.StudioErrorReport
@@ -303,12 +304,12 @@ fun AudioWorkspaceEffectsSection(
         )
     }
 
-    var denoiseCleaner by remember { mutableStateOf(DenoiseCleaner.SPECTRAL) }
-    var podcastStrength by remember { mutableStateOf(PodcastStrength.MEDIUM) }
+    var denoiseCleaner by EffectPanelSettingsStore.state("denoiseCleaner", DenoiseCleaner.SPECTRAL)
+    var podcastStrength by EffectPanelSettingsStore.state("podcastStrength", PodcastStrength.MEDIUM)
     var neuralStrength by remember { mutableStateOf(NeuralStrengthPreference.load(context)) }
     var bandSettings by remember { mutableStateOf(MultiBandExpander.defaultSettings()) }
-    var bandAnticipate by remember { mutableStateOf(true) }
-    var bandSmoother by remember { mutableStateOf(true) }
+    var bandAnticipate by EffectPanelSettingsStore.state("bandAnticipate", true)
+    var bandSmoother by EffectPanelSettingsStore.state("bandSmoother", true)
     val neuralCleanerReady = remember { NeuralCleanerHolder.isReady(context) }
 
     val denoiseParams = remember(editSettings) {

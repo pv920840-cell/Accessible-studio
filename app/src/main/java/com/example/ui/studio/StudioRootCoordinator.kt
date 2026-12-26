@@ -110,6 +110,81 @@ import java.util.Date
 import java.util.Locale
 import java.util.UUID
 
+/**
+ * Exports a recording that is kept in a file rather than in memory, in the format the
+ * person asked for and with the details they typed.
+ *
+ * A format that has to have the whole recording in memory at once is used whenever the
+ * recording fits. When it does not fit, the file is saved as WAV and the reason is said
+ * out loud, so nobody is handed a file in a format they did not ask for without hearing it.
+ */
+private suspend fun exportFileBackedAudio(
+    context: android.content.Context,
+    processor: WavAudioProcessor,
+    session: AudioProjectSessionState,
+    chosenName: String,
+    format: String,
+    options: AudioExportOptions,
+    onProgress: (Float) -> Unit,
+    onNotice: (String) -> Unit
+): File {
+    val path = session.sourceFilePath ?: throw IllegalStateException("No working audio file to export.")
+    val srcFile = File(path)
+    if (!srcFile.exists()) throw IllegalStateException("The working audio file is missing.")
+    val baseName = chosenName.substringBeforeLast('.').ifBlank { chosenName }
+    val wanted = format.trim().uppercase().ifBlank { "WAV" }
+    val info = StreamingAudioFile.info(srcFile)
+    val samples = info?.dataBytes?.div(2L) ?: 0L
+    val neededBytes = samples * 2L * 3L
+    val fitsInMemory = samples > 0L && neededBytes <= Runtime.getRuntime().maxMemory() / 2L
+
+    if (wanted == "WAV" || !fitsInMemory) {
+        val stagingFile = File(context.cacheDir, "export_stage_${System.currentTimeMillis()}.wav")
+        val copied = withContext(Dispatchers.IO) {
+            StreamingAudioFile.copyFileWithProgress(srcFile, stagingFile) { pct ->
+                onProgress((pct / 100f).coerceIn(0f, 0.95f))
+            }
+        }
+        if (!copied) {
+            try { stagingFile.delete() } catch (_: Throwable) {}
+            throw IllegalStateException("Could not read working audio file for export.")
+        }
+        try {
+            val saved = withContext(Dispatchers.IO) {
+                StorageExportManager.saveAudioFile(
+                    context = context,
+                    sourceFile = stagingFile,
+                    targetFileName = "$baseName.wav",
+                    mimeType = "audio/wav",
+                    titleTag = options.title.takeIf { it.isNotBlank() } ?: baseName,
+                    artistTag = options.artist.takeIf { it.isNotBlank() },
+                    albumTag = options.album.takeIf { it.isNotBlank() }
+                )
+            }
+            onProgress(1f)
+            if (wanted != "WAV") {
+                onNotice("This recording is too long to make $wanted on this phone. Saved as WAV instead.")
+            }
+            return saved
+        } finally {
+            try { stagingFile.delete() } catch (_: Throwable) {}
+        }
+    }
+
+    val pcm = withContext(Dispatchers.IO) {
+        processor.decodeUriToPcm(Uri.fromFile(srcFile), info!!.sampleRate)
+    }
+    if (pcm.isEmpty()) throw IllegalStateException("Could not read working audio file for export.")
+    return processor.exportSingleAudioFile(
+        mainPcm = pcm,
+        outputFileName = chosenName,
+        format = wanted,
+        onProgress = onProgress,
+        exportOptions = options,
+        onNotice = onNotice
+    )
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StudioRootCoordinator(
@@ -1801,44 +1876,16 @@ fun StudioRootCoordinator(
                             val asess = activeAudioSession ?: throw IllegalStateException("No active audio project to export.")
                             if (!asess.hasAudio) throw IllegalStateException("Audio track is empty.")
                             if (asess.isFileBacked) {
-                                val srcFile = File(asess.sourceFilePath!!)
-                                val baseName = chosenName.substringBeforeLast('.').ifBlank { chosenName }
-                                val targetFileName = "$baseName.wav"
-                                val stagingFile = File(context.cacheDir, "export_stage_${System.currentTimeMillis()}.wav")
-                                var lastQuarter = 0
-                                val copied = withContext(Dispatchers.IO) {
-                                    StreamingAudioFile.copyFileWithProgress(srcFile, stagingFile) { pct ->
-                                        val frac = (pct / 100f).coerceIn(0f, 0.95f)
-                                        hubExportProgress = frac
-                                        val quarter = when {
-                                            pct >= 100 -> 4
-                                            pct >= 75 -> 3
-                                            pct >= 50 -> 2
-                                            pct >= 25 -> 1
-                                            else -> 0
-                                        }
-                                        if (quarter > lastQuarter) {
-                                            lastQuarter = quarter
-                                            AccessibilityHelper.announceForAccessibility(context, "Exporting ${quarter * 25}%")
-                                        }
-                                    }
-                                }
-                                if (!copied) throw IllegalStateException("Could not read working audio file for export.")
-                                try {
-                                    val saved = withContext(Dispatchers.IO) {
-                                        StorageExportManager.saveAudioFile(
-                                            context = context,
-                                            sourceFile = stagingFile,
-                                            targetFileName = targetFileName,
-                                            mimeType = "audio/wav",
-                                            titleTag = baseName
-                                        )
-                                    }
-                                    hubExportProgress = 1f
-                                    saved
-                                } finally {
-                                    try { stagingFile.delete() } catch (_: Throwable) {}
-                                }
+                                exportFileBackedAudio(
+                                    context = context,
+                                    processor = audioProcessor,
+                                    session = asess,
+                                    chosenName = chosenName,
+                                    format = format,
+                                    options = AudioExportOptions(sampleRate = asess.sampleRate.coerceAtLeast(8000)),
+                                    onProgress = { hubExportProgress = it },
+                                    onNotice = { AccessibilityHelper.announceForAccessibility(context, it) }
+                                )
                             } else {
                                 val sr = asess.sampleRate.coerceAtLeast(8000)
                                 val fullDurMs = ((asess.pcm.size.toDouble() / sr) * 1000.0).toLong().coerceAtLeast(1L)
@@ -1886,35 +1933,16 @@ fun StudioRootCoordinator(
                         val asess = activeAudioSession ?: throw IllegalStateException("No active audio project to export.")
                         if (!asess.hasAudio) throw IllegalStateException("Audio track is empty.")
                         val outFile = if (asess.isFileBacked) {
-                            val srcFile = File(asess.sourceFilePath!!)
-                            val baseName = chosenName.substringBeforeLast('.').ifBlank { chosenName }
-                            val targetFileName = "$baseName.wav"
-                            val stagingFile = File(context.cacheDir, "export_stage_${System.currentTimeMillis()}.wav")
-                            val copied = withContext(Dispatchers.IO) {
-                                StreamingAudioFile.copyFileWithProgress(srcFile, stagingFile) { pct ->
-                                    val frac = (pct / 100f).coerceIn(0f, 0.95f)
-                                    hubExportProgress = frac
-                                    spokenExportStep = LongOperationSpeech.progress(
-                                        view, context, "Exporting " + targetFileName, frac, spokenExportStep
-                                    )
-                                }
-                            }
-                            if (!copied) throw IllegalStateException("Could not read working audio file for export.")
-                            try {
-                                val saved = withContext(Dispatchers.IO) {
-                                    StorageExportManager.saveAudioFile(
-                                        context = context,
-                                        sourceFile = stagingFile,
-                                        targetFileName = targetFileName,
-                                        mimeType = "audio/wav",
-                                        titleTag = baseName
-                                    )
-                                }
-                                hubExportProgress = 1f
-                                saved
-                            } finally {
-                                try { stagingFile.delete() } catch (_: Throwable) {}
-                            }
+                            exportFileBackedAudio(
+                                context = context,
+                                processor = audioProcessor,
+                                session = asess,
+                                chosenName = chosenName,
+                                format = format,
+                                options = exportOptions,
+                                onProgress = { p -> hubExportProgress = p; spokenExportStep = LongOperationSpeech.progress(view, context, "Exporting " + chosenName, p, spokenExportStep) },
+                                onNotice = { AccessibilityHelper.announceForAccessibility(context, it) }
+                            )
                         } else {
                             val sr = asess.sampleRate.coerceAtLeast(8000)
                             val fullDurMs = ((asess.pcm.size.toDouble() / sr) * 1000.0).toLong().coerceAtLeast(1L)

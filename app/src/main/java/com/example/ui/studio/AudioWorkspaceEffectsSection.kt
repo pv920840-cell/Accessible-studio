@@ -77,6 +77,9 @@ import com.example.audio.StudioDspChainStep
 import com.example.audio.StudioDspConfig
 import com.example.audio.StudioDspEffectType
 import com.example.audio.StudioFxSettings
+import com.example.audio.BandExpanderBlockTransform
+import com.example.audio.DenoiseBlockTransform
+import com.example.audio.VoiceCleanerBlockTransform
 import com.example.audio.StudioMasteringDspEngine
 import com.example.audio.WavAudioProcessor
 import com.example.ui.components.AdaptiveNoiseReductionPanel
@@ -989,9 +992,26 @@ fun AudioWorkspaceEffectsSection(
                             val useBand = denoiseCleaner == DenoiseCleaner.BAND
                             val usePodcast = denoiseCleaner == DenoiseCleaner.PODCAST
                             val useNeural = denoiseCleaner == DenoiseCleaner.NEURAL && neuralCleanerReady
+                            // A long or file-backed recording goes block by block through the
+                            // file-to-file runner; a selection or a short recording still takes
+                            // the in-memory path exactly as it does today.
                             if (useBand) {
-                                scopedTransform("Applied Band Expander") { src ->
-                                    MultiBandExpander.processOffline(src, sampleRate, bandSettings, bandAnticipate, bandSmoother)
+                                val bandsSnap = bandSettings
+                                val anticipateSnap = bandAnticipate
+                                val smootherSnap = bandSmoother
+                                scopedBlockTransform(
+                                    label = "Applied Band Expander",
+                                    transformFactory = {
+                                        BandExpanderBlockTransform(
+                                            bandsSnap,
+                                            anticipateSnap,
+                                            smootherSnap,
+                                            paramsSnap,
+                                            profSnap
+                                        )
+                                    }
+                                ) { src ->
+                                    MultiBandExpander.processOffline(src, sampleRate, bandsSnap, anticipateSnap, smootherSnap)
                                         ?: AdaptiveSpectralDenoiser.processOffline(
                                             samples = src,
                                             sampleRate = sampleRate,
@@ -1012,8 +1032,14 @@ fun AudioWorkspaceEffectsSection(
                                         )
                                 }
                             } else if (useNeural) {
-                                scopedTransform("Applied Voice Cleaner") { src ->
-                                    NeuralCleanerHolder.denoise(context, src, sampleRate, neuralStrength)
+                                val strengthSnap = neuralStrength
+                                scopedBlockTransform(
+                                    label = "Applied Voice Cleaner",
+                                    transformFactory = {
+                                        VoiceCleanerBlockTransform(context, strengthSnap, paramsSnap, profSnap)
+                                    }
+                                ) { src ->
+                                    NeuralCleanerHolder.denoise(context, src, sampleRate, strengthSnap)
                                         ?: AdaptiveSpectralDenoiser.processOffline(
                                             samples = src,
                                             sampleRate = sampleRate,
@@ -1023,7 +1049,10 @@ fun AudioWorkspaceEffectsSection(
                                         )
                                 }
                             } else {
-                                scopedTransform("Applied Adaptive Spectral De-Noise") { src ->
+                                scopedBlockTransform(
+                                    label = "Applied Adaptive Spectral De-Noise",
+                                    transformFactory = { DenoiseBlockTransform(paramsSnap, profSnap) }
+                                ) { src ->
                                     AdaptiveSpectralDenoiser.processOffline(
                                         samples = src,
                                         sampleRate = sampleRate,

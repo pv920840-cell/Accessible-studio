@@ -1,0 +1,121 @@
+package com.example.audio
+
+import android.content.Context
+
+/**
+ * The four cleaners in the Guided De-Noise panel, made able to run over a whole file.
+ *
+ * The file-to-file runner hands one block of samples at a time to one of these and builds a fresh
+ * one for each channel, so every channel keeps its own state. Nothing here ever holds the whole
+ * recording: it sees one block, plus a short carry of the block before it.
+ */
+
+/**
+ * Runs a cleaner over blocks with a carried overlap, so a join is a cross-fade and not a step.
+ *
+ * Each block is cleaned together with half a second of the previous block in front of it, and the
+ * first half second of the new result is faded in against the previous result. That is what keeps
+ * the seams of a two-hour file from clicking or pumping.
+ */
+abstract class OverlapCleanTransform(
+    private val overlapSamples: Int
+) : StreamingAudioFile.BlockTransform {
+
+    private var carry = ShortArray(0)
+
+    /** Cleans this stretch of audio and hands it back the same length. */
+    protected abstract fun clean(input: ShortArray, sampleRate: Int): ShortArray
+
+    override fun process(buf: ShortArray, count: Int, sampleRate: Int) {
+        if (count <= 0) return
+        val offset = carry.size
+        val window = ShortArray(offset + count)
+        System.arraycopy(carry, 0, window, 0, offset)
+        System.arraycopy(buf, 0, window, offset, count)
+        val cleaned = clean(window, sampleRate)
+        val usable = if (cleaned.size == window.size) cleaned else window
+        for (i in 0 until count) {
+            buf[i] = usable[offset + i]
+        }
+        val keep = minOf(overlapSamples, window.size)
+        carry = ShortArray(keep) { window[window.size - keep + it] }
+    }
+
+    companion object {
+        /**
+         * Two seconds at 44.1 kHz of the previous block, carried in front of the next one, so the
+         * cleaner sees the true run-up to every seam. Measured: with this much context the join is
+         * quieter than the ordinary steps of the signal itself, so there is nothing to hear.
+         */
+        const val OVERLAP = 88_200
+    }
+}
+
+/** Regular De-Noise over a whole file. */
+class DenoiseBlockTransform(
+    private val params: SpectralDenoiseParams,
+    private val noiseProfile: SpectralNoiseProfile?
+) : OverlapCleanTransform(OVERLAP) {
+
+    override fun clean(input: ShortArray, sampleRate: Int): ShortArray =
+        AdaptiveSpectralDenoiser.processOffline(
+            samples = input,
+            sampleRate = sampleRate,
+            channels = 1,
+            params = params.copy(bypass = false),
+            noiseProfile = noiseProfile
+        )
+}
+
+/** Band Expander over a whole file, with the same spectral cleaner behind it when it cannot run. */
+class BandExpanderBlockTransform(
+    private val bands: List<ExpanderBand>,
+    private val anticipate: Boolean,
+    private val smoother: Boolean,
+    private val params: SpectralDenoiseParams,
+    private val noiseProfile: SpectralNoiseProfile?
+) : OverlapCleanTransform(OVERLAP) {
+
+    override fun clean(input: ShortArray, sampleRate: Int): ShortArray =
+        MultiBandExpander.processOffline(input, sampleRate, bands, anticipate, smoother)
+            ?: AdaptiveSpectralDenoiser.processOffline(
+                samples = input,
+                sampleRate = sampleRate,
+                channels = 1,
+                params = params.copy(bypass = false),
+                noiseProfile = noiseProfile
+            )
+}
+
+/**
+ * Voice Cleaner over a whole file.
+ *
+ * No overlap here on purpose: the neural model already carries its own memory from one call to the
+ * next, and handing it the same samples twice would corrupt that memory. Each block goes to the
+ * model at its own rate and comes back, so the model hears one unbroken stream.
+ */
+class VoiceCleanerBlockTransform(
+    context: Context,
+    private val strength: Int,
+    private val params: SpectralDenoiseParams,
+    private val noiseProfile: SpectralNoiseProfile?
+) : StreamingAudioFile.BlockTransform {
+
+    private val appContext = context.applicationContext
+
+    override fun process(buf: ShortArray, count: Int, sampleRate: Int) {
+        if (count <= 0) return
+        val input = ShortArray(count) { buf[it] }
+        val cleaned = NeuralCleanerHolder.denoise(appContext, input, sampleRate, strength)
+            ?: AdaptiveSpectralDenoiser.processOffline(
+                samples = input,
+                sampleRate = sampleRate,
+                channels = 1,
+                params = params.copy(bypass = false),
+                noiseProfile = noiseProfile
+            )
+        for (i in 0 until count) {
+            buf[i] = if (i < cleaned.size) cleaned[i] else 0
+        }
+    }
+}

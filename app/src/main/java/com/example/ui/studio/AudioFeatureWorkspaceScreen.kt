@@ -685,6 +685,46 @@ fun AudioFeatureWorkspaceScreen(
         }
     }
 
+    /**
+     * Keeps the file a change leaves behind as the undo copy, instead of copying the whole
+     * recording a second time. The file-to-file runner writes a new file, so this one stays.
+     */
+    fun rememberFileUndo(file: File) {
+        val previous = longUndoFiles
+        val kept = (previous + file).takeLast(2)
+        longUndoFiles = kept
+        for (old in previous) {
+            if (kept.contains(old)) continue
+            if (old.absolutePath == workingFilePath || old.absolutePath == session.sourceFilePath) continue
+            if (old.parentFile?.absolutePath == fileUndoDir.absolutePath) {
+                try {
+                    old.delete()
+                } catch (_: Throwable) {
+                }
+            }
+        }
+    }
+
+    /**
+     * Opens an undo copy whichever way it was kept: a raw snapshot of the samples, or a whole WAV
+     * the file-to-file runner left behind.
+     */
+    fun openUndoFile(file: File, reference: LongRecording): LongRecording? {
+        val info = StreamingAudioFile.info(file)
+        return if (info != null) {
+            LongRecording.openWav(
+                file,
+                info.sampleRate,
+                info.frames,
+                info.dataOffset,
+                reference.title,
+                info.channels
+            )
+        } else {
+            LongRecording.open(file, reference.sampleRate, reference.title, reference.channels)
+        }
+    }
+
     fun applyStreamTransform(
         announcement: String,
         transformFactory: () -> StreamingAudioFile.BlockTransform,
@@ -710,6 +750,10 @@ fun AudioFeatureWorkspaceScreen(
         val baseHint = (workingBaseFile ?: "audio").replace(Regex("[^A-Za-z0-9._-]"), "_").take(36).ifBlank { "audio" }
 
         scope.launch {
+            // Nothing in this body may leave the screen busy: the finally below always clears it.
+            var handedOff = false
+            var swapped = false
+            try {
             var tempInput: File? = null
             var streamedOk = false
             var outputFile: File? = null
@@ -757,9 +801,12 @@ fun AudioFeatureWorkspaceScreen(
             if (streamedOk && outputFile != null && outputInfo != null) {
                 val outFile = outputFile
                 val outInfo = outputInfo
+                // The runner writes a new file and leaves this one untouched, so this file is
+                // already the undo copy. Keeping it beats copying a whole recording a second time.
+                AccessibilityHelper.announceAction(view, context, "The effect is done. Finishing the file now.")
                 if (currentFile != null) {
                     if (longRecording != null) {
-                        snapshotLongRecording()
+                        rememberFileUndo(currentFile)
                     } else {
                         pushFileUndoSnapshot(currentFile)
                     }
@@ -773,7 +820,10 @@ fun AudioFeatureWorkspaceScreen(
                     null
                 }
                 if (newLongRec != null) {
-                    longRecording?.delete()
+                    // The file being replaced may be the undo copy now, so it is left alone.
+                    if (longUndoFiles.none { it.absolutePath == currentFile?.absolutePath }) {
+                        longRecording?.delete()
+                    }
                     longRecording = newLongRec
                 }
                 workingFilePath = outFile.absolutePath
@@ -791,6 +841,7 @@ fun AudioFeatureWorkspaceScreen(
                 if (newLongRec != null) {
                     playerManager.loadRecording(newLongRec)
                 }
+                swapped = true
                 hasChanges = true
                 statusText = announcement
                 if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.CLICK)
@@ -806,6 +857,7 @@ fun AudioFeatureWorkspaceScreen(
                 liveProgress = -1
                 liveSeconds = 0
                 if (prevPcm.isNotEmpty()) {
+                    handedOff = true
                     isProcessing = false
                     applyTransform(announcement, resetTrimFlags = true, transform = fallbackTransform)
                 } else if (currentFile != null) {
@@ -819,6 +871,7 @@ fun AudioFeatureWorkspaceScreen(
                         workingPcm = decoded
                         workingFilePath = null
                         workingFileDurationMs = 0L
+                        handedOff = true
                         isProcessing = false
                         applyTransform(announcement, resetTrimFlags = true, transform = fallbackTransform)
                     } catch (t: Throwable) {
@@ -833,6 +886,31 @@ fun AudioFeatureWorkspaceScreen(
                         isProcessing = false
                     }
                 } else {
+                    isProcessing = false
+                }
+            }
+            } catch (t: Throwable) {
+                if (t is kotlinx.coroutines.CancellationException) throw t
+                val spokenFailure = if (swapped) {
+                    "The effect was applied and saved. Reopen the recording to carry on."
+                } else {
+                    "That effect could not be finished. Your recording has not been changed."
+                }
+                val failure = com.example.util.StudioErrorReport.report(
+                    context,
+                    announcement,
+                    t,
+                    "The file-to-file effect stopped after it had started. The session was " +
+                        (if (swapped) "already on the new file." else "still on the original file."),
+                    spokenFailure
+                )
+                AccessibilityHelper.announceAction(view, context, failure.spoken)
+                Toast.makeText(context, failure.spoken, Toast.LENGTH_LONG).show()
+            } finally {
+                if (!handedOff) {
+                    EffectProgress.clear()
+                    liveProgress = -1
+                    liveSeconds = 0
                     isProcessing = false
                 }
             }
@@ -897,7 +975,7 @@ fun AudioFeatureWorkspaceScreen(
             AccessibilityHelper.announceAction(view, context, "There is nothing to undo on this recording.")
             return
         }
-        val restored = LongRecording.open(newest, recording.sampleRate, recording.title, recording.channels)
+        val restored = openUndoFile(newest, recording)
         if (restored == null) {
             AccessibilityHelper.announceAction(view, context, "The undo copy could not be opened, so the recording is unchanged.")
             return
@@ -918,7 +996,11 @@ fun AudioFeatureWorkspaceScreen(
                     val (newWavFile, newWavRec) = committed
                     longUndoFiles = longUndoFiles.dropLast(1)
                     withContext(Dispatchers.IO) {
-                        try { newest.delete() } catch (_: Throwable) {}
+                        val ours = newest.parentFile?.absolutePath == fileUndoDir.absolutePath &&
+                            newest.absolutePath != session.sourceFilePath
+                        if (ours) {
+                            try { newest.delete() } catch (_: Throwable) {}
+                        }
                     }
                     workingFilePath = newWavFile.absolutePath
                     workingFileDurationMs = newWavRec.durationMs

@@ -1,9 +1,6 @@
 {
   "en": [
-    "The de-noise preview has a live slider: move it and the cleaned sound changes as you move it.",
-    "Mix takes more than two tracks. Press Add Another Track as many times as you like, and every track has its own volume and offset.",
-    "Every effect panel keeps its settings now, so closing one and opening another no longer loses what you set.",
-    "Your effect settings are saved with the project and come back when you reopen it.",
-    "The rack and EQ you saved as your own defaults now open in the workspace too, instead of the factory settings."
+    "Applying an effect on a file you opened now always finishes. If something goes wrong it says so instead of sitting at 100 percent.",
+    "The file is no longer copied a second time for undo, so applying an effect finishes sooner and uses less space."
   ]
 }

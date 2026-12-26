@@ -13,6 +13,7 @@ import com.example.storage.StorageExportManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.BufferedOutputStream
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -1271,6 +1272,59 @@ class WavAudioProcessor(val context: Context? = null) {
             val i1 = (i0 + 1).coerceIn(0, pcm.size - 1)
             val f = (srcPos - i0).toFloat()
             (pcm[i0] * (1f - f) + pcm[i1] * f).toInt().coerceIn(-32767, 32767).toShort()
+        }
+    }
+
+    /**
+     * Writes two channels into one 16-bit stereo WAV, a piece at a time, so a long take is never
+     * held in memory twice. [left] and [right] hold one sample per frame.
+     */
+    fun writeWavStereoFile(file: File, left: ShortArray, right: ShortArray, sampleRate: Int) {
+        if (left.isEmpty()) throw IllegalArgumentException("There is no audio to write.")
+        if (right.size != left.size) throw IllegalArgumentException("The two channels differ in length.")
+        val safeRate = sampleRate.coerceAtLeast(8000)
+        val frames = left.size
+        val dataBytes = frames.toLong() * 4L
+        if (dataBytes > Int.MAX_VALUE.toLong() - 64L) {
+            throw IllegalStateException("the recording is too long for a single WAV file")
+        }
+        file.parentFile?.mkdirs()
+        BufferedOutputStream(FileOutputStream(file), 256 * 1024).use { out ->
+            val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
+            header.put("RIFF".toByteArray(Charsets.US_ASCII))
+            header.putInt((36L + dataBytes).toInt())
+            header.put("WAVE".toByteArray(Charsets.US_ASCII))
+            header.put("fmt ".toByteArray(Charsets.US_ASCII))
+            header.putInt(16)
+            header.putShort(1)
+            header.putShort(2)
+            header.putInt(safeRate)
+            header.putInt(safeRate * 4)
+            header.putShort(4)
+            header.putShort(16)
+            header.put("data".toByteArray(Charsets.US_ASCII))
+            header.putInt(dataBytes.toInt())
+            out.write(header.array(), 0, 44)
+
+            val chunkFrames = 16384
+            val buffer = ByteArray(chunkFrames * 4)
+            var position = 0
+            while (position < frames) {
+                val take = minOf(chunkFrames, frames - position)
+                var b = 0
+                for (i in 0 until take) {
+                    val l = left[position + i].toInt()
+                    val r = right[position + i].toInt()
+                    buffer[b] = (l and 0xFF).toByte()
+                    buffer[b + 1] = ((l shr 8) and 0xFF).toByte()
+                    buffer[b + 2] = (r and 0xFF).toByte()
+                    buffer[b + 3] = ((r shr 8) and 0xFF).toByte()
+                    b += 4
+                }
+                out.write(buffer, 0, take * 4)
+                position += take
+            }
+            out.flush()
         }
     }
 

@@ -712,6 +712,10 @@ fun StudioRootCoordinator(
                         sampleRate = aSession?.sampleRate ?: StudioAudioProcessor.SAMPLE_RATE,
                         writeWav = { file, samples, sr, ch ->
                             audioProcessor.writeWavFile(file, samples, sr, ch)
+                        },
+                        rightPcm = aSession?.rightPcm,
+                        writeWavStereo = { file, left, right, sr ->
+                            audioProcessor.writeWavStereoFile(file, left, right, sr)
                         }
                     )
                 }

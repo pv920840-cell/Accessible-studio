@@ -113,16 +113,32 @@ object StudioProjectStorage {
         project: StudioProjectSummary,
         pcm: ShortArray,
         sampleRate: Int,
-        writeWav: (File, ShortArray, Int, Int) -> Unit
+        writeWav: (File, ShortArray, Int, Int) -> Unit,
+        rightPcm: ShortArray? = null,
+        writeWavStereo: ((File, ShortArray, ShortArray, Int) -> Unit)? = null
     ): StudioProjectSummary {
         val projectsDir = File(context.filesDir, "studio_projects").apply { if (!exists()) mkdirs() }
         val targetFile = File(projectsDir, "${project.id}.wav")
+        // A stereo take is written with both channels, so reopening the project gives back the
+        // audio that was there rather than the left channel on its own.
+        val stereo = rightPcm != null && rightPcm.size == pcm.size && pcm.isNotEmpty() && writeWavStereo != null
         try {
-            writeWav(targetFile, pcm, sampleRate, 1)
-        } catch (_: Throwable) {}
+            if (stereo) {
+                writeWavStereo?.invoke(targetFile, pcm, rightPcm!!, sampleRate)
+            } else {
+                writeWav(targetFile, pcm, sampleRate, 1)
+            }
+        } catch (_: Throwable) {
+            // If the stereo file cannot be written, still save the take as mono rather than lose it.
+            try {
+                writeWav(targetFile, pcm, sampleRate, 1)
+            } catch (_: Throwable) {
+            }
+        }
 
         val durMs = if (sampleRate > 0) ((pcm.size.toDouble() / sampleRate.toDouble()) * 1000.0).toLong() else 0L
-        val sizeBytes = if (targetFile.exists()) targetFile.length() else (pcm.size * 2L + 44L)
+        val savedChannels = if (stereo) 2 else 1
+        val sizeBytes = if (targetFile.exists()) targetFile.length() else (pcm.size * 2L * savedChannels + 44L)
 
         val updated = project.copy(
             filePath = targetFile.absolutePath,

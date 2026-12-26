@@ -69,16 +69,21 @@ object PodcastCleaner {
     fun processOffline(
         samples: ShortArray,
         sampleRate: Int,
-        strength: PodcastStrength = PodcastStrength.MEDIUM
+        strength: PodcastStrength = PodcastStrength.MEDIUM,
+        learnedNoise: FloatArray? = null,
+        gateState: GateState? = null
     ): ShortArray? {
         if (samples.isEmpty()) return samples
         if (samples.size < FFT_SIZE * 2) return samples
         return try {
             val sr = sampleRate.coerceIn(8000, 96000)
             val hp = highPass(samples, sr)
-            val noise = learnNoiseProfile(hp, sr)
+            // A whole file is cleaned a block at a time, and learning the floor again for every
+            // block would make the level step at each join. When the caller has already learned
+            // it, that one floor is used for every block.
+            val noise = learnedNoise ?: learnNoiseProfile(hp, sr)
             val subtracted = spectralSubtract(hp, noise, sr, strength)
-            levelGate(subtracted, sr, strength)
+            levelGate(subtracted, sr, strength, gateState)
         } catch (t: Throwable) {
             null
         }
@@ -195,6 +200,159 @@ object PodcastCleaner {
         return noise
     }
 
+    /** How many gate frames the threshold is learned from: about a second and a half. */
+    private const val LEARN_FRAMES = 300
+
+    /** Carried between blocks so the gate does not start again at every join. */
+    class GateState {
+        var threshold: Double = 0.0
+        var gain: Float = 1f
+    }
+
+    /**
+     * The cleaner as one continuous run.
+     *
+     * The overlap-add tail, the per-bin gain smoothing and the level gate all carry from frame to
+     * frame, so cleaning a file a block at a time gives the same result as cleaning it in one go
+     * and there is no join to hear. The overlap-add delay at the very start is filled with the
+     * untouched audio, and the last few milliseconds of the file are dropped, which is inaudible.
+     */
+    class Continuous(
+        private val strength: PodcastStrength,
+        private var noise: FloatArray?
+    ) : StreamingAudioFile.BlockTransform {
+
+        private var sampleRate = 0
+        private val fft = Fft(FFT_SIZE / 2)
+        private val frame = FloatArray(FFT_SIZE)
+        private val spec = ComplexArray(BINS)
+        private val kept = ComplexArray(BINS)
+        private val smooth = FloatArray(BINS) { 1f }
+        private val shaped = FloatArray(BINS)
+        private val ola = FloatArray(FFT_SIZE)
+        private var alpha = 0f
+        private val history = ShortArray(FFT_SIZE)
+        private var historyFill = 0
+        private var historyPos = 0
+        private var newSamples = 0
+        private val outRing = ShortArray(FFT_SIZE * 4)
+        private var outHead = 0
+        private var outTail = 0
+        private var outCount = 0
+        private var frameLen = 0
+        private var gateFill = 0
+        private var gateEnergy = 0.0
+        private var gateGain = 1f
+        private var gateFrom = 1f
+        private var gateTo = 1f
+        private var gateThreshold = 0.0
+        private var gateFramesSeen = 0
+        private val gateEnergies = ArrayList<Double>()
+
+        /** One sample through the level gate, with the gain and the frame grid carried. */
+        private fun gateSample(value: Short): Short {
+            val x = value.toDouble()
+            gateEnergy += x * x
+            val t = gateFill.toFloat() / frameLen.toFloat()
+            val gain = gateFrom + (gateTo - gateFrom) * t
+            val out = (x * gain).roundToInt().coerceIn(-32768, 32767).toShort()
+            gateFill++
+            if (gateFill >= frameLen) {
+                val energy = gateEnergy / frameLen
+                gateFill = 0
+                gateEnergy = 0.0
+                if (gateFramesSeen < LEARN_FRAMES) {
+                    gateEnergies.add(energy)
+                    gateFramesSeen++
+                    if (gateFramesSeen == LEARN_FRAMES) {
+                        val sortedEnergy = gateEnergies.sorted()
+                        val at = (GATE_PERCENTILE * (sortedEnergy.size - 1)).roundToInt()
+                            .coerceIn(0, sortedEnergy.size - 1)
+                        gateThreshold = sortedEnergy[at]
+                    }
+                }
+                val threshold = if (gateThreshold > 0.0) gateThreshold else energy
+                val ratio = if (threshold > 1e-6) energy / threshold else 1.0
+                val target = ratio.pow(GATE_CURVE).toFloat().coerceIn(strength.floor, 1f)
+                val frameSec = frameLen.toDouble() / sampleRate
+                val attack = (1.0 - exp(-frameSec / (GATE_ATTACK_MS / 1000.0))).toFloat()
+                val release = (1.0 - exp(-frameSec / (strength.releaseMs / 1000.0))).toFloat()
+                val coef = if (target < gateGain) attack else release
+                gateFrom = gateGain
+                gateGain += coef * (target - gateGain)
+                gateTo = gateGain
+            }
+            return out
+        }
+
+        override fun process(buf: ShortArray, count: Int, sampleRate: Int) {
+            if (count <= 0) return
+            if (this.sampleRate != sampleRate) {
+                this.sampleRate = sampleRate
+                alpha = (1.0 - exp(-(HOP.toDouble() / sampleRate) / (TIME_SMOOTH_MS / 1000.0))).toFloat()
+                frameLen = max(1, (sampleRate * GATE_FRAME_MS / 1000.0).roundToInt())
+            }
+            // One sample in, one sample out, so the queue only ever holds the overlap-add delay
+            // and never a whole block. That is what makes a block boundary invisible.
+            for (i in 0 until count) {
+                val dry = buf[i]
+                history[historyPos] = dry
+                historyPos = (historyPos + 1) % FFT_SIZE
+                if (historyFill < FFT_SIZE) historyFill++
+                newSamples++
+                if (newSamples == HOP) {
+                    newSamples = 0
+                    if (historyFill == FFT_SIZE) processFrame()
+                }
+                val wet = if (outCount > 0) {
+                    val produced = outRing[outHead]
+                    outHead = (outHead + 1) % outRing.size
+                    outCount--
+                    produced
+                } else {
+                    dry
+                }
+                buf[i] = gateSample(wet)
+            }
+        }
+
+        private fun processFrame() {
+            for (i in 0 until FFT_SIZE) {
+                frame[i] = history[(historyPos + i) % FFT_SIZE] * window[i]
+            }
+            fft.realForward(frame, spec)
+            for (k in 0 until BINS) {
+                val re = spec.re[k]
+                val im = spec.im[k]
+                val mag = sqrt(re * re + im * im)
+                val target = if (mag <= 1e-9f) {
+                    strength.floor
+                } else {
+                    max(strength.floor, 1f - strength.subtraction * (noise?.get(k) ?: 0f) / mag)
+                }
+                smooth[k] += alpha * (target - smooth[k])
+            }
+            for (k in 0 until BINS) {
+                val left = smooth[if (k > 0) k - 1 else 0]
+                val right = smooth[if (k + 1 < BINS) k + 1 else BINS - 1]
+                shaped[k] = 0.25f * left + 0.5f * smooth[k] + 0.25f * right
+            }
+            for (k in 0 until BINS) {
+                kept.re[k] = spec.re[k] * shaped[k]
+                kept.im[k] = spec.im[k] * shaped[k]
+            }
+            fft.realInverse(kept, frame)
+            for (i in 0 until FFT_SIZE) ola[i] += frame[i] * window[i]
+            for (i in 0 until HOP) {
+                outRing[outTail] = (ola[i] / OLA_SUM).roundToInt().coerceIn(-32768, 32767).toShort()
+                outTail = (outTail + 1) % outRing.size
+                outCount++
+            }
+            for (i in 0 until FFT_SIZE - HOP) ola[i] = ola[i + HOP]
+            for (i in FFT_SIZE - HOP until FFT_SIZE) ola[i] = 0f
+        }
+    }
+
     private fun forEachSpectrum(hp: ShortArray, body: (Int, ComplexArray) -> Unit) {
         val fft = Fft(FFT_SIZE / 2)
         val frame = FloatArray(FFT_SIZE)
@@ -282,7 +440,12 @@ object PodcastCleaner {
      * energy, a gain curve, and then one-pole smoothing with a fast attack and a slow release.
      * The slow release is what stops a voice fading in and out between words.
      */
-    private fun levelGate(input: ShortArray, sampleRate: Int, strength: PodcastStrength): ShortArray {
+    private fun levelGate(
+        input: ShortArray,
+        sampleRate: Int,
+        strength: PodcastStrength,
+        state: GateState? = null
+    ): ShortArray {
         val frameLen = max(1, (sampleRate * GATE_FRAME_MS / 1000.0).roundToInt())
         val frames = input.size / frameLen
         if (frames < 4) return input
@@ -298,11 +461,13 @@ object PodcastCleaner {
         }
         val sorted = energy.sorted()
         val at = (GATE_PERCENTILE * (sorted.size - 1)).roundToInt().coerceIn(0, sorted.size - 1)
-        val threshold = sorted[at]
+        val learned = if (state != null && state.threshold > 0.0) state.threshold else sorted[at]
+        if (state != null) state.threshold = learned
+        val threshold = learned
         if (threshold <= 1e-6) return input
 
         val gains = FloatArray(frames)
-        var g = 1f
+        var g = state?.gain ?: 1f
         val frameSec = frameLen.toDouble() / sampleRate
         val attack = (1.0 - exp(-frameSec / (GATE_ATTACK_MS / 1000.0))).toFloat()
         val release = (1.0 - exp(-frameSec / (strength.releaseMs / 1000.0))).toFloat()
@@ -314,6 +479,7 @@ object PodcastCleaner {
             gains[f] = g
         }
 
+        if (state != null) state.gain = gains[frames - 1]
         val out = ShortArray(input.size)
         for (f in 0 until frames) {
             val from = f * frameLen

@@ -1,6 +1,5 @@
 {
   "en": [
-    "Regular De-Noise, Band Expander and Voice Cleaner now work on a recording of any length, not only on a short one.",
-    "They run a block at a time, so a two-hour file no longer has to fit in memory, and the progress is spoken as it goes."
+    "Podcast Clean now works on a recording of any length. It runs as one continuous stream, so there is no join in the sound where one block meets the next."
   ]
 }

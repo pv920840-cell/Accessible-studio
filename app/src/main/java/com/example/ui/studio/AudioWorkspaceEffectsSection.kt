@@ -79,6 +79,7 @@ import com.example.audio.StudioDspEffectType
 import com.example.audio.StudioFxSettings
 import com.example.audio.BandExpanderBlockTransform
 import com.example.audio.DenoiseBlockTransform
+import com.example.audio.PodcastCleanBlockTransform
 import com.example.audio.VoiceCleanerBlockTransform
 import com.example.audio.StudioMasteringDspEngine
 import com.example.audio.WavAudioProcessor
@@ -1021,8 +1022,14 @@ fun AudioWorkspaceEffectsSection(
                                         )
                                 }
                             } else if (usePodcast) {
-                                scopedTransform("Applied Podcast Clean") { src ->
-                                    PodcastCleaner.processOffline(src, sampleRate, podcastStrength)
+                                val strengthSnap = podcastStrength
+                                scopedBlockTransform(
+                                    label = "Applied Podcast Clean",
+                                    transformFactory = {
+                                        PodcastCleanBlockTransform(strengthSnap, paramsSnap, profSnap)
+                                    }
+                                ) { src ->
+                                    PodcastCleaner.processOffline(src, sampleRate, strengthSnap)
                                         ?: AdaptiveSpectralDenoiser.processOffline(
                                             samples = src,
                                             sampleRate = sampleRate,

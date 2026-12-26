@@ -67,6 +67,31 @@ class DenoiseBlockTransform(
         )
 }
 
+/**
+ * Podcast Clean over a whole file, run as one continuous stream.
+ *
+ * Nothing is wrapped here: the cleaner itself carries its overlap-add tail, its per-bin smoothing
+ * and its gate from block to block, so there is no join for the ear to find. The noise floor is
+ * learned once, from the opening of the file, and then held.
+ */
+class PodcastCleanBlockTransform(
+    private val strength: PodcastStrength,
+    private val params: SpectralDenoiseParams,
+    private val noiseProfile: SpectralNoiseProfile?
+) : StreamingAudioFile.BlockTransform {
+
+    private var continuous: PodcastCleaner.Continuous? = null
+
+    override fun process(buf: ShortArray, count: Int, sampleRate: Int) {
+        if (count <= 0) return
+        val run = continuous ?: PodcastCleaner.Continuous(
+            strength,
+            PodcastCleaner.learnedProfile(buf.copyOfRange(0, count), sampleRate)
+        ).also { continuous = it }
+        run.process(buf, count, sampleRate)
+    }
+}
+
 /** Band Expander over a whole file, with the same spectral cleaner behind it when it cannot run. */
 class BandExpanderBlockTransform(
     private val bands: List<ExpanderBand>,

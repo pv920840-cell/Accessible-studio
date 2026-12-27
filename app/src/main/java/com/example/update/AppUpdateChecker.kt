@@ -1014,6 +1014,7 @@ object AppUpdateChecker {
         appendLine("• Audio Timeline: punch in and punch out, so a marked range is replaced by a new take and the rest of the track is untouched.")
         appendLine("• Audio Timeline: takes, so a second punch into the same range keeps both recordings and Previous Take and Next Take choose between them.")
         appendLine("• Audio Timeline: takes, so a second punch into the same range keeps both recordings and Previous Take and Next Take choose between them.")
+        appendLine("• Audio Timeline: takes, so a second punch into the same range keeps both recordings and Previous Take and Next Take choose between them.")
         appendLine("• About now says who made the app: one plain line, Made by Venus Patel, that TalkBack reads on its own.")
         appendLine("")
         appendLine("Clean up a take")

@@ -95,12 +95,113 @@ fun AudioTimelineSection(
     var punchOutMs by remember { mutableLongStateOf(-1L) }
     var punchTargetTrack by remember { mutableStateOf(-1) }
     var loopRecord by remember { mutableStateOf(false) }
+    var clickOn by remember { mutableStateOf(true) }
+    var countInOn by remember { mutableStateOf(true) }
+    var tempoBpm by remember { mutableStateOf(120) }
+    var rippleOn by remember { mutableStateOf(false) }
+    var snapOn by remember { mutableStateOf(false) }
+
+    /** One short click, the same every beat, quiet enough to sit under the backing. */
+    fun clickAt(buffer: ShortArray, startFrame: Int) {
+        val length = (sampleRate * 0.008).toInt().coerceAtLeast(1)
+        var i = 0
+        while (i < length && startFrame + i < buffer.size) {
+            val phase = 2.0 * kotlin.math.PI * 1000.0 * i / sampleRate
+            val decay = 1.0 - (i.toDouble() / length)
+            val value = (kotlin.math.sin(phase) * decay * 5000.0).toInt()
+            val mixed = buffer[startFrame + i] + value
+            buffer[startFrame + i] = mixed.coerceIn(-32767, 32767).toShort()
+            i++
+        }
+    }
+
+    /**
+     * Puts the click on the backing, and four beats in front of it when the count in is on, so he
+     * hears the tempo before the song starts. The count in is trimmed back off the take afterwards,
+     * so the take still lines up with the backing.
+     */
+    fun withClick(backing: ShortArray): ShortArray {
+        if (!clickOn) return backing
+        val beatFrames = ((60.0 / tempoBpm.coerceIn(30, 300)) * sampleRate).toInt().coerceAtLeast(1)
+        val countInBeats = if (countInOn) 4 else 0
+        val lead = beatFrames * countInBeats
+        val out = ShortArray(backing.size + lead)
+        System.arraycopy(backing, 0, out, lead, backing.size)
+        var frame = 0
+        while (frame < out.size) {
+            clickAt(out, frame)
+            frame += beatFrames
+        }
+        return out
+    }
 
     fun setDelay(value: Long) {
         val next = value.coerceIn(0L, 500L)
         delayMs = next
         delayStore.edit().putLong("delayMs", next).apply()
         speak("Delay $next milliseconds")
+    }
+
+    /** The first moment sound comes back through the microphone, in milliseconds. */
+    fun firstOnsetMs(take: ShortArray?): Long? {
+        if (take == null || take.isEmpty()) return null
+        var peak = 0
+        for (sample in take) {
+            val value = kotlin.math.abs(sample.toInt())
+            if (value > peak) peak = value
+        }
+        if (peak < 200) return null
+        val threshold = (peak * 0.35).toInt().coerceAtLeast(150)
+        for (index in take.indices) {
+            if (kotlin.math.abs(take[index].toInt()) >= threshold) {
+                return (index * 1000L) / sampleRate.coerceAtLeast(1)
+            }
+        }
+        return null
+    }
+
+    /**
+     * Measures the phone's own delay: it plays eight clicks through the output, records them back,
+     * and takes the first moment the sound returns. With wired earphones the microphone hears the
+     * earphones, so the measurement is real; if nothing comes back it says so and changes nothing.
+     */
+    fun measureDelay() {
+        val player = playerManager
+        val recorder = recorderManager
+        if (player == null || recorder == null) {
+            speak("Measuring the delay is not available here")
+            return
+        }
+        val clicks = ShortArray((sampleRate * 2.4).toInt())
+        var at = 0
+        while (at < clicks.size) {
+            clickAt(clicks, at)
+            at += (sampleRate * 0.3).toInt().coerceAtLeast(1)
+        }
+        player.stop()
+        player.loadPcmData(clicks, sampleRate)
+        recorder.startRecording(
+            onSuccess = {
+                speak("Measuring the delay")
+                player.play(startFromMs = 0L, endLimitMs = null, loopSegment = false)
+                scope.launch {
+                    kotlinx.coroutines.delay(2500L)
+                    val take = recorder.stopRecording()
+                    player.stop()
+                    val measured = firstOnsetMs(take)
+                    if (measured == null) {
+                        speak("Nothing came back through the microphone, so the delay is unchanged")
+                    } else {
+                        setDelay(measured)
+                        speak("Delay measured at $measured milliseconds")
+                    }
+                }
+            },
+            onError = { message ->
+                player.stop()
+                speak("The microphone could not start: $message")
+            }
+        )
     }
 
     fun punchRange(): Pair<Long, Long>? {
@@ -153,6 +254,38 @@ fun AudioTimelineSection(
         tracks[trackIndex] = track.copy(clips = result.sortedBy { it.startMs })
     }
 
+    /**
+     * Deletes one clip, and with ripple on, closes the gap it leaves on every track, so the song
+     * stays continuous instead of having a hole where the clip was.
+     */
+    fun deleteClip(trackIndex: Int, clipIndex: Int) {
+        val track = tracks.getOrNull(trackIndex) ?: return
+        val clip = track.clips.getOrNull(clipIndex) ?: return
+        val gap = clip.lengthMs.coerceAtLeast(0L)
+        val removedAt = clip.endMs
+        for (index in tracks.indices) {
+            val current = tracks[index]
+            val kept = current.clips.filterNot { it === clip }
+            val moved = if (rippleOn && gap > 0L) {
+                kept.map { if (it.startMs >= removedAt) it.copy(startMs = (it.startMs - gap).coerceAtLeast(0L)) else it }
+            } else {
+                kept
+            }
+            tracks[index] = current.copy(clips = moved)
+        }
+        selectedClip = -1
+        speak(if (rippleOn) "Removed ${clip.name} and closed the gap on every track" else "Removed ${clip.name}")
+    }
+
+    /** The beat length in milliseconds at the tempo the click uses. */
+    fun beatMs(): Long = (60000L / tempoBpm.coerceIn(30, 300)).coerceAtLeast(1L)
+
+    /** The nearest beat to a time, which is what snapping does. */
+    fun snapToBeat(ms: Long): Long {
+        val beat = beatMs()
+        return ((ms + beat / 2) / beat) * beat
+    }
+
     fun addTake(name: String, source: AudioTimelineMixdown.ClipSource) {
         val number = tracks.size + 1
         val lengthMs = (source.sampleCount * 1000L) / sampleRate.coerceAtLeast(1)
@@ -185,7 +318,10 @@ fun AudioTimelineSection(
             speak("Nothing was recorded")
             return
         }
-        val drop = ((delayMs.toDouble() / 1000.0) * sampleRate).toInt().coerceIn(0, (take.size - 1).coerceAtLeast(0))
+        val countInFrames = if (clickOn && countInOn) {
+            ((60.0 / tempoBpm.coerceIn(30, 300)) * sampleRate).toInt().coerceAtLeast(1) * 4
+        } else 0
+        val drop = (countInFrames + ((delayMs.toDouble() / 1000.0) * sampleRate).toInt()).coerceIn(0, (take.size - 1).coerceAtLeast(0))
         val trimmed = if (drop > 0) take.copyOfRange(drop, take.size) else take
         val range = punchRange()
         if (punchMode && range != null && punchTargetTrack in tracks.indices) {
@@ -253,8 +389,9 @@ fun AudioTimelineSection(
         val backing = ShortArray(frames.toInt())
         rendered.read(0L, backing, frames.toInt())
         rendered.delete()
+        val withClicks = withClick(backing)
         player.stop()
-        player.loadPcmData(backing, sampleRate)
+        player.loadPcmData(withClicks, sampleRate)
         recorder.startRecording(
             onSuccess = {
                 speak("Recording over the timeline")
@@ -468,6 +605,18 @@ fun AudioTimelineSection(
                         }
                 ) { Text("Delay Up") }
             }
+
+            OutlinedButton(
+                onClick = { measureDelay() },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("btn_timeline_measure_delay")
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        contentDescription = "Measure the delay"
+                    }
+            ) { Text("Measure The Delay") }
             Text(
                 text = "Recording delay $delayMs milliseconds, trimmed off the start of every new take",
                 style = MaterialTheme.typography.labelSmall,
@@ -489,6 +638,120 @@ fun AudioTimelineSection(
                         contentDescription = "Loop recording"
                     }
             ) { Text(if (loopRecord) "Loop Recording: On" else "Loop Recording: Off") }
+
+            OutlinedButton(
+                onClick = {
+                    clickOn = !clickOn
+                    speak(if (clickOn) "Click on" else "Click off")
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("btn_timeline_click")
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        stateDescription = if (clickOn) "On" else "Off"
+                        contentDescription = "Click track"
+                    }
+            ) { Text(if (clickOn) "Click: On" else "Click: Off") }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedButton(
+                    onClick = {
+                        tempoBpm = (tempoBpm - 5).coerceAtLeast(30)
+                        speak("Tempo $tempoBpm beats per minute")
+                    },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("btn_timeline_tempo_down")
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            contentDescription = "Tempo down by five"
+                        }
+                ) { Text("Tempo Down") }
+
+                OutlinedButton(
+                    onClick = {
+                        tempoBpm = (tempoBpm + 5).coerceAtMost(300)
+                        speak("Tempo $tempoBpm beats per minute")
+                    },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("btn_timeline_tempo_up")
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            contentDescription = "Tempo up by five"
+                        }
+                ) { Text("Tempo Up") }
+            }
+
+            OutlinedButton(
+                onClick = {
+                    countInOn = !countInOn
+                    speak(if (countInOn) "Count in on, four beats" else "Count in off")
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("btn_timeline_count_in")
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        stateDescription = if (countInOn) "On" else "Off"
+                        contentDescription = "Count in"
+                    }
+            ) { Text(if (countInOn) "Count In: On, $tempoBpm beats per minute" else "Count In: Off") }
+
+            OutlinedButton(
+                onClick = {
+                    rippleOn = !rippleOn
+                    speak(if (rippleOn) "Ripple on, deleting a clip closes the gap on every track" else "Ripple off")
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("btn_timeline_ripple")
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        stateDescription = if (rippleOn) "On" else "Off"
+                        contentDescription = "Ripple editing"
+                    }
+            ) { Text(if (rippleOn) "Ripple: On" else "Ripple: Off") }
+
+            OutlinedButton(
+                onClick = {
+                    snapOn = !snapOn
+                    speak(if (snapOn) "Snap on, a clip lands on the nearest beat at $tempoBpm beats per minute" else "Snap off")
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("btn_timeline_snap")
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        stateDescription = if (snapOn) "On" else "Off"
+                        contentDescription = "Snap to the beat"
+                    }
+            ) { Text(if (snapOn) "Snap: On" else "Snap: Off") }
+
+            OutlinedButton(
+                onClick = {
+                    if (selectedTrack !in tracks.indices || selectedClip !in tracks[selectedTrack].clips.indices) {
+                        speak("Select a clip to snap first")
+                    } else {
+                        updateSelectedClip { it.copy(startMs = snapToBeat(it.startMs)) }
+                        val snapped = tracks[selectedTrack].clips[selectedClip]
+                        speak("${snapped.name} snapped to %.2f seconds".format(snapped.startMs / 1000.0))
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("btn_timeline_snap_now")
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        contentDescription = "Snap the selected clip to the nearest beat"
+                    }
+            ) { Text("Snap To Beat") }
 
             Text(
                 text = "Punch in and punch out",
@@ -778,7 +1041,10 @@ fun AudioTimelineSection(
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedButton(
                         onClick = {
-                            updateSelectedClip { it.copy(startMs = (it.startMs - stepMs).coerceAtLeast(0L)) }
+                            updateSelectedClip {
+                                val next = (it.startMs - stepMs).coerceAtLeast(0L)
+                                it.copy(startMs = if (snapOn) snapToBeat(next) else next)
+                            }
                             val moved = tracks[selectedTrack].clips[selectedClip]
                             speak("${moved.name} starts at ${moved.startMs / 1000.0} seconds")
                         },
@@ -793,7 +1059,10 @@ fun AudioTimelineSection(
 
                     OutlinedButton(
                         onClick = {
-                            updateSelectedClip { it.copy(startMs = it.startMs + stepMs) }
+                            updateSelectedClip {
+                                val next = it.startMs + stepMs
+                                it.copy(startMs = if (snapOn) snapToBeat(next) else next)
+                            }
                             val moved = tracks[selectedTrack].clips[selectedClip]
                             speak("${moved.name} starts at ${moved.startMs / 1000.0} seconds")
                         },
@@ -923,15 +1192,7 @@ fun AudioTimelineSection(
                     ) { Text("Move Down") }
 
                     OutlinedButton(
-                        onClick = {
-                            updateSelectedClip { it.copy(startMs = it.startMs) }
-                            val current = tracks[selectedTrack]
-                            val clips = current.clips.toMutableList()
-                            val item = clips.removeAt(selectedClip)
-                            tracks[selectedTrack] = current.copy(clips = clips)
-                            selectedClip = -1
-                            speak("Removed ${item.name}")
-                        },
+                        onClick = { deleteClip(selectedTrack, selectedClip) },
                         modifier = Modifier
                             .heightIn(min = 48.dp)
                             .testTag("btn_timeline_clip_delete")

@@ -94,6 +94,7 @@ fun AudioTimelineSection(
     var punchInMs by remember { mutableLongStateOf(-1L) }
     var punchOutMs by remember { mutableLongStateOf(-1L) }
     var punchTargetTrack by remember { mutableStateOf(-1) }
+    var loopRecord by remember { mutableStateOf(false) }
 
     fun setDelay(value: Long) {
         val next = value.coerceIn(0L, 500L)
@@ -190,18 +191,31 @@ fun AudioTimelineSection(
         if (punchMode && range != null && punchTargetTrack in tracks.indices) {
             val (startMs, endMs) = range
             val wanted = ((endMs - startMs) / 1000.0 * sampleRate).toInt().coerceAtLeast(1)
-            val sliced = if (trimmed.size > wanted) trimmed.copyOfRange(0, wanted) else trimmed
-            val clip = AudioTimelineClip(
-                id = "clip-$nextClipNumber",
-                name = "Punch take $nextClipNumber",
-                source = AudioTimelineMixdown.MemorySource(sliced, 1),
-                startMs = startMs,
-                sourceOffsetMs = 0L,
-                lengthMs = (sliced.size * 1000L) / sampleRate.coerceAtLeast(1)
-            )
-            nextClipNumber += 1
-            replaceRange(punchTargetTrack, startMs, endMs, clip)
-            speak("Punch take replaced the marked range and the rest of the track is unchanged")
+            val passes = if (loopRecord) (trimmed.size / wanted).coerceAtLeast(1) else 1
+            var added = 0
+            for (pass in 0 until passes) {
+                val from = pass * wanted
+                if (from >= trimmed.size) break
+                val to = (from + wanted).coerceAtMost(trimmed.size)
+                val slice = trimmed.copyOfRange(from, to)
+                if (slice.isEmpty()) break
+                val clip = AudioTimelineClip(
+                    id = "clip-$nextClipNumber",
+                    name = "Punch take $nextClipNumber",
+                    source = AudioTimelineMixdown.MemorySource(slice, 1),
+                    startMs = startMs,
+                    sourceOffsetMs = 0L,
+                    lengthMs = (slice.size * 1000L) / sampleRate.coerceAtLeast(1)
+                )
+                nextClipNumber += 1
+                replaceRange(punchTargetTrack, startMs, endMs, clip)
+                added += 1
+            }
+            if (added > 1) {
+                speak("Recorded $added takes over the marked range, take $added of $added is playing")
+            } else {
+                speak("Punch take replaced the marked range and the rest of the track is unchanged")
+            }
             return
         }
         addTake("Recorded take $nextClipNumber", AudioTimelineMixdown.MemorySource(trimmed, 1))
@@ -247,9 +261,19 @@ fun AudioTimelineSection(
                 player.play(startFromMs = fromMs, endLimitMs = null, loopSegment = false)
                 isRecordingTake = true
                 if (stopAtMs > fromMs) {
-                    scope.launch {
-                        kotlinx.coroutines.delay((stopAtMs - fromMs).coerceAtLeast(1L))
-                        if (isRecordingTake) stopTake(punchMode = true)
+                    if (loopRecord) {
+                        scope.launch {
+                            while (isRecordingTake) {
+                                kotlinx.coroutines.delay((stopAtMs - fromMs).coerceAtLeast(1L))
+                                if (!isRecordingTake) break
+                                player.play(startFromMs = fromMs, endLimitMs = null, loopSegment = false)
+                            }
+                        }
+                    } else {
+                        scope.launch {
+                            kotlinx.coroutines.delay((stopAtMs - fromMs).coerceAtLeast(1L))
+                            if (isRecordingTake) stopTake(punchMode = true)
+                        }
                     }
                 }
             },
@@ -449,6 +473,22 @@ fun AudioTimelineSection(
                 style = MaterialTheme.typography.labelSmall,
                 modifier = Modifier.testTag("txt_timeline_delay")
             )
+
+            OutlinedButton(
+                onClick = {
+                    loopRecord = !loopRecord
+                    speak(if (loopRecord) "Loop recording on, each pass is kept as a take" else "Loop recording off")
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("btn_timeline_loop_record")
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        stateDescription = if (loopRecord) "On" else "Off"
+                        contentDescription = "Loop recording"
+                    }
+            ) { Text(if (loopRecord) "Loop Recording: On" else "Loop Recording: Off") }
 
             Text(
                 text = "Punch in and punch out",

@@ -1,6 +1,6 @@
 {
   "en": [
-    "Takes: punch into the same range again and the new recording is kept beside the old one instead of replacing it.",
-    "Move between the takes with Previous Take and Next Take, and the clip reads as Take 2 of 3, so the one being heard is always spoken."
+    "Loop recording: turn it on, set the punch in and punch out, and press Record Punch Take. The range plays round and round while it records, and every pass is kept.",
+    "Each pass becomes a take of the same clip, so Previous Take and Next Take choose between them and the clip says which take is playing."
   ]
 }

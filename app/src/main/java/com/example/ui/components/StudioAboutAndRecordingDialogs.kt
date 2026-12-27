@@ -296,6 +296,17 @@ fun AboutAccessibleStudioDialog(
                     )
                 }
 
+                Text(
+                    text = "Made by Venus Patel",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp, vertical = 8.dp)
+                        .semantics { heading() }
+                        .testTag("txt_about_made_by")
+                )
+
                 // Updates Card
                 Card(
                     modifier = Modifier.fillMaxWidth(),

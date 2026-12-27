@@ -3263,6 +3263,10 @@ fun AudioFeatureWorkspaceScreen(
                                 hasChanges = true
                             },
                             onApplyPcmTransform = { ann, fn -> applyTransform(ann, resetTrimFlags = true, transform = fn) },
+                            mainIsLongRecording = longRecording != null,
+                            onApplyLongAudioTool = { label, work ->
+                                applyLongEffect(label, { label }) { recording, progress -> work(recording, progress) }
+                            },
                             onAuditionPreviewBuffer = { buffer, ann ->
                                 isAuditioningPreview = true
                                 playerManager.loadPcmData(buffer, workingSampleRate)

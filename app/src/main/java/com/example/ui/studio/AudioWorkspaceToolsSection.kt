@@ -493,13 +493,37 @@ fun AudioWorkspaceToolsSection(
                                     playerManager.stop()
                                     val mixLine = if (extraTracks.isEmpty()) "Mixed tracks at $signedDisplay"
                                     else "Mixed ${extraTracks.size + 2} tracks at $signedDisplay"
-                                    onApplyPcmTransform(mixLine) { src ->
-                                        val overlays = ArrayList<StudioAudioProcessor.MixOverlay>(1 + extraTracks.size)
-                                        overlays.add(StudioAudioProcessor.MixOverlay(overlayPcm, mixOffsetMs, overlayVol))
+                                    val longRunner = onApplyLongAudioTool
+                                    if (mainIsLongRecording && longRunner != null) {
+                                        // The recording is too long to hold in memory, so it is read a
+                                        // chunk at a time and the other tracks are laid over it.
+                                        val tracks = ArrayList<com.example.audio.LongMix.Track>(1 + extraTracks.size)
+                                        tracks.add(com.example.audio.LongMix.Track(overlayPcm, mixOffsetMs, overlayVol))
                                         for (extra in extraTracks) {
-                                            overlays.add(StudioAudioProcessor.MixOverlay(extra.pcm, extra.offsetMs, extra.volume))
+                                            tracks.add(com.example.audio.LongMix.Track(extra.pcm, extra.offsetMs, extra.volume))
                                         }
-                                        StudioAudioProcessor.mixManyAudioTracks(src, mainVol, overlays, applyLimiter, sampleRate)
+                                        val capMainVol = mainVol
+                                        val capLimiter = applyLimiter
+                                        longRunner(mixLine) { recording, progress ->
+                                            com.example.audio.LongMix.mix(
+                                                context,
+                                                recording,
+                                                capMainVol,
+                                                tracks,
+                                                capLimiter,
+                                                sampleRate,
+                                                progress
+                                            )
+                                        }
+                                    } else {
+                                        onApplyPcmTransform(mixLine) { src ->
+                                            val overlays = ArrayList<StudioAudioProcessor.MixOverlay>(1 + extraTracks.size)
+                                            overlays.add(StudioAudioProcessor.MixOverlay(overlayPcm, mixOffsetMs, overlayVol))
+                                            for (extra in extraTracks) {
+                                                overlays.add(StudioAudioProcessor.MixOverlay(extra.pcm, extra.offsetMs, extra.volume))
+                                            }
+                                            StudioAudioProcessor.mixManyAudioTracks(src, mainVol, overlays, applyLimiter, sampleRate)
+                                        }
                                     }
                                 }
                             },

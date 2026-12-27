@@ -1,6 +1,7 @@
 {
   "en": [
-    "Join and Merge now work on a recording of any length: the open recording is read a chunk at a time and each clip is joined onto the end of it, with the same crossfade at every join.",
-    "It says how far along it is in percent, and a clip added after another clip keeps the crossfade it had, because each join is measured against the length the recording has reached."
+    "Mix now works on a recording of any length: the second track, and every track after it, are laid over the recording a chunk at a time, and it says how far along it is in percent.",
+    "It sounds the same as on a short recording, with the same volumes, offsets and fade, and the same peak limiter carried from chunk to chunk.",
+    "About now says who made the app: one plain line, Made by Venus Patel, that TalkBack reads on its own."
   ]
 }

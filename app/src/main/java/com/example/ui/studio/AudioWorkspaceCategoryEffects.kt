@@ -54,6 +54,7 @@ import com.example.audio.StudioAudioProcessor
 import com.example.audio.WsolaStretch
 import com.example.audio.DeClickBlockTransform
 import com.example.audio.DeHumBlockTransform
+import com.example.audio.ExpanderBlockTransform
 import com.example.audio.FilterSweepBlockTransform
 import com.example.audio.HighPassBlockTransform
 import com.example.audio.LowPassBlockTransform
@@ -1454,8 +1455,12 @@ internal fun CategoryUtilitySingleEffectPanel(
                     ) { Text("Reset sliders", fontWeight = FontWeight.Bold) }
                     Button(
                         onClick = {
-                            val t = expanderThreshDb; val r = expanderRatio
-                            applyScopedAndClose("Applied Expander") { src -> StudioAudioProcessor.applyExpander(src, t, r) }
+                            val t = expanderThreshDb
+                            val r = expanderRatio
+                            applyBlockScopedAndClose(
+                                label = "Applied Expander",
+                                transformFactory = { ExpanderBlockTransform(t, r) }
+                            ) { src -> StudioAudioProcessor.applyExpander(src, t, r) }
                         },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_expander")
                     ) { Text("Apply Expander", fontWeight = FontWeight.Bold) }

@@ -1,6 +1,6 @@
 {
   "en": [
-    "The equalizers, the filters, bass and treble, de-hum, the spectrum filter and polarity now say how far along they are in percent instead of counting seconds.",
-    "They also work on a recording of any length now, a slice at a time, with no join in the sound."
+    "The compressor, the noise gate, the limiter, the three band compressor, the transient shaper, the maximizer, the de-esser, the dynamic EQ and the expander now say how far along they are in percent.",
+    "They also work on a recording of any length now, an envelope carried from slice to slice, so nothing is refused and no join is heard."
   ]
 }

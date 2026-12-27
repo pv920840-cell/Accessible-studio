@@ -1016,6 +1016,7 @@ object AppUpdateChecker {
         appendLine("• Echo, reverb, compressor, limiter, flanger, chorus, overdrive, a 7-band and a 10-band graphic equalizer, and time stretch and pitch shift that keep the pitch and the length.")
         appendLine("• A 20-tool mastering rack, with loudness targets for YouTube, Reels and podcasts.")
         appendLine("• Every filter and tone tool says how far along it is in percent and works on a recording of any length: high pass, low pass, de-hum, the spectrum filter, polarity, bass and treble, and both graphic equalizers.")
+        appendLine("• Every dynamics tool says its percentage and works on a recording of any length too: the compressor, the noise gate, the limiter, the three band compressor, the transient shaper, the maximizer, the de-esser, the dynamic EQ and the expander.")
         appendLine("")
         appendLine("Video")
         appendLine("• Trim, multi trim, delete a part, multi delete, split at points, and auto split every so many seconds, into a number of equal files, or about a size per file.")

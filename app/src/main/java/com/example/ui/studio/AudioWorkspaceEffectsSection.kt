@@ -100,7 +100,12 @@ import com.example.ui.components.StudioMasteringDspRackCard
 import com.example.audio.ChorusBlockTransform
 import com.example.audio.DeClickBlockTransform
 import com.example.audio.Eq7BandBlockTransform
+import com.example.audio.DeEsserBlockTransform
+import com.example.audio.DynamicEqBlockTransform
 import com.example.audio.GraphicEq10BlockTransform
+import com.example.audio.MaximizerBlockTransform
+import com.example.audio.MultibandCompressorBlockTransform
+import com.example.audio.TransientShaperBlockTransform
 import com.example.audio.PolarityBlockTransform
 import com.example.audio.FlangerBlockTransform
 import com.example.audio.LiveEffectChain
@@ -1232,6 +1237,60 @@ fun AudioWorkspaceEffectsSection(
                                                     echoFeedback = cfg.delayFeedback,
                                                     echoMix = cfg.delayMix
                                                 )
+                                            )
+                                        },
+                                        fn = fn
+                                    )
+                                    StudioDspEffectType.MULTIBAND_COMPRESSOR -> scopedBlockTransform(
+                                        label = ann,
+                                        transformFactory = {
+                                            MultibandCompressorBlockTransform(
+                                                cfg.mbLowCompDb,
+                                                cfg.mbMidCompDb,
+                                                cfg.mbHighCompDb,
+                                                cfg.mbRatio
+                                            )
+                                        },
+                                        fn = fn
+                                    )
+                                    StudioDspEffectType.TRANSIENT_SHAPER -> scopedBlockTransform(
+                                        label = ann,
+                                        transformFactory = {
+                                            TransientShaperBlockTransform(
+                                                cfg.transientAttack,
+                                                cfg.transientSustain
+                                            )
+                                        },
+                                        fn = fn
+                                    )
+                                    StudioDspEffectType.MASTERING_MAXIMIZER -> scopedBlockTransform(
+                                        label = ann,
+                                        transformFactory = {
+                                            MaximizerBlockTransform(
+                                                cfg.maximizerPushDb,
+                                                cfg.maximizerCeilingDb
+                                            )
+                                        },
+                                        fn = fn
+                                    )
+                                    StudioDspEffectType.DYNAMIC_EQ -> scopedBlockTransform(
+                                        label = ann,
+                                        transformFactory = {
+                                            DynamicEqBlockTransform(
+                                                cfg.dynamicEqFreqHz,
+                                                cfg.dynamicEqThresholdDb,
+                                                cfg.dynamicEqRangeDb
+                                            )
+                                        },
+                                        fn = fn
+                                    )
+                                    StudioDspEffectType.DE_ESSER -> scopedBlockTransform(
+                                        label = ann,
+                                        transformFactory = {
+                                            DeEsserBlockTransform(
+                                                cfg.deEsserFreqHz,
+                                                cfg.deEsserThresholdDb,
+                                                cfg.deEsserReductionDb
                                             )
                                         },
                                         fn = fn

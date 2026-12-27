@@ -89,6 +89,7 @@ import com.example.audio.EqPreset
 import com.example.audio.ScrubDirection
 import com.example.audio.SpectralDenoiseParams
 import com.example.audio.SpectralNoiseProfile
+import com.example.audio.AudioTimelineMixdown
 import com.example.audio.LongRecording
 import com.example.audio.LongRecordingDecoder
 import com.example.audio.ToneFinder
@@ -3266,6 +3267,83 @@ fun AudioFeatureWorkspaceScreen(
                             mainIsLongRecording = longRecording != null,
                             onApplyLongAudioTool = { label, work ->
                                 applyLongEffect(label, { label }) { recording, progress -> work(recording, progress) }
+                            },
+                            onMixDownTimeline = { project, stereo ->
+                                if (longRecording != null) {
+                                    applyLongEffect("Timeline mixed down") { _, progress ->
+                                        AudioTimelineMixdown.render(
+                                            context = context,
+                                            project = project,
+                                            sampleRate = workingSampleRate,
+                                            stereo = stereo,
+                                            title = "Timeline mixdown"
+                                        ) { progress(it) }
+                                    }
+                                } else {
+                                    scope.launch {
+                                        AccessibilityHelper.announceAction(view, context, "Mixing the timeline down. Starting.")
+                                        val rendered = withContext(Dispatchers.Default) {
+                                            AudioTimelineMixdown.render(
+                                                context = context,
+                                                project = project,
+                                                sampleRate = workingSampleRate,
+                                                stereo = stereo,
+                                                title = "Timeline mixdown"
+                                            )
+                                        }
+                                        if (rendered == null) {
+                                            AccessibilityHelper.announceAction(view, context, "There was nothing to mix down, so the recording is as it was.")
+                                        } else {
+                                            val frames = rendered.sampleCount
+                                            val channels = rendered.channels.coerceIn(1, 2)
+                                            if (frames <= 0L || frames > 40_000_000L) {
+                                                rendered.delete()
+                                                AccessibilityHelper.announceAction(view, context, "That mixdown was too long to open here, so the recording is as it was.")
+                                            } else {
+                                                val interleaved = ShortArray((frames * channels).toInt())
+                                                rendered.read(0L, interleaved, frames.toInt())
+                                                rendered.delete()
+                                                val left: ShortArray
+                                                val right: ShortArray?
+                                                if (channels == 2) {
+                                                    left = ShortArray(frames.toInt())
+                                                    right = ShortArray(frames.toInt())
+                                                    var i = 0
+                                                    while (i < frames.toInt()) {
+                                                        left[i] = interleaved[i * 2]
+                                                        right[i] = interleaved[i * 2 + 1]
+                                                        i++
+                                                    }
+                                                } else {
+                                                    left = interleaved
+                                                    right = null
+                                                }
+                                                longRecording?.delete()
+                                                longRecording = null
+                                                longUndoFiles = emptyList()
+                                                undoStack.clear()
+                                                rightUndoStack.clear()
+                                                fileUndoStack.clear()
+                                                workingFilePath = null
+                                                workingFileDurationMs = 0L
+                                                workingTitle = "Timeline mixdown"
+                                                workingBaseFile = "Timeline mixdown"
+                                                workingPcm = left
+                                                workingRightPcm = right
+                                                trimStartMs = 0L
+                                                trimEndMs = ((left.size.toDouble() / workingSampleRate.toDouble()) * 1000.0).toLong().coerceAtLeast(0L)
+                                                trimMarkersDirtySinceLastEdit = false
+                                                hasExplicitEndMarker = false
+                                                gapInitialMarkMs = null
+                                                playFromMovedStartMarker = false
+                                                pendingSeekAfterPcmUpdate = null
+                                                viewportSpanMs = null
+                                                hasChanges = true
+                                                AccessibilityHelper.announceAction(view, context, "Timeline mixed down to one recording")
+                                            }
+                                        }
+                                    }
+                                }
                             },
                             onAuditionPreviewBuffer = { buffer, ann ->
                                 isAuditioningPreview = true

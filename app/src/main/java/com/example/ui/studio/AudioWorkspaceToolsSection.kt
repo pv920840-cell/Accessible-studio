@@ -76,6 +76,7 @@ import com.example.accessibility.AccessibilityHelper
 import com.example.accessibility.accessibleChipSemantics
 import com.example.accessibility.accessibleToggleRow
 import com.example.audio.AudioEffectsProEngine
+import com.example.audio.AudioTimelineProject
 import com.example.audio.AudioExportOptions
 import com.example.audio.AudioPlayerManager
 import com.example.audio.LongRecording
@@ -146,6 +147,8 @@ fun AudioWorkspaceToolsSection(
     onLoadMainAudioPcm: ((ShortArray, Int, String) -> Unit)? = null,
     /** True when the open recording is too long to hold in memory, so a tool has to stream it. */
     mainIsLongRecording: Boolean = false,
+    /** Mixes the timeline down into the one open recording. */
+    onMixDownTimeline: ((AudioTimelineProject, Boolean) -> Unit)? = null,
     /** Runs a tool over the open long recording, a chunk at a time, and swaps the result in. */
     onApplyLongAudioTool: ((label: String, work: (LongRecording, (Int) -> Unit) -> LongRecording?) -> Unit)? = null,
     onStreamVoiceOverPreview: ((voicePcm: ShortArray, musicPcm: ShortArray, duckLevel: Float, voiceGain: Float, musicVolume: Float, autoDuckEnabled: Boolean, loopMusic: Boolean, startOffsetMs: Long, sampleRate: Int, startFromMs: Long) -> Unit)? = null,
@@ -159,6 +162,23 @@ fun AudioWorkspaceToolsSection(
     val scope = rememberCoroutineScope()
 
     when (tool) {
+        AudioFeatureTool.AUDIO_TIMELINE -> {
+            AudioTimelineSection(
+                sessionTitle = sessionTitle,
+                pcm = pcm,
+                sampleRate = sampleRate,
+                isHighContrast = isHighContrast,
+                decodeFile = { uri ->
+                    withContext(Dispatchers.IO) {
+                        val decoded = audioProcessor.decodeUriToPcm(uri, sampleRate)
+                        val name = audioProcessor.queryAudioDisplayName(uri) ?: "Audio clip"
+                        if (decoded.isEmpty()) null else decoded to name
+                    }
+                },
+                onMixDown = onMixDownTimeline
+            )
+        }
+
         AudioFeatureTool.MIX_TRACKS -> {
             var overlayTitle by remember { mutableStateOf(if (clipboardPcm != null && clipboardPcm.isNotEmpty()) "Clipboard Audio" else "Not selected") }
             var overlayPcm by remember { mutableStateOf(clipboardPcm ?: ShortArray(0)) }

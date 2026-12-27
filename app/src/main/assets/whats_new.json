@@ -1,7 +1,7 @@
 {
   "en": [
-    "Mix now works on a recording of any length: the second track, and every track after it, are laid over the recording a chunk at a time, and it says how far along it is in percent.",
-    "It sounds the same as on a short recording, with the same volumes, offsets and fade, and the same peak limiter carried from chunk to chunk.",
-    "About now says who made the app: one plain line, Made by Venus Patel, that TalkBack reads on its own."
+    "There is a new Audio Timeline: put clips on tracks, move a clip along in steps of a second, 250 milliseconds or 50 milliseconds, and mix the whole thing down into one recording.",
+    "Every action is a button with a spoken result, so nothing has to be dragged: add a track, add the open recording or a file, set the volume and the fades, move a clip to another track, then mix down.",
+    "The mixdown can be mono or stereo. Mono keeps what the studio does today; in stereo a mono clip sits in the middle and is heard on both sides."
   ]
 }

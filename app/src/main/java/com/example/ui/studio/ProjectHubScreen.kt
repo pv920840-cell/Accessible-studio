@@ -550,6 +550,7 @@ fun ProjectHubScreen(
                             AudioFeatureTool.SILENCE_TRIMMER,
                             AudioFeatureTool.FORMAT_CONVERTER,
                             AudioFeatureTool.MIX_TRACKS,
+                            AudioFeatureTool.AUDIO_TIMELINE,
                             AudioFeatureTool.VOICE_OVER,
                             AudioFeatureTool.EFFECTS_CLEANING
                         ),
@@ -812,6 +813,7 @@ private fun audioToolIcon(tool: AudioFeatureTool): ImageVector = when (tool) {
     AudioFeatureTool.SILENCE_TRIMMER -> Icons.Default.Waves
     AudioFeatureTool.FORMAT_CONVERTER -> Icons.Default.Transform
     AudioFeatureTool.MIX_TRACKS -> Icons.Default.Layers
+    AudioFeatureTool.AUDIO_TIMELINE -> Icons.Default.Layers
     AudioFeatureTool.VOICE_OVER -> Icons.Default.RecordVoiceOver
     AudioFeatureTool.EFFECTS_CLEANING -> Icons.Default.GraphicEq
     AudioFeatureTool.MUSIC_REBALANCE -> Icons.Default.Tune

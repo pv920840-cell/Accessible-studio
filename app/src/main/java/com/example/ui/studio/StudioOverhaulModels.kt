@@ -107,6 +107,11 @@ enum class AudioFeatureTool(
         subtitle = "Blend another audio track or clipboard with volume balance & peak limiter",
         tag = "hub_feature_audio_mix"
     ),
+    AUDIO_TIMELINE(
+        title = "Audio Timeline",
+        subtitle = "Put clips on tracks, move them along, fade them, and mix the whole thing down, in mono or stereo",
+        tag = "hub_feature_audio_timeline"
+    ),
     VOICE_OVER(
         title = "Voice Over & Auto-Ducking",
         subtitle = "Blend voice & background music with smart auto-ducking & sync",
@@ -174,6 +179,7 @@ fun accessibleAudioTools(): List<AudioFeatureTool> = listOf(
     AudioFeatureTool.SILENCE_TRIMMER,
     AudioFeatureTool.FORMAT_CONVERTER,
     AudioFeatureTool.MIX_TRACKS,
+    AudioFeatureTool.AUDIO_TIMELINE,
     AudioFeatureTool.VOICE_OVER,
     AudioFeatureTool.EFFECTS_CLEANING,
     AudioFeatureTool.MUSIC_REBALANCE,

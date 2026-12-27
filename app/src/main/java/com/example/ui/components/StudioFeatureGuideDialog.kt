@@ -323,6 +323,7 @@ object FeatureGuideCatalog {
         AudioFeatureTool.SILENCE_TRIMMER -> FeatureGuideTopic.AUDIO_SILENCE_TRIMMER
         AudioFeatureTool.FORMAT_CONVERTER -> FeatureGuideTopic.AUDIO_FORMAT_CONVERTER
         AudioFeatureTool.MIX_TRACKS -> FeatureGuideTopic.AUDIO_MIX_OVERDUB
+        AudioFeatureTool.AUDIO_TIMELINE -> FeatureGuideTopic.AUDIO_MIX_OVERDUB
         AudioFeatureTool.VOICE_OVER -> FeatureGuideTopic.AUDIO_VOICE_OVER
         AudioFeatureTool.EFFECTS_CLEANING -> FeatureGuideTopic.AUDIO_EFFECTS_CLEANING
         AudioFeatureTool.MUSIC_REBALANCE -> FeatureGuideTopic.AUDIO_MUSIC_REBALANCE

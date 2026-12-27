@@ -91,12 +91,57 @@ fun AudioTimelineSection(
     val delayStore = remember { context.getSharedPreferences("timeline_sync", android.content.Context.MODE_PRIVATE) }
     var delayMs by remember { mutableLongStateOf(delayStore.getLong("delayMs", 0L)) }
     var isRecordingTake by remember { mutableStateOf(false) }
+    var punchInMs by remember { mutableLongStateOf(-1L) }
+    var punchOutMs by remember { mutableLongStateOf(-1L) }
+    var punchTargetTrack by remember { mutableStateOf(-1) }
 
     fun setDelay(value: Long) {
         val next = value.coerceIn(0L, 500L)
         delayMs = next
         delayStore.edit().putLong("delayMs", next).apply()
         speak("Delay $next milliseconds")
+    }
+
+    fun punchRange(): Pair<Long, Long>? {
+        val start = punchInMs
+        val end = punchOutMs
+        if (start < 0L || end <= start) return null
+        return start to end
+    }
+
+    /**
+     * Replaces the marked range on one track with the new take: a clip that crosses the start is
+     * trimmed to it, a clip that crosses the end keeps its tail as a clip of its own, a clip wholly
+     * inside the range goes, and the take takes its place. Nothing else on the track moves.
+     */
+    fun replaceRange(trackIndex: Int, startMs: Long, endMs: Long, take: AudioTimelineClip) {
+        val track = tracks.getOrNull(trackIndex) ?: return
+        val result = ArrayList<AudioTimelineClip>()
+        for (clip in track.clips) {
+            val clipStart = clip.startMs
+            val clipEnd = clip.endMs
+            if (clipEnd <= startMs || clipStart >= endMs) {
+                result.add(clip)
+                continue
+            }
+            if (clipStart < startMs) {
+                result.add(clip.copy(lengthMs = startMs - clipStart))
+            }
+            if (clipEnd > endMs) {
+                val tailOffset = clip.sourceOffsetMs + (endMs - clipStart)
+                result.add(
+                    clip.copy(
+                        id = clip.id + "-tail",
+                        startMs = endMs,
+                        sourceOffsetMs = tailOffset,
+                        lengthMs = clipEnd - endMs,
+                        fadeInMs = 0L
+                    )
+                )
+            }
+        }
+        result.add(take)
+        tracks[trackIndex] = track.copy(clips = result.sortedBy { it.startMs })
     }
 
     fun addTake(name: String, source: AudioTimelineMixdown.ClipSource) {
@@ -120,7 +165,42 @@ fun AudioTimelineSection(
         selectedClip = 0
     }
 
-    fun startTake() {
+    fun stopTake(punchMode: Boolean = false) {
+        val player = playerManager
+        val recorder = recorderManager
+        if (player == null || recorder == null) return
+        val take = recorder.stopRecording()
+        player.stop()
+        isRecordingTake = false
+        if (take == null || take.isEmpty()) {
+            speak("Nothing was recorded")
+            return
+        }
+        val drop = ((delayMs.toDouble() / 1000.0) * sampleRate).toInt().coerceIn(0, (take.size - 1).coerceAtLeast(0))
+        val trimmed = if (drop > 0) take.copyOfRange(drop, take.size) else take
+        val range = punchRange()
+        if (punchMode && range != null && punchTargetTrack in tracks.indices) {
+            val (startMs, endMs) = range
+            val wanted = ((endMs - startMs) / 1000.0 * sampleRate).toInt().coerceAtLeast(1)
+            val sliced = if (trimmed.size > wanted) trimmed.copyOfRange(0, wanted) else trimmed
+            val clip = AudioTimelineClip(
+                id = "clip-$nextClipNumber",
+                name = "Punch take $nextClipNumber",
+                source = AudioTimelineMixdown.MemorySource(sliced, 1),
+                startMs = startMs,
+                sourceOffsetMs = 0L,
+                lengthMs = (sliced.size * 1000L) / sampleRate.coerceAtLeast(1)
+            )
+            nextClipNumber += 1
+            replaceRange(punchTargetTrack, startMs, endMs, clip)
+            speak("Punch take replaced the marked range and the rest of the track is unchanged")
+            return
+        }
+        addTake("Recorded take $nextClipNumber", AudioTimelineMixdown.MemorySource(trimmed, 1))
+        speak("Recorded take added to its own track, lined up with the backing")
+    }
+
+    fun startTake(fromMs: Long = 0L, stopAtMs: Long = -1L) {
         val player = playerManager
         val recorder = recorderManager
         if (player == null || recorder == null) {
@@ -156,8 +236,14 @@ fun AudioTimelineSection(
         recorder.startRecording(
             onSuccess = {
                 speak("Recording over the timeline")
-                player.play(startFromMs = 0L, endLimitMs = null, loopSegment = false)
+                player.play(startFromMs = fromMs, endLimitMs = null, loopSegment = false)
                 isRecordingTake = true
+                if (stopAtMs > fromMs) {
+                    scope.launch {
+                        kotlinx.coroutines.delay((stopAtMs - fromMs).coerceAtLeast(1L))
+                        if (isRecordingTake) stopTake(punchMode = true)
+                    }
+                }
             },
             onError = { message ->
                 player.stop()
@@ -166,21 +252,18 @@ fun AudioTimelineSection(
         )
     }
 
-    fun stopTake() {
-        val player = playerManager
-        val recorder = recorderManager
-        if (player == null || recorder == null) return
-        val take = recorder.stopRecording()
-        player.stop()
-        isRecordingTake = false
-        if (take == null || take.isEmpty()) {
-            speak("Nothing was recorded")
+    fun startPunchTake() {
+        val range = punchRange()
+        if (range == null) {
+            speak("Set the punch in and the punch out first")
             return
         }
-        val drop = ((delayMs.toDouble() / 1000.0) * sampleRate).toInt().coerceIn(0, (take.size - 1).coerceAtLeast(0))
-        val trimmed = if (drop > 0) take.copyOfRange(drop, take.size) else take
-        addTake("Recorded take $nextClipNumber", AudioTimelineMixdown.MemorySource(trimmed, 1))
-        speak("Recorded take added to its own track, lined up with the backing")
+        if (selectedTrack !in tracks.indices) {
+            speak("Select the track the punch goes on first")
+            return
+        }
+        punchTargetTrack = selectedTrack
+        startTake(fromMs = range.first, stopAtMs = range.second)
     }
 
     fun ensureTrack(): Int {
@@ -358,6 +441,126 @@ fun AudioTimelineSection(
                 style = MaterialTheme.typography.labelSmall,
                 modifier = Modifier.testTag("txt_timeline_delay")
             )
+
+            Text(
+                text = "Punch in and punch out",
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.semantics { heading() }
+            )
+            Text(
+                text = "Punch in: ${if (punchInMs < 0L) "not set" else "%.2f seconds".format(punchInMs / 1000.0)}, " +
+                    "punch out: ${if (punchOutMs < 0L) "not set" else "%.2f seconds".format(punchOutMs / 1000.0)}",
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.testTag("txt_timeline_punch")
+            )
+            OutlinedButton(
+                onClick = {
+                    val track = tracks.getOrNull(selectedTrack)
+                    val clip = track?.clips?.getOrNull(selectedClip)
+                    if (clip == null) {
+                        speak("Select the clip to punch inside first")
+                    } else {
+                        punchInMs = clip.startMs
+                        punchOutMs = clip.endMs
+                        speak(
+                            "Punch set from %.2f to %.2f seconds".format(
+                                clip.startMs / 1000.0,
+                                clip.endMs / 1000.0
+                            )
+                        )
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("btn_timeline_punch_from_clip")
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        contentDescription = "Set the punch in and punch out from the selected clip"
+                    }
+            ) { Text("Set Punch From Clip") }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedButton(
+                    onClick = {
+                        if (punchInMs < 0L) speak("Set the punch in first") else {
+                            punchInMs = (punchInMs - stepMs).coerceAtLeast(0L)
+                            speak("Punch in at %.2f seconds".format(punchInMs / 1000.0))
+                        }
+                    },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("btn_timeline_punch_in_earlier")
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            contentDescription = "Move the punch in earlier"
+                        }
+                ) { Text("Punch In Earlier") }
+
+                OutlinedButton(
+                    onClick = {
+                        if (punchInMs < 0L) speak("Set the punch in first") else {
+                            punchInMs = punchInMs + stepMs
+                            speak("Punch in at %.2f seconds".format(punchInMs / 1000.0))
+                        }
+                    },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("btn_timeline_punch_in_later")
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            contentDescription = "Move the punch in later"
+                        }
+                ) { Text("Punch In Later") }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedButton(
+                    onClick = {
+                        if (punchOutMs < 0L) speak("Set the punch out first") else {
+                            punchOutMs = (punchOutMs - stepMs).coerceAtLeast(0L)
+                            speak("Punch out at %.2f seconds".format(punchOutMs / 1000.0))
+                        }
+                    },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("btn_timeline_punch_out_earlier")
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            contentDescription = "Move the punch out earlier"
+                        }
+                ) { Text("Punch Out Earlier") }
+
+                OutlinedButton(
+                    onClick = {
+                        if (punchOutMs < 0L) speak("Set the punch out first") else {
+                            punchOutMs = punchOutMs + stepMs
+                            speak("Punch out at %.2f seconds".format(punchOutMs / 1000.0))
+                        }
+                    },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("btn_timeline_punch_out_later")
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            contentDescription = "Move the punch out later"
+                        }
+                ) { Text("Punch Out Later") }
+            }
+
+            OutlinedButton(
+                onClick = {
+                    if (isRecordingTake) stopTake(punchMode = true) else startPunchTake()
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 52.dp)
+                    .testTag("btn_timeline_punch_record")
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        contentDescription = "Record a punch take over the marked range"
+                    }
+            ) { Text("Record Punch Take") }
 
             if (tracks.isNotEmpty()) {
                 Text(

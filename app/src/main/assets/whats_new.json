@@ -1,6 +1,6 @@
 {
   "en": [
-    "The Audio Timeline has a record button: press Start Recording and the timeline plays while your voice is recorded, and the take lands on its own track, lined up with the backing.",
-    "A recording delay, changed in steps of 10 milliseconds and remembered on the phone, is trimmed off the start of every new take, so a take lands where it was sung instead of late."
+    "Punch in and punch out in the Audio Timeline: set a range from the selected clip or move the two ends with the step buttons, then press Record Punch Take.",
+    "Only the marked range is replaced by the new take. A clip that crosses the start is trimmed to it, a clip that crosses the end keeps its tail, and the rest of the track is left exactly as it was."
   ]
 }

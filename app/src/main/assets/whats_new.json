@@ -1,5 +1,6 @@
 {
   "en": [
-    "Podcast Clean now works on a recording of any length. It runs as one continuous stream, so there is no join in the sound where one block meets the next."
+    "On a long recording, the preview now plays four seconds around the playhead instead of saying it cannot.",
+    "The Band Expander's five bands now stay where you set them when you close the panel, and come back with the project."
   ]
 }

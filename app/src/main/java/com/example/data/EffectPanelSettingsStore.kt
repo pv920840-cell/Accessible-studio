@@ -2,6 +2,7 @@ package com.example.data
 
 import android.content.Context
 import androidx.compose.runtime.mutableStateMapOf
+import com.example.audio.ExpanderBand
 import org.json.JSONObject
 import kotlin.properties.ReadWriteProperty
 import kotlin.reflect.KProperty
@@ -107,6 +108,36 @@ object EffectPanelSettingsStore {
             override fun setValue(thisRef: Any?, property: KProperty<*>, value: T) {
                 if (values[name] != value) {
                     values[name] = value
+                    scheduleSave()
+                }
+            }
+        }
+
+    /**
+     * The five expander bands, kept as one text value so they survive closing the panel and
+     * reopening the project, the same way every other panel value does.
+     */
+    fun bands(name: String, default: List<ExpanderBand>): ReadWriteProperty<Any?, List<ExpanderBand>> =
+        object : ReadWriteProperty<Any?, List<ExpanderBand>> {
+            override fun getValue(thisRef: Any?, property: KProperty<*>): List<ExpanderBand> {
+                val held = values[name] as? String ?: return default
+                val parts = held.split(";")
+                if (parts.size != default.size) return default
+                val parsed = ArrayList<ExpanderBand>(parts.size)
+                for (part in parts) {
+                    val pair = part.split(":")
+                    if (pair.size != 2) return default
+                    val threshold = pair[0].toFloatOrNull() ?: return default
+                    val range = pair[1].toFloatOrNull() ?: return default
+                    parsed.add(ExpanderBand(threshold, range))
+                }
+                return parsed
+            }
+
+            override fun setValue(thisRef: Any?, property: KProperty<*>, value: List<ExpanderBand>) {
+                val text = value.joinToString(";") { it.thresholdDb.toString() + ":" + it.rangeDb.toString() }
+                if (values[name] != text) {
+                    values[name] = text
                     scheduleSave()
                 }
             }

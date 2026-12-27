@@ -118,6 +118,9 @@ private const val PREVIEW_CAP_SECONDS = 30
 // heard at once without rendering a whole track again.
 private const val LIVE_PREVIEW_SECONDS = 4
 
+/** How much of a long recording the preview plays, from the playhead. */
+private const val PREVIEW_WINDOW_MS = 4000L
+
 enum class EffectsWorkspaceCategory(
     val id: String,
     val label: String,
@@ -216,6 +219,8 @@ fun AudioWorkspaceEffectsSection(
     onAuditionPreviewBuffer: (ShortArray, String) -> Unit,
     /** Plays a buffer as a preview without announcing anything, for live slider updates. */
     onLivePreviewBuffer: ((ShortArray) -> Unit)? = null,
+    /** Four seconds of a long recording, read from the file, for the preview on a long file. */
+    onReadPreviewWindow: ((startMs: Long, lengthMs: Long) -> ShortArray?)? = null,
     learnedNoiseProfile: SpectralNoiseProfile? = null,
     onLearnedNoiseProfileChange: ((SpectralNoiseProfile?) -> Unit)? = null,
     isPlayingAudio: Boolean = false,
@@ -311,7 +316,7 @@ fun AudioWorkspaceEffectsSection(
     var denoiseCleaner by EffectPanelSettingsStore.state("denoiseCleaner", DenoiseCleaner.SPECTRAL)
     var podcastStrength by EffectPanelSettingsStore.state("podcastStrength", PodcastStrength.MEDIUM)
     var neuralStrength by remember { mutableStateOf(NeuralStrengthPreference.load(context)) }
-    var bandSettings by remember { mutableStateOf(MultiBandExpander.defaultSettings()) }
+    var bandSettings by EffectPanelSettingsStore.bands("bandSettings", MultiBandExpander.defaultSettings())
     var bandAnticipate by EffectPanelSettingsStore.state("bandAnticipate", true)
     var bandSmoother by EffectPanelSettingsStore.state("bandSmoother", true)
     val neuralCleanerReady = remember { NeuralCleanerHolder.isReady(context) }
@@ -893,13 +898,22 @@ fun AudioWorkspaceEffectsSection(
                                 val subSnap = isSubRange
                                 val paramsSnap = denoiseParams
                                 val profSnap = activeNoiseProfile
+                                val windowSnap = onReadPreviewWindow
+                                val posSnap = currentPosMs
                                 previewScope.launch {
                                     isPreviewGenerating = true
                                     try {
                                         val buf = withContext(Dispatchers.Default) {
-                                            val region = if (subSnap) {
-                                                StudioAudioProcessor.cropToSelection(pcmSnap, sMs, eMs, srSnap)
-                                            } else pcmSnap
+                                            // A long recording is not held in memory, so the
+                                            // preview plays four seconds from the playhead instead.
+                                            val held = if (pcmSnap.isNotEmpty()) {
+                                                pcmSnap
+                                            } else {
+                                                windowSnap?.invoke(posSnap, PREVIEW_WINDOW_MS) ?: ShortArray(0)
+                                            }
+                                            val region = if (subSnap && pcmSnap.isNotEmpty()) {
+                                                StudioAudioProcessor.cropToSelection(held, sMs, eMs, srSnap)
+                                            } else held
                                             if (paramsSnap.bypass) region
                                             else AdaptiveSpectralDenoiser.processOffline(
                                                 samples = region,
@@ -909,11 +923,24 @@ fun AudioWorkspaceEffectsSection(
                                                 noiseProfile = profSnap
                                             )
                                         }
+                                        if (buf.isEmpty()) {
+                                            isAbPlayingPreview = false
+                                            AccessibilityHelper.announceAction(
+                                                view,
+                                                context,
+                                                "There is nothing to preview here. Move the playhead into the recording."
+                                            )
+                                            return@launch
+                                        }
                                         isAbPlayingPreview = true
                                         livePreviewSpokeOnce = false
                                         onAuditionPreviewBuffer(
                                             buf,
-                                            if (paramsSnap.bypass) "A/B Preview Original" else "A/B Preview De-Noised"
+                                            if (paramsSnap.bypass) {
+                                                "A/B Preview Original, four seconds"
+                                            } else {
+                                                "A/B Preview De-Noised, four seconds"
+                                            }
                                         )
                                     } catch (t: Throwable) {
                                         if (t is CancellationException) throw t

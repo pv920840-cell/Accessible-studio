@@ -3088,6 +3088,32 @@ fun AudioFeatureWorkspaceScreen(
                                 playerManager.play(startFromMs = 0L, endLimitMs = null, loopSegment = false)
                                 AccessibilityHelper.announceAction(view, context, ann)
                             },
+                            onReadPreviewWindow = { startMs, lengthMs ->
+                                val rec = longRecording
+                                if (rec == null) {
+                                    null
+                                } else {
+                                    val rate = workingSampleRate.coerceAtLeast(8000)
+                                    val channels = rec.channels.coerceIn(1, 2)
+                                    val fromFrame = ((startMs.toDouble() / 1000.0) * rate).toLong()
+                                        .coerceIn(0L, (rec.sampleCount - 1L).coerceAtLeast(0L))
+                                    val wantFrames = ((lengthMs.toDouble() / 1000.0) * rate).toLong()
+                                        .coerceAtLeast(1L)
+                                    val frames = minOf(wantFrames, rec.sampleCount - fromFrame)
+                                        .toInt().coerceAtLeast(1)
+                                    val buffer = ShortArray(frames * channels)
+                                    val got = rec.read(fromFrame, buffer, frames)
+                                    if (got <= 0) {
+                                        null
+                                    } else if (channels == 2) {
+                                        ShortArray(got) { i ->
+                                            ((buffer[i * 2].toInt() + buffer[i * 2 + 1].toInt()) / 2).toShort()
+                                        }
+                                    } else {
+                                        buffer.copyOf(got)
+                                    }
+                                }
+                            },
                             onLivePreviewBuffer = { buffer ->
                                 isAuditioningPreview = true
                                 playerManager.loadPcmData(buffer, workingSampleRate)

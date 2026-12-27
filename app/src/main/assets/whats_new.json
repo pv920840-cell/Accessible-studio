@@ -1,5 +1,8 @@
 {
   "en": [
+    "Video export no longer cuts a long video short. Anything past three minutes used to be dropped without a word; the whole recording is exported now.",
+    "A 4K recording exported at Original keeps its shape. It used to come out square, stretched, because the width and the height were capped separately.",
+    "Video export keeps the source's own frame rate. Thirty and sixty frame recordings used to be re-timed to twenty-four and came out juddery.",
     "Make It Broadcast Ready now works on a recording of any length. A two or three hour class recording is finished in one press, in pieces, and it says how far along it is while it runs.",
     "Broadcast Ready no longer clips a loud recording inside its own compressor, so the loudest parts stay clean instead of being squared off.",
     "Effect panels stay open after Apply, so a change can be tried again without opening the panel a second time.",

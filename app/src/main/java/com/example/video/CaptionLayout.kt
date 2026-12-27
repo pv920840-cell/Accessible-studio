@@ -133,13 +133,22 @@ internal fun videoOutputDimensions(
     rotation: VideoRotation,
     aspect: VideoAspectRatio
 ): Pair<Int, Int> {
+    // A picture keeps its own shape. The width and the height used to be clamped one by one, so a
+    // 4K recording (3840 by 2160) came out 1920 by 1920, stretched into a square. The long side is
+    // brought to 1920 at most and the other side follows it by the same factor.
+    val sourceScale = if (preset == VideoResolutionPreset.ORIGINAL) {
+        val longSide = maxOf(sourceWidth, sourceHeight)
+        if (longSide > 1920) 1920.0 / longSide.toDouble() else 1.0
+    } else {
+        1.0
+    }
     var w = when (preset) {
-        VideoResolutionPreset.ORIGINAL -> sourceWidth.coerceIn(320, 1920)
+        VideoResolutionPreset.ORIGINAL -> (sourceWidth * sourceScale).roundToInt().coerceIn(320, 1920)
         VideoResolutionPreset.CUSTOM -> customWidth.coerceIn(320, 1920)
         else -> preset.targetWidth
     }
     var h = when (preset) {
-        VideoResolutionPreset.ORIGINAL -> sourceHeight.coerceIn(240, 1920)
+        VideoResolutionPreset.ORIGINAL -> (sourceHeight * sourceScale).roundToInt().coerceIn(240, 1920)
         VideoResolutionPreset.CUSTOM -> customHeight.coerceIn(240, 1920)
         else -> preset.targetHeight
     }

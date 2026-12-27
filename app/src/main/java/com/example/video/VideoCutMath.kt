@@ -301,6 +301,28 @@ object VideoCutMath {
 
     // ── Splitter, Auto-Splitter & Multi-Trim Range Derivation ──
 
+    /**
+     * How many frames an export writes: the whole kept duration at the source's rate, not a fixed
+     * three minutes. The ceiling is a guard against a nonsense duration, not a limit on what he
+     * can export, and it is four hours at sixty frames a second.
+     */
+    fun exportFrameCount(targetDurationMs: Long, fps: Int): Int {
+        val safeFps = if (fps in 15..60) fps else 30
+        val frames = ((targetDurationMs.coerceAtLeast(250L) / 1000.0) * safeFps).toInt()
+        return frames.coerceIn(6, safeFps * 60 * 240)
+    }
+
+    /**
+     * True when the export is longer than the exporter can write. The ceiling is four hours at the
+     * source's own rate, and when it is reached the export is stopped and says so, rather than
+     * saving a short file that looks complete.
+     */
+    fun exportLengthStopped(targetDurationMs: Long, fps: Int): Boolean {
+        val safeFps = if (fps in 15..60) fps else 30
+        val frames = ((targetDurationMs.coerceAtLeast(250L) / 1000.0) * safeFps).toLong()
+        return frames > (safeFps.toLong() * 60L * 240L)
+    }
+
     fun splitPointsToRanges(
         trimStartMs: Long,
         trimEndMs: Long,

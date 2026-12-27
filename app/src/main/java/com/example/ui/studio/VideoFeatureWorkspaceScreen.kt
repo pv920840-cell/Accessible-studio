@@ -2388,7 +2388,9 @@ fun VideoFeatureWorkspaceScreen(
                                                     onNavigateToExports()
                                                 } catch (t: Throwable) {
                                                     if (t is CancellationException) throw t
-                                                    Toast.makeText(context, t.localizedMessage ?: "Video convert failed", Toast.LENGTH_LONG).show()
+                                                    val said = t.localizedMessage ?: "Video convert failed"
+                                                    Toast.makeText(context, said, Toast.LENGTH_LONG).show()
+                                                    AccessibilityHelper.announceAction(view, said)
                                                 } finally {
                                                     isBusy = false
                                                     busyMessage = ""

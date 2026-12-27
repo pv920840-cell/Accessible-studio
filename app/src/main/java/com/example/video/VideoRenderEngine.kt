@@ -52,6 +52,8 @@ data class FullRenderRequest(
     val resolutionPreset: VideoResolutionPreset = VideoResolutionPreset.ORIGINAL,
     val customWidth: Int = 1280,
     val customHeight: Int = 720,
+    /** The source's own frame rate, so the export keeps it instead of re-timing the video. */
+    val frameRate: Int = 0,
     val rotation: VideoRotation = VideoRotation.DEG_0,
     val flipHorizontal: Boolean = false,
     val flipVertical: Boolean = false,
@@ -456,7 +458,10 @@ class VideoRenderEngine(private val context: Context) {
             meta.width, meta.height, request.resolutionPreset, request.customWidth,
             request.customHeight, request.rotation, request.aspectRatio
         )
-        val fps = 24
+        // The export used to run at a fixed twenty-four frames a second whatever the source was,
+        // which turns smooth motion into judder on anything shot at thirty or sixty. It now follows
+        // the source's own rate and only falls back when the source does not say what it is.
+        val fps = if (request.frameRate in 15..60) request.frameRate else 30
         val speedFactor = if (request.hasSpeedRamp) {
             ((request.speedRampStart.coerceIn(0.25f, 4.0f) + request.speedRampEnd.coerceIn(0.25f, 4.0f)) / 2f)
         } else {
@@ -464,7 +469,13 @@ class VideoRenderEngine(private val context: Context) {
         }
         val totalKeptMs = keepRanges.sumOf { (it.endMs - it.startMs).coerceAtLeast(100L) }.coerceAtLeast(250L)
         val targetDurationMs = (totalKeptMs.toDouble() / speedFactor.toDouble()).toLong().coerceAtLeast(250L)
-        val totalFrames = ((targetDurationMs / 1000.0) * fps).toInt().coerceIn(6, fps * 180)
+        if (VideoCutMath.exportLengthStopped(targetDurationMs, fps)) {
+            throw IllegalStateException(
+                "This export is longer than the exporter can write. It was stopped for length, so nothing was saved, " +
+                    "rather than saving a short file that would look complete."
+            )
+        }
+        val totalFrames = VideoCutMath.exportFrameCount(targetDurationMs, fps)
         val bitRate = if (request.compressorQuality == CompressorQuality.CUSTOM) {
             request.customBitrateBps.coerceIn(300_000, 12_000_000)
         } else {

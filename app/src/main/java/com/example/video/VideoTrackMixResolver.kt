@@ -164,6 +164,7 @@ fun buildFullRenderRequestFromSession(
         aspectRatio = session.aspectRatio,
         aspectFitMode = session.aspectFitMode,
         resolutionPreset = session.resolutionPreset,
+        frameRate = session.metadata.fps,
         customWidth = session.customWidth,
         customHeight = session.customHeight,
         rotation = session.rotation,

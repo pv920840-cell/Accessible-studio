@@ -62,7 +62,7 @@ sealed interface AiStemModelState {
     ) : AiStemModelState
 
     companion object {
-        const val DEFAULT_ESTIMATED_MODEL_BYTES = 465_000_000L
+        const val DEFAULT_ESTIMATED_MODEL_BYTES = 287_177_416L
     }
 }
 
@@ -88,25 +88,26 @@ object RoformerModelManager {
     // The model is musetric's Mel-Band RoFormer Duality and KARA 2 student, Apache-2.0, distilled
     // from UVR MDX-Net KARA 2, then quantised to int8 so it is small enough to download and quick
     // enough to run. It is one self-contained file, so there is no weight shard beside it.
-    const val PINNED_MODEL_TAG = "models-kara2-int8w"
-    const val PINNED_MODEL_LABEL = "kara2 student, int8, 133 MB"
-    const val PINNED_MODEL_TOTAL_BYTES = 133577471L
+    const val PINNED_MODEL_TAG = "uvr-kara2-student-full"
+    const val PINNED_MODEL_LABEL = "kara2 student, full precision, 274 MB"
+    const val PINNED_MODEL_TOTAL_BYTES = 287_177_416L
     const val PINNED_MODEL_BASE_URL =
-        "https://github.com/pv920840-cell/stemlab/releases/download/models-kara2-int8w/"
+        "https://huggingface.co/nawol80225/uvr/resolve/main/"
     const val PINNED_MODEL_SOURCE_URL =
-        "https://github.com/pv920840-cell/stemlab/releases/tag/models-kara2-int8w"
+        "https://huggingface.co/nawol80225/uvr"
     private val PINNED_MODEL_FILES = listOf(
-        "duality_kara2_student_core_t1100_int8w.onnx" to 133577471L
+        "mel_band_roformer_duality_kara2_student" to 287_177_416L
     )
     /** Published SHA-256 for each file, so a short or altered download cannot pass as the model. */
     private val PINNED_MODEL_HASHES = mapOf(
-        "duality_kara2_student_core_t1100_int8w.onnx" to
-            "75d6cf35c21d029b26e625320cb1351dc8b3ef400a356ff39738597fefd66d19"
+        "mel_band_roformer_duality_kara2_student" to
+            "50c7214522b20063f757e4f17336a48186878e14ff42988346582cbec7cb3a00"
     )
     /** The fp16 pair this app used before: removed wherever it is found, so the space comes back. */
     private val OLD_PUBLIC_MODEL_NAMES = listOf(
         "duality_kara2_student_core_t1100.onnx",
-        "duality_kara2_student_core_t1100.onnx.data"
+        "duality_kara2_student_core_t1100.onnx.data",
+        "duality_kara2_student_core_t1100_int8w.onnx"
     )
     private val PINNED_MODEL_NAMES = PINNED_MODEL_FILES.map { it.first }.toSet()
 

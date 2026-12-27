@@ -1012,6 +1012,7 @@ object AppUpdateChecker {
         appendLine("• Stem Extractor: the karaoke model is the full-precision one again, a 274 MB download, and the compressed copy is removed from the phone.")
         appendLine("• Audio Timeline: record over the timeline, with the take landing on its own track and a recording delay that the phone remembers.")
         appendLine("• Audio Timeline: punch in and punch out, so a marked range is replaced by a new take and the rest of the track is untouched.")
+        appendLine("• Audio Timeline: takes, so a second punch into the same range keeps both recordings and Previous Take and Next Take choose between them.")
         appendLine("• About now says who made the app: one plain line, Made by Venus Patel, that TalkBack reads on its own.")
         appendLine("")
         appendLine("Clean up a take")

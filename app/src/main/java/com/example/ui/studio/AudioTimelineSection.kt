@@ -140,7 +140,15 @@ fun AudioTimelineSection(
                 )
             }
         }
-        result.add(take)
+        val existing = result.firstOrNull {
+            it.startMs == take.startMs && it.endMs == take.endMs && it.name.startsWith("Punch take")
+        }
+        if (existing != null) {
+            result.remove(existing)
+            result.add(existing.withTakeAdded(take.source))
+        } else {
+            result.add(take)
+        }
         tracks[trackIndex] = track.copy(clips = result.sortedBy { it.startMs })
     }
 
@@ -669,6 +677,45 @@ fun AudioTimelineSection(
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.testTag("txt_timeline_selected_clip")
                 )
+
+                if (clip.takeCount > 1) {
+                    Text(
+                        text = "Take ${clip.takeIndex.coerceIn(0, clip.takeCount - 1) + 1} of ${clip.takeCount}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.testTag("txt_timeline_take")
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                val next = (clip.takeIndex - 1).coerceAtLeast(0)
+                                updateSelectedClip { it.copy(takeIndex = next) }
+                                speak("Take ${next + 1} of ${clip.takeCount}")
+                            },
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("btn_timeline_previous_take")
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    contentDescription = "Previous take"
+                                }
+                        ) { Text("Previous Take") }
+
+                        OutlinedButton(
+                            onClick = {
+                                val next = (clip.takeIndex + 1).coerceAtMost(clip.takeCount - 1)
+                                updateSelectedClip { it.copy(takeIndex = next) }
+                                speak("Take ${next + 1} of ${clip.takeCount}")
+                            },
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("btn_timeline_next_take")
+                                .semantics(mergeDescendants = true) {
+                                    role = Role.Button
+                                    contentDescription = "Next take"
+                                }
+                        ) { Text("Next Take") }
+                    }
+                }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(1000L to "1 second", 250L to "250 milliseconds", 50L to "50 milliseconds").forEach { (value, label) ->

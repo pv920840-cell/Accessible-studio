@@ -1,6 +1,6 @@
 {
   "en": [
-    "Punch in and punch out in the Audio Timeline: set a range from the selected clip or move the two ends with the step buttons, then press Record Punch Take.",
-    "Only the marked range is replaced by the new take. A clip that crosses the start is trimmed to it, a clip that crosses the end keeps its tail, and the rest of the track is left exactly as it was."
+    "Takes: punch into the same range again and the new recording is kept beside the old one instead of replacing it.",
+    "Move between the takes with Previous Take and Next Take, and the clip reads as Take 2 of 3, so the one being heard is always spoken."
   ]
 }

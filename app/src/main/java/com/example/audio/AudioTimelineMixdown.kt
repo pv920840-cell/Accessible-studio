@@ -89,12 +89,14 @@ object AudioTimelineMixdown {
                 val startFrame = msToFrames(clip.startMs.coerceAtLeast(0L), safeSr)
                 val sourceStart = msToFrames(clip.sourceOffsetMs.coerceAtLeast(0L), safeSr)
                 val wantedFrames = msToFrames(clip.lengthMs.coerceAtLeast(0L), safeSr)
-                val available = (clip.source.sampleCount - sourceStart).coerceAtLeast(0L)
+                val activeSource = clip.activeSource
+                val available = (activeSource.sampleCount - sourceStart).coerceAtLeast(0L)
                 val frames = min(wantedFrames, available)
                 if (frames <= 0L) continue
                 placed.add(
                     Placed(
                         clip = clip,
+                        source = activeSource,
                         startFrame = startFrame,
                         sourceStart = sourceStart,
                         frames = frames,
@@ -126,9 +128,9 @@ object AudioTimelineMixdown {
                     if (to <= from) continue
                     val wanted = (to - from).toInt()
                     val sourceFrame = item.sourceStart + (from - item.startFrame)
-                    val got = item.clip.source.read(sourceFrame, clipBuffer, wanted)
+                    val got = item.source.read(sourceFrame, clipBuffer, wanted)
                     if (got <= 0) continue
-                    val srcCh = item.clip.source.channels.coerceIn(1, 2)
+                    val srcCh = item.source.channels.coerceIn(1, 2)
                     var frame = 0
                     while (frame < got) {
                         val frameOnClip = (from - item.startFrame) + frame
@@ -198,6 +200,7 @@ object AudioTimelineMixdown {
 
     private class Placed(
         val clip: AudioTimelineClip,
+        val source: ClipSource,
         val startFrame: Long,
         val sourceStart: Long,
         val frames: Long,

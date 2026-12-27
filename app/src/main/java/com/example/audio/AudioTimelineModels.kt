@@ -32,19 +32,42 @@ data class AudioTimelineClip(
     /** A fade up at the start of the clip, so a cut cannot click. */
     val fadeInMs: Long = 0L,
     /** A fade down at the end of the clip. */
-    val fadeOutMs: Long = 0L
+    val fadeOutMs: Long = 0L,
+    /**
+     * More recordings of the same range, kept beside the first one, the way a take list works.
+     * The first take is [source]; these are the takes recorded after it.
+     */
+    val alternates: List<AudioTimelineMixdown.ClipSource> = emptyList(),
+    /** Which take is heard, counting from zero: the first take is 0, the alternates follow. */
+    val takeIndex: Int = 0
 ) {
     val endMs: Long get() = startMs + lengthMs.coerceAtLeast(0L)
+
+    /** Every take of this range, the first one first. */
+    val takes: List<AudioTimelineMixdown.ClipSource> get() = listOf(source) + alternates
+
+    /** How many takes this range has. */
+    val takeCount: Int get() = 1 + alternates.size
+
+    /** The take that is heard right now. */
+    val activeSource: AudioTimelineMixdown.ClipSource
+        get() = takes.getOrElse(takeIndex.coerceIn(0, takes.lastIndex)) { source }
+
+    /** This clip with one more take added at the end, and that take selected. */
+    fun withTakeAdded(take: AudioTimelineMixdown.ClipSource): AudioTimelineClip =
+        copy(alternates = alternates + take, takeIndex = takeCount)
 
     /** One line a screen reader can read without the listener having to work anything out. */
     fun describe(): String {
         val seconds = lengthMs.coerceAtLeast(0L) / 1000.0
         val start = startMs.coerceAtLeast(0L) / 1000.0
-        return "%s, starts at %.2f seconds, %.2f seconds long, volume %d percent".format(
+        val takeNote = if (takeCount > 1) ", take %d of %d".format(takeIndex.coerceIn(0, takeCount - 1) + 1, takeCount) else ""
+        return "%s, starts at %.2f seconds, %.2f seconds long, volume %d percent%s".format(
             name,
             start,
             seconds,
-            (volume.coerceIn(0f, 2f) * 100f).roundToLong().toInt()
+            (volume.coerceIn(0f, 2f) * 100f).roundToLong().toInt(),
+            takeNote
         )
     }
 }

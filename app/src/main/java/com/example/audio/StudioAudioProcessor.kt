@@ -313,6 +313,36 @@ object StudioAudioProcessor {
         return out
     }
 
+    /**
+     * The three amounts an EQ preset asks for: low shelf, high mid and high shelf. The preset card,
+     * the tone block transform and the whole-array version all read them from here, so they cannot
+     * drift apart.
+     */
+    fun eqPresetShelfAmounts(preset: EqPreset): Triple<Float, Float, Float> = when (preset) {
+        EqPreset.BASS_BOOST -> Triple(6f, 0f, 0f)
+        EqPreset.TREBLE_BOOST -> Triple(0f, 0f, 6f)
+        EqPreset.VOCAL_BOOST -> Triple(-2f, 4f, 3f)
+        EqPreset.RADIO_LOFI -> Triple(-6f, 5f, -8f)
+        else -> Triple(0f, 0f, 0f)
+    }
+
+    /** The seven band gains a preset asks for, in decibels, spread over the seven centres. */
+    fun eqPresetBandGains(preset: EqPreset): FloatArray {
+        val (low, mid, high) = eqPresetShelfAmounts(preset)
+        return floatArrayOf(low, (low + 0f) * 0.5f, 0f, 0f, mid, (mid + high) * 0.5f, high)
+    }
+
+    /** The seven band gains the bass and treble sliders ask for, in decibels. */
+    fun bassTrebleBandGains(bassBoost: Float, trebleBoost: Float): FloatArray = floatArrayOf(
+        bassBoost * 6f,
+        bassBoost * 3f,
+        0f,
+        0f,
+        trebleBoost * 3f,
+        trebleBoost * 5f,
+        trebleBoost * 6f
+    )
+
     /** RBJ peaking band, applied in place. Each printed slider is its own band now. */
     private fun peakingBiquadInPlace(x: DoubleArray, freqHz: Double, gainDb: Double, q: Double, sr: Double) {
         val f = freqHz.coerceIn(20.0, sr * 0.45)

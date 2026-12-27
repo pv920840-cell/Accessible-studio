@@ -1,6 +1,6 @@
 {
   "en": [
-    "On a long recording, the preview now plays four seconds around the playhead instead of saying it cannot.",
-    "The Band Expander's five bands now stay where you set them when you close the panel, and come back with the project."
+    "The equalizers, the filters, bass and treble, de-hum, the spectrum filter and polarity now say how far along they are in percent instead of counting seconds.",
+    "They also work on a recording of any length now, a slice at a time, with no join in the sound."
   ]
 }

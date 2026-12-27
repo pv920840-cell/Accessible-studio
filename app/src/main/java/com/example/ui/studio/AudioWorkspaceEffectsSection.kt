@@ -100,6 +100,8 @@ import com.example.ui.components.StudioMasteringDspRackCard
 import com.example.audio.ChorusBlockTransform
 import com.example.audio.DeClickBlockTransform
 import com.example.audio.Eq7BandBlockTransform
+import com.example.audio.GraphicEq10BlockTransform
+import com.example.audio.PolarityBlockTransform
 import com.example.audio.FlangerBlockTransform
 import com.example.audio.LiveEffectChain
 import com.example.audio.ReverbBlockTransform
@@ -1662,23 +1664,26 @@ fun AudioWorkspaceEffectsSection(
                             },
                             isPreviewPlaying = activePreviewKey == "rack_eq10band" && isPlayingAudio && isAuditioningPreview,
                             onApplySingleEffect = {
-                                scopedTransform("Applied 10-Band Graphic EQ") { src ->
-                                    StudioAudioProcessor.apply10BandEq(
-                                        src,
-                                        listOf(
-                                            fxSettings.eq10Band31Hz,
-                                            fxSettings.eq10Band62Hz,
-                                            fxSettings.eq10Band125Hz,
-                                            fxSettings.eq10Band250Hz,
-                                            fxSettings.eq10Band500Hz,
-                                            fxSettings.eq10Band1kHz,
-                                            fxSettings.eq10Band2kHz,
-                                            fxSettings.eq10Band4kHz,
-                                            fxSettings.eq10Band8kHz,
-                                            fxSettings.eq10Band16kHz
-                                        ),
-                                        fxSettings.eq10BandLowCut
-                                    )
+                                val bands = listOf(
+                                    fxSettings.eq10Band31Hz,
+                                    fxSettings.eq10Band62Hz,
+                                    fxSettings.eq10Band125Hz,
+                                    fxSettings.eq10Band250Hz,
+                                    fxSettings.eq10Band500Hz,
+                                    fxSettings.eq10Band1kHz,
+                                    fxSettings.eq10Band2kHz,
+                                    fxSettings.eq10Band4kHz,
+                                    fxSettings.eq10Band8kHz,
+                                    fxSettings.eq10Band16kHz
+                                )
+                                val lowCut = fxSettings.eq10BandLowCut
+                                scopedBlockTransform(
+                                    label = "Applied 10-Band Graphic EQ",
+                                    transformFactory = {
+                                        GraphicEq10BlockTransform(bands.toFloatArray(), lowCut)
+                                    }
+                                ) { src ->
+                                    StudioAudioProcessor.apply10BandEq(src, bands, lowCut)
                                 }
                                 closeSingleEffectPanel(announceBack = false)
                             }
@@ -1709,15 +1714,27 @@ fun AudioWorkspaceEffectsSection(
                             },
                             isPreviewPlaying = activePreviewKey == "rack_pitch_polarity" && isPlayingAudio && isAuditioningPreview,
                             onApplySingleEffect = {
-                                scopedTransform("Applied Pitch and Polarity") { src ->
-                                    var out = src
-                                    if (fxSettings.pitchShiftSemitones != 0) {
-                                        out = StudioAudioProcessor.applyPitchShift(out, fxSettings.pitchShiftSemitones)
+                                val semitones = fxSettings.pitchShiftSemitones
+                                val invert = fxSettings.invertPhase
+                                if (semitones == 0 && invert) {
+                                    // Polarity on its own is a counted pass, so it says a percentage.
+                                    scopedBlockTransform(
+                                        label = "Applied Pitch and Polarity",
+                                        transformFactory = { PolarityBlockTransform() }
+                                    ) { src ->
+                                        AudioEffectsProEngine.invertPhase(src, sampleRate = sampleRate)
                                     }
-                                    if (fxSettings.invertPhase) {
-                                        out = AudioEffectsProEngine.invertPhase(out, sampleRate = sampleRate)
+                                } else {
+                                    scopedTransform("Applied Pitch and Polarity") { src ->
+                                        var out = src
+                                        if (semitones != 0) {
+                                            out = StudioAudioProcessor.applyPitchShift(out, semitones)
+                                        }
+                                        if (invert) {
+                                            out = AudioEffectsProEngine.invertPhase(out, sampleRate = sampleRate)
+                                        }
+                                        out
                                     }
-                                    out
                                 }
                                 closeSingleEffectPanel(announceBack = false)
                             }

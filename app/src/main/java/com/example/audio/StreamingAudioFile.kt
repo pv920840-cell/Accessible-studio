@@ -115,6 +115,38 @@ object StreamingAudioFile {
         }
     }
 
+    /**
+     * Runs a block transform over audio that is already in memory, one slice at a time, and says
+     * how far along it has got after each slice. The transform keeps its own state between slices,
+     * so this gives the same result as one long call, and a real percentage to speak instead of
+     * elapsed seconds.
+     */
+    fun processInMemory(
+        samples: ShortArray,
+        sampleRate: Int,
+        transform: BlockTransform,
+        onProgress: (percent: Int) -> Unit
+    ): ShortArray {
+        if (samples.isEmpty()) return samples
+        val out = samples.copyOf()
+        val buffer = ShortArray(minOf(BLOCK, out.size))
+        var position = 0
+        var lastPercent = -1
+        while (position < out.size) {
+            val count = minOf(buffer.size, out.size - position)
+            System.arraycopy(out, position, buffer, 0, count)
+            transform.process(buffer, count, sampleRate)
+            System.arraycopy(buffer, 0, out, position, count)
+            position += count
+            val percent = (position.toLong() * 100L / out.size).toInt()
+            if (percent != lastPercent) {
+                lastPercent = percent
+                onProgress(percent)
+            }
+        }
+        return out
+    }
+
     fun process(input: File, output: File, transform: BlockTransform): Boolean {
         return processWithProgress(input, output, transform) {}
     }

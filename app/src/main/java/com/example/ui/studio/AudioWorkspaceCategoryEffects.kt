@@ -53,7 +53,14 @@ import com.example.audio.ProfileNoiseCleaner
 import com.example.audio.StudioAudioProcessor
 import com.example.audio.WsolaStretch
 import com.example.audio.DeClickBlockTransform
+import com.example.audio.DeHumBlockTransform
+import com.example.audio.FilterSweepBlockTransform
+import com.example.audio.HighPassBlockTransform
+import com.example.audio.LowPassBlockTransform
+import com.example.audio.BandPassBlockTransform
 import com.example.audio.SingleBandParametricEqBlockTransform
+import com.example.audio.SpectrumCutBlockTransform
+import com.example.audio.ToneEqBlockTransform
 import com.example.audio.StreamingAudioFile
 import com.example.audio.WavAudioProcessor
 import com.example.ui.components.AccessibleEffectSlider
@@ -1088,7 +1095,20 @@ internal fun CategoryUtilitySingleEffectPanel(
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_reset_ws_dehum")
                     ) { Text("Reset sliders", fontWeight = FontWeight.Bold) }
                     Button(
-                        onClick = { applyScopedAndClose("Applied De-Hum ${humFreqHz.roundToInt()} Hz", runDeHum) },
+                        onClick = {
+                            val hz = humFreqHz
+                            val bw = humBandwidthHz
+                            applyBlockScopedAndClose(
+                                label = "Applied De-Hum ${hz.roundToInt()} Hz",
+                                transformFactory = { DeHumBlockTransform(hz, bw) }
+                            ) { src ->
+                                if (hz <= 65f) {
+                                    StudioAudioProcessor.removeMainsHum(src, is50Hz = hz < 55f, sampleRate = sampleRate)
+                                } else {
+                                    StudioAudioProcessor.applyNotchFilter(src, hz, bw, sampleRate)
+                                }
+                            }
+                        },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_de_hum")
                     ) { Text("Apply De-Hum (${humFreqHz.roundToInt()} Hz)", fontWeight = FontWeight.Bold) }
                 }
@@ -1606,7 +1626,20 @@ internal fun CategoryUtilitySingleEffectPanel(
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_reset_ws_tone_eq")
                     ) { Text("Reset sliders", fontWeight = FontWeight.Bold) }
                     Button(
-                        onClick = { applyScopedAndClose("Applied EQ Preset ${selectedEq.name}", applyToneEq) },
+                        onClick = {
+                            val eq = selectedEq
+                            val bass = editSettings.bassBoost
+                            val treble = editSettings.trebleBoost
+                            applyBlockScopedAndClose(
+                                label = "Applied EQ Preset ${eq.name}",
+                                transformFactory = {
+                                    ToneEqBlockTransform(
+                                        StudioAudioProcessor.eqPresetBandGains(eq),
+                                        StudioAudioProcessor.bassTrebleBandGains(bass, treble)
+                                    )
+                                }
+                            ) { src -> applyToneEq(src) }
+                        },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_apply_eq_preset")
                     ) { Text("Apply Selected EQ & Tone", fontWeight = FontWeight.Bold) }
                 }
@@ -1683,21 +1716,42 @@ internal fun CategoryUtilitySingleEffectPanel(
                     ) { Text("Reset sliders", fontWeight = FontWeight.Bold) }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
-                            onClick = { val hp = hpCutoffHz; applyScopedAndClose("Applied High-Pass ${hp.roundToInt()} Hz") { StudioAudioProcessor.applyHighPassFilter(it, hp, sampleRate) } },
+                            onClick = {
+                                val hp = hpCutoffHz
+                                applyBlockScopedAndClose(
+                                    label = "Applied High-Pass ${hp.roundToInt()} Hz",
+                                    transformFactory = { HighPassBlockTransform(hp) }
+                                ) { src -> StudioAudioProcessor.applyHighPassFilter(src, hp, sampleRate) }
+                            },
                             modifier = Modifier.heightIn(min = 48.dp).testTag("btn_fx_high_pass")
                         ) { Text("High-Pass") }
                         OutlinedButton(
-                            onClick = { val lp = lpCutoffHz; applyScopedAndClose("Applied Low-Pass ${lp.roundToInt()} Hz") { StudioAudioProcessor.applyLowPassFilter(it, lp, sampleRate) } },
+                            onClick = {
+                                val lp = lpCutoffHz
+                                applyBlockScopedAndClose(
+                                    label = "Applied Low-Pass ${lp.roundToInt()} Hz",
+                                    transformFactory = { LowPassBlockTransform(lp) }
+                                ) { src -> StudioAudioProcessor.applyLowPassFilter(src, lp, sampleRate) }
+                            },
                             modifier = Modifier.heightIn(min = 48.dp).testTag("btn_fx_low_pass")
                         ) { Text("Low-Pass") }
                         OutlinedButton(
-                            onClick = { val bc = bandCenterHz; applyScopedAndClose("Applied Band-Pass ${bc.roundToInt()} Hz") { StudioAudioProcessor.applyBandPassFilter(it, bc, 1600f, sampleRate) } },
+                            onClick = {
+                                val bc = bandCenterHz
+                                applyBlockScopedAndClose(
+                                    label = "Applied Band-Pass ${bc.roundToInt()} Hz",
+                                    transformFactory = { BandPassBlockTransform(bc, 1600f) }
+                                ) { src -> StudioAudioProcessor.applyBandPassFilter(src, bc, 1600f, sampleRate) }
+                            },
                             modifier = Modifier.heightIn(min = 48.dp).testTag("btn_fx_band_pass")
                         ) { Text("Band-Pass") }
                         Button(
                             onClick = {
                                 val bs = isBandStop; val bc = bandCenterHz; val hp = hpCutoffHz; val lp = lpCutoffHz
-                                applyScopedAndClose("Applied Filter Sweep") { src -> AudioEffectsProEngine.applyFilterSweep(src, bs, bc, hp, lp, sampleRate) }
+                                applyBlockScopedAndClose(
+                                    label = "Applied Filter Sweep",
+                                    transformFactory = { FilterSweepBlockTransform(bs, bc, hp, lp) }
+                                ) { src -> AudioEffectsProEngine.applyFilterSweep(src, bs, bc, hp, lp, sampleRate) }
                             },
                             modifier = Modifier.heightIn(min = 48.dp).testTag("btn_fx_apply_filter_sweep")
                         ) { Text("Apply Sweep", fontWeight = FontWeight.Bold) }
@@ -1766,7 +1820,10 @@ internal fun CategoryUtilitySingleEffectPanel(
                         onClick = {
                             val c = spectrumCentreHz; val w = spectrumWidthOct; val d = spectrumDepthDb
                             val summary = "Spectrum Filter: cut ${d.roundToInt()} decibels at ${c.roundToInt()} hertz, ${ "%.2f".format(w) } octaves wide"
-                            applyScopedAndClose(summary) { src -> StudioAudioProcessor.applySpectrumCut(src, c, w, d, sampleRate) }
+                            applyBlockScopedAndClose(
+                                label = summary,
+                                transformFactory = { SpectrumCutBlockTransform(c, w, d) }
+                            ) { src -> StudioAudioProcessor.applySpectrumCut(src, c, w, d, sampleRate) }
                         },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_apply_spectrum_filter")
                     ) { Text("Apply Spectrum Cut", fontWeight = FontWeight.Bold) }

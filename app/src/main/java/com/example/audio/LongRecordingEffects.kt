@@ -324,6 +324,73 @@ object LongRecordingEffects {
     }
 
     /**
+     * Runs a block transform over a recording that is too long to hold in memory.
+     *
+     * The transform is built once per channel, so stereo never shares filter state between the two
+     * channels, and it is handed one chunk of frames at a time, so the filter carries on across the
+     * join exactly as it does inside a chunk. The result is written into a fresh work file and the
+     * caller deletes the old one. This is what lets a filter or a tone tool work on a recording of
+     * any length, and say how far along it is as it goes.
+     */
+    fun blockTransform(
+        context: Context,
+        source: LongRecording,
+        transformFactory: () -> StreamingAudioFile.BlockTransform,
+        onProgress: (Int) -> Unit = {}
+    ): LongRecording? {
+        if (source.sampleCount <= 0L) return null
+        val ch = source.channels.coerceIn(1, 2)
+        val chunkFrames = (CHUNK / ch).coerceAtLeast(1)
+        val interleaved = ShortArray(chunkFrames * ch)
+        val left = ShortArray(chunkFrames)
+        val right = if (ch == 2) ShortArray(chunkFrames) else null
+        val leftChain = transformFactory()
+        val rightChain = if (ch == 2) transformFactory() else null
+        var writer: LongRecording.Writer? = null
+        return try {
+            writer = LongRecording.writer(context, source.sampleRate, ch)
+            var position = 0L
+            var lastPercent = -1
+            while (position < source.sampleCount) {
+                val wanted = minOf(chunkFrames.toLong(), source.sampleCount - position).toInt()
+                val got = source.read(position, interleaved, wanted)
+                if (got <= 0) break
+                if (ch == 1) {
+                    leftChain.process(interleaved, got, source.sampleRate)
+                } else {
+                    val rightBuf = right!!
+                    val rightChainUsed = rightChain!!
+                    var f = 0
+                    while (f < got) {
+                        left[f] = interleaved[f * 2]
+                        rightBuf[f] = interleaved[f * 2 + 1]
+                        f++
+                    }
+                    leftChain.process(left, got, source.sampleRate)
+                    rightChainUsed.process(rightBuf, got, source.sampleRate)
+                    f = 0
+                    while (f < got) {
+                        interleaved[f * 2] = left[f]
+                        interleaved[f * 2 + 1] = rightBuf[f]
+                        f++
+                    }
+                }
+                writer.append(interleaved, got)
+                position += got
+                val percent = ((position * 100L) / source.sampleCount).toInt()
+                if (percent != lastPercent) {
+                    lastPercent = percent
+                    onProgress(percent)
+                }
+            }
+            writer.finish(source.title)
+        } catch (t: Throwable) {
+            writer?.close()
+            null
+        }
+    }
+
+    /**
      * Reads the whole recording a chunk of frames at a time, lets [work] change the chunk in place,
      * and writes the result into a fresh work file. This is the only place that touches the file.
      */

@@ -515,6 +515,11 @@ class SingleBandParametricEqBlockTransform(
     }
 }
 
+/**
+ * The seven band graphic equalizer as a block transform, band for band the one apply7BandEq runs:
+ * a peaking filter at each of the seven centres, with its memory carried from slice to slice, so a
+ * slice boundary cannot be heard and the result matches the whole-array version exactly.
+ */
 class Eq7BandBlockTransform(
     private val b60: Float,
     private val b150: Float,
@@ -525,47 +530,24 @@ class Eq7BandBlockTransform(
     private val b15k: Float
 ) : StreamingAudioFile.BlockTransform {
 
-    private val bypass =
-        b60 == 0f && b150 == 0f && b400 == 0f && b1k == 0f && b2_5k == 0f && b6k == 0f && b15k == 0f
-    private val gSub = (10f.pow(b60 / 20f) + 10f.pow(b150 / 20f)) * 0.5f
-    private val gLow = 10f.pow(b400 / 20f)
-    private val gMid = 10f.pow(b1k / 20f)
-    private val gHighMid = 10f.pow(b2_5k / 20f)
-    private val gHigh = 10f.pow(b6k / 20f)
-    private val gAir = 10f.pow(b15k / 20f)
-
-    private var sLow = 0f
-    private var sMidLow = 0f
-    private var sMid = 0f
-    private var sMidHigh = 0f
-    private var sHigh = 0f
+    private val stages = arrayOf(
+        PeakingStage(SEVEN_BAND_CENTRES[0], b60),
+        PeakingStage(SEVEN_BAND_CENTRES[1], b150),
+        PeakingStage(SEVEN_BAND_CENTRES[2], b400),
+        PeakingStage(SEVEN_BAND_CENTRES[3], b1k),
+        PeakingStage(SEVEN_BAND_CENTRES[4], b2_5k),
+        PeakingStage(SEVEN_BAND_CENTRES[5], b6k),
+        PeakingStage(SEVEN_BAND_CENTRES[6], b15k)
+    )
 
     override fun process(buf: ShortArray, count: Int, sampleRate: Int) {
-        if (bypass) return
+        val sr = sampleRate.coerceIn(8000, 96000).toDouble()
+        for (stage in stages) stage.configure(sr)
         var i = 0
         while (i < count) {
-            val x = buf[i].toFloat()
-            sLow += 0.015f * (x - sLow)
-            sMidLow += 0.06f * (x - sMidLow)
-            sMid += 0.15f * (x - sMid)
-            sMidHigh += 0.35f * (x - sMidHigh)
-            sHigh += 0.65f * (x - sHigh)
-
-            val bandSub = sLow
-            val bandLow = sMidLow - sLow
-            val bandMid = sMid - sMidLow
-            val bandHighMid = sMidHigh - sMid
-            val bandHigh = sHigh - sMidHigh
-            val bandAir = x - sHigh
-
-            val eqOut = (bandSub * gSub) +
-                (bandLow * gLow) +
-                (bandMid * gMid) +
-                (bandHighMid * gHighMid) +
-                (bandHigh * gHigh) +
-                (bandAir * gAir)
-
-            buf[i] = eqOut.toInt().coerceIn(-32767, 32767).toShort()
+            var x = buf[i].toDouble()
+            for (stage in stages) x = stage.process(x)
+            buf[i] = x.roundToInt().coerceIn(-32767, 32767).toShort()
             i++
         }
     }

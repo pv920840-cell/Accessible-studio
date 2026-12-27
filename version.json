@@ -1,8 +1,8 @@
 {
   "appName": "Accessible Studio",
-  "versionCode": 253,
-  "versionName": "5.4.0.177",
-  "apkUrl": "https://github.com/pv920840-cell/Accessible-studio/releases/download/v5.4.0.177/AccessibleStudio_V5.4.0.177.apk",
+  "versionCode": 254,
+  "versionName": "5.4.0.178",
+  "apkUrl": "https://github.com/pv920840-cell/Accessible-studio/releases/download/v5.4.0.178/AccessibleStudio_V5.4.0.178.apk",
   "pageUrl": "https://github.com/pv920840-cell/Accessible-studio/releases/latest",
   "apkSizeBytes": 79811083,
   "changelog": "On a long recording, the preview now plays four seconds around the playhead instead of saying it cannot.\nThe Band Expander's five bands now stay where you set them when you close the panel, and come back with the project.",

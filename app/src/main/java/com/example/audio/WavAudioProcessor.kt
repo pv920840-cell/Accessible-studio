@@ -1940,13 +1940,7 @@ class WavAudioProcessor(val context: Context? = null) {
         sampleRate: Int = StudioAudioProcessor.SAMPLE_RATE
     ): ShortArray {
         if (input.isEmpty()) return input
-        val (low, mid, high) = when (preset) {
-            EqPreset.BASS_BOOST -> Triple(6f, 0f, 0f)
-            EqPreset.TREBLE_BOOST -> Triple(0f, 0f, 6f)
-            EqPreset.VOCAL_BOOST -> Triple(-2f, 4f, 3f)
-            EqPreset.RADIO_LOFI -> Triple(-6f, 5f, -8f)
-            else -> Triple(0f, 0f, 0f)
-        }
+        val (low, mid, high) = StudioAudioProcessor.eqPresetShelfAmounts(preset)
         return StudioMasteringDspEngine.applySingleEffect(samples = input, sampleRate = sampleRate, effect = StudioDspEffectType.PARAMETRIC_EQ, config = StudioDspConfig(paramLowShelfDb = low, paramHighMidDb = mid, paramHighShelfDb = high))
     }
 

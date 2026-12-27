@@ -543,6 +543,13 @@ fun AudioFeatureWorkspaceScreen(
         resetTrimFlags: Boolean = true,
         postEditStartMs: Long? = null,
         postEditSeekMs: Long? = null,
+        /**
+         * When the effect has a block transform, the audio in memory is run through it a slice at a
+         * time and each slice reports how far along the work is, so the percentage is real instead
+         * of the elapsed seconds. The transform keeps its own state between slices, so the result
+         * is the same as the whole-array call, which stays as the fallback if anything goes wrong.
+         */
+        countedFactory: (() -> StreamingAudioFile.BlockTransform)? = null,
         transform: (ShortArray) -> ShortArray
     ) {
         if (isProcessing) return
@@ -558,6 +565,20 @@ fun AudioFeatureWorkspaceScreen(
         val rightSnapshot = workingRightPcm?.takeIf { it.size == sourceSnapshot.size }
         val srSnapshot = workingSampleRate
         val prevDuration = initialDurationMs
+        val countedRun: ((ShortArray) -> ShortArray)? = countedFactory?.let { factory ->
+            { src ->
+                try {
+                    StreamingAudioFile.processInMemory(src, srSnapshot, factory()) { percent ->
+                        EffectProgress.report(percent)
+                    }
+                } catch (t: Throwable) {
+                    if (t is kotlinx.coroutines.CancellationException) throw t
+                    EffectProgress.clear()
+                    transform(src)
+                }
+            }
+        }
+        val runOne: (ShortArray) -> ShortArray = countedRun ?: transform
         isProcessing = true
         liveProgress = -1
         liveSeconds = 0
@@ -571,8 +592,8 @@ fun AudioFeatureWorkspaceScreen(
                 }) {
                     withContext(Dispatchers.Default) {
                         if (rightSnapshot != null) {
-                            val leftOut = transform(sourceSnapshot)
-                            val rightOut = transform(rightSnapshot)
+                            val leftOut = runOne(sourceSnapshot)
+                            val rightOut = runOne(rightSnapshot)
                             if (leftOut.size == rightOut.size) {
                                 leftOut to rightOut
                             } else {
@@ -580,10 +601,10 @@ fun AudioFeatureWorkspaceScreen(
                                 val monoMix = ShortArray(sourceSnapshot.size) { i ->
                                     ((sourceSnapshot[i].toInt() + rightSnapshot[i].toInt()) / 2).toShort()
                                 }
-                                transform(monoMix) to null
+                                runOne(monoMix) to null
                             }
                         } else {
-                            transform(sourceSnapshot) to null
+                            runOne(sourceSnapshot) to null
                         }
                     }
                 }
@@ -735,9 +756,16 @@ fun AudioFeatureWorkspaceScreen(
         val exceedsThreshold = currentFile != null ||
             workingPcm.size.toLong() > StreamingAudioFile.thresholdSamples(workingSampleRate)
 
-        // Short files take the exact existing in-memory path untouched.
+        // A short recording takes the in-memory path, through the same block transform a slice at
+        // a time, so it says a real percentage. A recording with no block transform keeps the
+        // exact path it has today.
         if (!exceedsThreshold) {
-            applyTransform(announcement, resetTrimFlags = true, transform = fallbackTransform)
+            applyTransform(
+                announcement,
+                resetTrimFlags = true,
+                transform = fallbackTransform,
+                countedFactory = transformFactory
+            )
             return
         }
 
@@ -3046,7 +3074,21 @@ fun AudioFeatureWorkspaceScreen(
                             onApplyPcmTransform = { ann, fn -> applyTransform(ann, resetTrimFlags = true, transform = fn) },
                             onApplyFullTrackTransform = { ann, fn -> applyTransform(ann, resetTrimFlags = true, transform = fn) },
                             onApplyBlockTransform = { ann, transformFactory, fallbackFn ->
-                                applyStreamTransform(ann, transformFactory, fallbackFn)
+                                // A recording that lives only in a work file, with no working WAV
+                                // behind it, is run through the same block transform a chunk at a
+                                // time instead of being refused, and says its percentage as it goes.
+                                if (longRecording != null && workingFilePath == null) {
+                                    applyLongEffect(ann, { ann }) { recording, progress ->
+                                        com.example.audio.LongRecordingEffects.blockTransform(
+                                            context,
+                                            recording,
+                                            transformFactory,
+                                            progress
+                                        )
+                                    }
+                                } else {
+                                    applyStreamTransform(ann, transformFactory, fallbackFn)
+                                }
                             },
                             onAuditionTransform = { ann, fn ->
                                 val srcSnap = workingPcm

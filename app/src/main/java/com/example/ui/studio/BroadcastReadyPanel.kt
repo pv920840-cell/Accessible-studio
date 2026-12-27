@@ -51,7 +51,8 @@ fun BroadcastReadyPanel(onRun: () -> Unit) {
             Text(
                 text = "One press repairs clicks and clips, takes the noise out, sets the level to minus 16 LUFS " +
                     "and stops the peaks going over minus 1 decibel. It then says what it did. " +
-                    "For a recording under twenty minutes.",
+                    "It works on a recording of any length. A two or three hour recording takes several " +
+                    "minutes and says how far along it is while it runs.",
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.testTag("txt_broadcast_ready_note")
             )

@@ -553,7 +553,14 @@ fun AudioFeatureWorkspaceScreen(
         countedFactory: (() -> StreamingAudioFile.BlockTransform)? = null,
         transform: (ShortArray) -> ShortArray
     ) {
-        if (isProcessing) return
+        if (isProcessing) {
+            AccessibilityHelper.announceAction(
+                view,
+                context,
+                "One moment, something else is still running. The change was not applied."
+            )
+            return
+        }
         if (longRecording != null) {
             AccessibilityHelper.announceAction(
                 view,
@@ -580,6 +587,15 @@ fun AudioFeatureWorkspaceScreen(
             }
         }
         val runOne: (ShortArray) -> ShortArray = countedRun ?: transform
+        if (rightSnapshot != null) {
+            // Said before the work, not after: on a stereo recording the result is mono whenever
+            // the effect changes the length of a channel, and he should know that before committing.
+            AccessibilityHelper.announceAction(
+                view,
+                context,
+                "This recording is stereo. Both channels are processed, and if the effect changes their length the result will be mono."
+            )
+        }
         isProcessing = true
         liveProgress = -1
         liveSeconds = 0
@@ -1431,7 +1447,7 @@ fun AudioFeatureWorkspaceScreen(
             return
         }
         if (workingPcm.isEmpty()) {
-            AccessibilityHelper.announceAction(view, context, "Open or record something first.")
+            AccessibilityHelper.announceAction(view, context, "There is nothing held in memory to work on. Open a recording first.")
             return
         }
         val source = workingPcm
@@ -1540,15 +1556,22 @@ fun AudioFeatureWorkspaceScreen(
     /** One press from an ordinary recording to a finished one. */
     fun makeBroadcastReady() {
         if (longRecording != null) {
-            AccessibilityHelper.announceAction(
-                view,
-                context,
-                "Make It Broadcast Ready works on a recording under twenty minutes. This one is longer."
-            )
+            // A class recording is two or three hours, so the one press runs over the file a chunk
+            // at a time rather than refusing the recording that needs it most. The steps, their
+            // order and their settings are the ones the short recording gets.
+            var longLine = "Broadcast ready. Done."
+            applyLongEffect("Broadcast Ready", doneLine = { longLine }) { recording, progress ->
+                com.example.audio.BroadcastReadyLong.run(
+                    context,
+                    recording,
+                    progress,
+                    onSummary = { line -> longLine = line }
+                )
+            }
             return
         }
         if (workingPcm.isEmpty()) {
-            AccessibilityHelper.announceAction(view, context, "Open or record something first.")
+            AccessibilityHelper.announceAction(view, context, "There is nothing held in memory to work on. Open a recording first.")
             return
         }
         if (isProcessing) {

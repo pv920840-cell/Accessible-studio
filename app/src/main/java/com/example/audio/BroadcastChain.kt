@@ -40,12 +40,31 @@ object BroadcastChain {
         narrowQ: Double = 24.0,
         mostTones: Int = 6
     ): NotchResult {
-        if (samples.isEmpty() || profile == null || profile.size < 8) return NotchResult(samples, emptyList())
+        if (samples.isEmpty()) return NotchResult(samples, emptyList())
+        val sr = sampleRate.coerceIn(8000, 96000)
+        val hertz = fanTones(profile, sr, mostTones)
+        if (hertz.isEmpty()) return NotchResult(samples, emptyList())
+        var out = samples
+        for (hz in hertz) {
+            val bandwidth = max(2f, (hz / narrowQ).toFloat())
+            out = StudioAudioProcessor.applyNotchFilter(out, hz, bandwidth, sr)
+        }
+        return NotchResult(out, hertz)
+    }
+
+    /**
+     * The fan's own tones, in hertz, read from the noise profile Podcast Clean learned: the narrow
+     * peaks between 60 hertz and 1 kilohertz that stand out from the noise around them. Handed out
+     * on its own so a recording too long to hold in memory can notch the same tones a chunk at a
+     * time, and so the short and long versions always agree on where they are.
+     */
+    fun fanTones(profile: FloatArray?, sampleRate: Int, mostTones: Int = 6): List<Float> {
+        if (profile == null || profile.size < 8) return emptyList()
         val sr = sampleRate.coerceIn(8000, 96000)
         val binHz = profileBinHz(sr)
         val lowBin = max(1, (60.0 / binHz).roundToInt())
         val highBin = min(profile.size - 2, (1000.0 / binHz).roundToInt())
-        if (highBin <= lowBin + 2) return NotchResult(samples, emptyList())
+        if (highBin <= lowBin + 2) return emptyList()
 
         val sorted = FloatArray(highBin - lowBin + 1) { profile[lowBin + it] }
         sorted.sort()
@@ -62,7 +81,7 @@ object BroadcastChain {
             val aboveMedianDb = 10.0 * log10((power / median).toDouble())
             if (prominenceDb >= 6.0 && aboveMedianDb >= 3.0) found.add(k)
         }
-        if (found.isEmpty()) return NotchResult(samples, emptyList())
+        if (found.isEmpty()) return emptyList()
 
         val chosen = mutableListOf<Int>()
         for (bin in found.sortedByDescending { profile[it] }) {
@@ -70,15 +89,7 @@ object BroadcastChain {
             if (chosen.none { abs(it * binHz - hz) < 30.0 }) chosen.add(bin)
             if (chosen.size >= mostTones) break
         }
-        var out = samples
-        val hertz = mutableListOf<Float>()
-        for (bin in chosen.sorted()) {
-            val hz = (bin * binHz).toFloat()
-            val bandwidth = max(2f, (hz / narrowQ).toFloat())
-            out = StudioAudioProcessor.applyNotchFilter(out, hz, bandwidth, sr)
-            hertz.add(hz)
-        }
-        return NotchResult(out, hertz)
+        return chosen.sorted().map { (it * binHz).toFloat() }
     }
 
     /**
@@ -218,7 +229,19 @@ object BroadcastChain {
                 else -> -(levelDb - thresholdDb) * (1.0 - 1.0 / ratio)
             }
             val gain = 10.0.pow(gainDb / 20.0) * makeup
-            out[i] = (samples[i] * gain).roundToInt().coerceIn(-32767, 32767).toShort()
+            // The makeup lift must never push a peak into the ceiling, where it would be clipped
+            // into distortion before the limiter at the end of the chain ever saw it. Above the
+            // knee the lift is folded back smoothly instead of squared off.
+            var scaled = samples[i] * gain
+            if (scaled > KNEE || scaled < -KNEE) {
+                val span = 32767.0 - KNEE
+                scaled = if (scaled > 0) {
+                    KNEE + span * kotlin.math.atan((scaled - KNEE) / span) * (2.0 / PI)
+                } else {
+                    -(KNEE + span * kotlin.math.atan((-scaled - KNEE) / span) * (2.0 / PI))
+                }
+            }
+            out[i] = scaled.roundToInt().coerceIn(-32767, 32767).toShort()
         }
         return out
     }
@@ -235,7 +258,7 @@ object BroadcastChain {
      * spectral version it replaces needed a transform every five hundred samples and took eight
      * seconds on a three minute file before the phone's own slowness was counted.
      */
-    fun deHiss(samples: ShortArray, sampleRate: Int): ShortArray {
+    fun deHiss(samples: ShortArray, sampleRate: Int, floorOverride: Double? = null): ShortArray {
         if (samples.isEmpty()) return samples
         val sr = sampleRate.coerceIn(8000, 96000).toDouble()
         val high = FloatArray(samples.size) { samples[it].toFloat() }
@@ -257,7 +280,10 @@ object BroadcastChain {
         }
         val sorted = energy.copyOf()
         sorted.sort()
-        val floor = sorted[(sorted.size * 0.10).toInt().coerceIn(0, sorted.size - 1)].coerceAtLeast(1e-9)
+        // A recording too long to hold in memory learns this floor once, from its opening, and
+        // hands it in, so the hiss does not change from one block to the next.
+        val floor = floorOverride
+            ?: sorted[(sorted.size * 0.10).toInt().coerceIn(0, sorted.size - 1)].coerceAtLeast(1e-9)
         val ceiling = floor * 4.0
 
         val gain = FloatArray(frames)
@@ -287,4 +313,7 @@ object BroadcastChain {
 
     /** How far the high band is turned down when it is nothing but hiss: about twelve decibels. */
     private const val QUIET_HIGH_GAIN = 0.25f
+
+    /** Above this the compressor's makeup lift is folded back, so it can never clip. */
+    private const val KNEE = 30000.0
 }

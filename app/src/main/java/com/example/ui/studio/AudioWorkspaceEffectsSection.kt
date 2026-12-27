@@ -292,6 +292,48 @@ fun AudioWorkspaceEffectsSection(
         }
     }
 
+    /** The name of the cleaner a preview is about to run, so it is never called the wrong thing. */
+    fun previewCleanerName(cleaner: DenoiseCleaner, neuralReady: Boolean): String = when {
+        cleaner == DenoiseCleaner.NEURAL && neuralReady -> "Voice Cleaner"
+        cleaner == DenoiseCleaner.PODCAST -> "Podcast Clean"
+        cleaner == DenoiseCleaner.BAND -> "Band Expander"
+        else -> "Regular De-Noise"
+    }
+
+    /** Runs the cleaner that is selected, so a preview plays what Apply will do. */
+    fun previewClean(
+        region: ShortArray,
+        sr: Int,
+        cleaner: DenoiseCleaner,
+        neuralReady: Boolean,
+        neuralStrengthPct: Int,
+        podcastStrengthValue: PodcastStrength,
+        bands: List<ExpanderBand>,
+        anticipate: Boolean,
+        smoother: Boolean,
+        params: SpectralDenoiseParams,
+        profile: SpectralNoiseProfile?
+    ): ShortArray {
+        val spectral = {
+            AdaptiveSpectralDenoiser.processOffline(
+                samples = region,
+                sampleRate = sr,
+                channels = 1,
+                params = params.copy(bypass = false),
+                noiseProfile = profile
+            )
+        }
+        return when {
+            cleaner == DenoiseCleaner.NEURAL && neuralReady ->
+                NeuralCleanerHolder.denoise(context, region, sr, neuralStrengthPct) ?: spectral()
+            cleaner == DenoiseCleaner.PODCAST ->
+                PodcastCleaner.processOffline(region, sr, podcastStrengthValue) ?: spectral()
+            cleaner == DenoiseCleaner.BAND ->
+                MultiBandExpander.processOffline(region, sr, bands, anticipate, smoother) ?: spectral()
+            else -> spectral()
+        }
+    }
+
     fun closeSingleEffectPanel(announceBack: Boolean) {
         focusedAdaptiveDenoise = false
         focusedUtilityKey = null
@@ -353,19 +395,52 @@ fun AudioWorkspaceEffectsSection(
             onStopPreview?.invoke()
             return
         }
-        if (isPreviewGenerating) return
+        if (isPreviewGenerating) {
+            AccessibilityHelper.announceAction(
+                view,
+                context,
+                "A preview is already being prepared. Wait for it to finish."
+            )
+            return
+        }
         val pcmSnap = pcm
         val srSnap = sampleRate
         val sMs = trimStartMs
         val eMs = trimEndMs
         val subRangeSnap = isSubRange
+        val windowSnap = onReadPreviewWindow
+        val posSnap = currentPosMs
         previewScope.launch {
             isPreviewGenerating = true
             try {
                 // A preview plays at most the first thirty seconds when nothing is marked, so
                 // pressing Preview can never render a whole long track to play a few seconds.
                 val cap = PREVIEW_CAP_SECONDS * srSnap
-                val capped = !subRangeSnap && pcmSnap.size > cap
+                // A recording that lives in a file is not held in memory, so the preview reads a
+                // few seconds from the playhead. Without this the preview had nothing to render
+                // and still said "Preview of ..." and then played silence.
+                val held = if (pcmSnap.isNotEmpty()) {
+                    pcmSnap
+                } else {
+                    windowSnap?.invoke(posSnap, PREVIEW_WINDOW_MS) ?: ShortArray(0)
+                }
+                if (held.isEmpty()) {
+                    activePreviewKey = null
+                    AccessibilityHelper.announceAction(
+                        view,
+                        context,
+                        "There is nothing to preview here. Move the playhead into the recording."
+                    )
+                    return@launch
+                }
+                val wanted = if (subRangeSnap && pcmSnap.isNotEmpty()) {
+                    StudioAudioProcessor.cropToSelection(held, sMs, eMs, srSnap)
+                } else {
+                    held
+                }
+                // The cap now covers a marked range as well, so a preview can never spend minutes
+                // on a long selection: it plays the first thirty seconds of whatever is marked.
+                val capped = wanted.size > cap
                 val what = if (capped) {
                     "Preview of the first " + PREVIEW_CAP_SECONDS + " seconds of " + label
                 } else {
@@ -373,15 +448,18 @@ fun AudioWorkspaceEffectsSection(
                 }
                 val previewPcm = EffectSpeech.track(view, context, what) {
                     withContext(Dispatchers.Default) {
-                        val region = if (subRangeSnap) {
-                            StudioAudioProcessor.cropToSelection(pcmSnap, sMs, eMs, srSnap)
-                        } else if (capped) {
-                            pcmSnap.copyOf(cap)
-                        } else {
-                            pcmSnap
-                        }
+                        val region = if (capped) wanted.copyOf(cap) else wanted
                         transform(region)
                     }
+                }
+                if (previewPcm.isEmpty()) {
+                    activePreviewKey = null
+                    AccessibilityHelper.announceAction(
+                        view,
+                        context,
+                        "The preview could not be prepared, so nothing was played."
+                    )
+                    return@launch
                 }
                 activePreviewKey = key
                 isAbPlayingPreview = false
@@ -469,7 +547,19 @@ fun AudioWorkspaceEffectsSection(
         if (!isSubRange && blockRunner != null) {
             blockRunner(label, transformFactory, fn)
         } else {
-            scopedTransform(label, fn)
+            // A marked range runs the same counted block transform, so it speaks a real
+            // percentage instead of only saying how long it has been going.
+            scopedTransform(label) { region ->
+                try {
+                    StreamingAudioFile.processInMemory(region, sampleRate, transformFactory()) { percent ->
+                        EffectProgress.report(percent)
+                    }
+                } catch (t: Throwable) {
+                    if (t is CancellationException) throw t
+                    EffectProgress.clear()
+                    fn(region)
+                }
+            }
         }
     }
 
@@ -907,6 +997,13 @@ fun AudioWorkspaceEffectsSection(
                                 val profSnap = activeNoiseProfile
                                 val windowSnap = onReadPreviewWindow
                                 val posSnap = currentPosMs
+                                val cleanerSnap = denoiseCleaner
+                                val neuralReadySnap = neuralCleanerReady
+                                val neuralSnap = neuralStrength
+                                val podcastSnap = podcastStrength
+                                val bandsSnap = bandSettings
+                                val anticipateSnap = bandAnticipate
+                                val smootherSnap = bandSmoother
                                 previewScope.launch {
                                     isPreviewGenerating = true
                                     try {
@@ -921,14 +1018,26 @@ fun AudioWorkspaceEffectsSection(
                                             val region = if (subSnap && pcmSnap.isNotEmpty()) {
                                                 StudioAudioProcessor.cropToSelection(held, sMs, eMs, srSnap)
                                             } else held
-                                            if (paramsSnap.bypass) region
-                                            else AdaptiveSpectralDenoiser.processOffline(
-                                                samples = region,
-                                                sampleRate = srSnap,
-                                                channels = 1,
-                                                params = paramsSnap,
-                                                noiseProfile = profSnap
-                                            )
+                                            if (paramsSnap.bypass) {
+                                                region
+                                            } else {
+                                                // The preview runs the cleaner that is selected, so
+                                                // what he hears is what Apply will do. It used to run
+                                                // the spectral cleaner whatever was chosen.
+                                                previewClean(
+                                                    region = region,
+                                                    sr = srSnap,
+                                                    cleaner = cleanerSnap,
+                                                    neuralReady = neuralReadySnap,
+                                                    neuralStrengthPct = neuralSnap,
+                                                    podcastStrengthValue = podcastSnap,
+                                                    bands = bandsSnap,
+                                                    anticipate = anticipateSnap,
+                                                    smoother = smootherSnap,
+                                                    params = paramsSnap,
+                                                    profile = profSnap
+                                                )
+                                            }
                                         }
                                         if (buf.isEmpty()) {
                                             isAbPlayingPreview = false
@@ -946,7 +1055,7 @@ fun AudioWorkspaceEffectsSection(
                                             if (paramsSnap.bypass) {
                                                 "A/B Preview Original, four seconds"
                                             } else {
-                                                "A/B Preview De-Noised, four seconds"
+                                                "A/B Preview " + previewCleanerName(cleanerSnap, neuralReadySnap) + ", four seconds"
                                             }
                                         )
                                     } catch (t: Throwable) {
@@ -1103,7 +1212,6 @@ fun AudioWorkspaceEffectsSection(
                                     )
                                 }
                             }
-                            closeSingleEffectPanel(announceBack = false)
                         },
                         onApplyDeClick = {
                             scopedBlockTransform(
@@ -1112,7 +1220,6 @@ fun AudioWorkspaceEffectsSection(
                             ) { src ->
                                 StudioAudioProcessor.deClickDeCrackle(src)
                             }
-                            closeSingleEffectPanel(announceBack = false)
                         },
                         isEnabled = true,
                         onEnabledChange = null
@@ -1138,7 +1245,7 @@ fun AudioWorkspaceEffectsSection(
                         onQueueScopedEffect = ::queueScopedEffect,
                         onScopedTransform = ::scopedTransform,
                         onFullTrackTransform = onApplyFullTrackTransform,
-                        onAfterApplyEffect = { closeSingleEffectPanel(announceBack = false) },
+                        onAfterApplyEffect = { },
                         onScopedCompute = { fn, onResult ->
                             val pcmSnap = pcm
                             val srSnap = sampleRate
@@ -1331,7 +1438,7 @@ fun AudioWorkspaceEffectsSection(
                             }
                         },
                         externalChain = sharedDspChain,
-                        onAfterApplySingleEffect = { closeSingleEffectPanel(announceBack = false) }
+                        onAfterApplySingleEffect = { }
                     )
                 }
 
@@ -1393,7 +1500,6 @@ fun AudioWorkspaceEffectsSection(
                                 ) { src ->
                                     audioProcessor.applyEcho(src, d, fb, mx, sampleRate)
                                 }
-                                closeSingleEffectPanel(announceBack = false)
                             }
                         )
                         StudioSingleEffectKey.REVERB -> ReverbEffectCard(
@@ -1443,7 +1549,6 @@ fun AudioWorkspaceEffectsSection(
                                 ) { src ->
                                     audioProcessor.applyReverb(src, rs, dp, mx, sampleRate)
                                 }
-                                closeSingleEffectPanel(announceBack = false)
                             }
                         )
                         StudioSingleEffectKey.COMPRESSOR -> CompressorEffectCard(
@@ -1490,7 +1595,6 @@ fun AudioWorkspaceEffectsSection(
                                 ) { src ->
                                     StudioAudioProcessor.applyCompressor(src, th, ra, mk, peakLimiter = false)
                                 }
-                                closeSingleEffectPanel(announceBack = false)
                             }
                         )
                         StudioSingleEffectKey.PEAK_LIMITER -> PeakLimiterEffectCard(
@@ -1526,7 +1630,6 @@ fun AudioWorkspaceEffectsSection(
                                 ) { src ->
                                     StudioAudioProcessor.applyTruePeakLimiter(src, ceil)
                                 }
-                                closeSingleEffectPanel(announceBack = false)
                             }
                         )
                         StudioSingleEffectKey.FLANGER -> FlangerEffectCard(
@@ -1558,7 +1661,6 @@ fun AudioWorkspaceEffectsSection(
                                 ) { src ->
                                     StudioAudioProcessor.applyFlanger(src, r, d, fb, mx, sampleRate)
                                 }
-                                closeSingleEffectPanel(announceBack = false)
                             }
                         )
                         StudioSingleEffectKey.CHORUS -> ChorusEffectCard(
@@ -1589,7 +1691,6 @@ fun AudioWorkspaceEffectsSection(
                                 ) { src ->
                                     StudioAudioProcessor.applyChorus(src, r, d, mx, sampleRate)
                                 }
-                                closeSingleEffectPanel(announceBack = false)
                             }
                         )
                         StudioSingleEffectKey.DISTORTION -> DistortionEffectCard(
@@ -1627,7 +1728,6 @@ fun AudioWorkspaceEffectsSection(
                                 ) { src ->
                                     StudioAudioProcessor.applyDistortion(src, dr, tn)
                                 }
-                                closeSingleEffectPanel(announceBack = false)
                             }
                         )
                         StudioSingleEffectKey.EQ_7_BAND -> Eq7BandEffectCard(
@@ -1671,7 +1771,6 @@ fun AudioWorkspaceEffectsSection(
                                 ) { src ->
                                     StudioAudioProcessor.apply7BandEq(src, b60, b150, b400, b1k, b2k5, b6k, b15k)
                                 }
-                                closeSingleEffectPanel(announceBack = false)
                             }
                         )
                         StudioSingleEffectKey.EQ_10_BAND -> Eq10BandEffectCard(
@@ -1744,7 +1843,6 @@ fun AudioWorkspaceEffectsSection(
                                 ) { src ->
                                     StudioAudioProcessor.apply10BandEq(src, bands, lowCut)
                                 }
-                                closeSingleEffectPanel(announceBack = false)
                             }
                         )
                         StudioSingleEffectKey.PITCH_POLARITY -> PitchPolarityEffectCard(
@@ -1795,7 +1893,6 @@ fun AudioWorkspaceEffectsSection(
                                         out
                                     }
                                 }
-                                closeSingleEffectPanel(announceBack = false)
                             }
                         )
                         null -> Unit

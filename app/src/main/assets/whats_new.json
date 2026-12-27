@@ -1,7 +1,12 @@
 {
   "en": [
-    "Stretch a clip on the timeline without changing its pitch: Stretch Longer and Stretch Shorter move it five percent at a time, and the clip reads its new length.",
-    "Pitch Up and Pitch Down move the selected clip a semitone at a time and keep its length.",
-    "The audio that was there is kept as a take, so Previous Take goes straight back to it if a stretch or a pitch change does not suit."
+    "Make It Broadcast Ready now works on a recording of any length. A two or three hour class recording is finished in one press, in pieces, and it says how far along it is while it runs.",
+    "Broadcast Ready no longer clips a loud recording inside its own compressor, so the loudest parts stay clean instead of being squared off.",
+    "Effect panels stay open after Apply, so a change can be tried again without opening the panel a second time.",
+    "A preview on a long recording now plays a few seconds from the playhead. It used to speak and then play nothing.",
+    "The Voice Cleaner's preview now plays the Voice Cleaner rather than a different cleaner, and says which one it is playing.",
+    "Applying to a marked range now speaks a real percentage instead of only how many seconds have gone by.",
+    "Effects on a stereo recording now say so before they run: both channels are processed, and if the effect changes their length the result will be mono.",
+    "Pressing Preview while a preview is being prepared now says so, pressing Apply while something else is running says the change was not applied, a preview is capped at the first thirty seconds of a marked range, and the wrong open-something-first message has been corrected."
   ]
 }

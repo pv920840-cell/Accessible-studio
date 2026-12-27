@@ -78,6 +78,7 @@ import com.example.accessibility.accessibleToggleRow
 import com.example.audio.AudioEffectsProEngine
 import com.example.audio.AudioExportOptions
 import com.example.audio.AudioPlayerManager
+import com.example.audio.LongRecording
 import com.example.audio.AudioRecorderManager
 import com.example.audio.CuePoint
 import com.example.audio.RoformerOnnxSeparator
@@ -143,6 +144,10 @@ fun AudioWorkspaceToolsSection(
     onScrubPreview: ((Long) -> Unit)? = null,
     onUpdateTrimRange: ((Long, Long) -> Unit)? = null,
     onLoadMainAudioPcm: ((ShortArray, Int, String) -> Unit)? = null,
+    /** True when the open recording is too long to hold in memory, so a tool has to stream it. */
+    mainIsLongRecording: Boolean = false,
+    /** Runs a tool over the open long recording, a chunk at a time, and swaps the result in. */
+    onApplyLongAudioTool: ((label: String, work: (LongRecording, (Int) -> Unit) -> LongRecording?) -> Unit)? = null,
     onStreamVoiceOverPreview: ((voicePcm: ShortArray, musicPcm: ShortArray, duckLevel: Float, voiceGain: Float, musicVolume: Float, autoDuckEnabled: Boolean, loopMusic: Boolean, startOffsetMs: Long, sampleRate: Int, startFromMs: Long) -> Unit)? = null,
     showTrimExtraControls: Boolean = true,
     onToggleCuePlayPause: (() -> Unit)? = null,
@@ -2464,9 +2469,28 @@ fun AudioWorkspaceToolsSection(
                     )
                     Button(
                         onClick = {
-                            val list = listOf(pcm) + extraClips.map { it.second }
-                            onApplyPcmTransform("Joined ${list.size} audio clips") {
-                                StudioAudioProcessor.joinAudioTracks(list, crossfadeMs, sampleRate)
+                            val clips = extraClips.map { it.second }.toList()
+                            val label = "Joined ${clips.size + 1} audio clips"
+                            val longRunner = onApplyLongAudioTool
+                            if (mainIsLongRecording && longRunner != null && clips.isNotEmpty()) {
+                                // The open recording is too long to hold in memory, so it is read a
+                                // chunk at a time and each clip is joined onto the end of it.
+                                val capFade = crossfadeMs
+                                longRunner(label) { recording, progress ->
+                                    com.example.audio.LongJoin.join(
+                                        context,
+                                        recording,
+                                        clips,
+                                        capFade,
+                                        sampleRate,
+                                        progress
+                                    )
+                                }
+                            } else {
+                                val list = listOf(pcm) + clips
+                                onApplyPcmTransform(label) {
+                                    StudioAudioProcessor.joinAudioTracks(list, crossfadeMs, sampleRate)
+                                }
                             }
                         },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_join_merge_apply")

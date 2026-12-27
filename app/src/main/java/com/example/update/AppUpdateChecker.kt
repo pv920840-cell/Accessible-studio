@@ -1007,6 +1007,7 @@ object AppUpdateChecker {
         appendLine("")
         appendLine("Edit audio")
         appendLine("• Trim, multi trim, delete a part, multi delete, split at points, auto split every so many seconds or into a number of equal parts, join, silence trimmer, mixer, and a format converter.")
+        appendLine("• Mix, Join and Merge all work on a recording of any length, a chunk at a time, and say how far along they are in percent.")
         appendLine("")
         appendLine("Clean up a take")
         appendLine("• De-noise with a learned noise profile, and a Voice Cleaner trained on speech for the hardest recordings.")

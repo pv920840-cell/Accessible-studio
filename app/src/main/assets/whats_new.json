@@ -1,6 +1,6 @@
 {
   "en": [
-    "The room reverb now sounds the same on a short recording and on a long one: the two diffusers that smear its four echoes into a room are part of the counted pass, so its tail is a room and not four bare echoes.",
-    "Echo, the multi-tap delay, chorus and flanger were checked slice by slice for the same thing, and each one hands the end of a slice to the next, so a long recording has no join in the sound."
+    "Join and Merge now work on a recording of any length: the open recording is read a chunk at a time and each clip is joined onto the end of it, with the same crossfade at every join.",
+    "It says how far along it is in percent, and a clip added after another clip keeps the crossfade it had, because each join is measured against the length the recording has reached."
   ]
 }

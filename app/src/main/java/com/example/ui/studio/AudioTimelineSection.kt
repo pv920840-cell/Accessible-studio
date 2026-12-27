@@ -33,9 +33,12 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.example.accessibility.AccessibilityHelper
+import com.example.audio.AudioPlayerManager
+import com.example.audio.AudioRecorderManager
 import com.example.audio.AudioTimelineClip
 import com.example.audio.AudioTimelineMixdown
 import com.example.audio.AudioTimelineProject
@@ -60,6 +63,8 @@ fun AudioTimelineSection(
     sampleRate: Int,
     isHighContrast: Boolean,
     modifier: Modifier = Modifier,
+    playerManager: AudioPlayerManager? = null,
+    recorderManager: AudioRecorderManager? = null,
     decodeFile: (suspend (Uri) -> Pair<ShortArray, String>?)? = null,
     onMixDown: ((project: AudioTimelineProject, stereo: Boolean) -> Unit)? = null
 ) {
@@ -78,6 +83,104 @@ fun AudioTimelineSection(
 
     fun speak(message: String) {
         AccessibilityHelper.announceAction(view, context, message)
+    }
+
+    // Recording over the timeline. The delay is how late the phone's recording path lands a take;
+    // it is trimmed off the head of every new take and remembered on this device, so the take lines
+    // up with the backing without him moving it afterwards.
+    val delayStore = remember { context.getSharedPreferences("timeline_sync", android.content.Context.MODE_PRIVATE) }
+    var delayMs by remember { mutableLongStateOf(delayStore.getLong("delayMs", 0L)) }
+    var isRecordingTake by remember { mutableStateOf(false) }
+
+    fun setDelay(value: Long) {
+        val next = value.coerceIn(0L, 500L)
+        delayMs = next
+        delayStore.edit().putLong("delayMs", next).apply()
+        speak("Delay $next milliseconds")
+    }
+
+    fun addTake(name: String, source: AudioTimelineMixdown.ClipSource) {
+        val number = tracks.size + 1
+        val lengthMs = (source.sampleCount * 1000L) / sampleRate.coerceAtLeast(1)
+        if (lengthMs <= 0L) {
+            speak("Nothing was recorded")
+            return
+        }
+        val clip = AudioTimelineClip(
+            id = "clip-$nextClipNumber",
+            name = name,
+            source = source,
+            startMs = 0L,
+            sourceOffsetMs = 0L,
+            lengthMs = lengthMs
+        )
+        nextClipNumber += 1
+        tracks.add(AudioTimelineTrack(id = "track-$number", name = "Track $number", clips = listOf(clip)))
+        selectedTrack = tracks.lastIndex
+        selectedClip = 0
+    }
+
+    fun startTake() {
+        val player = playerManager
+        val recorder = recorderManager
+        if (player == null || recorder == null) {
+            speak("Recording is not available here")
+            return
+        }
+        if (!project.hasClips) {
+            speak("Put the backing on the timeline first")
+            return
+        }
+        val rendered = AudioTimelineMixdown.render(
+            context = context,
+            project = project,
+            sampleRate = sampleRate,
+            stereo = false,
+            title = "Timeline backing"
+        )
+        if (rendered == null) {
+            speak("The timeline could not be prepared, so nothing was recorded")
+            return
+        }
+        val frames = rendered.sampleCount
+        if (frames <= 0L || frames > 40_000_000L) {
+            rendered.delete()
+            speak("That timeline is too long to play back here")
+            return
+        }
+        val backing = ShortArray(frames.toInt())
+        rendered.read(0L, backing, frames.toInt())
+        rendered.delete()
+        player.stop()
+        player.loadPcmData(backing, sampleRate)
+        recorder.startRecording(
+            onSuccess = {
+                speak("Recording over the timeline")
+                player.play(startFromMs = 0L, endLimitMs = null, loopSegment = false)
+                isRecordingTake = true
+            },
+            onError = { message ->
+                player.stop()
+                speak("The microphone could not start: $message")
+            }
+        )
+    }
+
+    fun stopTake() {
+        val player = playerManager
+        val recorder = recorderManager
+        if (player == null || recorder == null) return
+        val take = recorder.stopRecording()
+        player.stop()
+        isRecordingTake = false
+        if (take == null || take.isEmpty()) {
+            speak("Nothing was recorded")
+            return
+        }
+        val drop = ((delayMs.toDouble() / 1000.0) * sampleRate).toInt().coerceIn(0, (take.size - 1).coerceAtLeast(0))
+        val trimmed = if (drop > 0) take.copyOfRange(drop, take.size) else take
+        addTake("Recorded take $nextClipNumber", AudioTimelineMixdown.MemorySource(trimmed, 1))
+        speak("Recorded take added to its own track, lined up with the backing")
     }
 
     fun ensureTrack(): Int {
@@ -203,6 +306,58 @@ fun AudioTimelineSection(
                         contentDescription = "Add an audio file as a clip"
                     }
             ) { Text("Add Audio File") }
+
+            Text(
+                text = "Record over the timeline",
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.semantics { heading() }
+            )
+            Text(
+                text = if (isRecordingTake) "Recording now" else "Not recording",
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.testTag("txt_timeline_record_state")
+            )
+            OutlinedButton(
+                onClick = { if (isRecordingTake) stopTake() else startTake() },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 52.dp)
+                    .testTag("btn_timeline_record")
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        stateDescription = if (isRecordingTake) "Recording active" else "Idle"
+                        contentDescription = if (isRecordingTake) "Stop Recording" else "Start Recording"
+                    }
+            ) { Text(if (isRecordingTake) "Stop Recording" else "Start Recording") }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedButton(
+                    onClick = { setDelay(delayMs - 10L) },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("btn_timeline_delay_down")
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            contentDescription = "Recording delay down by 10 milliseconds"
+                        }
+                ) { Text("Delay Down") }
+
+                OutlinedButton(
+                    onClick = { setDelay(delayMs + 10L) },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("btn_timeline_delay_up")
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            contentDescription = "Recording delay up by 10 milliseconds"
+                        }
+                ) { Text("Delay Up") }
+            }
+            Text(
+                text = "Recording delay $delayMs milliseconds, trimmed off the start of every new take",
+                style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.testTag("txt_timeline_delay")
+            )
 
             if (tracks.isNotEmpty()) {
                 Text(

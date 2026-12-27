@@ -168,6 +168,8 @@ fun AudioWorkspaceToolsSection(
                 pcm = pcm,
                 sampleRate = sampleRate,
                 isHighContrast = isHighContrast,
+                playerManager = playerManager,
+                recorderManager = recorderManager,
                 decodeFile = { uri ->
                     withContext(Dispatchers.IO) {
                         val decoded = audioProcessor.decodeUriToPcm(uri, sampleRate)

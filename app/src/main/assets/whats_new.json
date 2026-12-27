@@ -1,6 +1,6 @@
 {
   "en": [
-    "The karaoke model in the Stem Extractor is the full-precision one again instead of the compressed copy, so the split into lead and backing sounds the way it did before it was compressed.",
-    "It is a 274 MB download instead of 133 MB, and the compressed copy is deleted from the phone when the new one is installed."
+    "The Audio Timeline has a record button: press Start Recording and the timeline plays while your voice is recorded, and the take lands on its own track, lined up with the backing.",
+    "A recording delay, changed in steps of 10 milliseconds and remembered on the phone, is trimmed off the start of every new take, so a take lands where it was sung instead of late."
   ]
 }

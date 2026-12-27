@@ -1010,6 +1010,7 @@ object AppUpdateChecker {
         appendLine("• Mix, Join and Merge all work on a recording of any length, a chunk at a time, and say how far along they are in percent.")
         appendLine("• Audio Timeline: put clips on tracks, move them along, fade them, and mix the whole thing down, in mono or stereo.")
         appendLine("• Stem Extractor: the karaoke model is the full-precision one again, a 274 MB download, and the compressed copy is removed from the phone.")
+        appendLine("• Audio Timeline: record over the timeline, with the take landing on its own track and a recording delay that the phone remembers.")
         appendLine("• About now says who made the app: one plain line, Made by Venus Patel, that TalkBack reads on its own.")
         appendLine("")
         appendLine("Clean up a take")

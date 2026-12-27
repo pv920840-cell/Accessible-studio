@@ -43,7 +43,9 @@ import com.example.audio.AudioTimelineClip
 import com.example.audio.AudioTimelineMixdown
 import com.example.audio.AudioTimelineProject
 import com.example.audio.AudioTimelineTrack
+import com.example.audio.WsolaStretch
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * The multi-track audio timeline.
@@ -286,6 +288,15 @@ fun AudioTimelineSection(
         return ((ms + beat / 2) / beat) * beat
     }
 
+    /** Reads a clip's whole audio into memory, or null when it is not in memory to begin with. */
+    fun clipAudio(source: AudioTimelineMixdown.ClipSource): ShortArray? {
+        val frames = source.sampleCount
+        if (frames <= 0L || frames > 40_000_000L || source.channels.coerceIn(1, 2) != 1) return null
+        val out = ShortArray(frames.toInt())
+        val got = source.read(0L, out, frames.toInt())
+        return if (got == frames.toInt()) out else null
+    }
+
     fun addTake(name: String, source: AudioTimelineMixdown.ClipSource) {
         val number = tracks.size + 1
         val lengthMs = (source.sampleCount * 1000L) / sampleRate.coerceAtLeast(1)
@@ -495,6 +506,69 @@ fun AudioTimelineSection(
         clips[selectedClip] = change(clips[selectedClip])
         tracks[selectedTrack] = track.copy(clips = clips)
     }
+
+    /**
+     * Stretches the selected clip without changing its pitch. The audio that was there is kept as a
+     * take, so Previous Take goes straight back to it, and nothing is destroyed by trying.
+     */
+    fun stretchSelected(factor: Float) {
+        val track = tracks.getOrNull(selectedTrack)
+        val clip = track?.clips?.getOrNull(selectedClip)
+        if (clip == null) {
+            speak("Select a clip to stretch first")
+            return
+        }
+        val audio = clipAudio(clip.activeSource)
+        if (audio == null) {
+            speak("That clip is not held in memory, so it cannot be stretched here")
+            return
+        }
+        speak("Stretching the clip")
+        scope.launch {
+            val stretched = withContext(kotlinx.coroutines.Dispatchers.Default) {
+                WsolaStretch.stretch(audio, factor, sampleRate)
+            }
+            if (stretched.isEmpty()) {
+                speak("The stretch produced nothing, so the clip is as it was")
+                return@launch
+            }
+            updateSelectedClip {
+                it.withTakeAdded(AudioTimelineMixdown.MemorySource(stretched, 1))
+                    .copy(lengthMs = (stretched.size * 1000L) / sampleRate.coerceAtLeast(1))
+            }
+            val now = tracks[selectedTrack].clips[selectedClip]
+            speak("Clip stretched to %.2f seconds, take %d of %d".format(now.lengthMs / 1000.0, now.takeIndex + 1, now.takeCount))
+        }
+    }
+
+    /** Shifts the selected clip up or down by whole semitones, keeping its length. */
+    fun pitchSelected(semitones: Float) {
+        val track = tracks.getOrNull(selectedTrack)
+        val clip = track?.clips?.getOrNull(selectedClip)
+        if (clip == null) {
+            speak("Select a clip to change pitch first")
+            return
+        }
+        val audio = clipAudio(clip.activeSource)
+        if (audio == null) {
+            speak("That clip is not held in memory, so its pitch cannot be changed here")
+            return
+        }
+        speak("Changing the pitch")
+        scope.launch {
+            val shifted = withContext(kotlinx.coroutines.Dispatchers.Default) {
+                WsolaStretch.pitchShift(audio, semitones, sampleRate)
+            }
+            if (shifted.isEmpty()) {
+                speak("The pitch change produced nothing, so the clip is as it was")
+                return@launch
+            }
+            updateSelectedClip { it.withTakeAdded(AudioTimelineMixdown.MemorySource(shifted, 1)) }
+            val now = tracks[selectedTrack].clips[selectedClip]
+            speak("Clip pitch changed by %+.0f semitones, take %d of %d".format(semitones, now.takeIndex + 1, now.takeCount))
+        }
+    }
+
 
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
@@ -1138,6 +1212,54 @@ fun AudioTimelineSection(
                                 contentDescription = "Make the fade out longer"
                             }
                     ) { Text("Fade Out") }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(
+                        onClick = { stretchSelected(1.05f) },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("btn_timeline_stretch_slower")
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                contentDescription = "Stretch the clip longer by five percent, keeping the pitch"
+                            }
+                    ) { Text("Stretch Longer") }
+
+                    OutlinedButton(
+                        onClick = { stretchSelected(0.95f) },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("btn_timeline_stretch_faster")
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                contentDescription = "Stretch the clip shorter by five percent, keeping the pitch"
+                            }
+                    ) { Text("Stretch Shorter") }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(
+                        onClick = { pitchSelected(1f) },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("btn_timeline_pitch_up")
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                contentDescription = "Change the clip pitch up one semitone"
+                            }
+                    ) { Text("Pitch Up") }
+
+                    OutlinedButton(
+                        onClick = { pitchSelected(-1f) },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("btn_timeline_pitch_down")
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                contentDescription = "Change the clip pitch down one semitone"
+                            }
+                    ) { Text("Pitch Down") }
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

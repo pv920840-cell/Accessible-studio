@@ -1,8 +1,7 @@
 {
   "en": [
-    "A click track: turn it on and the click plays under the backing at the tempo you set, in steps of five beats per minute, spoken as you change it. A count in of four beats plays first and is trimmed back off the take, so the take still lines up.",
-    "Ripple editing: turn it on and deleting a clip closes the gap it leaves on every track, so the song stays continuous instead of having a hole.",
-    "Snap to the beat: with snap on, a clip lands on the nearest beat at the click's tempo, and Snap To Beat moves the selected clip there in one press.",
-    "Measure The Delay: the app plays eight short clicks through the output, records them back and sets the recording delay from what comes back, so a take lands where it was sung."
+    "Stretch a clip on the timeline without changing its pitch: Stretch Longer and Stretch Shorter move it five percent at a time, and the clip reads its new length.",
+    "Pitch Up and Pitch Down move the selected clip a semitone at a time and keep its length.",
+    "The audio that was there is kept as a take, so Previous Take goes straight back to it if a stretch or a pitch change does not suit."
   ]
 }

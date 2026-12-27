@@ -1,6 +1,6 @@
 {
   "en": [
-    "The compressor, the noise gate, the limiter, the three band compressor, the transient shaper, the maximizer, the de-esser, the dynamic EQ and the expander now say how far along they are in percent.",
-    "They also work on a recording of any length now, an envelope carried from slice to slice, so nothing is refused and no join is heard."
+    "The room reverb now sounds the same on a short recording and on a long one: the two diffusers that smear its four echoes into a room are part of the counted pass, so its tail is a room and not four bare echoes.",
+    "Echo, the multi-tap delay, chorus and flanger were checked slice by slice for the same thing, and each one hands the end of a slice to the next, so a long recording has no join in the sound."
   ]
 }

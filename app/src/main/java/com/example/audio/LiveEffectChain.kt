@@ -230,6 +230,15 @@ class LiveEffectChain(private val spec: Spec = Spec()) : StreamingAudioFile.Bloc
     }
 }
 
+/**
+ * The room reverb as a block transform, with the two allpass diffusers the whole-array version has.
+ *
+ * The four combs and both diffusers keep their delay lines from one slice of audio to the next, so
+ * the tail of one slice is the input of the next: a slice boundary cannot be heard, the result
+ * matches the whole-array version sample for sample, and a recording of any length can be run a
+ * chunk at a time without a join. Without the diffusers the tail was four bare echoes and it rang;
+ * they are part of this transform now, so a short recording and a long one sound the same.
+ */
 class ReverbBlockTransform(
     private val roomSize: Float = 0.5f,
     private val damping: Float = 0.4f,
@@ -239,16 +248,22 @@ class ReverbBlockTransform(
     private val fb = (0.62f + roomSize.coerceIn(0f, 1f) * 0.24f).coerceIn(0.3f, 0.88f)
     private val damp = damping.coerceIn(0.05f, 0.92f)
     private val wet = mix.coerceIn(0f, 1f)
-    private val dryScale = 1f - wet * 0.4f
 
     private var combBuffers: Array<FloatArray>? = null
     private val combIndices = IntArray(4)
     private val combLp = FloatArray(4)
+    private var ap1: FloatArray? = null
+    private var ap2: FloatArray? = null
+    private var ap1i = 0
+    private var ap2i = 0
     private var initRate = -1
 
     override fun process(buf: ShortArray, count: Int, sampleRate: Int) {
         val sr = sampleRate.coerceIn(8000, 96000)
         val combs = ensureCombs(sr)
+        val diffuser1 = ap1!!
+        val diffuser2 = ap2!!
+        val apG = 0.5f
         var i = 0
         while (i < count) {
             val dry = buf[i].toFloat()
@@ -258,17 +273,30 @@ class ReverbBlockTransform(
                 val cb = combs[c]
                 val idx = combIndices[c]
                 val delayed = cb[idx]
-                val lp = delayed * (1f - damp) + combLp[c] * damp
-                combLp[c] = lp
-                cb[idx] = dry + lp * fb
+                combLp[c] = delayed * (1f - damp) + combLp[c] * damp
+                cb[idx] = dry + combLp[c] * fb
                 var nextIdx = idx + 1
                 if (nextIdx >= cb.size) nextIdx = 0
                 combIndices[c] = nextIdx
                 wetSum += delayed
                 c++
             }
-            val rev = wetSum * 0.25f
-            val mixed = dry * dryScale + rev * wet
+            var rev = wetSum * 0.25f
+
+            val d1 = diffuser1[ap1i]
+            val y1 = -rev * apG + d1
+            diffuser1[ap1i] = rev + d1 * apG
+            ap1i++
+            if (ap1i >= diffuser1.size) ap1i = 0
+
+            val d2 = diffuser2[ap2i]
+            val y2 = -y1 * apG + d2
+            diffuser2[ap2i] = y1 + d2 * apG
+            ap2i++
+            if (ap2i >= diffuser2.size) ap2i = 0
+
+            rev = y2
+            val mixed = dry * (1f - wet) + rev * wet
             buf[i] = mixed.roundToInt().coerceIn(-32767, 32767).toShort()
             i++
         }
@@ -287,6 +315,10 @@ class ReverbBlockTransform(
         combBuffers = created
         combIndices.fill(0)
         combLp.fill(0f)
+        ap1 = FloatArray((225 * scale).toInt().coerceAtLeast(8))
+        ap2 = FloatArray((556 * scale).toInt().coerceAtLeast(16))
+        ap1i = 0
+        ap2i = 0
         initRate = sr
         return created
     }

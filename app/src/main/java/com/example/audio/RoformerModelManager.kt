@@ -62,7 +62,7 @@ sealed interface AiStemModelState {
     ) : AiStemModelState
 
     companion object {
-        const val DEFAULT_ESTIMATED_MODEL_BYTES = 287_177_416L
+        const val DEFAULT_ESTIMATED_MODEL_BYTES = 241_630_603L
     }
 }
 
@@ -84,29 +84,35 @@ object RoformerModelManager {
     )
 
     const val GITHUB_REPO_SLUG = "pv920840-cell/Accessible-studio"
-    // AI-MODEL-STUDENT-V2
+    // AI-MODEL-STUDENT-V3
     // The model is musetric's Mel-Band RoFormer Duality and KARA 2 student, Apache-2.0, distilled
-    // from UVR MDX-Net KARA 2, then quantised to int8 so it is small enough to download and quick
-    // enough to run. It is one self-contained file, so there is no weight shard beside it.
-    const val PINNED_MODEL_TAG = "uvr-kara2-student-full"
-    const val PINNED_MODEL_LABEL = "kara2 student, full precision, 274 MB"
-    const val PINNED_MODEL_TOTAL_BYTES = 287_177_416L
+    // from UVR MDX-Net KARA 2 and published as ONNX. It is a graph plus a weight shard beside it,
+    // which is the shape this manager already downloads and verifies.
+    //
+    // The single 287 megabyte file this replaced was not ONNX at all: it came from a mirror that
+    // stores its own container format, so the runtime refused it with a protobuf error however
+    // well the download itself went. It is deleted wherever it is found.
+    const val PINNED_MODEL_TAG = "musetric-kara2-student-onnx-v3"
+    const val PINNED_MODEL_LABEL = "kara2 student, onnx graph and weights, 231 MB"
+    const val PINNED_MODEL_TOTAL_BYTES = 241_630_603L
     const val PINNED_MODEL_BASE_URL =
-        "https://huggingface.co/nawol80225/uvr/resolve/main/"
+        "https://huggingface.co/musetric/mel-band-roformer-duality-kara2-student-onnx/resolve/main/"
     const val PINNED_MODEL_SOURCE_URL =
-        "https://huggingface.co/nawol80225/uvr"
+        "https://huggingface.co/musetric/mel-band-roformer-duality-kara2-student-onnx"
     private val PINNED_MODEL_FILES = listOf(
-        "mel_band_roformer_duality_kara2_student" to 287_177_416L
+        "duality_kara2_student_core_t1100.onnx" to 6_230_015L,
+        "duality_kara2_student_core_t1100.onnx.data" to 235_400_588L
     )
     /** Published SHA-256 for each file, so a short or altered download cannot pass as the model. */
     private val PINNED_MODEL_HASHES = mapOf(
-        "mel_band_roformer_duality_kara2_student" to
-            "50c7214522b20063f757e4f17336a48186878e14ff42988346582cbec7cb3a00"
+        "duality_kara2_student_core_t1100.onnx" to
+            "86a884e0225233a7d77f88e60d9a7e2febdb0d386d19ddc9476fcf51ed858228",
+        "duality_kara2_student_core_t1100.onnx.data" to
+            "176673d2446d8578976dd1a17ebca5fa0651dd23446967ff44fad5bf22c45d5c"
     )
-    /** The fp16 pair this app used before: removed wherever it is found, so the space comes back. */
+    /** Files that must not survive on the phone: the container that was never ONNX, and the int8 one. */
     private val OLD_PUBLIC_MODEL_NAMES = listOf(
-        "duality_kara2_student_core_t1100.onnx",
-        "duality_kara2_student_core_t1100.onnx.data",
+        "mel_band_roformer_duality_kara2_student",
         "duality_kara2_student_core_t1100_int8w.onnx"
     )
     private val PINNED_MODEL_NAMES = PINNED_MODEL_FILES.map { it.first }.toSet()
@@ -153,8 +159,8 @@ object RoformerModelManager {
 
     fun getInstalledState(context: Context): AiStemModelState {
         val dir = getModelDirectory(context)
-        // The old fp16 pair is deleted as soon as it is seen, not after the new model arrives: he
-        // asked for it to be gone, and a download that fails should not leave 241 MB sitting there.
+        // The container file that was never ONNX is deleted as soon as it is seen, so 287 megabytes
+        // of unreadable model do not sit on his phone taking up space.
         removeOldPublicModel(dir)
         if (!dir.exists() || !dir.isDirectory) {
             return AiStemModelState.NotDownloaded()
@@ -205,12 +211,17 @@ object RoformerModelManager {
             }
         }
 
-        // The pinned model has no extension, so requiring one here found nothing on a phone whose
-        // model had arrived perfectly well but whose manifest had been lost. The pinned name is
-        // enough on its own.
-        val directOnnx = dir.listFiles()
-            ?.filter { it.isFile && it.length() > 0L && isPinnedModelFile(it.name) }
-            ?.maxByOrNull { it.length() }
+        // A model whose manifest was lost is still a model. The graph is the file ending in .onnx;
+        // only when there is none does the largest pinned file stand in, so the weight shard is
+        // never mistaken for the graph.
+        val candidates = dir.listFiles()
+            ?.filter {
+                it.isFile && it.length() > 0L &&
+                    (it.name.lowercase(Locale.US).endsWith(".onnx") || isPinnedModelFile(it.name))
+            }
+            .orEmpty()
+        val directOnnx = candidates.firstOrNull { it.name.lowercase(Locale.US).endsWith(".onnx") }
+            ?: candidates.maxByOrNull { it.length() }
         if (directOnnx != null) {
             val total = dir.listFiles()
                 ?.filter { it.isFile && !it.name.endsWith(".part") && it.name != MANIFEST_FILE_NAME }
@@ -406,8 +417,11 @@ object RoformerModelManager {
             // extension at all (mel_band_roformer_duality_kara2_student, 287,177,416 bytes), so
             // looking only for a name ending in .onnx found nothing after a perfectly good
             // download and told him the graph was missing. A pinned file is a graph file.
+            // The graph is the file ending in .onnx; the weight shard beside it ends in .onnx.data
+            // and must never be taken for the graph itself.
             val onnxFile = downloadedFiles
                 .map { it.first }
+                .sortedByDescending { it.name.lowercase(Locale.US).endsWith(".onnx") }
                 .firstOrNull {
                     it.name.lowercase(Locale.US).endsWith(".onnx") || isPinnedModelFile(it.name)
                 }

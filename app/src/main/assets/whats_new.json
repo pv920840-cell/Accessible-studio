@@ -1,6 +1,6 @@
 {
   "en": [
-    "The stem separator's model works again. The full-precision KARA 2 student is one file whose name carries no extension, and the app used to say the model graph was missing after a download that had actually worked. A model already on the phone is recognised now, so there is nothing to download again.",
+    "The stem separator downloads the right model again. The single 287 megabyte file it was pointed at was not an ONNX model at all, so the engine refused it with a protobuf error. It now uses the ONNX graph and weights that worked before, and the unreadable file is deleted from the phone on sight. Nothing is wrong with the phone.",
     "Video export no longer cuts a long video short. Anything past three minutes used to be dropped without a word; the whole recording is exported now.",
     "A 4K recording exported at Original keeps its shape. It used to come out square, stretched, because the width and the height were capped separately.",
     "Video export keeps the source's own frame rate. Thirty and sixty frame recordings used to be re-timed to twenty-four and came out juddery.",

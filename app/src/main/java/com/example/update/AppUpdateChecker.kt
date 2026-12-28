@@ -1017,6 +1017,7 @@ object AppUpdateChecker {
         appendLine("• Effect panels stay open after Apply, a preview on a long recording plays from the playhead, the Voice Cleaner's preview plays the Voice Cleaner, and applying to a marked range speaks a real percentage.")
         appendLine("• Broadcast Ready no longer clips a loud recording inside its own compressor.")
         appendLine("• Video export no longer cuts anything past three minutes short, no longer stretches a 4K recording into a square at Original, and keeps the source's own frame rate instead of re-timing it to twenty-four frames a second.")
+        appendLine("• The stem separator's model is recognised again: one file, no extension, and a model already on the phone is accepted without downloading it again.")
         appendLine("• Effects on a stereo recording now say so before they run, and Preview and Apply say why they did nothing instead of staying silent.")
         appendLine("• About now says who made the app: one plain line, Made by Venus Patel, that TalkBack reads on its own.")
         appendLine("")

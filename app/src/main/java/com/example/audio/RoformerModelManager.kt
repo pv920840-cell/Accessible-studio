@@ -205,8 +205,11 @@ object RoformerModelManager {
             }
         }
 
+        // The pinned model has no extension, so requiring one here found nothing on a phone whose
+        // model had arrived perfectly well but whose manifest had been lost. The pinned name is
+        // enough on its own.
         val directOnnx = dir.listFiles()
-            ?.filter { it.isFile && it.extension.equals("onnx", ignoreCase = true) && it.length() > 0L && isPinnedModelFile(it.name) }
+            ?.filter { it.isFile && it.length() > 0L && isPinnedModelFile(it.name) }
             ?.maxByOrNull { it.length() }
         if (directOnnx != null) {
             val total = dir.listFiles()
@@ -399,9 +402,15 @@ object RoformerModelManager {
                 downloadedFiles.add(finalFile to actualLen)
             }
 
+            // The pinned model is one self-contained file whose name on the host carries no
+            // extension at all (mel_band_roformer_duality_kara2_student, 287,177,416 bytes), so
+            // looking only for a name ending in .onnx found nothing after a perfectly good
+            // download and told him the graph was missing. A pinned file is a graph file.
             val onnxFile = downloadedFiles
                 .map { it.first }
-                .firstOrNull { it.name.lowercase(Locale.US).endsWith(".onnx") }
+                .firstOrNull {
+                    it.name.lowercase(Locale.US).endsWith(".onnx") || isPinnedModelFile(it.name)
+                }
                 ?: throw IOException("Model graph (.onnx) missing after download.")
 
             val manifestJson = JSONObject().apply {

@@ -13,6 +13,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import com.example.ui.components.AccessibleEffectSlider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -26,35 +27,31 @@ import androidx.compose.ui.unit.dp
 /**
  * Effects that work on a recording of any length.
  *
- * Each effect is set with two buttons, one to turn it down and one to turn it up, and a third to
- * apply it to the whole recording. Every button says what it did, because nothing here can be seen.
+ * Each effect is set with a real slider, the same one the rest of the app uses, so TalkBack reads
+ * its name and value and the up and down swipe changes it. A button applies it to the whole
+ * recording. Every change says what it did, because nothing here can be seen.
  * All of them run a chunk at a time over the work file, so an hour costs the same memory as a
  * minute.
  */
 @Composable
 fun LongRecordingEffectsPanel(
     gainDb: Float,
-    onGainLess: () -> Unit,
-    onGainMore: () -> Unit,
+    onGainSet: (Float) -> Unit,
     onApplyGain: () -> Unit,
     hasRange: Boolean,
     onFadeIn: () -> Unit,
     onFadeOut: () -> Unit,
     onNormalize: () -> Unit,
     bassDb: Float,
-    onBassLess: () -> Unit,
-    onBassMore: () -> Unit,
+    onBassSet: (Float) -> Unit,
     midDb: Float,
-    onMidLess: () -> Unit,
-    onMidMore: () -> Unit,
+    onMidSet: (Float) -> Unit,
     trebleDb: Float,
-    onTrebleLess: () -> Unit,
-    onTrebleMore: () -> Unit,
+    onTrebleSet: (Float) -> Unit,
     onApplyTone: () -> Unit,
     onCompress: () -> Unit,
     roomPercent: Int,
-    onRoomLess: () -> Unit,
-    onRoomMore: () -> Unit,
+    onRoomSet: (Int) -> Unit,
     onApplyReverb: () -> Unit
 ) {
     fun spokenDb(value: Float): String = when {
@@ -84,7 +81,7 @@ fun LongRecordingEffectsPanel(
                 modifier = Modifier.semantics { heading() }
             )
             Text(
-                text = "Set a value with the two buttons, then apply it. Each one works on the whole " +
+                text = "Set a value with the slider, then apply it. Each one works on the whole " +
                     "recording, however long it is.",
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.testTag("txt_long_effects_note")
@@ -95,33 +92,16 @@ fun LongRecordingEffectsPanel(
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.testTag("txt_long_volume")
             )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedButton(
-                    onClick = { onGainLess() },
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .testTag("btn_long_volume_less")
-                        .semantics(mergeDescendants = true) {
-                            role = Role.Button
-                            contentDescription = "Volume, one decibel quieter"
-                        }
-                ) { Text("Quieter", fontWeight = FontWeight.Bold) }
-                OutlinedButton(
-                    onClick = { onGainMore() },
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .testTag("btn_long_volume_more")
-                        .semantics(mergeDescendants = true) {
-                            role = Role.Button
-                            contentDescription = "Volume, one decibel louder"
-                        }
-                ) { Text("Louder", fontWeight = FontWeight.Bold) }
-            }
+            AccessibleEffectSlider(
+                title = "Volume",
+                value = gainDb,
+                onValueChange = { onGainSet(it) },
+                valueRange = -12f..12f,
+                step = 1f,
+                displayValue = spokenDb(gainDb),
+                spokenDescription = "Volume for the whole recording",
+                testTag = "slider_long_volume"
+            )
             Button(
                 onClick = { onApplyGain() },
                 modifier = Modifier
@@ -183,87 +163,36 @@ fun LongRecordingEffectsPanel(
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.testTag("txt_long_tone")
             )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedButton(
-                    onClick = { onBassLess() },
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .testTag("btn_long_bass_less")
-                        .semantics(mergeDescendants = true) {
-                            role = Role.Button
-                            contentDescription = "Bass, one decibel quieter"
-                        }
-                ) { Text("Bass Down", fontWeight = FontWeight.Bold) }
-                OutlinedButton(
-                    onClick = { onBassMore() },
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .testTag("btn_long_bass_more")
-                        .semantics(mergeDescendants = true) {
-                            role = Role.Button
-                            contentDescription = "Bass, one decibel louder"
-                        }
-                ) { Text("Bass Up", fontWeight = FontWeight.Bold) }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedButton(
-                    onClick = { onMidLess() },
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .testTag("btn_long_mid_less")
-                        .semantics(mergeDescendants = true) {
-                            role = Role.Button
-                            contentDescription = "Middle, one decibel quieter"
-                        }
-                ) { Text("Middle Down", fontWeight = FontWeight.Bold) }
-                OutlinedButton(
-                    onClick = { onMidMore() },
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .testTag("btn_long_mid_more")
-                        .semantics(mergeDescendants = true) {
-                            role = Role.Button
-                            contentDescription = "Middle, one decibel louder"
-                        }
-                ) { Text("Middle Up", fontWeight = FontWeight.Bold) }
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedButton(
-                    onClick = { onTrebleLess() },
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .testTag("btn_long_treble_less")
-                        .semantics(mergeDescendants = true) {
-                            role = Role.Button
-                            contentDescription = "Treble, one decibel quieter"
-                        }
-                ) { Text("Treble Down", fontWeight = FontWeight.Bold) }
-                OutlinedButton(
-                    onClick = { onTrebleMore() },
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .testTag("btn_long_treble_more")
-                        .semantics(mergeDescendants = true) {
-                            role = Role.Button
-                            contentDescription = "Treble, one decibel louder"
-                        }
-                ) { Text("Treble Up", fontWeight = FontWeight.Bold) }
-            }
+            AccessibleEffectSlider(
+                title = "Bass",
+                value = bassDb,
+                onValueChange = { onBassSet(it) },
+                valueRange = -12f..12f,
+                step = 1f,
+                displayValue = spokenDb(bassDb),
+                spokenDescription = "Bass for the whole recording",
+                testTag = "slider_long_bass"
+            )
+            AccessibleEffectSlider(
+                title = "Middle",
+                value = midDb,
+                onValueChange = { onMidSet(it) },
+                valueRange = -12f..12f,
+                step = 1f,
+                displayValue = spokenDb(midDb),
+                spokenDescription = "Middle for the whole recording",
+                testTag = "slider_long_middle"
+            )
+            AccessibleEffectSlider(
+                title = "Treble",
+                value = trebleDb,
+                onValueChange = { onTrebleSet(it) },
+                valueRange = -12f..12f,
+                step = 1f,
+                displayValue = spokenDb(trebleDb),
+                spokenDescription = "Treble for the whole recording",
+                testTag = "slider_long_treble"
+            )
             Button(
                 onClick = { onApplyTone() },
                 modifier = Modifier
@@ -293,33 +222,16 @@ fun LongRecordingEffectsPanel(
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.testTag("txt_long_room")
             )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedButton(
-                    onClick = { onRoomLess() },
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .testTag("btn_long_room_less")
-                        .semantics(mergeDescendants = true) {
-                            role = Role.Button
-                            contentDescription = "Less room, five percent quieter"
-                        }
-                ) { Text("Less Room", fontWeight = FontWeight.Bold) }
-                OutlinedButton(
-                    onClick = { onRoomMore() },
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .testTag("btn_long_room_more")
-                        .semantics(mergeDescendants = true) {
-                            role = Role.Button
-                            contentDescription = "More room, five percent louder"
-                        }
-                ) { Text("More Room", fontWeight = FontWeight.Bold) }
-            }
+            AccessibleEffectSlider(
+                title = "Room",
+                value = roomPercent.toFloat(),
+                onValueChange = { onRoomSet(it.toInt()) },
+                valueRange = 0f..60f,
+                step = 5f,
+                displayValue = "Room, " + roomPercent + " percent",
+                spokenDescription = "Room added to the whole recording",
+                testTag = "slider_long_room"
+            )
             Button(
                 onClick = { onApplyReverb() },
                 modifier = Modifier

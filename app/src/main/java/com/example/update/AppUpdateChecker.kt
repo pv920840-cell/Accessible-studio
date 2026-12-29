@@ -997,65 +997,30 @@ object AppUpdateChecker {
     }
 
     /** The article that goes out with a shared APK: what the app does, grouped, in plain words. */
-    private fun buildShareArticleBody(): String = buildString {
-        appendLine("Accessible Studio: a free audio and video editor for Android, built for TalkBack")
-        appendLine("")
-        appendLine("It runs entirely on the phone. No account, no sign-in, no ads, no tracking, and no internet needed to edit or export.")
-        appendLine("")
-        appendLine("Record")
-        appendLine("• Voice recording, with a voice-over mode that lowers the music underneath.")
-        appendLine("")
-        appendLine("Edit audio")
-        appendLine("• Trim, multi trim, delete a part, multi delete, split at points, auto split every so many seconds or into a number of equal parts, join, silence trimmer, mixer, and a format converter.")
-        appendLine("• Mix, Join and Merge all work on a recording of any length, a chunk at a time, and say how far along they are in percent.")
-        appendLine("• Audio Timeline: put clips on tracks, move them along, fade them, and mix the whole thing down, in mono or stereo.")
-        appendLine("• Stem Extractor: the karaoke model is the full-precision one again, a 274 MB download, and the compressed copy is removed from the phone.")
-        appendLine("• Audio Timeline: record over the timeline, with the take landing on its own track and a recording delay that the phone remembers.")
-        appendLine("• Audio Timeline: punch in and punch out, so a marked range is replaced by a new take and the rest of the track is untouched.")
-        appendLine("• Audio Timeline: takes, so a second punch into the same range keeps both recordings and Previous Take and Next Take choose between them.")
-        appendLine("• Make It Broadcast Ready now works on a recording of any length, so a two or three hour class recording is finished in one press.")
-        appendLine("• Effect panels stay open after Apply, a preview on a long recording plays from the playhead, the Voice Cleaner's preview plays the Voice Cleaner, and applying to a marked range speaks a real percentage.")
-        appendLine("• Broadcast Ready no longer clips a loud recording inside its own compressor.")
-        appendLine("• Video export no longer cuts anything past three minutes short, no longer stretches a 4K recording into a square at Original, and keeps the source's own frame rate instead of re-timing it to twenty-four frames a second.")
-        appendLine("• The stem separator downloads the right model again: the ONNX graph and weights that worked before, with the unreadable file deleted from the phone on sight.")
-        appendLine("• Effects on a stereo recording now say so before they run, and Preview and Apply say why they did nothing instead of staying silent.")
-        appendLine("• About now says who made the app: one plain line, Made by Venus Patel, that TalkBack reads on its own.")
-        appendLine("")
-        appendLine("Clean up a take")
-        appendLine("• De-noise with a learned noise profile, and a Voice Cleaner trained on speech for the hardest recordings.")
-        appendLine("• Noise gate, de-esser, click repair, and Pro Tone, which checks the balance of a take and says what it changed.")
-        appendLine("")
-        appendLine("Effects and mastering")
-        appendLine("• Echo, reverb, compressor, limiter, flanger, chorus, overdrive, a 7-band and a 10-band graphic equalizer, and time stretch and pitch shift that keep the pitch and the length.")
-        appendLine("• A 20-tool mastering rack, with loudness targets for YouTube, Reels and podcasts.")
-        appendLine("• Every filter and tone tool says how far along it is in percent and works on a recording of any length: high pass, low pass, de-hum, the spectrum filter, polarity, bass and treble, and both graphic equalizers.")
-        appendLine("• Every dynamics tool says its percentage and works on a recording of any length too: the compressor, the noise gate, the limiter, the three band compressor, the transient shaper, the maximizer, the de-esser, the dynamic EQ and the expander.")
-        appendLine("• Every time-based tool does the same and carries its tail from one slice to the next, so nothing is refused and no join is heard: echo, the multi-tap delay, the room reverb with its two diffusers, chorus and flanger.")
-        appendLine("")
-        appendLine("Video")
-        appendLine("• Trim, multi trim, delete a part, multi delete, split at points, and auto split every so many seconds, into a number of equal files, or about a size per file.")
-        appendLine("• Speed from 0.25 times to 4 times with pitch lock, rotate and flip, resolution and aspect ratio presets, overlays and visual effects, a music track under the video, bookmarks and chapters, keyframes and transitions, a multi-track timeline, and MP4 export.")
-        appendLine("• The multi-track timeline lists every clip on it. Each narration, music track and sound effect has its own row with Select, Duplicate, Move and Delete, and music and sound effects each get a Volume slider.")
-        appendLine("• Set A and Set B loop any stretch of the timeline over and over, and Snap makes a clip move land on a clip edge, a marker or the playhead and says which one.")
-        appendLine("• The project saves itself as you work and says when it last saved.")
-        appendLine("• Music and sound effect clips have Fade in and Fade out in seconds, and they keep their volume and their fades when you reopen the project.")
-        appendLine("• Narration you record is saved with the project, so a voice clip, its position and its volume are still there when you reopen it.")
-        appendLine("• Brightness, contrast and saturation each have a slider and a Back to normal button, and the export uses them.")
-        appendLine("")
-        appendLine("Export")
-        appendLine("• WAV, 32-bit float WAV, AIFF, MP3, FLAC, M4A, AAC and Opus, each with a real encoder.")
-        appendLine("")
-        appendLine("What makes it different")
-        appendLine("• TalkBack first: every control is a button, a switch or a slider with a spoken label and a spoken value. Nothing has to be dragged.")
-        appendLine("• Everything happens on the phone. There is no account, no sign-in, no advertising and no tracking.")
-        appendLine("• Large touch targets, a high-contrast mode, and optional haptic feedback.")
-        appendLine("• Free, with no subscription.")
-        appendLine("")
-        appendLine("Installing")
-        appendLine("• It installs from a GitHub release, so Android asks once to allow installing from this source.")
-        appendLine("")
-        appendLine("With thanks to Hemant Singhal, who makes Hemant Video Editor. The interface ideas behind the time sliders and the list layout came from that app. No code from it is used here.")
-    }
+    private fun buildShareArticleBody(): String = """
+Accessible Studio: an audio and video editor you can run without seeing the screen
+
+Most editors are drawn first and spoken later, if at all. Accessible Studio is the other way round. It is built for Android around TalkBack from the first line: every control is reachable with a swipe, every value is spoken, and every result tells you what happened instead of showing you a shape on a screen.
+
+It is free, there is no account, no ads and no trackers, and it needs no internet for anything you do with it. Recording, editing, effects and export all happen on the phone.
+
+What you can actually do with it:
+
+• Record a voice memo, a class, a podcast or a song, then trim it, cut it and put it back together. Long recordings are not a special case here; a two hour class recording opens and edits like any other.
+• Clean up what you recorded. Take out steady noise like a fan or a hum, soften hiss, even out the levels with a compressor, tame harsh s sounds, shape the tone with EQ, and add echo or reverb if you want it. Every effect has presets, and the noise reduction has its own settings for different kinds of noise.
+• Pull a voice out of a song, or the music out from under a voice, with AI models that run on the phone itself. Save each part as its own file.
+• Work on a multi track timeline: record a second take over the first, loop a section until you get it right, punch in and out, add a click track, snap to the beat, ripple edit, and mix several tracks down to one.
+• Make a recording broadcast ready in one press, or export it in whatever format you need: MP3, WAV, 32 bit float WAV, AIFF, FLAC, M4A, AAC or Opus, each with a real encoder rather than a renamed file.
+• Edit video too. Trim it, cut it, lay music under it, add captions and export MP4. The video side is spoken in the same way as the audio side, so the whole job stays inside one app.
+
+Every action announces itself. Every slider says its name and its value and answers the up and down swipe. Errors are spoken in words.
+
+Who it is for: blind and low vision Android users first. Also podcasters, voice over artists, students recording lectures, and anyone who wants an editor that talks back instead of fighting them. If you use a screen reader on your phone, this app was built around that, not adapted to it afterwards.
+
+Open source under the GPL, so it stays free. The AI models and libraries it uses are named in the app under Settings, About, with their licences.
+
+With thanks to Hemant Singhal, who makes Hemant Video Editor. The interface ideas behind the time sliders and the list layout came from that app. No code from it is used here.
+""".trimIndent()
 
     fun createShareApkLinkIntent(
         apkUrl: String,

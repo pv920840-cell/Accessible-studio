@@ -2204,18 +2204,14 @@ fun AudioFeatureWorkspaceScreen(
                 val fxEndSample = if (fxHasRange) (longMarkEndMs.toDouble() / 1000.0 * fxRate).toLong() else 0L
                 LongRecordingEffectsPanel(
                     gainDb = longGainDb,
-                    onGainLess = {
-                        longGainDb = (longGainDb - 1f).coerceAtLeast(-12f)
-                        AccessibilityHelper.announceAction(view, context, "Volume, " + spokenDecibels(longGainDb))
-                    },
-                    onGainMore = {
-                        longGainDb = (longGainDb + 1f).coerceAtMost(12f)
+                    onGainSet = { next ->
+                        longGainDb = next.coerceIn(-12f, 12f)
                         AccessibilityHelper.announceAction(view, context, "Volume, " + spokenDecibels(longGainDb))
                     },
                     onApplyGain = {
                         val db = longGainDb
                         if (db == 0f) {
-                            AccessibilityHelper.announceAction(view, context, "The volume is at no change. Use Louder or Quieter first.")
+                            AccessibilityHelper.announceAction(view, context, "The volume is at no change. Move the Volume slider first.")
                         } else {
                             applyLongEffect("Volume set to " + spokenDecibels(db)) { rec, progress ->
                                 com.example.audio.LongRecordingEffects.gain(context, rec, db, 0L, rec.sampleCount, progress)
@@ -2239,30 +2235,18 @@ fun AudioFeatureWorkspaceScreen(
                         }
                     },
                     bassDb = longBassDb,
-                    onBassLess = {
-                        longBassDb = (longBassDb - 1f).coerceAtLeast(-12f)
-                        AccessibilityHelper.announceAction(view, context, "Bass, " + spokenDecibels(longBassDb))
-                    },
-                    onBassMore = {
-                        longBassDb = (longBassDb + 1f).coerceAtMost(12f)
+                    onBassSet = { next ->
+                        longBassDb = next.coerceIn(-12f, 12f)
                         AccessibilityHelper.announceAction(view, context, "Bass, " + spokenDecibels(longBassDb))
                     },
                     midDb = longMidDb,
-                    onMidLess = {
-                        longMidDb = (longMidDb - 1f).coerceAtLeast(-12f)
-                        AccessibilityHelper.announceAction(view, context, "Middle, " + spokenDecibels(longMidDb))
-                    },
-                    onMidMore = {
-                        longMidDb = (longMidDb + 1f).coerceAtMost(12f)
+                    onMidSet = { next ->
+                        longMidDb = next.coerceIn(-12f, 12f)
                         AccessibilityHelper.announceAction(view, context, "Middle, " + spokenDecibels(longMidDb))
                     },
                     trebleDb = longTrebleDb,
-                    onTrebleLess = {
-                        longTrebleDb = (longTrebleDb - 1f).coerceAtLeast(-12f)
-                        AccessibilityHelper.announceAction(view, context, "Treble, " + spokenDecibels(longTrebleDb))
-                    },
-                    onTrebleMore = {
-                        longTrebleDb = (longTrebleDb + 1f).coerceAtMost(12f)
+                    onTrebleSet = { next ->
+                        longTrebleDb = next.coerceIn(-12f, 12f)
                         AccessibilityHelper.announceAction(view, context, "Treble, " + spokenDecibels(longTrebleDb))
                     },
                     onApplyTone = {
@@ -2284,18 +2268,14 @@ fun AudioFeatureWorkspaceScreen(
                         }
                     },
                     roomPercent = longRoomPercent,
-                    onRoomLess = {
-                        longRoomPercent = (longRoomPercent - 5).coerceAtLeast(0)
-                        AccessibilityHelper.announceAction(view, context, "Room, " + longRoomPercent + " percent.")
-                    },
-                    onRoomMore = {
-                        longRoomPercent = (longRoomPercent + 5).coerceAtMost(60)
+                    onRoomSet = { next ->
+                        longRoomPercent = next.coerceIn(0, 60)
                         AccessibilityHelper.announceAction(view, context, "Room, " + longRoomPercent + " percent.")
                     },
                     onApplyReverb = {
                         val mix = longRoomPercent.toFloat() / 100f
                         if (mix <= 0f) {
-                            AccessibilityHelper.announceAction(view, context, "The room is at zero percent. Use More Room first.")
+                            AccessibilityHelper.announceAction(view, context, "The room is at zero percent. Move the Room slider first.")
                         } else {
                             applyLongEffect("Room added at " + longRoomPercent + " percent") { rec, progress ->
                                 com.example.audio.LongRecordingEffects.reverb(context, rec, 0.45f, 0.40f, mix, progress)

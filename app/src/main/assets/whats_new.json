@@ -1,10 +1,12 @@
 {
   "en": [
-    "Play is one button now, and it does one job. Press it while anything is playing, including a preview, and it pauses; press it again and it plays from where you stopped. It never starts a second copy on top of the first.",
-    "Nothing starts playing by itself any more. When a separation or a mask preview finishes, the app says what is ready and waits. You press Play when you want to hear it.",
-    "Sliders no longer show Increase and Decrease buttons by default. TalkBack's up and down swipe changes a slider's value, its name and value are read together, and a drag still works for anyone who drags."
+    "The effects on a long recording are set with real sliders now. Volume, Bass, Middle, Treble and Room each read their name and their value, and TalkBack's up and down swipe changes them. The two buttons that used to sit under each one are gone.",
+    "A drag still moves these sliders, and every change is spoken with the exact value it landed on, the same as the sliders everywhere else in the app."
   ],
   "history": [
+    "Play is one button now, and it does one job. Press it while anything is playing, including a preview, and it pauses; press it again and it plays from where you stopped. It never starts a second copy on top of the first.",
+    "Nothing starts playing by itself any more. When a separation or a mask preview finishes, the app says what is ready and waits. You press Play when you want to hear it.",
+    "Sliders no longer show Increase and Decrease buttons by default. TalkBack's up and down swipe changes a slider's value, its name and value are read together, and a drag still works for anyone who drags.",
     "The stem separator downloads the right model again. The single 287 megabyte file it was pointed at was not an ONNX model at all, so the engine refused it with a protobuf error. It now uses the ONNX graph and weights that worked before, and the unreadable file is deleted from the phone on sight. Nothing is wrong with the phone.",
     "Video export no longer cuts a long video short. Anything past three minutes used to be dropped without a word; the whole recording is exported now.",
     "A 4K recording exported at Original keeps its shape. It used to come out square, stretched, because the width and the height were capped separately.",

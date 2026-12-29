@@ -186,7 +186,14 @@ fun AdaptiveNoiseReductionPanel(
     onBandSmootherChange: ((Boolean) -> Unit)? = null,
     neuralAvailable: Boolean = true,
     neuralStrength: Int = 100,
-    onNeuralStrengthChange: ((Int) -> Unit)? = null
+    onNeuralStrengthChange: ((Int) -> Unit)? = null,
+    chainNotchDepth: Float = 0.8f,
+    onChainNotchDepthChange: ((Float) -> Unit)? = null,
+    chainGateDb: Float = -50f,
+    onChainGateDbChange: ((Float) -> Unit)? = null,
+    chainStrength: Float = 0.6f,
+    onChainStrengthChange: ((Float) -> Unit)? = null,
+    detectedNotches: List<Float> = emptyList()
 ) {
     // The Apply button names the cleaner it will actually run, not one fixed name.
     val activeCleaner = if (!neuralAvailable && cleaner == DenoiseCleaner.NEURAL) DenoiseCleaner.SPECTRAL else cleaner
@@ -282,6 +289,66 @@ fun AdaptiveNoiseReductionPanel(
                 neuralStrength = neuralStrength,
                 onNeuralStrengthChange = onNeuralStrengthChange
             )
+
+            // The chain he asked for: notch the room's tones, clean, then gate. Three sliders, one
+            // finger, each speaks its own name and value.
+            // The chain runs on the spectral cleaner only, so it is offered only there.
+            if (cleaner == DenoiseCleaner.SPECTRAL &&
+                (onChainNotchDepthChange != null || onChainGateDbChange != null || onChainStrengthChange != null)
+            ) {
+                Text(
+                    text = "Studio chain",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.semantics { heading() }
+                )
+                if (detectedNotches.isNotEmpty()) {
+                    Text(
+                        text = "Tones found in this recording: " +
+                            detectedNotches.joinToString(", ") { "${it.toInt()} hertz" } +
+                            ". These are notched out first.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("txt_chain_notches")
+                    )
+                }
+                if (onChainNotchDepthChange != null) {
+                    AccessibleEffectSlider(
+                        title = "Notch depth",
+                        value = chainNotchDepth,
+                        onValueChange = { v -> onChainNotchDepthChange(v) },
+                        valueRange = 0f..1f,
+                        step = 0.05f,
+                        displayValue = "${(chainNotchDepth * 100).toInt()}%",
+                        spokenDescription = "Notch depth ${(chainNotchDepth * 100).toInt()} percent. Higher cuts the room's steady tones deeper.",
+                        testTag = "slider_chain_notch_depth"
+                    )
+                }
+                if (onChainGateDbChange != null) {
+                    AccessibleEffectSlider(
+                        title = "Gate level",
+                        value = chainGateDb,
+                        onValueChange = { v -> onChainGateDbChange(v) },
+                        valueRange = -80f..-20f,
+                        step = 1f,
+                        displayValue = "${chainGateDb.toInt()} dB",
+                        spokenDescription = "Gate closes below ${chainGateDb.toInt()} decibels. Higher closes more of the gaps between words.",
+                        testTag = "slider_chain_gate"
+                    )
+                }
+                if (onChainStrengthChange != null) {
+                    AccessibleEffectSlider(
+                        title = "Cleaner strength",
+                        value = chainStrength,
+                        onValueChange = { v -> onChainStrengthChange(v) },
+                        valueRange = 0f..1f,
+                        step = 0.05f,
+                        displayValue = "${(chainStrength * 100).toInt()}%",
+                        spokenDescription = "Cleaner strength ${(chainStrength * 100).toInt()} percent",
+                        testTag = "slider_chain_strength"
+                    )
+                }
+            }
 
             if (cleaner == DenoiseCleaner.BAND && onBandSettingsChange != null) {
                 BandExpanderControls(

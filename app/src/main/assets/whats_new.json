@@ -1,8 +1,13 @@
 {
   "en": [
-    "Apply now names the cleaner that actually ran. When a spectrum model cannot start, it says so and gives the reason, instead of announcing the model while the older cleaner did the work."
+    "The spectral cleaner has a chain around it now. Before the cleaner works, a notch stage cuts the steady tones in the room, and after it a gate closes the quiet gaps between words.",
+    "The notch tones are found in the recording itself, not fixed in advance. The panel says which frequencies it found, and they follow the take you open.",
+    "Three new sliders on the cleaner: notch depth, gate level and cleaner strength. Each speaks its name and its value, and one finger swiping up or down changes it."
   ],
   "history": [
+    "The spectral cleaner has a chain around it now. Before the cleaner works, a notch stage cuts the steady tones in the room, and after it a gate closes the quiet gaps between words.",
+    "The notch tones are found in the recording itself, not fixed in advance. The panel says which frequencies it found, and they follow the take you open.",
+    "Three new sliders on the cleaner: notch depth, gate level and cleaner strength. Each speaks its name and its value, and one finger swiping up or down changes it.",
     "DPDFNet and GTCRN come out at the right level now. They were being handed the sound cut up and scaled differently from the way they were trained, so a cleaned recording arrived about thirty decibels too quiet.",
     "Both spectrum models now use their own window and their own scaling, and the level is divided back out when the sound is put together again.",
     "What's New listed the wrong lines in the last build. This build lists its own changes.",

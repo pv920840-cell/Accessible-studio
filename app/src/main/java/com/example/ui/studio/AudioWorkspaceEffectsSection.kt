@@ -59,6 +59,8 @@ import com.example.accessibility.EffectSpeech
 import com.example.util.StudioErrorReport
 import com.example.accessibility.accessibleChipSemantics
 import com.example.audio.AdaptiveSpectralDenoiser
+import com.example.audio.NotchFinder
+import com.example.audio.ChainedDenoiseBlockTransform
 import com.example.audio.ExpanderBand
 import com.example.audio.MultiBandExpander
 import com.example.audio.PodcastCleaner
@@ -390,6 +392,24 @@ fun AudioWorkspaceEffectsSection(
     }
 
     var denoiseCleaner by EffectPanelSettingsStore.state("denoiseCleaner", DenoiseCleaner.SPECTRAL)
+
+    // The studio chain: notch the room's tones, clean, then gate. The notch set is found in the
+    // recording itself, so it is his fan and not a fixed list.
+    var chainNotchDepth by remember { mutableStateOf(0.8f) }
+    var chainGateDb by remember { mutableStateOf(-50f) }
+    var chainStrength by remember { mutableStateOf(0.6f) }
+    var chainNotches by remember { mutableStateOf<List<Float>>(emptyList()) }
+
+    // Find the room's tones once for each recording, off the main thread, so the panel can say
+    // what it is about to notch before he applies anything.
+    LaunchedEffect(pcm, sampleRate) {
+        if (pcm.isEmpty()) {
+            chainNotches = emptyList()
+        } else {
+            val found = withContext(Dispatchers.Default) { NotchFinder.detect(pcm, sampleRate) }
+            chainNotches = found
+        }
+    }
     var podcastStrength by EffectPanelSettingsStore.state("podcastStrength", PodcastStrength.MEDIUM)
     var neuralStrength by remember { mutableStateOf(NeuralStrengthPreference.load(context)) }
     var bandSettings by EffectPanelSettingsStore.bands("bandSettings", MultiBandExpander.defaultSettings())
@@ -931,6 +951,13 @@ fun AudioWorkspaceEffectsSection(
                             neuralStrength = it
                             NeuralStrengthPreference.save(context, it)
                         },
+                        chainNotchDepth = chainNotchDepth,
+                        onChainNotchDepthChange = { chainNotchDepth = it },
+                        chainGateDb = chainGateDb,
+                        onChainGateDbChange = { chainGateDb = it },
+                        chainStrength = chainStrength,
+                        onChainStrengthChange = { chainStrength = it },
+                        detectedNotches = chainNotches,
                         bandSettings = bandSettings,
                         onBandSettingsChange = { bandSettings = it },
                         bandAnticipate = bandAnticipate,
@@ -1290,15 +1317,35 @@ fun AudioWorkspaceEffectsSection(
                                         )
                                 }
                             } else {
+                                // The cleaner on its own, with the chain around it: notch first,
+                                // then the cleaner at the strength he set, then the gate.
+                                val notchesSnap = if (chainNotches.isEmpty() && pcm.isNotEmpty()) {
+                                    NotchFinder.detect(pcm, sampleRate).also { found ->
+                                        if (found.isNotEmpty()) chainNotches = found
+                                    }
+                                } else {
+                                    chainNotches
+                                }
+                                val depthSnap = chainNotchDepth
+                                val gateSnap = chainGateDb
+                                val strengthScale = chainStrength.coerceIn(0f, 1f)
                                 scopedBlockTransform(
                                     label = "Applied Adaptive Spectral De-Noise",
-                                    transformFactory = { DenoiseBlockTransform(paramsSnap, profSnap) }
+                                    transformFactory = {
+                                        ChainedDenoiseBlockTransform(
+                                            paramsSnap.copy(reductionDb = paramsSnap.reductionDb * strengthScale),
+                                            profSnap,
+                                            notchesSnap,
+                                            depthSnap,
+                                            gateSnap
+                                        )
+                                    }
                                 ) { src ->
                                     AdaptiveSpectralDenoiser.processOffline(
                                         samples = src,
                                         sampleRate = sampleRate,
                                         channels = 1,
-                                        params = paramsSnap,
+                                        params = paramsSnap.copy(reductionDb = paramsSnap.reductionDb * strengthScale),
                                         noiseProfile = profSnap
                                     )
                                 }

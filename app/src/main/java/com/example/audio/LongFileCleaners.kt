@@ -151,6 +151,43 @@ class SpectrumCleanerBlockTransform(
     }
 }
 
+/**
+ * The app's own cleaner with the notch-and-gate chain around it: the room's tones are notched out
+ * first, then the spectral cleaner runs, then the gate closes below the level the user set. This is
+ * the chain for material where a synthesised voice has to survive, so no model is involved.
+ */
+class ChainedDenoiseBlockTransform(
+    private val params: SpectralDenoiseParams,
+    private val noiseProfile: SpectralNoiseProfile?,
+    private val notches: List<Float>,
+    private val notchDepth: Float,
+    private val gateDb: Float
+) : StreamingAudioFile.BlockTransform {
+
+    private var chain: NotchGateChain? = null
+    private var chainRate = 0
+
+    override fun process(buf: ShortArray, count: Int, sampleRate: Int) {
+        if (count <= 0) return
+        val input = ShortArray(count) { buf[it] }
+        val cleaned = AdaptiveSpectralDenoiser.processOffline(
+            samples = input,
+            sampleRate = sampleRate,
+            channels = 1,
+            params = params.copy(bypass = false),
+            noiseProfile = noiseProfile
+        )
+        for (i in 0 until count) buf[i] = if (i < cleaned.size) cleaned[i] else 0
+        var c = chain
+        if (c == null || chainRate != sampleRate) {
+            c = NotchGateChain(sampleRate, notches, notchDepth, gateDb)
+            chain = c
+            chainRate = sampleRate
+        }
+        c.process(buf, count)
+    }
+}
+
 class VoiceCleanerBlockTransform(
     context: Context,
     private val strength: Int,

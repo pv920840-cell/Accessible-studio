@@ -174,7 +174,15 @@ object SpectrumDenoiser {
                     spec.re[i] = frame[i][0]
                     spec.im[i] = frame[i][1]
                 }
-                state = (nextState.value as Array<FloatArray>)[0]
+                // The state comes back as a flat array of 56,436 floats on some builds and as a
+                // single-row array on others. Read either without assuming which, because guessing
+                // here is what threw a float cast error and sent the model straight to the fallback.
+                val rawState = nextState.value
+                state = when (rawState) {
+                    is FloatArray -> rawState
+                    is Array<*> -> (rawState.firstOrNull() as? FloatArray) ?: state
+                    else -> state
+                }
             }
             specTensor.close()
             stateTensor.close()

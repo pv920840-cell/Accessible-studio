@@ -81,6 +81,7 @@ import com.example.accessibility.AccessibilityHelper
 import com.example.accessibility.EffectProgress
 import com.example.accessibility.EffectSpeech
 import com.example.accessibility.VibrationType
+import com.example.audio.LiveEffectChain
 import com.example.audio.AdaptiveSpectralDenoiser
 import com.example.audio.AudioEffectsProEngine
 import com.example.audio.AudioPlayerManager
@@ -3047,6 +3048,10 @@ fun AudioFeatureWorkspaceScreen(
                 AudioFeatureTool.EFFECTS_CLEANING -> {
                     if (hasAudioLoaded) {
                         AudioWorkspaceEffectsSection(
+                            onLiveEffectChain = { chain ->
+                                if (chain == null) playerManager.clearLiveEffectChain()
+                                else playerManager.setLiveEffectChain(chain)
+                            },
                             pcm = workingPcm,
                             sampleRate = workingSampleRate,
                             currentPosMs = currentPosMs,

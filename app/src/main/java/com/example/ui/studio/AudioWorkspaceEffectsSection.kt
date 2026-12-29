@@ -211,6 +211,7 @@ private fun EffectsWorkspaceCategory.matchesRackKey(key: StudioSingleEffectKey):
 fun AudioWorkspaceEffectsSection(
     pcm: ShortArray,
     sampleRate: Int,
+    onLiveEffectChain: ((LiveEffectChain?) -> Unit)? = null,
     currentPosMs: Long,
     durationMs: Long,
     trimStartMs: Long,
@@ -363,6 +364,23 @@ fun AudioWorkspaceEffectsSection(
     var showNoiseGateGuide by remember { mutableStateOf(false) }
 
     var sharedDspConfig by remember { mutableStateOf(StudioDspConfig()) }
+
+    // Live adjust: while the audio plays, a change to the mastering panel is handed to the player
+    // at once, so it is heard without pressing Apply. Only what he has changed is carried, so an
+    // untouched panel leaves the recording exactly as it is. A short wait lets a dragged slider
+    // settle before the chain is rebuilt.
+    LaunchedEffect(sharedDspConfig, isPlayingAudio) {
+        if (!isPlayingAudio) {
+            onLiveEffectChain?.invoke(null)
+            return@LaunchedEffect
+        }
+        if (sharedDspConfig == StudioDspConfig()) {
+            onLiveEffectChain?.invoke(null)
+            return@LaunchedEffect
+        }
+        kotlinx.coroutines.delay(100)
+        onLiveEffectChain?.invoke(LiveEffectChain(LiveEffectChain.fromStudioDsp(sharedDspConfig)))
+    }
     val sharedDspChain = remember {
         mutableStateListOf(
             StudioDspChainStep("ws_eq", StudioDspEffectType.PARAMETRIC_EQ, enabled = true, config = StudioDspConfig()),

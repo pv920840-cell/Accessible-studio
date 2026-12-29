@@ -9,6 +9,42 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 class LiveEffectChain(private val spec: Spec = Spec()) : StreamingAudioFile.BlockTransform {
+    companion object {
+        /**
+         * A live chain built from the mastering panel's settings, carrying only the parts he has
+         * actually changed. The panel's defaults are not neutral (a gate at minus 42 and a
+         * compressor at minus 16), so handing them over untouched would gate and compress every
+         * recording the moment live adjust switched on. Anything still at its default stays off.
+         */
+        fun fromStudioDsp(cfg: StudioDspConfig): Spec {
+            val base = StudioDspConfig()
+            val eqChanged = cfg.paramLowShelfDb != base.paramLowShelfDb ||
+                cfg.paramLowMidDb != base.paramLowMidDb ||
+                cfg.paramHighMidDb != base.paramHighMidDb ||
+                cfg.paramHighShelfDb != base.paramHighShelfDb
+            val compChanged = cfg.compThresholdDb != base.compThresholdDb ||
+                cfg.compRatio != base.compRatio ||
+                cfg.compMakeupDb != base.compMakeupDb
+            val gateChanged = cfg.gateThresholdDb != base.gateThresholdDb ||
+                cfg.gateRangeDb != base.gateRangeDb
+            return Spec(
+                eqEnabled = eqChanged,
+                eqLowShelfDb = if (eqChanged) cfg.paramLowShelfDb else 0f,
+                eqLowMidDb = if (eqChanged) cfg.paramLowMidDb else 0f,
+                eqHighMidDb = if (eqChanged) cfg.paramHighMidDb else 0f,
+                eqHighShelfDb = if (eqChanged) cfg.paramHighShelfDb else 0f,
+                compressorEnabled = compChanged,
+                compressorThresholdDb = cfg.compThresholdDb,
+                compressorRatio = cfg.compRatio,
+                compressorMakeupGainDb = cfg.compMakeupDb,
+                gateEnabled = gateChanged,
+                gateThresholdDb = cfg.gateThresholdDb,
+                gateRangeDb = cfg.gateRangeDb
+            )
+        }
+    }
+
+
 
     data class Spec(
         // 4-band EQ (mapped to StudioAudioProcessor 7-band ladder like StudioMasteringDspEngine)

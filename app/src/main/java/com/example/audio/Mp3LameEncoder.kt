@@ -24,9 +24,18 @@ object Mp3LameEncoder {
         false
     }
 
-    fun encode(pcm: ShortArray, outFile: File, sampleRate: Int, channels: Int, bitrateKbps: Int): Boolean {
+    fun encode(
+        pcm: ShortArray,
+        outFile: File,
+        sampleRate: Int,
+        channels: Int,
+        bitrateKbps: Int,
+        // The right channel of a real stereo take. Null keeps the mono path exactly as it was.
+        rightPcm: ShortArray? = null
+    ): Boolean {
         if (pcm.isEmpty()) return false
         val channelCount = channels.coerceIn(1, 2)
+        val second = rightPcm?.takeIf { it.size == pcm.size }
         var encoder: Lame? = null
         var output: BufferedOutputStream? = null
         try {
@@ -34,14 +43,31 @@ object Mp3LameEncoder {
             encoder = lame
             lame.open(channelCount, sampleRate, bitrateKbps.coerceIn(64, 320), 2)
             output = BufferedOutputStream(FileOutputStream(outFile), 1 shl 16)
-            val source = if (channelCount == 2) duplicateToStereo(pcm) else pcm
             val chunkSamples = 4096
-            var position = 0
-            while (position < source.size) {
-                val length = minOf(chunkSamples, source.size - position)
-                val encoded = lame.encode(source, position, length)
-                if (encoded != null && encoded.isNotEmpty()) output.write(encoded)
-                position += length
+            if (channelCount == 2 && second != null) {
+                // The two real channels are interleaved a piece at a time, so a long stereo take
+                // is never held in memory a second time.
+                var position = 0
+                while (position < pcm.size) {
+                    val length = minOf(chunkSamples, pcm.size - position)
+                    val block = ShortArray(length * 2)
+                    for (k in 0 until length) {
+                        block[k * 2] = pcm[position + k]
+                        block[k * 2 + 1] = second[position + k]
+                    }
+                    val encoded = lame.encode(block, 0, block.size)
+                    if (encoded != null && encoded.isNotEmpty()) output.write(encoded)
+                    position += length
+                }
+            } else {
+                val source = if (channelCount == 2) duplicateToStereo(pcm) else pcm
+                var position = 0
+                while (position < source.size) {
+                    val length = minOf(chunkSamples, source.size - position)
+                    val encoded = lame.encode(source, position, length)
+                    if (encoded != null && encoded.isNotEmpty()) output.write(encoded)
+                    position += length
+                }
             }
             val tail = lame.close()
             encoder = null

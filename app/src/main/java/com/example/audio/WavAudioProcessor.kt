@@ -1157,7 +1157,9 @@ class WavAudioProcessor(val context: Context? = null) {
         sampleRate: Int,
         channels: Int,
         bitrateBps: Int,
-        expandMonoToStereo: Boolean = false
+        expandMonoToStereo: Boolean = false,
+        // The right channel of a real stereo take. Null keeps the mono path exactly as it was.
+        rightPcm: ShortArray? = null
     ): Boolean {
         if (pcm.isEmpty()) return false
         var codec: MediaCodec? = null
@@ -1167,6 +1169,8 @@ class WavAudioProcessor(val context: Context? = null) {
             val safeCh = channels.coerceIn(1, 2)
             val safeSr = sampleRate.coerceIn(8000, 48000)
             val dupStereo = expandMonoToStereo && safeCh == 2
+            val second = rightPcm?.takeIf { it.size == pcm.size }
+            val realStereo = second != null && safeCh == 2
             val format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, safeSr, safeCh).apply {
                 setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
                 setInteger(MediaFormat.KEY_BIT_RATE, bitrateBps.coerceIn(64_000, 320_000))
@@ -1179,8 +1183,8 @@ class WavAudioProcessor(val context: Context? = null) {
             muxer = MediaMuxer(outFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
             var trackIndex = -1
             val info = MediaCodec.BufferInfo()
-            val samplesPerChunk = if (dupStereo) 1024 else 1024 * safeCh
-            val scratchBytes = ByteArray(if (dupStereo) samplesPerChunk * 4 else samplesPerChunk * 2)
+            val samplesPerChunk = if (dupStereo || realStereo) 1024 else 1024 * safeCh
+            val scratchBytes = ByteArray(if (dupStereo || realStereo) samplesPerChunk * 4 else samplesPerChunk * 2)
             val scratchBb = ByteBuffer.wrap(scratchBytes).order(ByteOrder.LITTLE_ENDIAN)
             var sampleOffset = 0
             var inputDone = false
@@ -1194,7 +1198,7 @@ class WavAudioProcessor(val context: Context? = null) {
                         val inBuf = codec.getInputBuffer(inIdx)
                         if (inBuf != null) {
                             inBuf.clear()
-                            val frameOffset = if (dupStereo) sampleOffset else sampleOffset / safeCh
+                            val frameOffset = if (dupStereo || realStereo) sampleOffset else sampleOffset / safeCh
                             val ptsUs = (frameOffset * 1_000_000L) / safeSr
                             if (sampleOffset >= pcm.size) {
                                 codec.queueInputBuffer(inIdx, 0, 0, ptsUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
@@ -1202,7 +1206,15 @@ class WavAudioProcessor(val context: Context? = null) {
                             } else {
                                 val count = minOf(samplesPerChunk, pcm.size - sampleOffset)
                                 scratchBb.clear()
-                                if (dupStereo) {
+                                if (realStereo) {
+                                    for (k in 0 until count) {
+                                        scratchBb.putShort(pcm[sampleOffset + k])
+                                        scratchBb.putShort(second!![sampleOffset + k])
+                                    }
+                                    val byteLen = count * 4
+                                    inBuf.put(scratchBytes, 0, byteLen)
+                                    codec.queueInputBuffer(inIdx, 0, byteLen, ptsUs, 0)
+                                } else if (dupStereo) {
                                     for (k in 0 until count) {
                                         val s = pcm[sampleOffset + k]
                                         scratchBb.putShort(s)
@@ -1728,8 +1740,11 @@ class WavAudioProcessor(val context: Context? = null) {
         }
         val outChannels = if (exportOptions.stereoOutput) 2 else 1
         val keepStereoWav = renderedL != null && renderedR != null
-        val encoderChannels = if (isStereoInput && ext != "wav") 1 else outChannels
-        val encoderExpand = if (isStereoInput && ext != "wav") false else exportOptions.stereoOutput
+        // A stereo take keeps both channels in every format, not only in WAV. A mono take is
+        // unchanged: one channel, or two copies when the Stereo Output switch is on.
+        val stereoRight = if (keepStereoWav) renderedR else null
+        val encoderChannels = if (stereoRight != null) 2 else outChannels
+        val encoderExpand = if (stereoRight != null) false else exportOptions.stereoOutput
         var finalName = targetName
         var fallbackNotice: String? = null
         val savedFile = try {
@@ -1739,7 +1754,8 @@ class WavAudioProcessor(val context: Context? = null) {
                     outFile = tempFile,
                     sampleRate = sr,
                     channels = encoderChannels,
-                    bitrateBps = exportOptions.bitrateKbps.coerceIn(64, 320) * 1000
+                    bitrateBps = exportOptions.bitrateKbps.coerceIn(64, 320) * 1000,
+                    rightPcm = stereoRight
                 )
                 "m4a" -> encodePcmToM4aFile(
                     pcm = rendered,
@@ -1747,20 +1763,23 @@ class WavAudioProcessor(val context: Context? = null) {
                     sampleRate = sr,
                     channels = encoderChannels,
                     bitrateBps = exportOptions.bitrateKbps.coerceIn(64, 320) * 1000,
-                    expandMonoToStereo = encoderExpand
+                    expandMonoToStereo = encoderExpand,
+                    rightPcm = stereoRight
                 )
                 "mp3" -> Mp3LameEncoder.encode(
                     pcm = rendered,
                     outFile = tempFile,
                     sampleRate = sr,
                     channels = encoderChannels,
-                    bitrateKbps = exportOptions.bitrateKbps
+                    bitrateKbps = exportOptions.bitrateKbps,
+                    rightPcm = stereoRight
                 )
                 "flac" -> FlacEncoder.encode(
                     pcm = rendered,
                     outFile = tempFile,
                     sampleRate = sr,
-                    channels = encoderChannels
+                    channels = encoderChannels,
+                    rightPcm = stereoRight
                 )
                 "opus" -> {
                     val viaBundledLibrary = sr == OpusLibraryEncoder.REQUIRED_SAMPLE_RATE &&
@@ -1768,7 +1787,8 @@ class WavAudioProcessor(val context: Context? = null) {
                             pcm = rendered,
                             outFile = tempFile,
                             channels = encoderChannels,
-                            bitrateKbps = exportOptions.bitrateKbps
+                            bitrateKbps = exportOptions.bitrateKbps,
+                            rightPcm = stereoRight
                         )
                     if (viaBundledLibrary) {
                         true
@@ -1778,7 +1798,8 @@ class WavAudioProcessor(val context: Context? = null) {
                             outFile = tempFile,
                             sampleRate = sr,
                             channels = encoderChannels,
-                            bitrateKbps = exportOptions.bitrateKbps
+                            bitrateKbps = exportOptions.bitrateKbps,
+                            rightPcm = stereoRight
                         )
                     }
                 }
@@ -1789,7 +1810,8 @@ class WavAudioProcessor(val context: Context? = null) {
                         sampleRate = sr,
                         channels = encoderChannels,
                         bitDepth = exportOptions.bitDepth,
-                        expandMonoToStereo = encoderExpand
+                        expandMonoToStereo = encoderExpand,
+                        rightPcm = stereoRight
                     )
                     true
                 }
@@ -1811,7 +1833,7 @@ class WavAudioProcessor(val context: Context? = null) {
                 }
                 else -> false
             }
-            if (encoded && isStereoInput && ext != "wav") {
+            if (encoded && stereoRight == null && isStereoInput && ext != "wav") {
                 fallbackNotice = "Saved as mono $cleanFormat. Choose WAV to keep both stereo channels."
             }
             if (!encoded) {

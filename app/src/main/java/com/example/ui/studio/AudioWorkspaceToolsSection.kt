@@ -125,6 +125,8 @@ fun AudioWorkspaceToolsSection(
     tool: AudioFeatureTool,
     sessionTitle: String,
     pcm: ShortArray,
+    /** The second channel when the open recording is stereo, so a tool can keep both. */
+    rightPcm: ShortArray? = null,
     sampleRate: Int,
     currentPosMs: Long,
     durationMs: Long,
@@ -2598,6 +2600,7 @@ fun AudioWorkspaceToolsSection(
                                             sampleRate = if (format == "OPUS") 48000 else outSr,
                                             stereoOutput = stereo
                                         ),
+                                        rightPcm = rightPcm,
                                         onProgress = {},
                                         onNotice = { message -> AccessibilityHelper.announceAction(view, context, message) }
                                     )

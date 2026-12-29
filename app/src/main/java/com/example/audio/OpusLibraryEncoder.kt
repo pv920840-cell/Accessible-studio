@@ -26,9 +26,17 @@ object OpusLibraryEncoder {
         false
     }
 
-    fun encode(pcm: ShortArray, outFile: File, channels: Int, bitrateKbps: Int): Boolean {
+    fun encode(
+        pcm: ShortArray,
+        outFile: File,
+        channels: Int,
+        bitrateKbps: Int,
+        // The right channel of a real stereo take. Null keeps the mono path exactly as it was.
+        rightPcm: ShortArray? = null
+    ): Boolean {
         if (pcm.isEmpty()) return false
         val channelCount = channels.coerceIn(1, 2)
+        val second = rightPcm?.takeIf { it.size == pcm.size }
         var encoder: Opus? = null
         var stream: BufferedOutputStream? = null
         var wrotePacket = false
@@ -40,25 +48,45 @@ object OpusLibraryEncoder {
             stream = output
             val writer = OggOpusWriter.Writer(output, channelCount, PRE_SKIP, REQUIRED_SAMPLE_RATE)
             writer.start()
-            val source = if (channelCount == 2) duplicateToStereo(pcm) else pcm
             val frameShorts = FRAME_SAMPLES * channelCount
-            var position = 0
-            while (position + frameShorts <= source.size) {
-                val packet = opus.encode(source, position, frameShorts)
-                if (packet != null && packet.isNotEmpty()) {
-                    writer.writePacket(packet, FRAME_SAMPLES)
-                    wrotePacket = true
+            if (channelCount == 2 && second != null) {
+                // Both real channels, interleaved one frame at a time.
+                var position = 0
+                val frameBuffer = ShortArray(frameShorts)
+                while (position < pcm.size) {
+                    val frames = minOf(FRAME_SAMPLES, pcm.size - position)
+                    java.util.Arrays.fill(frameBuffer, 0)
+                    for (k in 0 until frames) {
+                        frameBuffer[k * 2] = pcm[position + k]
+                        frameBuffer[k * 2 + 1] = second[position + k]
+                    }
+                    val packet = opus.encode(frameBuffer, 0, frameShorts)
+                    if (packet != null && packet.isNotEmpty()) {
+                        writer.writePacket(packet, FRAME_SAMPLES)
+                        wrotePacket = true
+                    }
+                    position += frames
                 }
-                position += frameShorts
-            }
-            val remaining = source.size - position
-            if (remaining > 0) {
-                val tail = ShortArray(frameShorts)
-                System.arraycopy(source, position, tail, 0, remaining)
-                val packet = opus.encode(tail, 0, frameShorts)
-                if (packet != null && packet.isNotEmpty()) {
-                    writer.writePacket(packet, FRAME_SAMPLES)
-                    wrotePacket = true
+            } else {
+                val source = if (channelCount == 2) duplicateToStereo(pcm) else pcm
+                var position = 0
+                while (position + frameShorts <= source.size) {
+                    val packet = opus.encode(source, position, frameShorts)
+                    if (packet != null && packet.isNotEmpty()) {
+                        writer.writePacket(packet, FRAME_SAMPLES)
+                        wrotePacket = true
+                    }
+                    position += frameShorts
+                }
+                val remaining = source.size - position
+                if (remaining > 0) {
+                    val tail = ShortArray(frameShorts)
+                    System.arraycopy(source, position, tail, 0, remaining)
+                    val packet = opus.encode(tail, 0, frameShorts)
+                    if (packet != null && packet.isNotEmpty()) {
+                        writer.writePacket(packet, FRAME_SAMPLES)
+                        wrotePacket = true
+                    }
                 }
             }
             if (!wrotePacket) {

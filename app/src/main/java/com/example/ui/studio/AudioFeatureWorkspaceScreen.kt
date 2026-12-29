@@ -894,7 +894,14 @@ fun AudioFeatureWorkspaceScreen(
             try {
                 val inputFile = currentFile ?: withContext(Dispatchers.IO) {
                     val tmp = File(fileUndoDir.apply { mkdirs() }, "${baseHint}_in_${System.currentTimeMillis()}.wav")
-                    audioProcessor.writeWavFile(tmp, prevPcm, srSnapshot, 1)
+                    // Both channels go into the work file, so an effect that runs a slice at a
+                    // time keeps a stereo take stereo instead of reading the left channel alone.
+                    val rightSnapshot = workingRightPcm?.takeIf { it.size == prevPcm.size }
+                    if (rightSnapshot != null) {
+                        audioProcessor.writeWavStereoFile(tmp, prevPcm, rightSnapshot, srSnapshot)
+                    } else {
+                        audioProcessor.writeWavFile(tmp, prevPcm, srSnapshot, 1)
+                    }
                     tempInput = tmp
                     tmp
                 }
@@ -994,13 +1001,17 @@ fun AudioFeatureWorkspaceScreen(
                     applyTransform(announcement, resetTrimFlags = true, transform = fallbackTransform)
                 } else if (currentFile != null) {
                     try {
-                        val decoded = withContext(Dispatchers.IO) {
+                        val stereoDecoded = withContext(Dispatchers.IO) {
+                            audioProcessor.decodeUriToStereoPcm(Uri.fromFile(currentFile), srSnapshot)
+                        }
+                        val decoded = stereoDecoded?.first ?: withContext(Dispatchers.IO) {
                             audioProcessor.decodeUriToPcm(Uri.fromFile(currentFile), srSnapshot)
                         }
                         longRecording?.delete()
                         longRecording = null
                         longUndoFiles = emptyList()
                         workingPcm = decoded
+                        workingRightPcm = stereoDecoded?.second?.takeIf { it.size == decoded.size }
                         workingFilePath = null
                         workingFileDurationMs = 0L
                         handedOff = true
@@ -2906,6 +2917,18 @@ fun AudioFeatureWorkspaceScreen(
                             end,
                             workingSampleRate
                         )
+                        // The right channel is cut the same way, so a stereo take is saved stereo.
+                        val rightSelection = workingRightPcm
+                            ?.takeIf { it.size == workingPcm.size }
+                            ?.let {
+                                StudioAudioProcessor.cropToSelection(
+                                    it,
+                                    start,
+                                    end,
+                                    workingSampleRate
+                                )
+                            }
+                            ?.takeIf { it.size == selection.size }
                         if (selection.isEmpty()) {
                             AccessibilityHelper.announceAction(
                                 view,
@@ -2921,11 +2944,20 @@ fun AudioFeatureWorkspaceScreen(
                             scope.launch {
                                 try {
                                     withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                        audioProcessor.writeWavFile(
-                                            target,
-                                            selection,
-                                            workingSampleRate
-                                        )
+                                        if (rightSelection != null) {
+                                            audioProcessor.writeWavStereoFile(
+                                                target,
+                                                selection,
+                                                rightSelection,
+                                                workingSampleRate
+                                            )
+                                        } else {
+                                            audioProcessor.writeWavFile(
+                                                target,
+                                                selection,
+                                                workingSampleRate
+                                            )
+                                        }
                                     }
                                     runCatching { mediaRepository.refreshExports() }
                                     AccessibilityHelper.announceAction(
@@ -3502,6 +3534,7 @@ fun AudioFeatureWorkspaceScreen(
                             tool = tool,
                             sessionTitle = workingTitle,
                             pcm = workingPcm,
+                            rightPcm = workingRightPcm,
                             sampleRate = workingSampleRate,
                             currentPosMs = currentPosMs,
                             durationMs = initialDurationMs,

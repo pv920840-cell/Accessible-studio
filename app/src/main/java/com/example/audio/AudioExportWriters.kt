@@ -132,7 +132,9 @@ object AudioExportWriters {
         sampleRate: Int,
         channels: Int = 1,
         bitDepth: Int = 16,
-        expandMonoToStereo: Boolean = false
+        expandMonoToStereo: Boolean = false,
+        // The right channel of a real stereo take. Null keeps the mono path exactly as it was.
+        rightPcm: ShortArray? = null
     ) {
         val ch = if (expandMonoToStereo) 2 else safeChannels(channels)
         val bits = safeBitDepth(bitDepth)
@@ -161,9 +163,12 @@ object AudioExportWriters {
             out.write(header.toByteArray())
             val buffer = ByteArray(4096 * 6)
             var position = 0
+            val second = rightPcm?.takeIf { it.size == pcm.size }
             for (frame in 0 until frames) {
-                val sample = pcm[frame].toInt()
+                val leftSample = pcm[frame].toInt()
+                val rightSample = if (second != null) second[frame].toInt() else leftSample
                 for (channel in 0 until ch) {
+                    val sample = if (channel == 0) leftSample else rightSample
                     if (bytesPerSample == 3) {
                         buffer[position++] = ((sample shr 8) and 0xFF).toByte()
                         buffer[position++] = (sample and 0xFF).toByte()

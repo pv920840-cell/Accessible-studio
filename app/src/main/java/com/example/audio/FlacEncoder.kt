@@ -14,9 +14,17 @@ import java.io.FileOutputStream
  */
 object FlacEncoder {
 
-    fun encode(pcm: ShortArray, outFile: File, sampleRate: Int, channels: Int): Boolean {
+    fun encode(
+        pcm: ShortArray,
+        outFile: File,
+        sampleRate: Int,
+        channels: Int,
+        // The right channel of a real stereo take. Null keeps the mono path exactly as it was.
+        rightPcm: ShortArray? = null
+    ): Boolean {
         if (pcm.isEmpty()) return false
         val channelCount = channels.coerceIn(1, 2)
+        val second = rightPcm?.takeIf { it.size == pcm.size }
         var codec: MediaCodec? = null
         var output: BufferedOutputStream? = null
         var wroteFrames = false
@@ -56,10 +64,12 @@ object FlacEncoder {
                                 val byteCount = framesToWrite * bytesPerFrame
                                 val target = ByteArray(byteCount)
                                 for (frame in 0 until framesToWrite) {
-                                    val sample = pcm[offsetFrames + frame].toInt()
-                                    val low = (sample and 0xFF).toByte()
-                                    val high = ((sample shr 8) and 0xFF).toByte()
+                                    val leftSample = pcm[offsetFrames + frame].toInt()
+                                    val rightSample = if (second != null) second[offsetFrames + frame].toInt() else leftSample
                                     for (channel in 0 until channelCount) {
+                                        val sample = if (channel == 0) leftSample else rightSample
+                                        val low = (sample and 0xFF).toByte()
+                                        val high = ((sample shr 8) and 0xFF).toByte()
                                         target[frame * bytesPerFrame + channel * 2] = low
                                         target[frame * bytesPerFrame + channel * 2 + 1] = high
                                     }

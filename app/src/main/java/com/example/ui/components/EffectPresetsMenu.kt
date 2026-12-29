@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Undo
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -79,7 +80,7 @@ object EffectPresetResolver {
                     PresetLabelResolution(label = chosen.label, isCustom = false, matchedPresetId = chosen.id)
                 } else {
                     PresetLabelResolution(
-                        label = "Custom (${chosen.label} Modified)",
+                        label = "${chosen.label}, edited",
                         isCustom = true,
                         matchedPresetId = null
                     )
@@ -100,7 +101,7 @@ object EffectPresetResolver {
             )
         }
 
-        return PresetLabelResolution(label = "Custom", isCustom = true, matchedPresetId = null)
+        return PresetLabelResolution(label = "Your settings", isCustom = true, matchedPresetId = null)
     }
 }
 
@@ -119,6 +120,8 @@ fun <T> EffectPresetDropdown(
     val view = LocalView.current
     var expanded by remember { mutableStateOf(false) }
     var lastChosenPresetId by remember { mutableStateOf<String?>(null) }
+    // What the panel held before a preset was applied, so his own settings can be brought back.
+    var valuesBeforePreset by remember { mutableStateOf<T?>(null) }
 
     val resolution = EffectPresetResolver.resolveLabel(
         current = currentValues,
@@ -132,7 +135,7 @@ fun <T> EffectPresetDropdown(
         OutlinedButton(
             onClick = {
                 expanded = true
-                AccessibilityHelper.announceAction(view, message = "$effectTitle presets menu. Current preset ${resolution.label}")
+                AccessibilityHelper.announceAction(view, message = "$effectTitle presets menu. Now: ${resolution.label}")
             },
             modifier = Modifier
                 .fillMaxWidth()
@@ -140,7 +143,7 @@ fun <T> EffectPresetDropdown(
                 .testTag("dropdown_preset_$effectId")
                 .semantics(mergeDescendants = true) {
                     role = Role.Button
-                    contentDescription = "$effectTitle Presets menu. Current preset is ${resolution.label}. Tap to choose a preset or reset."
+                    contentDescription = "$effectTitle Presets menu. Now: ${resolution.label}. Tap to choose a preset or reset."
                 },
             shape = RoundedCornerShape(10.dp),
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
@@ -210,6 +213,17 @@ fun <T> EffectPresetDropdown(
                 .heightIn(max = 380.dp)
                 .testTag("menu_preset_$effectId")
         ) {
+            // The state the button names, said in the same words, so the name and the list agree.
+            Text(
+                text = "Now: ${resolution.label}",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .semantics { contentDescription = "Now: ${resolution.label}. This line is not a choice." }
+            )
             presets.forEach { preset ->
                 val isSelected = resolution.matchedPresetId == preset.id
                 DropdownMenuItem(
@@ -232,6 +246,7 @@ fun <T> EffectPresetDropdown(
                         { Icon(Icons.Default.Check, contentDescription = "Selected", modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary) }
                     } else null,
                     onClick = {
+                        if (valuesBeforePreset == null) valuesBeforePreset = currentValues
                         lastChosenPresetId = preset.id
                         onApplyPreset(preset.values)
                         expanded = false
@@ -246,7 +261,43 @@ fun <T> EffectPresetDropdown(
                 )
             }
 
-            HorizontalDivider()
+            val own = valuesBeforePreset
+            if (own != null && !valuesEqual(currentValues, own)) {
+                DropdownMenuItem(
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "Use my settings",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                                color = MaterialTheme.colorScheme.secondary
+                            )
+                            Text(
+                                text = "Puts back what you had before this preset.",
+                                fontSize = 11.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    },
+                    leadingIcon = {
+                        Icon(Icons.Default.Undo, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.secondary)
+                    },
+                    onClick = {
+                        onApplyPreset(own)
+                        valuesBeforePreset = null
+                        lastChosenPresetId = null
+                        expanded = false
+                        AccessibilityHelper.announceSelection(view, "$effectTitle preset", "your own settings")
+                    },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("preset_${effectId}_mine")
+                        .semantics(mergeDescendants = true) {
+                            contentDescription = "Use my settings. Puts back what you had before this preset."
+                        }
+                )
+                HorizontalDivider()
+            }
 
             val isDefaultSelected = resolution.matchedPresetId == defaultOption.id
             DropdownMenuItem(

@@ -69,6 +69,17 @@ class AudioPlayerManager(private val context: Context) {
     @Volatile
     private var realtimeDenoiseEnabled: Boolean = false
 
+    /**
+     * Effects that can be changed while the audio plays.
+     *
+     * The chain is built on the caller's thread and handed over here, so the audio loop only ever
+     * swaps a reference at a block boundary and never allocates or locks. A block that arrives
+     * before the new chain is ready keeps playing through the old one, which is what makes a slow
+     * change degrade instead of click.
+     */
+    @Volatile private var pendingLiveChain: LiveEffectChain? = null
+    @Volatile private var activeLiveChain: LiveEffectChain? = null
+
     @Volatile
     private var realtimeDenoiseParams: SpectralDenoiseParams = SpectralDenoiseParams()
 
@@ -135,6 +146,17 @@ class AudioPlayerManager(private val context: Context) {
         val len = (pcm.size - skip).coerceAtLeast(0)
         val fade = if (skip > 0 && len > 0) minOf(len, (safeSr * 0.005).toInt().coerceAtLeast(1)) else 0
         return MixPreviewTrack(pcm = pcm, offsetSamples = pos, skipSamples = skip, fadeSamples = fade)
+    }
+
+    /** Hand a chain built from the panel's current settings to the audio loop. */
+    fun setLiveEffectChain(chain: LiveEffectChain?) {
+        pendingLiveChain = chain
+    }
+
+    /** Drop the live chain, so playback goes back to the plain recording. */
+    fun clearLiveEffectChain() {
+        pendingLiveChain = null
+        activeLiveChain = null
     }
 
     fun setRealtimeDenoiseEnabled(enabled: Boolean) {
@@ -741,6 +763,10 @@ class AudioPlayerManager(private val context: Context) {
                             val writeCount = Math.min(normalChunkSize, activeLimit - currentIdx)
 
                             val useRealtimeDenoise = realtimeDenoiseEnabled
+                            // One volatile read and at most one write per block: no allocation,
+                            // no lock, and a change lands on a block boundary.
+                            pendingLiveChain?.let { activeLiveChain = it; pendingLiveChain = null }
+                            val liveChain = activeLiveChain
                             val srcBuffer: ShortArray
                             val srcOffset: Int
                             val writeShorts: Int
@@ -765,9 +791,16 @@ class AudioPlayerManager(private val context: Context) {
                                 srcBuffer = stereoOutBuf
                                 srcOffset = 0
                                 writeShorts = writeCount * 2
-                            } else if (useRealtimeDenoise) {
-                                val proc = getOrCreateRealtimeProcessor(sr)
-                                proc.processChunk(samples, currentIdx, writeCount, processedChunkBuf)
+                            } else if (useRealtimeDenoise || liveChain != null) {
+                                if (useRealtimeDenoise) {
+                                    val proc = getOrCreateRealtimeProcessor(sr)
+                                    proc.processChunk(samples, currentIdx, writeCount, processedChunkBuf)
+                                } else {
+                                    System.arraycopy(samples, currentIdx, processedChunkBuf, 0, writeCount)
+                                }
+                                // The chain keeps its own filter and envelope state across blocks,
+                                // so a setting held still sounds the same as the applied version.
+                                liveChain?.process(processedChunkBuf, writeCount, sr)
                                 srcBuffer = processedChunkBuf
                                 srcOffset = 0
                                 writeShorts = writeCount

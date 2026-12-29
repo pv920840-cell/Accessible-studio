@@ -230,7 +230,7 @@ fun AdaptiveNoiseReductionPanel(
                         if (onEnabledChange != null) {
                             base.accessibleToggleRow(
                                 view,
-                                "Adaptive Spectral De-Noise",
+                                "Noise Reduction",
                                 isEnabled,
                                 "Two-Step Wiener and Comb Suppressor"
                             ) { onEnabledChange(it) }
@@ -243,7 +243,7 @@ fun AdaptiveNoiseReductionPanel(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Adaptive Spectral & Voice De-Noise",
+                        text = "Noise Reduction",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Black,
                         color = if (isHighContrast) Color.White else MaterialTheme.colorScheme.primary,
@@ -259,14 +259,14 @@ fun AdaptiveNoiseReductionPanel(
                     Switch(
                         checked = isEnabled,
                         onCheckedChange = { checked ->
-                            AccessibilityHelper.announceStateChange(view, "Adaptive Spectral De-Noise", checked)
+                            AccessibilityHelper.announceStateChange(view, "Noise Reduction", checked)
                             onEnabledChange(checked)
                         },
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .testTag("switch_noise_reduction_enabled")
                             .semantics {
-                                contentDescription = "Enable Adaptive Spectral De-Noise"
+                                contentDescription = "Enable Noise Reduction"
                                 stateDescription = if (isEnabled) "On" else "Off"
                             }
                     )
@@ -295,7 +295,7 @@ fun AdaptiveNoiseReductionPanel(
             }
 
             FeatureGuideButton(
-                featureTitle = "Adaptive Spectral De-Noise",
+                featureTitle = "Noise Reduction",
                 onClick = {
                     if (onOpenGuide != null) onOpenGuide() else showLocalGuide = true
                 },
@@ -646,7 +646,7 @@ fun AdaptiveNoiseReductionPanel(
 
                     EffectPresetDropdown(
                         effectId = "adaptive_denoise",
-                        effectTitle = "Adaptive Spectral De-Noise",
+                        effectTitle = "Noise Reduction",
                         currentValues = EffectPanelPresetsCatalog.DenoiseDropdownParams(
                             thresholdDb = safeParams.thresholdDb,
                             reductionDb = safeParams.reductionDb,
@@ -686,7 +686,7 @@ fun AdaptiveNoiseReductionPanel(
                                     fftSize = preset.fftSize
                                 )
                             )
-                            AccessibilityHelper.announceAction(view, message = "Adaptive Spectral De-Noise reset to its defaults.")
+                            AccessibilityHelper.announceAction(view, message = "Noise Reduction reset to its defaults.")
                         },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_reset_adaptive_denoise")
                     ) { Text("Reset sliders", fontWeight = FontWeight.Bold) }
@@ -738,7 +738,7 @@ fun AdaptiveNoiseReductionPanel(
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(Modifier.width(6.dp))
-                            Text("Apply Studio De-Noise", fontWeight = FontWeight.Black, fontSize = 12.sp)
+                            Text("Apply Noise Reduction", fontWeight = FontWeight.Black, fontSize = 12.sp)
                         }
                     }
                 }

@@ -1,10 +1,13 @@
 {
   "en": [
-    "Noise Reduction is one entry now. The model lives inside it: Voice Cleaner stays the default, and DPDFNet and GTCRN are two more models that ship inside the app and run on the phone.",
-    "The noise panel has five ready-made settings, Light, Medium, Strong, Fan and Hum, so a take is cleaned in one press instead of a slider hunt.",
-    "Regular De-Noise and Podcast Clean no longer appear as separate choices. Nothing was removed from the app: Broadcast Ready and the fallback still use the same spectral cleaner."
+    "What's New listed the wrong lines in the last build. This build lists its own changes.",
+    "The Presets button now says what is actually set, and Use my settings puts back what you had before a preset.",
+    "Noise Reduction is named as one feature, and its guide starts with the model choice instead of the old sliders."
   ],
   "history": [
+    "Noise Reduction is one entry now. The model lives inside it: Voice Cleaner stays the default, and DPDFNet and GTCRN are two more models that ship inside the app and run on the phone.",
+    "The noise panel has five ready-made settings, Light, Medium, Strong, Fan and Hum, so a take is cleaned in one press instead of a slider hunt.",
+    "Regular De-Noise and Podcast Clean no longer appear as separate choices. Nothing was removed from the app: Broadcast Ready and the fallback still use the same spectral cleaner.",
     "The effects on a long recording are set with real sliders now. Volume, Bass, Middle, Treble and Room each read their name and their value, and TalkBack's up and down swipe changes them. The two buttons that used to sit under each one are gone.",
     "A drag still moves these sliders, and every change is spoken with the exact value it landed on, the same as the sliders everywhere else in the app.",
     "Play is one button now, and it does one job. Press it while anything is playing, including a preview, and it pauses; press it again and it plays from where you stopped. It never starts a second copy on top of the first.",

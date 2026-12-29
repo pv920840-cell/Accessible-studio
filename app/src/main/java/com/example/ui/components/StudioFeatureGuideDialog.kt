@@ -966,14 +966,15 @@ object FeatureGuideCatalog {
         )
 
         FeatureGuideTopic.AUDIO_EFFECT_ADAPTIVE_DENOISE -> SingleFeatureGuideContent(
-            title = "Adaptive Spectral De-Noise",
-            overview = "Removes fan noise, AC rumble, mic hiss, and clicks using two-step spectral Wiener filtering and optional Noise Print learning.",
+            title = "Noise Reduction",
+            overview = "One noise reduction with the model inside it. Voice Cleaner is made for speech, DPDFNet and GTCRN are spectrum models that ship inside the app, and the spectral controls underneath are there for fine tuning.",
             steps = listOf(
-                "1. For best results, mark a short noise-only gap (0.2s–4s) and tap \"Learn Noise Print\" (or rely on Auto Adaptive mode).",
-                "2. Pick a preset or tune Threshold (dB), Reduction (dB), Smoothing, and Voice/Dialogue Focus.",
-                "3. Toggle \"Live Preview\" to hear changes safely, then tap \"Apply Clean Offline\"."
+                "1. Choose the cleaner first. Voice Cleaner is the default; DPDFNet and GTCRN are the two spectrum models and need nothing downloaded.",
+                "2. Pick a ready-made setting: Light, Medium, Strong, Fan or Hum, or set the strength slider yourself.",
+                "3. Press Live Preview to hear four seconds from the playhead, then Apply Noise Reduction for the whole recording.",
+                "4. For the spectral cleaner, mark a short noise-only gap (0.2s-4s) and tap Learn Noise Print, or rely on Auto Adaptive."
             ),
-            keyControls = "Preset chips, Learn/Clear Noise Print, Threshold/Reduction/Smoothing sliders, Voice Focus, Live Preview & Apply Offline.",
+            keyControls = "Cleaner choice, presets, strength, Learn/Clear Noise Print, Threshold/Reduction/Smoothing sliders, Voice Focus, Live Preview, Apply.",
             studioTip = "Always learn a Noise Print from quiet room tone when available for cleaner background removal with zero vocal warble."
         )
 

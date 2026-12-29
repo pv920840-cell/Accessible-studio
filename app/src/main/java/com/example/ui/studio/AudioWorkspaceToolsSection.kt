@@ -81,6 +81,7 @@ import com.example.audio.AudioExportOptions
 import com.example.audio.AudioPlayerManager
 import com.example.audio.LongRecording
 import com.example.audio.AudioRecorderManager
+import com.example.audio.Chapter
 import com.example.audio.CuePoint
 import com.example.audio.RoformerOnnxSeparator
 import com.example.audio.StemSeparationMode
@@ -154,7 +155,14 @@ fun AudioWorkspaceToolsSection(
     onStreamVoiceOverPreview: ((voicePcm: ShortArray, musicPcm: ShortArray, duckLevel: Float, voiceGain: Float, musicVolume: Float, autoDuckEnabled: Boolean, loopMusic: Boolean, startOffsetMs: Long, sampleRate: Int, startFromMs: Long) -> Unit)? = null,
     showTrimExtraControls: Boolean = true,
     onToggleCuePlayPause: (() -> Unit)? = null,
-    isCuePlayingOverride: Boolean? = null
+    isCuePlayingOverride: Boolean? = null,
+    /** The chapters found by the Chapters tool on this recording, if it has been run. */
+    chapters: List<Chapter> = emptyList(),
+    chapterScanBusy: Boolean = false,
+    chapterScanProgress: Int = 0,
+    chapterSummary: String = "",
+    onFindChapters: ((thresholdDb: Float, minPauseMs: Long, minChapterMs: Long) -> Unit)? = null,
+    onClearChapters: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -2948,6 +2956,65 @@ fun AudioWorkspaceToolsSection(
                     ) { Text("Quick Normalize (-14 LUFS, YouTube and Reels)", fontWeight = FontWeight.Bold) }
                 }
             }
+        }
+
+        AudioFeatureTool.CHAPTERS -> {
+            val alreadyMarked = cuePoints
+            ChapterMarkersPanel(
+                chapters = chapters,
+                busy = chapterScanBusy,
+                progressPercent = chapterScanProgress,
+                summary = chapterSummary,
+                hasAudio = pcm.isNotEmpty() || mainIsLongRecording,
+                onFind = { thresholdDb, minPauseMs, minChapterMs ->
+                    val finder = onFindChapters
+                    if (finder != null) {
+                        finder(thresholdDb, minPauseMs, minChapterMs)
+                    } else {
+                        AccessibilityHelper.announceAction(
+                            view,
+                            context,
+                            "Chapters cannot be found in this window. Open the recording in its own project first."
+                        )
+                    }
+                },
+                onJump = { startMs ->
+                    AccessibilityHelper.announceAction(
+                        view,
+                        context,
+                        "Chapter at " + AccessibilityHelper.formatTimeSpoken(startMs)
+                    )
+                    onSeekTo(startMs)
+                },
+                onAddAsCueMarkers = {
+                    val added = ArrayList<CuePoint>()
+                    for (chapter in chapters) {
+                        var near = false
+                        for (cue in alreadyMarked) {
+                            if (kotlin.math.abs(cue.positionMs - chapter.startMs) < 400L) {
+                                near = true
+                                break
+                            }
+                        }
+                        if (!near) added.add(CuePoint(positionMs = chapter.startMs, name = "Chapter " + chapter.number))
+                    }
+                    if (added.isEmpty()) {
+                        AccessibilityHelper.announceAction(view, context, "Those chapters are already in the cue list.")
+                    } else {
+                        onUpdateCuePoints((alreadyMarked + added).sortedBy { it.positionMs })
+                        AccessibilityHelper.announceAction(
+                            view,
+                            context,
+                            "Added " + added.size + " chapter markers to Cue Points."
+                        )
+                    }
+                },
+                onClear = {
+                    val clearer = onClearChapters
+                    if (clearer != null) clearer()
+                    AccessibilityHelper.announceAction(view, context, "Chapter list cleared.")
+                }
+            )
         }
 
         else -> Unit

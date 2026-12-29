@@ -251,6 +251,7 @@ enum class FeatureGuideTopic {
     AUDIO_TONE_GENERATOR,
     AUDIO_INSERT_SILENCE,
     AUDIO_CUE_POINTS,
+    AUDIO_CHAPTERS,
     AUDIO_STATS_INSPECTOR,
     AUDIO_BATCH_PROCESSING,
     AUDIO_MULTI_TRIM,
@@ -331,6 +332,7 @@ object FeatureGuideCatalog {
         AudioFeatureTool.TONE_GENERATOR -> FeatureGuideTopic.AUDIO_TONE_GENERATOR
         AudioFeatureTool.INSERT_SILENCE -> FeatureGuideTopic.AUDIO_INSERT_SILENCE
         AudioFeatureTool.CUE_POINTS -> FeatureGuideTopic.AUDIO_CUE_POINTS
+        AudioFeatureTool.CHAPTERS -> FeatureGuideTopic.AUDIO_CHAPTERS
         AudioFeatureTool.AUDIO_STATS -> FeatureGuideTopic.AUDIO_STATS_INSPECTOR
         AudioFeatureTool.FULL_DAW_STUDIO -> FeatureGuideTopic.AUDIO_TRIM_CUT
     }
@@ -1072,6 +1074,21 @@ object FeatureGuideCatalog {
             ),
             keyControls = "Drop Cue Here, Prev/Next Cue navigation buttons, Cue list seek & delete actions.",
             studioTip = "Drop cues before retakes in long recordings to find edit points instantly."
+        )
+
+        FeatureGuideTopic.AUDIO_CHAPTERS -> SingleFeatureGuideContent(
+            title = "Chapters",
+            overview = "Finds the pauses in a recording and starts a chapter where the words come back, so a long class or talk is jumped through instead of scrubbed. Nothing is cut and the audio is not changed.",
+            steps = listOf(
+                "1. Set Silence Threshold so only the quiet between words counts as a pause.",
+                "2. Set How Long a Pause Must Be, so a short breath does not start a chapter.",
+                "3. Set Shortest Chapter, so the list has no one second chapters in it.",
+                "4. Tap Find Chapters. The scan speaks its percentage, then says how many chapters it found.",
+                "5. Swipe by heading to move from chapter to chapter. Each chapter is one item and says where it starts and how long it lasts. Double tap it to jump there.",
+                "6. Tap Add as Cue Markers to put the same points into Cue Points, so Previous Cue and Next Cue work with them too."
+            ),
+            keyControls = "Silence Threshold, How Long a Pause Must Be and Shortest Chapter sliders, Find Chapters, Add as Cue Markers, Clear, and one heading for each chapter.",
+            studioTip = "A two hour class usually settles at a two second pause and a fifteen second shortest chapter; raise the pause for fewer, longer chapters."
         )
 
         FeatureGuideTopic.AUDIO_STATS_INSPECTOR -> SingleFeatureGuideContent(

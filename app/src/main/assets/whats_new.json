@@ -1,10 +1,12 @@
 {
   "en": [
-    "Redo now says what it is redoing, in the Effects editor and in the main studio. It names the change and says how many more steps can be redone, the same way Undo does.",
-    "The History list carries both directions now: the steps he can go back to and the steps he can go forward to, each named by the change it is rather than by a number.",
-    "In the main studio, Undo and Redo name what they did too, so a mix, a recording or a generated tone says which one it was instead of just last edit."
+    "There is a Chapters tool now. It finds the pauses in a long recording and starts a chapter where the words come back, so a two hour class can be jumped through instead of scrubbed. Nothing is cut.",
+    "Every chapter is one item marked as a heading, so a heading swipe moves from chapter to chapter, and each one says where it starts and how long it lasts. Add them as cue markers and Previous and Next Cue work with them."
   ],
   "history": [
+    "Redo now says what it is redoing, in the Effects editor and in the main studio. It names the change and says how many more steps can be redone, the same way Undo does.",
+    "The History list carries both directions now: the steps he can go back to and the steps he can go forward to, each named by the change it is rather than by a number.",
+    "In the main studio, Undo and Redo name what they did too, so a mix, a recording or a generated tone says which one it was instead of just last edit.",
     "Audio Repair now has two separate entries. Noise Reduction holds the cleaner chips with Regular De-Noise, the Studio chain card, the five ready-made settings, the Threshold, Reduction and Smoothing sliders, and Apply De-Noise, with its own Feature Guide.",
     "Auto Adaptive is the second entry, with only the automatic noise floor: its description, Learn Noise Profile and the switch back to Auto Adaptive, with its own Feature Guide. The name Guided De-Noise is gone, and Learn Noise Profile appears once, there.",
     "The Studio chain card now shows with every cleaner and its heading names the cleaner it is running after. Notch depth 0 with gate level -80 turns the chain off, so a model sounds exactly as it did on its own.",

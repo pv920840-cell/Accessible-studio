@@ -59,7 +59,7 @@ object StudioUserGuideContent {
         """
 Accessible Studio is a free audio and video editor for Android, made to be used with TalkBack. It works entirely on the phone: no account, no sign-in, no advertising, no tracking, and no internet needed to edit or export. Every control is a button, a switch or a slider with a spoken label and a spoken value, and nothing has to be dragged.
 
-Accessible Studio gives you 56 features, 38 for video and 18 for audio, and every one of them is built to work with TalkBack.
+Accessible Studio gives you 57 features, 38 for video and 19 for audio, and every one of them is built to work with TalkBack.
 """.trimIndent()
 
     val HELP_ENGLISH_GUIDE =
@@ -78,6 +78,7 @@ Accessible Studio gives you 56 features, 38 for video and 18 for audio, and ever
 • The Splitter cuts at the points you set. Auto Splitter cuts every so many seconds, into a number of equal parts, or at about a size per file.
 • Remove Silence has Ends Only, which removes the silence at the start and the end, and Remove Silence Now, which shortens long pauses in the middle and keeps a natural pause you set.
 • Cue Points and Bookmarks has one Play and Pause button beside Previous Cue, Next Cue and Drop Cue Marker, so you can listen and place a marker without stopping.
+• Chapters finds the pauses in a long recording and starts a chapter where the words come back. Every chapter is one item marked as a heading, so a heading swipe moves from chapter to chapter, and each one says where it starts and how long it lasts. Add them as cue markers and Previous Cue and Next Cue work with them too.
 
 3. Listening and moving around
 • Play 1 plays only the marked range. Play 2 plays the whole track.

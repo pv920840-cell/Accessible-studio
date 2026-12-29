@@ -92,6 +92,7 @@ import com.example.audio.ScrubDirection
 import com.example.audio.SpectralDenoiseParams
 import com.example.audio.SpectralNoiseProfile
 import com.example.audio.AudioTimelineMixdown
+import com.example.audio.Chapter
 import com.example.audio.LongRecording
 import com.example.audio.LongRecordingDecoder
 import com.example.audio.ToneFinder
@@ -223,6 +224,10 @@ fun AudioFeatureWorkspaceScreen(
     var selectedEq by remember(session.projectId) { mutableStateOf(FxDefaultsStore.loadEq(context)) }
     var clipboardPcm by remember(session.projectId) { mutableStateOf(session.clipboardPcm) }
     var cuePoints by remember(session.projectId) { mutableStateOf(session.cuePoints) }
+    var chapters by remember(session.projectId) { mutableStateOf(listOf<Chapter>()) }
+    var chapterScanBusy by remember(session.projectId) { mutableStateOf(false) }
+    var chapterScanProgress by remember(session.projectId) { mutableStateOf(0) }
+    var chapterSummary by remember(session.projectId) { mutableStateOf("") }
 
     // His saved rack and EQ are written down once the changes settle.
     LaunchedEffect(fxSettings, selectedEq) {
@@ -1188,6 +1193,47 @@ fun AudioFeatureWorkspaceScreen(
                 AccessibilityHelper.announceAction(view, context, ringSummary)
             } finally {
                 isProcessing = false
+            }
+        }
+    }
+
+    /** Finds the pauses in the open recording and starts a chapter where the words come back. */
+    fun findChapters(thresholdDb: Float, minPauseMs: Long, minChapterMs: Long) {
+        val recording = longRecording
+        val rate = workingSampleRate.coerceAtLeast(8000)
+        val shortPcm = workingPcm
+        if (recording == null && shortPcm.isEmpty()) {
+            AccessibilityHelper.announceAction(view, context, "Open or record something first, then find its chapters.")
+            return
+        }
+        scope.launch {
+            chapterScanBusy = true
+            chapterScanProgress = 0
+            chapterSummary = ""
+            AccessibilityHelper.announceAction(view, context, "Finding chapters. Starting.")
+            try {
+                val found = withContext(Dispatchers.Default) {
+                    if (recording != null) {
+                        com.example.audio.ChapterFinder.findIn(recording, thresholdDb, minPauseMs, minChapterMs) { percent ->
+                            chapterScanProgress = percent
+                        }
+                    } else {
+                        com.example.audio.ChapterFinder.find(shortPcm, rate, thresholdDb, minPauseMs, minChapterMs) { percent ->
+                            chapterScanProgress = percent
+                        }
+                    }
+                }
+                chapters = found
+                chapterSummary = com.example.audio.ChapterFinder.sentence(found)
+                chapterScanProgress = 100
+                AccessibilityHelper.announceAction(view, context, chapterSummary)
+            } catch (t: Throwable) {
+                if (t is kotlinx.coroutines.CancellationException) throw t
+                chapters = emptyList()
+                chapterSummary = "The chapters could not be found: " + (t.localizedMessage ?: "unknown error")
+                AccessibilityHelper.announceAction(view, context, chapterSummary)
+            } finally {
+                chapterScanBusy = false
             }
         }
     }
@@ -3377,7 +3423,7 @@ fun AudioFeatureWorkspaceScreen(
                 }
 
                 else -> {
-                    if (workingPcm.isNotEmpty() || tool == AudioFeatureTool.RECORD_VOICE || tool == AudioFeatureTool.VOICE_OVER || tool == AudioFeatureTool.TONE_GENERATOR) {
+                    if (workingPcm.isNotEmpty() || tool == AudioFeatureTool.RECORD_VOICE || tool == AudioFeatureTool.VOICE_OVER || tool == AudioFeatureTool.TONE_GENERATOR || tool == AudioFeatureTool.CHAPTERS) {
                         if (workingPcm.isNotEmpty() && tool == AudioFeatureTool.MULTI_TRIM) {
                             val multiTrimMinGap = if (initialDurationMs > 0L) 1L else 0L
                             AccessibleTrimSection(
@@ -3463,6 +3509,17 @@ fun AudioFeatureWorkspaceScreen(
                             trimEndMs = trimEndMs,
                             clipboardPcm = clipboardPcm,
                             cuePoints = cuePoints,
+                            chapters = chapters,
+                            chapterScanBusy = chapterScanBusy,
+                            chapterScanProgress = chapterScanProgress,
+                            chapterSummary = chapterSummary,
+                            onFindChapters = { thresholdDb, minPauseMs, minChapterMs ->
+                                findChapters(thresholdDb, minPauseMs, minChapterMs)
+                            },
+                            onClearChapters = {
+                                chapters = emptyList()
+                                chapterSummary = ""
+                            },
                             audioProcessor = audioProcessor,
                             playerManager = playerManager,
                             recorderManager = recorderManager,

@@ -582,6 +582,7 @@ fun ProjectHubScreen(
                             AudioFeatureTool.TONE_GENERATOR,
                             AudioFeatureTool.INSERT_SILENCE,
                             AudioFeatureTool.CUE_POINTS,
+                            AudioFeatureTool.CHAPTERS,
                             AudioFeatureTool.AUDIO_STATS
                         ),
                         key = { it.name }
@@ -821,6 +822,7 @@ private fun audioToolIcon(tool: AudioFeatureTool): ImageVector = when (tool) {
     AudioFeatureTool.TONE_GENERATOR -> Icons.Default.Waves
     AudioFeatureTool.INSERT_SILENCE -> Icons.Default.Add
     AudioFeatureTool.CUE_POINTS -> Icons.Default.Bookmarks
+    AudioFeatureTool.CHAPTERS -> Icons.Default.Bookmarks
     AudioFeatureTool.AUDIO_STATS -> Icons.Default.Equalizer
     AudioFeatureTool.BACKING_TRACK -> Icons.Default.Mic
     AudioFeatureTool.TAKES -> Icons.Default.PlaylistAdd

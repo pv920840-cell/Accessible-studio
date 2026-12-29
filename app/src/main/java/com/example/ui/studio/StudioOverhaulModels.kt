@@ -147,6 +147,11 @@ enum class AudioFeatureTool(
         subtitle = "Drop timestamped cue markers and jump Previous or Next Cue",
         tag = "hub_feature_audio_cue_points"
     ),
+    CHAPTERS(
+        title = "Chapters",
+        subtitle = "Find the pauses in a long recording and start a chapter at each one, then jump from chapter to chapter",
+        tag = "hub_feature_audio_chapters"
+    ),
     BACKING_TRACK(
         title = "Backing Track",
         subtitle = "Play a track while you record over it: the music goes to your headphones and the microphone records you on top",
@@ -187,6 +192,7 @@ fun accessibleAudioTools(): List<AudioFeatureTool> = listOf(
     AudioFeatureTool.TONE_GENERATOR,
     AudioFeatureTool.INSERT_SILENCE,
     AudioFeatureTool.CUE_POINTS,
+    AudioFeatureTool.CHAPTERS,
     AudioFeatureTool.AUDIO_STATS
 )
 

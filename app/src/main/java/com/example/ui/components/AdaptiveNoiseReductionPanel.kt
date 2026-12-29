@@ -1107,6 +1107,7 @@ enum class NoisePreset(val label: String, val amount: Int) {
  * The choice of cleaner and the line that says which one is in use. Both sit in the same place
  * every time the panel opens, so one swipe tells the listener which cleaner is active.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun CleanerChoiceRow(
     cleaner: DenoiseCleaner,

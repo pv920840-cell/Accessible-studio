@@ -1,10 +1,13 @@
 {
   "en": [
-    "Undo now says what it undid. It names the change, then says how many more steps can be undone.",
-    "There is a History button beside Undo. It lists the last changes by name, newest first, and going back three steps undoes the three newest at once instead of pressing Undo three times.",
-    "Every change in that list is named after what it was: the effect that was applied, Remove Silence, Trim Edges, the Vocoder, Room Reduction, or a queued effect."
+    "Audio Repair now has two separate entries. Noise Reduction holds the cleaner chips with Regular De-Noise, the Studio chain card, the five ready-made settings, the Threshold, Reduction and Smoothing sliders, and Apply De-Noise, with its own Feature Guide.",
+    "Auto Adaptive is the second entry, with only the automatic noise floor: its description, Learn Noise Profile and the switch back to Auto Adaptive, with its own Feature Guide. The name Guided De-Noise is gone, and Learn Noise Profile appears once, there.",
+    "The Studio chain card now shows with every cleaner and its heading names the cleaner it is running after. Notch depth 0 with gate level -80 turns the chain off, so a model sounds exactly as it did on its own."
   ],
   "history": [
+    "Undo now says what it undid. It names the change, then says how many more steps can be undone.",
+    "There is a History button beside Undo. It lists the last changes by name, newest first, and going back three steps undoes the three newest at once instead of pressing Undo three times.",
+    "Every change in that list is named after what it was: the effect that was applied, Remove Silence, Trim Edges, the Vocoder, Room Reduction, or a queued effect.",
     "No effect has increase and decrease buttons beside it any more. Every effect is one slider that speaks its own name and its own value, and one finger swiping up or down changes it.",
     "The mix sync offset and the added audio sync offset are sliders now, so an offset is set by ear in one gesture instead of pressing minus and plus. Reset is still its own button.",
     "The step size control in the timeline tools is a slider too, and it answers one finger up and down instead of the two buttons that used to sit under it.",

@@ -158,6 +158,122 @@ object AdaptiveNoiseReductionPresets {
     }
 }
 
+/**
+ * Auto Adaptive is its own entry: the automatic noise floor, what it is doing, and the learned
+ * profile controls. The cleaner chips, the chain and the offline apply live in Noise Reduction.
+ */
+@Composable
+fun AutoAdaptiveCard(
+    learnedProfile: SpectralNoiseProfile?,
+    onLearnNoiseProfile: () -> Unit,
+    onClearNoiseProfile: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val view = LocalView.current
+    val isHighContrast = LocalHighContrast.current
+    var showGuide by remember { mutableStateOf(false) }
+    Card(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("panel_auto_adaptive"),
+        colors = CardDefaults.cardColors(
+            containerColor = if (isHighContrast) Color(0xFF141414) else MaterialTheme.colorScheme.surfaceVariant
+        ),
+        border = BorderStroke(
+            width = if (isHighContrast) 1.5.dp else 1.dp,
+            color = if (isHighContrast) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+        ),
+        shape = RoundedCornerShape(16.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = "Auto Adaptive",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Black,
+                color = if (isHighContrast) Color.White else MaterialTheme.colorScheme.primary,
+                modifier = Modifier.semantics { heading() }
+            )
+            Text(
+                text = if (learnedProfile != null) {
+                    "Noise Print Active (Learn Mode)"
+                } else {
+                    "Auto Adaptive Noise-Floor Mode"
+                },
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Black,
+                modifier = Modifier.semantics { heading() }
+            )
+            Text(
+                text = if (learnedProfile != null) {
+                    "Profile Locked (${"%.1f".format(learnedProfile.durationMs / 1000f)}s • ${learnedProfile.noiseFloorDbfs.toInt()} dBFS): ${learnedProfile.bandSummary}"
+                } else {
+                    "Continuously tracks fan, motor, hum & hiss live without selection—or mark a 0.2s–4s noise-only gap using Trim Start/End and tap Learn Noise Profile."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("txt_dn_profile_status")
+            )
+            OutlinedButton(
+                onClick = {
+                    AccessibilityHelper.announceAction(view, message = "Learning noise profile")
+                    onLearnNoiseProfile()
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("btn_dn_learn_profile")
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        contentDescription = "Learn Noise Profile from selected noise-only audio region"
+                    }
+            ) {
+                Icon(Icons.Default.AutoFixHigh, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Learn Noise Profile", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            }
+            if (learnedProfile != null) {
+                OutlinedButton(
+                    onClick = {
+                        AccessibilityHelper.announceAction(view, message = "Switched to Auto Adaptive noise tracking")
+                        onClearNoiseProfile()
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("btn_dn_clear_profile")
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Button
+                            contentDescription = "Clear learned noise profile and switch back to Auto Adaptive noise tracking"
+                        }
+                ) {
+                    Icon(Icons.Default.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Switch to Auto Adaptive", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                }
+            }
+            FeatureGuideButton(
+                featureTitle = "Auto Adaptive",
+                onClick = { showGuide = true },
+                testTag = "btn_feature_guide_auto_adaptive"
+            )
+        }
+    }
+    if (showGuide) {
+        SingleFeatureGuideDialog(
+            topic = FeatureGuideTopic.AUDIO_EFFECT_ADAPTIVE_DENOISE,
+            onDismiss = { showGuide = false }
+        )
+    }
+}
+
+/** Which of the two entries this panel is showing. */
+enum class DenoisePanelMode { NOISE_REDUCTION, AUTO_ADAPTIVE }
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AdaptiveNoiseReductionPanel(
@@ -193,8 +309,19 @@ fun AdaptiveNoiseReductionPanel(
     onChainGateDbChange: ((Float) -> Unit)? = null,
     chainStrength: Float = 0.6f,
     onChainStrengthChange: ((Float) -> Unit)? = null,
-    detectedNotches: List<Float> = emptyList()
-) {
+    detectedNotches: List<Float> = emptyList(),
+    mode: DenoisePanelMode = DenoisePanelMode.NOISE_REDUCTION) {
+
+    // Auto Adaptive is its own entry: only the automatic noise floor and the learned profile.
+    if (mode == DenoisePanelMode.AUTO_ADAPTIVE) {
+        AutoAdaptiveCard(
+            learnedProfile = learnedProfile,
+            onLearnNoiseProfile = onLearnNoiseProfile,
+            onClearNoiseProfile = onClearNoiseProfile,
+            modifier = modifier
+        )
+        return
+    }
     // The Apply button names the cleaner it will actually run, not one fixed name.
     val activeCleaner = if (!neuralAvailable && cleaner == DenoiseCleaner.NEURAL) DenoiseCleaner.SPECTRAL else cleaner
     val applyCleanerName = when (activeCleaner) {
@@ -292,15 +419,21 @@ fun AdaptiveNoiseReductionPanel(
 
             // The chain he asked for: notch the room's tones, clean, then gate. Three sliders, one
             // finger, each speaks its own name and value.
-            // The chain runs on the spectral cleaner only, so it is offered only there.
-            if (cleaner == DenoiseCleaner.SPECTRAL &&
-                (onChainNotchDepthChange != null || onChainGateDbChange != null || onChainStrengthChange != null)
-            ) {
+            // Offered on every cleaner now: the chain runs after whichever cleaner is chosen.
+            if (onChainNotchDepthChange != null || onChainGateDbChange != null || onChainStrengthChange != null) {
                 Text(
-                    text = "Studio chain",
+                    text = "Studio chain, running after " + cleaner.label,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.semantics { heading() }
+                )
+                Text(
+                    text = "Notch depth 0 and gate level -80 turn the chain off, so a cleaner sounds " +
+                        "exactly as it did on its own. Cleaner strength sets how hard Regular De-Noise " +
+                        "works; on a model, its own strength above sets that.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("txt_chain_off_hint")
                 )
                 if (detectedNotches.isNotEmpty()) {
                     Text(
@@ -337,14 +470,28 @@ fun AdaptiveNoiseReductionPanel(
                     )
                 }
                 if (onChainStrengthChange != null) {
+                    if (cleaner != DenoiseCleaner.SPECTRAL) {
+                        Text(
+                            text = "Cleaner strength below applies to Regular De-Noise only. On " +
+                                cleaner.label + ", the strength row above sets how hard it works.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("txt_chain_strength_scope")
+                        )
+                    }
                     AccessibleEffectSlider(
-                        title = "Cleaner strength",
+                        title = if (cleaner == DenoiseCleaner.SPECTRAL) "Cleaner strength" else "Cleaner strength, Regular De-Noise only",
                         value = chainStrength,
                         onValueChange = { v -> onChainStrengthChange(v) },
                         valueRange = 0f..1f,
                         step = 0.05f,
                         displayValue = "${(chainStrength * 100).toInt()}%",
-                        spokenDescription = "Cleaner strength ${(chainStrength * 100).toInt()} percent",
+                        spokenDescription = if (cleaner == DenoiseCleaner.SPECTRAL) {
+                            "Cleaner strength ${(chainStrength * 100).toInt()} percent"
+                        } else {
+                            "Cleaner strength ${(chainStrength * 100).toInt()} percent. This one only affects Regular De-Noise. " +
+                                "On " + cleaner.label + ", the strength row above sets it."
+                        },
                         testTag = "slider_chain_strength"
                     )
                 }
@@ -404,95 +551,6 @@ fun AdaptiveNoiseReductionPanel(
                                     .testTag(preset.testTag)
                                     .accessibleChipSemantics("${preset.label} preset. ${preset.summary}", isSelected)
                             )
-                        }
-                    }
-
-                    // Learn Mode / Spectral Noise Profiling Box
-                    Surface(
-                        color = if (isHighContrast) Color(0xFF1E1E1E) else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.48f),
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.GraphicEq,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Text(
-                                    text = if (learnedProfile != null) {
-                                        "Noise Print Active (Learn Mode)"
-                                    } else {
-                                        "Auto Adaptive Noise-Floor Mode"
-                                    },
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Black,
-                                    color = if (isHighContrast) Color.White else MaterialTheme.colorScheme.onPrimaryContainer
-                                )
-                            }
-
-                            Text(
-                                text = if (learnedProfile != null) {
-                                    "Profile Locked (${"%.1f".format(learnedProfile.durationMs / 1000f)}s • ${learnedProfile.noiseFloorDbfs.toInt()} dBFS): ${learnedProfile.bandSummary}"
-                                } else {
-                                    "Continuously tracks fan, motor, hum & hiss live without selection—or mark a 0.2s–4s noise-only gap using Trim Start/End and tap Learn Noise Profile."
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (isHighContrast) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.testTag("txt_dn_profile_status")
-                            )
-
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                OutlinedButton(
-                                    onClick = {
-                                        AccessibilityHelper.announceAction(view, message = "Learning noise profile")
-                                        onLearnNoiseProfile()
-                                    },
-                                    modifier = Modifier
-                                        .heightIn(min = 48.dp)
-                                        .testTag("btn_dn_learn_profile")
-                                        .semantics(mergeDescendants = true) {
-                                            role = Role.Button
-                                            contentDescription = "Learn Noise Profile from selected noise-only audio region"
-                                        }
-                                ) {
-                                    Icon(Icons.Default.AutoFixHigh, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Learn Noise Profile", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                                }
-
-                                if (learnedProfile != null) {
-                                    OutlinedButton(
-                                        onClick = {
-                                            AccessibilityHelper.announceAction(view, message = "Switched to Auto Adaptive noise tracking")
-                                            onClearNoiseProfile()
-                                        },
-                                        modifier = Modifier
-                                            .heightIn(min = 48.dp)
-                                            .testTag("btn_dn_clear_profile")
-                                            .semantics(mergeDescendants = true) {
-                                                role = Role.Button
-                                                contentDescription = "Clear learned noise profile and switch back to Auto Adaptive noise tracking"
-                                            }
-                                    ) {
-                                        Icon(Icons.Default.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text("Auto Adaptive", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                                    }
-                                }
-                            }
                         }
                     }
 
@@ -1226,10 +1284,28 @@ private fun CleanerChoiceRow(
                     liveRegion = LiveRegionMode.Polite
                 }
         )
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
+            // The cleaner the chain was built on, and the way back to it from any model.
+            FilterChip(
+                selected = active == DenoiseCleaner.SPECTRAL,
+                onClick = {
+                    if (onCleanerChange != null) {
+                        onCleanerChange(DenoiseCleaner.SPECTRAL)
+                        AccessibilityHelper.announceSelection(view, "Cleaner", "Regular De-Noise")
+                    }
+                },
+                label = { Text("Regular De-Noise", fontSize = 12.sp, fontWeight = FontWeight.Bold) },
+                modifier = Modifier
+                    .testTag("chip_dn_cleaner_spectral")
+                    .accessibleChipSemantics(
+                        "Regular De-Noise, the app's own spectral cleaner",
+                        active == DenoiseCleaner.SPECTRAL
+                    )
+            )
             FilterChip(
                 selected = active == DenoiseCleaner.NEURAL,
                 enabled = neuralAvailable,

@@ -219,7 +219,7 @@ object CreditsCatalog {
             developer = "The DeepFilterNet project, Hendrik Schroter and contributors",
             license = "Apache License 2.0, or the MIT license, at your choice",
             sourceUrl = "https://github.com/Rikorose/DeepFilterNet",
-            note = "Cleans speech in the Guided De-Noise panel as the Voice Cleaner."
+            note = "Cleans speech in the Noise Reduction panel as the Voice Cleaner."
         )
     )
 

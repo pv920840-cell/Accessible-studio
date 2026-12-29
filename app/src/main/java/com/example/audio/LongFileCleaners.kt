@@ -3,7 +3,7 @@ package com.example.audio
 import android.content.Context
 
 /**
- * The four cleaners in the Guided De-Noise panel, made able to run over a whole file.
+ * The four cleaners in the Noise Reduction panel, made able to run over a whole file.
  *
  * The file-to-file runner hands one block of samples at a time to one of these and builds a fresh
  * one for each channel, so every channel keeps its own state. Nothing here ever holds the whole

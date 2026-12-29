@@ -166,3 +166,44 @@ class NotchGateChain(
         }
     }
 }
+
+/**
+ * Runs a cleaner, then the notch and the gate over the same blocks. Wrapping a cleaner this way
+ * means the chain means the same thing on every cleaner, models included.
+ */
+class ChainedAfterBlockTransform(
+    private val inner: StreamingAudioFile.BlockTransform,
+    private val notches: List<Float>,
+    private val notchDepth: Float,
+    private val gateDb: Float
+) : StreamingAudioFile.BlockTransform {
+
+    private var chain: NotchGateChain? = null
+    private var chainRate = 0
+
+    override fun process(buf: ShortArray, count: Int, sampleRate: Int) {
+        if (count <= 0) return
+        inner.process(buf, count, sampleRate)
+        var c = chain
+        if (c == null || chainRate != sampleRate) {
+            c = NotchGateChain(sampleRate, notches, notchDepth, gateDb)
+            chain = c
+            chainRate = sampleRate
+        }
+        c.process(buf, count)
+    }
+}
+
+/** The same chain over a whole array, for the in-memory path that a block runner falls back to. */
+fun applyChainToArray(
+    samples: ShortArray,
+    sampleRate: Int,
+    notches: List<Float>,
+    notchDepth: Float,
+    gateDb: Float
+): ShortArray {
+    if (samples.isEmpty()) return samples
+    val out = samples.copyOf()
+    NotchGateChain(sampleRate, notches, notchDepth, gateDb).process(out, out.size)
+    return out
+}

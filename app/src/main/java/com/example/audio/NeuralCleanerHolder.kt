@@ -4,7 +4,7 @@ import android.content.Context
 import java.io.InputStream
 
 /**
- * Holds the neural speech cleaner for the Guided De-Noise panel.
+ * Holds the neural speech cleaner for the Noise Reduction panel.
  *
  * Everything here can fail on a real phone: the model files can be missing, the runtime can
  * refuse to load, a long recording can run out of memory, or the sample rate cannot be

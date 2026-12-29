@@ -61,6 +61,8 @@ import com.example.accessibility.accessibleChipSemantics
 import com.example.audio.AdaptiveSpectralDenoiser
 import com.example.audio.NotchFinder
 import com.example.audio.ChainedDenoiseBlockTransform
+import com.example.audio.ChainedAfterBlockTransform
+import com.example.audio.applyChainToArray
 import com.example.audio.ExpanderBand
 import com.example.audio.MultiBandExpander
 import com.example.audio.PodcastCleaner
@@ -89,6 +91,7 @@ import com.example.audio.VoiceCleanerBlockTransform
 import com.example.audio.StudioMasteringDspEngine
 import com.example.audio.WavAudioProcessor
 import com.example.ui.components.AdaptiveNoiseReductionPanel
+import com.example.ui.components.DenoisePanelMode
 import com.example.ui.components.ChorusEffectCard
 import com.example.ui.components.CompressorEffectCard
 import com.example.ui.components.DistortionEffectCard
@@ -250,6 +253,8 @@ fun AudioWorkspaceEffectsSection(
 
     var activeCategory by remember { mutableStateOf(EffectsWorkspaceCategory.ALL) }
     var focusedAdaptiveDenoise by remember { mutableStateOf(false) }
+    // Which of the two entries he opened: Noise Reduction, or Auto Adaptive.
+    var denoisePanelMode by remember { mutableStateOf(DenoisePanelMode.NOISE_REDUCTION) }
     var focusedUtilityKey by remember { mutableStateOf<CategoryUtilityEffectKey?>(null) }
     var focusedRackKey by remember { mutableStateOf<StudioSingleEffectKey?>(null) }
     var focusedDspEffect by remember { mutableStateOf<StudioDspEffectType?>(null) }
@@ -1027,6 +1032,7 @@ fun AudioWorkspaceEffectsSection(
                     }
 
                     AdaptiveNoiseReductionPanel(
+                        mode = denoisePanelMode,
                         params = denoiseParams,
                         cleaner = denoiseCleaner,
                         onCleanerChange = { denoiseCleaner = it },
@@ -1272,6 +1278,17 @@ fun AudioWorkspaceEffectsSection(
                             val useBand = denoiseCleaner == DenoiseCleaner.BAND
                             val usePodcast = denoiseCleaner == DenoiseCleaner.PODCAST
                             val useNeural = denoiseCleaner == DenoiseCleaner.NEURAL && neuralCleanerReady
+                            // One set of chain settings for every cleaner, so the three sliders
+                            // mean the same thing whichever cleaner runs.
+                            val chainNotchesSnap = if (chainNotches.isEmpty() && pcm.isNotEmpty()) {
+                                NotchFinder.detect(pcm, sampleRate).also { found ->
+                                    if (found.isNotEmpty()) chainNotches = found
+                                }
+                            } else {
+                                chainNotches
+                            }
+                            val chainDepthSnap = chainNotchDepth
+                            val chainGateSnap = chainGateDb
                             // A long or file-backed recording goes block by block through the
                             // file-to-file runner; a selection or a short recording still takes
                             // the in-memory path exactly as it does today.
@@ -1282,40 +1299,62 @@ fun AudioWorkspaceEffectsSection(
                                 scopedBlockTransform(
                                     label = "Applied Band Expander",
                                     transformFactory = {
-                                        BandExpanderBlockTransform(
-                                            bandsSnap,
-                                            anticipateSnap,
-                                            smootherSnap,
-                                            paramsSnap,
-                                            profSnap
+                                        ChainedAfterBlockTransform(
+                                            BandExpanderBlockTransform(
+                                                bandsSnap,
+                                                anticipateSnap,
+                                                smootherSnap,
+                                                paramsSnap,
+                                                profSnap
+                                            ),
+                                            chainNotchesSnap,
+                                            chainDepthSnap,
+                                            chainGateSnap
                                         )
                                     }
                                 ) { src ->
-                                    MultiBandExpander.processOffline(src, sampleRate, bandsSnap, anticipateSnap, smootherSnap)
-                                        ?: AdaptiveSpectralDenoiser.processOffline(
-                                            samples = src,
-                                            sampleRate = sampleRate,
-                                            channels = 1,
-                                            params = paramsSnap,
-                                            noiseProfile = profSnap
-                                        )
+                                    applyChainToArray(
+                                        MultiBandExpander.processOffline(src, sampleRate, bandsSnap, anticipateSnap, smootherSnap)
+                                            ?: AdaptiveSpectralDenoiser.processOffline(
+                                                samples = src,
+                                                sampleRate = sampleRate,
+                                                channels = 1,
+                                                params = paramsSnap,
+                                                noiseProfile = profSnap
+                                            ),
+                                        sampleRate,
+                                        chainNotchesSnap,
+                                        chainDepthSnap,
+                                        chainGateSnap
+                                    )
                                 }
                             } else if (usePodcast) {
                                 val strengthSnap = podcastStrength
                                 scopedBlockTransform(
                                     label = "Applied Podcast Clean",
                                     transformFactory = {
-                                        PodcastCleanBlockTransform(strengthSnap, paramsSnap, profSnap)
+                                        ChainedAfterBlockTransform(
+                                            PodcastCleanBlockTransform(strengthSnap, paramsSnap, profSnap),
+                                            chainNotchesSnap,
+                                            chainDepthSnap,
+                                            chainGateSnap
+                                        )
                                     }
                                 ) { src ->
-                                    PodcastCleaner.processOffline(src, sampleRate, strengthSnap)
-                                        ?: AdaptiveSpectralDenoiser.processOffline(
-                                            samples = src,
-                                            sampleRate = sampleRate,
-                                            channels = 1,
-                                            params = paramsSnap,
-                                            noiseProfile = profSnap
-                                        )
+                                    applyChainToArray(
+                                        PodcastCleaner.processOffline(src, sampleRate, strengthSnap)
+                                            ?: AdaptiveSpectralDenoiser.processOffline(
+                                                samples = src,
+                                                sampleRate = sampleRate,
+                                                channels = 1,
+                                                params = paramsSnap,
+                                                noiseProfile = profSnap
+                                            ),
+                                        sampleRate,
+                                        chainNotchesSnap,
+                                        chainDepthSnap,
+                                        chainGateSnap
+                                    )
                                 }
                             } else if (denoiseCleaner == DenoiseCleaner.DPDFNET || denoiseCleaner == DenoiseCleaner.GTCRN) {
                                 val modelSnap = if (denoiseCleaner == DenoiseCleaner.DPDFNET) SpectrumModel.DPDFNET else SpectrumModel.GTCRN
@@ -1336,47 +1375,60 @@ fun AudioWorkspaceEffectsSection(
                                 scopedBlockTransform(
                                     label = appliedLabel,
                                     transformFactory = {
-                                        SpectrumCleanerBlockTransform(context, modelSnap, strengthSnap, paramsSnap, profSnap)
+                                        ChainedAfterBlockTransform(
+                                            SpectrumCleanerBlockTransform(context, modelSnap, strengthSnap, paramsSnap, profSnap),
+                                            chainNotchesSnap,
+                                            chainDepthSnap,
+                                            chainGateSnap
+                                        )
                                     }
                                 ) { src ->
-                                    SpectrumDenoiser.denoise(context, src, sampleRate, modelSnap, strengthSnap / 100f)
-                                        ?: AdaptiveSpectralDenoiser.processOffline(
-                                            samples = src,
-                                            sampleRate = sampleRate,
-                                            channels = 1,
-                                            params = paramsSnap,
-                                            noiseProfile = profSnap
-                                        )
+                                    applyChainToArray(
+                                        SpectrumDenoiser.denoise(context, src, sampleRate, modelSnap, strengthSnap / 100f)
+                                            ?: AdaptiveSpectralDenoiser.processOffline(
+                                                samples = src,
+                                                sampleRate = sampleRate,
+                                                channels = 1,
+                                                params = paramsSnap,
+                                                noiseProfile = profSnap
+                                            ),
+                                        sampleRate,
+                                        chainNotchesSnap,
+                                        chainDepthSnap,
+                                        chainGateSnap
+                                    )
                                 }
                             } else if (useNeural) {
                                 val strengthSnap = neuralStrength
                                 scopedBlockTransform(
                                     label = "Applied Voice Cleaner",
                                     transformFactory = {
-                                        VoiceCleanerBlockTransform(context, strengthSnap, paramsSnap, profSnap)
+                                        ChainedAfterBlockTransform(
+                                            VoiceCleanerBlockTransform(context, strengthSnap, paramsSnap, profSnap),
+                                            chainNotchesSnap,
+                                            chainDepthSnap,
+                                            chainGateSnap
+                                        )
                                     }
                                 ) { src ->
-                                    NeuralCleanerHolder.denoise(context, src, sampleRate, strengthSnap)
-                                        ?: AdaptiveSpectralDenoiser.processOffline(
-                                            samples = src,
-                                            sampleRate = sampleRate,
-                                            channels = 1,
-                                            params = paramsSnap,
-                                            noiseProfile = profSnap
-                                        )
+                                    applyChainToArray(
+                                        NeuralCleanerHolder.denoise(context, src, sampleRate, strengthSnap)
+                                            ?: AdaptiveSpectralDenoiser.processOffline(
+                                                samples = src,
+                                                sampleRate = sampleRate,
+                                                channels = 1,
+                                                params = paramsSnap,
+                                                noiseProfile = profSnap
+                                            ),
+                                        sampleRate,
+                                        chainNotchesSnap,
+                                        chainDepthSnap,
+                                        chainGateSnap
+                                    )
                                 }
                             } else {
                                 // The cleaner on its own, with the chain around it: notch first,
                                 // then the cleaner at the strength he set, then the gate.
-                                val notchesSnap = if (chainNotches.isEmpty() && pcm.isNotEmpty()) {
-                                    NotchFinder.detect(pcm, sampleRate).also { found ->
-                                        if (found.isNotEmpty()) chainNotches = found
-                                    }
-                                } else {
-                                    chainNotches
-                                }
-                                val depthSnap = chainNotchDepth
-                                val gateSnap = chainGateDb
                                 val strengthScale = chainStrength.coerceIn(0f, 1f)
                                 scopedBlockTransform(
                                     label = "Applied Adaptive Spectral De-Noise",
@@ -1384,18 +1436,24 @@ fun AudioWorkspaceEffectsSection(
                                         ChainedDenoiseBlockTransform(
                                             paramsSnap.copy(reductionDb = paramsSnap.reductionDb * strengthScale),
                                             profSnap,
-                                            notchesSnap,
-                                            depthSnap,
-                                            gateSnap
+                                            chainNotchesSnap,
+                                            chainDepthSnap,
+                                            chainGateSnap
                                         )
                                     }
                                 ) { src ->
-                                    AdaptiveSpectralDenoiser.processOffline(
-                                        samples = src,
-                                        sampleRate = sampleRate,
-                                        channels = 1,
-                                        params = paramsSnap.copy(reductionDb = paramsSnap.reductionDb * strengthScale),
-                                        noiseProfile = profSnap
+                                    applyChainToArray(
+                                        AdaptiveSpectralDenoiser.processOffline(
+                                            samples = src,
+                                            sampleRate = sampleRate,
+                                            channels = 1,
+                                            params = paramsSnap.copy(reductionDb = paramsSnap.reductionDb * strengthScale),
+                                            noiseProfile = profSnap
+                                        ),
+                                        sampleRate,
+                                        chainNotchesSnap,
+                                        chainDepthSnap,
+                                        chainGateSnap
                                     )
                                 }
                             }
@@ -2237,18 +2295,36 @@ fun AudioWorkspaceEffectsSection(
                         if (category == EffectsWorkspaceCategory.REPAIR) {
                             OutlinedButton(
                                 onClick = {
+                                    denoisePanelMode = DenoisePanelMode.NOISE_REDUCTION
                                     focusedAdaptiveDenoise = true
-                                    AccessibilityHelper.announceAction(view, context, "Guided De-Noise selected")
+                                    AccessibilityHelper.announceAction(view, context, "Noise Reduction selected")
                                 },
                                 modifier = Modifier
                                     .heightIn(min = 48.dp)
-                                    .testTag("btn_fx_tab_adaptive_denoise")
+                                    .testTag("btn_fx_tab_noise_reduction")
                                     .semantics(mergeDescendants = true) {
                                         role = Role.Button
-                                        contentDescription = "Guided De-Noise"
+                                        contentDescription = "Noise Reduction"
                                     }
                             ) {
-                                Text("Guided De-Noise", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                Text("Noise Reduction", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
+
+                            OutlinedButton(
+                                onClick = {
+                                    denoisePanelMode = DenoisePanelMode.AUTO_ADAPTIVE
+                                    focusedAdaptiveDenoise = true
+                                    AccessibilityHelper.announceAction(view, context, "Auto Adaptive selected")
+                                },
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("btn_fx_tab_auto_adaptive")
+                                    .semantics(mergeDescendants = true) {
+                                        role = Role.Button
+                                        contentDescription = "Auto Adaptive"
+                                    }
+                            ) {
+                                Text("Auto Adaptive", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                             }
 
                             OutlinedButton(

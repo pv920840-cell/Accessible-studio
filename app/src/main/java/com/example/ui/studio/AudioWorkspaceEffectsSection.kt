@@ -996,7 +996,13 @@ fun AudioWorkspaceEffectsSection(
                                 livePreviewGeneration += 1
                                 livePreviewJob?.cancel()
                                 onStopPreview?.invoke()
-                            } else if (!isPreviewGenerating) {
+                            } else if (isPreviewGenerating) {
+                                AccessibilityHelper.announceAction(
+                                    view,
+                                    context,
+                                    "A preview is already being prepared. Wait for it to finish."
+                                )
+                            } else {
                                 val pcmSnap = pcm
                                 val srSnap = sampleRate
                                 val sMs = trimStartMs
@@ -1015,14 +1021,33 @@ fun AudioWorkspaceEffectsSection(
                                 val smootherSnap = bandSmoother
                                 previewScope.launch {
                                     isPreviewGenerating = true
+                                    AccessibilityHelper.announceAction(
+                                        view,
+                                        context,
+                                        "Preparing four seconds with " + previewCleanerName(cleanerSnap, neuralReadySnap) + "."
+                                    )
                                     try {
                                         val buf = withContext(Dispatchers.Default) {
-                                            // A long recording is not held in memory, so the
-                                            // preview plays four seconds from the playhead instead.
-                                            val held = if (pcmSnap.isNotEmpty()) {
-                                                pcmSnap
-                                            } else {
-                                                windowSnap?.invoke(posSnap, PREVIEW_WINDOW_MS) ?: ShortArray(0)
+                                            // Four seconds from the playhead, always. This preview
+                                            // used to clean the whole recording when it was held in
+                                            // memory, which was instant with the old cleaner and can
+                                            // be minutes with a spectrum model, so the button looked
+                                            // dead. A marked range is still cleaned whole, because
+                                            // that is what he marked.
+                                            val held = when {
+                                                pcmSnap.isEmpty() ->
+                                                    windowSnap?.invoke(posSnap, PREVIEW_WINDOW_MS) ?: ShortArray(0)
+                                                subSnap -> pcmSnap
+                                                else -> {
+                                                    val startSample = ((posSnap.toDouble() / 1000.0) * srSnap)
+                                                        .toInt()
+                                                        .coerceIn(0, (pcmSnap.size - 1).coerceAtLeast(0))
+                                                    val wantSamples = ((PREVIEW_WINDOW_MS.toDouble() / 1000.0) * srSnap)
+                                                        .toInt()
+                                                        .coerceAtLeast(1)
+                                                    val endSample = (startSample + wantSamples).coerceAtMost(pcmSnap.size)
+                                                    if (endSample > startSample) pcmSnap.copyOfRange(startSample, endSample) else pcmSnap
+                                                }
                                             }
                                             val region = if (subSnap && pcmSnap.isNotEmpty()) {
                                                 StudioAudioProcessor.cropToSelection(held, sMs, eMs, srSnap)
@@ -1059,10 +1084,18 @@ fun AudioWorkspaceEffectsSection(
                                         }
                                         isAbPlayingPreview = true
                                         livePreviewSpokeOnce = false
+                                        val modelFailure = when (cleanerSnap) {
+                                            DenoiseCleaner.DPDFNET -> SpectrumDenoiser.failureReason(context, SpectrumModel.DPDFNET)
+                                            DenoiseCleaner.GTCRN -> SpectrumDenoiser.failureReason(context, SpectrumModel.GTCRN)
+                                            else -> null
+                                        }
                                         onAuditionPreviewBuffer(
                                             buf,
                                             if (paramsSnap.bypass) {
                                                 "A/B Preview Original, four seconds"
+                                            } else if (modelFailure != null) {
+                                                "A/B Preview, four seconds. " + previewCleanerName(cleanerSnap, neuralReadySnap) +
+                                                    " could not start, so Regular De-Noise was used: " + modelFailure
                                             } else {
                                                 "A/B Preview " + previewCleanerName(cleanerSnap, neuralReadySnap) + ", four seconds"
                                             }

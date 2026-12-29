@@ -452,11 +452,13 @@ fun AudioStudioScreen(
     // Set when the Trim panel asks to save just the selection. Null means the whole track.
     var pendingExportPcm by remember { mutableStateOf<ShortArray?>(null) }
 
-    // Undo / Redo PCM History Stacks
+    // Undo / Redo PCM History Stacks, each snapshot with the name of the change that made it
     val undoStack = remember { mutableStateListOf<ShortArray>() }
     val redoStack = remember { mutableStateListOf<ShortArray>() }
+    val undoLabels = remember { mutableStateListOf<String>() }
+    val redoLabels = remember { mutableStateListOf<String>() }
 
-    val saveUndoSnapshot: () -> Unit = {
+    fun saveUndoSnapshot(label: String = "Edit") {
         rawOriginalPcm?.let { current ->
             try {
                 val maxTotalSamples = 40_000_000L
@@ -465,11 +467,16 @@ fun AudioStudioScreen(
                 }
                 if (current.size.toLong() <= maxTotalSamples) {
                     undoStack.add(current.clone())
+                    undoLabels.add(label.ifBlank { "Edit" })
                 }
+                // A new change makes the forward steps impossible, so they go.
                 redoStack.clear()
+                redoLabels.clear()
             } catch (_: OutOfMemoryError) {
                 undoStack.clear()
+                undoLabels.clear()
                 redoStack.clear()
+                redoLabels.clear()
             }
         }
     }
@@ -779,7 +786,9 @@ fun AudioStudioScreen(
         trimEndMs = if (totalMs > 0L && restoredEnd <= restoredStart) totalMs else restoredEnd
         cuePoints = target.cuePoints
         undoStack.clear()
+        undoLabels.clear()
         redoStack.clear()
+        redoLabels.clear()
         viewHistoryStack.clear()
         resetViewToAll(false)
         if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.TICK)
@@ -815,7 +824,9 @@ fun AudioStudioScreen(
         trimEndMs = if (totalMs > 0L && restoredEnd <= restoredStart) totalMs else restoredEnd
         cuePoints = target.cuePoints
         undoStack.clear()
+        undoLabels.clear()
         redoStack.clear()
+        redoLabels.clear()
         viewHistoryStack.clear()
         resetViewToAll(false)
         AccessibilityHelper.announceForAccessibility(context, "Closed ${removed.title}. Active track: ${target.title}")
@@ -830,7 +841,7 @@ fun AudioStudioScreen(
             scope.launch {
                 try {
                     playerManager.stop()
-                    saveUndoSnapshot()
+                    saveUndoSnapshot(announcement.removePrefix("Applied ").ifBlank { "Edit" })
                     val updated = withContext(Dispatchers.Default) { transform(current) }
                     rawOriginalPcm = updated
                     playerManager.loadPcmData(updated, workingSampleRate)
@@ -1003,7 +1014,9 @@ fun AudioStudioScreen(
         resetViewToAll(false)
         cuePoints = emptyList()
         undoStack.clear()
+        undoLabels.clear()
         redoStack.clear()
+        redoLabels.clear()
         syncActiveProjectTab()
         AccessibilityHelper.announceForAccessibility(context, "Reset workspace to empty untitled project")
     }
@@ -1079,9 +1092,11 @@ fun AudioStudioScreen(
                                 openProjects.add(newTab)
                                 activeProjectIndex = openProjects.lastIndex
                                 undoStack.clear()
+                                undoLabels.clear()
                                 redoStack.clear()
+                                redoLabels.clear()
                             } else if (!isStarterBlankUntouched) {
-                                saveUndoSnapshot()
+                                saveUndoSnapshot("Recording")
                             }
 
                             bypassOriginalPcm = try {
@@ -1251,7 +1266,7 @@ fun AudioStudioScreen(
             val cleanedPcm = StudioAudioProcessor.gentleCleanup(recordedPcm)
             val existing = rawOriginalPcm
             if (recordSelectionMode && existing != null && trimEndMs > trimStartMs) {
-                saveUndoSnapshot()
+                saveUndoSnapshot("Recording over a selection")
                 val sIdx = ((trimStartMs.toDouble() / 1000.0) * workingSampleRate).toInt().coerceIn(0, existing.size)
                 val eIdx = ((trimEndMs.toDouble() / 1000.0) * workingSampleRate).toInt().coerceIn(sIdx, existing.size)
                 val merged = ShortArray(sIdx + cleanedPcm.size + (existing.size - eIdx))
@@ -1266,7 +1281,7 @@ fun AudioStudioScreen(
                 syncActiveProjectTab()
                 AccessibilityHelper.announceForAccessibility(context, "Recorded selection spliced into track.")
             } else {
-                saveUndoSnapshot()
+                saveUndoSnapshot("Recording")
                 rawOriginalPcm = cleanedPcm
                 mainTrackTitle = "Recording (${AccessibilityHelper.formatTimeVisual(recordedDurationMs)})"
                 openedFileBaseName = null
@@ -1299,10 +1314,15 @@ fun AudioStudioScreen(
             AudioStudioCommand.Undo -> {
                 if (undoStack.isNotEmpty()) {
                     val prev = undoStack.removeAt(undoStack.size - 1)
+                    val undoneName = if (undoLabels.isNotEmpty()) undoLabels.removeAt(undoLabels.lastIndex) else "Edit"
                     try {
-                        current?.let { redoStack.add(it.clone()) }
+                        current?.let {
+                            redoStack.add(it.clone())
+                            redoLabels.add(undoneName)
+                        }
                     } catch (_: OutOfMemoryError) {
                         redoStack.clear()
+                        redoLabels.clear()
                     }
                     rawOriginalPcm = prev
                     hearingOriginal = false
@@ -1311,16 +1331,27 @@ fun AudioStudioScreen(
                     trimStartMs = if (prev.isEmpty()) 0L else trimStartMs.coerceIn(0L, newDurMs)
                     trimEndMs = if (prev.isEmpty()) 0L else newDurMs
                     syncActiveProjectTab()
-                    AccessibilityHelper.announceForAccessibility(context, "Undid last edit")
+                    val leftBack = undoStack.size
+                    val backTail = when (leftBack) {
+                        0 -> " Nothing else to undo."
+                        1 -> " One more step can be undone."
+                        else -> " $leftBack more steps can be undone."
+                    }
+                    AccessibilityHelper.announceForAccessibility(context, "Undid $undoneName.$backTail")
                 }
             }
             AudioStudioCommand.Redo -> {
                 if (redoStack.isNotEmpty()) {
                     val next = redoStack.removeAt(redoStack.size - 1)
+                    val redoneName = if (redoLabels.isNotEmpty()) redoLabels.removeAt(redoLabels.lastIndex) else "Edit"
                     try {
-                        current?.let { undoStack.add(it.clone()) }
+                        current?.let {
+                            undoStack.add(it.clone())
+                            undoLabels.add(redoneName)
+                        }
                     } catch (_: OutOfMemoryError) {
                         undoStack.clear()
+                        undoLabels.clear()
                     }
                     rawOriginalPcm = next
                     hearingOriginal = false
@@ -1329,7 +1360,13 @@ fun AudioStudioScreen(
                     trimStartMs = if (next.isEmpty()) 0L else trimStartMs.coerceIn(0L, newDurMs)
                     trimEndMs = if (next.isEmpty()) 0L else newDurMs
                     syncActiveProjectTab()
-                    AccessibilityHelper.announceForAccessibility(context, "Redid edit")
+                    val leftFwd = redoStack.size
+                    val fwdTail = when (leftFwd) {
+                        0 -> " Nothing else to redo."
+                        1 -> " One more step can be redone."
+                        else -> " $leftFwd more steps can be redone."
+                    }
+                    AccessibilityHelper.announceForAccessibility(context, "Redid $redoneName.$fwdTail")
                 }
             }
             AudioStudioCommand.CutSelection -> {
@@ -2689,7 +2726,7 @@ fun AudioStudioScreen(
             onConfirmGenerate = { type, freq, durationSec ->
                 showToneDialog = false
                 val tonePcm = StudioAudioProcessor.generateTone(type, freq, durationSec)
-                saveUndoSnapshot()
+                saveUndoSnapshot("Generated tone")
                 rawOriginalPcm = tonePcm
                 mainTrackTitle = "Generated: $type (${durationSec}s)"
                 openedFileBaseName = null
@@ -2747,7 +2784,9 @@ fun AudioStudioScreen(
                 resetViewToAll(false)
                 cuePoints = emptyList()
                 undoStack.clear()
+                undoLabels.clear()
                 redoStack.clear()
+                redoLabels.clear()
                 syncActiveProjectTab()
                 if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.SUCCESS)
                 AccessibilityHelper.announceForAccessibility(

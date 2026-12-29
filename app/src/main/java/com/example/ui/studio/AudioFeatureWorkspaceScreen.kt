@@ -25,6 +25,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
@@ -262,6 +263,10 @@ fun AudioFeatureWorkspaceScreen(
     // One name per snapshot, in step with the stacks, so Undo can say what it is undoing and the
     // history can list several steps back by name.
     val undoLabels = remember(session.projectId) { mutableStateListOf<String>() }
+    // The other direction: what Undo has taken off, kept by name so Redo can say what it puts back.
+    val redoStack = remember(session.projectId) { mutableStateListOf<ShortArray>() }
+    val redoRightStack = remember(session.projectId) { mutableStateListOf<ShortArray?>() }
+    val redoLabels = remember(session.projectId) { mutableStateListOf<String>() }
     var showUndoHistory by remember(session.projectId) { mutableStateOf(false) }
     val fileUndoStack = remember(session.projectId) { mutableStateListOf<File>() }
     val fileUndoDir = remember(context) { File(context.filesDir, "working_audio_undo") }
@@ -270,6 +275,9 @@ fun AudioFeatureWorkspaceScreen(
             undoStack.clear()
             rightUndoStack.clear()
             undoLabels.clear()
+            redoStack.clear()
+            redoRightStack.clear()
+            redoLabels.clear()
             fileUndoStack.clear()
         }
     }
@@ -409,6 +417,9 @@ fun AudioFeatureWorkspaceScreen(
                     undoStack.clear()
                     rightUndoStack.clear()
                     undoLabels.clear()
+                    redoStack.clear()
+                    redoRightStack.clear()
+                    redoLabels.clear()
                     fileUndoStack.clear()
                     workingTitle = titleGuess
                     workingBaseFile = titleGuess.substringBeforeLast('.')
@@ -466,6 +477,9 @@ fun AudioFeatureWorkspaceScreen(
                     undoStack.clear()
                     rightUndoStack.clear()
                     undoLabels.clear()
+                    redoStack.clear()
+                    redoRightStack.clear()
+                    redoLabels.clear()
                     fileUndoStack.clear()
                     workingTitle = titleGuess
                     workingBaseFile = titleGuess.substringBeforeLast('.')
@@ -498,6 +512,9 @@ fun AudioFeatureWorkspaceScreen(
                     undoStack.clear()
                     rightUndoStack.clear()
                     undoLabels.clear()
+                    redoStack.clear()
+                    redoRightStack.clear()
+                    redoLabels.clear()
                     workingTitle = title
                     workingBaseFile = title.substringBeforeLast('.')
                     workingFilePath = null
@@ -543,11 +560,61 @@ fun AudioFeatureWorkspaceScreen(
         undoStack.add(snapshot)
         rightUndoStack.add(rightSnapshot?.takeIf { it.size == snapshot.size })
         undoLabels.add(label.ifBlank { "Edit" })
+        // A new change makes the forward steps impossible, so they go.
+        redoStack.clear()
+        redoRightStack.clear()
+        redoLabels.clear()
         while (undoStack.size > 5 || (undoStack.size > 1 && undoStack.sumOf { it.size.toLong() } > 12_000_000L)) {
             undoStack.removeAt(0)
             if (rightUndoStack.isNotEmpty()) rightUndoStack.removeAt(0)
             if (undoLabels.isNotEmpty()) undoLabels.removeAt(0)
         }
+    }
+
+    // The state being left behind is put back on the stack with the same name, so a step can be
+    // taken in either direction and still be called what it is.
+    fun applyRestoredPcm(target: ShortArray, targetRight: ShortArray?) {
+        val dur = ((target.size.toDouble() / workingSampleRate.toDouble()) * 1000.0).toLong()
+        workingFilePath = null
+        workingFileDurationMs = 0L
+        workingPcm = target
+        workingRightPcm = targetRight?.takeIf { it.size == target.size }
+        trimStartMs = 0L
+        trimEndMs = dur
+        trimMarkersDirtySinceLastEdit = false
+        hasExplicitEndMarker = false
+        gapInitialMarkMs = null
+        playFromMovedStartMarker = false
+        pendingSeekAfterPcmUpdate = null
+        hasChanges = true
+    }
+
+    fun undoOneMemoryStep(): String? {
+        if (undoStack.isEmpty()) return null
+        val prev = undoStack.removeAt(undoStack.lastIndex)
+        val prevRight = if (rightUndoStack.isNotEmpty()) rightUndoStack.removeAt(rightUndoStack.lastIndex) else null
+        val name = if (undoLabels.isNotEmpty()) undoLabels.removeAt(undoLabels.lastIndex) else "Edit"
+        if (workingPcm.isNotEmpty()) {
+            redoStack.add(workingPcm)
+            redoRightStack.add(workingRightPcm)
+            redoLabels.add(name)
+        }
+        applyRestoredPcm(prev, prevRight)
+        return name
+    }
+
+    fun redoOneMemoryStep(): String? {
+        if (redoStack.isEmpty()) return null
+        val next = redoStack.removeAt(redoStack.lastIndex)
+        val nextRight = if (redoRightStack.isNotEmpty()) redoRightStack.removeAt(redoRightStack.lastIndex) else null
+        val name = if (redoLabels.isNotEmpty()) redoLabels.removeAt(redoLabels.lastIndex) else "Edit"
+        if (workingPcm.isNotEmpty()) {
+            undoStack.add(workingPcm)
+            rightUndoStack.add(workingRightPcm)
+            undoLabels.add(name)
+        }
+        applyRestoredPcm(next, nextRight)
+        return name
     }
 
     fun applyTransform(
@@ -2009,22 +2076,7 @@ fun AudioFeatureWorkspaceScreen(
                                 return@IconButton
                             }
                             if (undoStack.isEmpty()) return@IconButton
-                            val prev = undoStack.removeAt(undoStack.lastIndex)
-                            val prevRight = if (rightUndoStack.isNotEmpty()) rightUndoStack.removeAt(rightUndoStack.lastIndex) else null
-                            val undoneLabel = if (undoLabels.isNotEmpty()) undoLabels.removeAt(undoLabels.lastIndex) else "Edit"
-                            val prevDur = ((prev.size.toDouble() / workingSampleRate.toDouble()) * 1000.0).toLong()
-                            workingFilePath = null
-                            workingFileDurationMs = 0L
-                            workingPcm = prev
-                            workingRightPcm = prevRight?.takeIf { it.size == prev.size }
-                            trimStartMs = 0L
-                            trimEndMs = prevDur
-                            trimMarkersDirtySinceLastEdit = false
-                            hasExplicitEndMarker = false
-                            gapInitialMarkMs = null
-                            playFromMovedStartMarker = false
-                            pendingSeekAfterPcmUpdate = null
-                            hasChanges = true
+                            val undoneLabel = undoOneMemoryStep() ?: return@IconButton
                             val leftSteps = undoStack.size
                             val tail = when (leftSteps) {
                                 0 -> " Nothing else to undo."
@@ -2042,65 +2094,69 @@ fun AudioFeatureWorkspaceScreen(
                     }
                 }
 
+                if (redoStack.isNotEmpty()) {
+                    IconButton(
+                        onClick = {
+                            val name = redoOneMemoryStep() ?: return@IconButton
+                            val leftSteps = redoStack.size
+                            val tail = when (leftSteps) {
+                                0 -> " Nothing else to redo."
+                                1 -> " One more step can be redone."
+                                else -> " $leftSteps more steps can be redone."
+                            }
+                            AccessibilityHelper.announceAction(view, context, "Redid " + name + "." + tail)
+                        },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("btn_workspace_redo")
+                            .semantics { contentDescription = "Redo the last undone step" }
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.Redo, contentDescription = "Redo")
+                    }
+                }
+
                 // Undo history: the last few changes by name, so several steps can be undone at
                 // once instead of pressing Undo again and again.
                 OutlinedButton(
                     onClick = {
-                        if (undoStack.isEmpty() && longRecording == null) {
-                            AccessibilityHelper.announceAction(view, context, "Nothing to undo yet.")
+                        if (undoStack.isEmpty() && redoStack.isEmpty() && longRecording == null) {
+                            AccessibilityHelper.announceAction(view, context, "No changes to show yet.")
                         } else {
                             showUndoHistory = true
-                            AccessibilityHelper.announceAction(view, context, "Undo history opened")
+                            AccessibilityHelper.announceAction(view, context, "History opened")
                         }
                     },
                     modifier = Modifier
                         .heightIn(min = 48.dp)
                         .testTag("btn_workspace_undo_history")
-                        .semantics { contentDescription = "Undo history, choose how many steps to go back" }
+                        .semantics { contentDescription = "History, choose how many steps to go back or forward" }
                 ) {
                     Text("History")
                 }
                 if (showUndoHistory) {
-                    val steps = undoStack.size
+                    val backSteps = undoStack.size
+                    val fwdSteps = redoStack.size
                     AlertDialog(
                         onDismissRequest = { showUndoHistory = false },
-                        title = { Text("Undo history", fontWeight = FontWeight.Bold) },
+                        title = { Text("History", fontWeight = FontWeight.Bold) },
                         text = {
                             Column {
-                                if (steps == 0) {
-                                    Text("Nothing to undo yet.")
+                                Text("Back", fontWeight = FontWeight.Bold)
+                                if (backSteps == 0) {
+                                    Text("Nothing to go back to.")
                                 } else {
-                                    Text("Choose how far back to go. The newest change is first.")
-                                    for (i in steps - 1 downTo 0) {
-                                        val back = steps - i
+                                    Text("The newest change is first.")
+                                    for (i in backSteps - 1 downTo 0) {
+                                        val back = backSteps - i
                                         val stepName = undoLabels.getOrNull(i) ?: "Edit"
                                         OutlinedButton(
                                             onClick = {
-                                                val target = undoStack[i]
-                                                val targetRight = if (rightUndoStack.size == undoStack.size) rightUndoStack[i] else null
-                                                val names = (i until steps).map { undoLabels.getOrNull(it) ?: "Edit" }
-                                                while (undoStack.size > i) undoStack.removeAt(undoStack.lastIndex)
-                                                while (rightUndoStack.size > i) rightUndoStack.removeAt(rightUndoStack.lastIndex)
-                                                while (undoLabels.size > i) undoLabels.removeAt(undoLabels.lastIndex)
-                                                val prevDur = ((target.size.toDouble() / workingSampleRate.toDouble()) * 1000.0).toLong()
-                                                workingFilePath = null
-                                                workingFileDurationMs = 0L
-                                                workingPcm = target
-                                                workingRightPcm = targetRight?.takeIf { it.size == target.size }
-                                                trimStartMs = 0L
-                                                trimEndMs = prevDur
-                                                trimMarkersDirtySinceLastEdit = false
-                                                hasExplicitEndMarker = false
-                                                gapInitialMarkMs = null
-                                                playFromMovedStartMarker = false
-                                                pendingSeekAfterPcmUpdate = null
-                                                hasChanges = true
+                                                var lastName = stepName
+                                                repeat(back) { undoOneMemoryStep()?.let { lastName = it } }
                                                 showUndoHistory = false
                                                 AccessibilityHelper.announceAction(
-                                                    view,
-                                                    context,
-                                                    "Went back " + back + (if (back == 1) " step. Undid " else " steps. Undid ") +
-                                                        names.reversed().joinToString(", ") + "."
+                                                    view, context,
+                                                    "Went back " + back + (if (back == 1) " step. Undid " else " steps. Undid ") + lastName + "."
                                                 )
                                             },
                                             modifier = Modifier
@@ -2109,7 +2165,36 @@ fun AudioFeatureWorkspaceScreen(
                                                 .testTag("btn_undo_step_$back")
                                         ) {
                                             Text(
-                                                if (back == 1) "1 step back: $stepName" else "$back steps back, newest is $stepName",
+                                                if (back == 1) "Back 1 step: $stepName" else "Back $back steps, newest is $stepName",
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                }
+                                Text("Forward", fontWeight = FontWeight.Bold)
+                                if (fwdSteps == 0) {
+                                    Text("Nothing to go forward to.")
+                                } else {
+                                    Text("The nearest step is first.")
+                                    for (fwd in 1..fwdSteps) {
+                                        val stepName = redoLabels.getOrNull(fwdSteps - fwd) ?: "Edit"
+                                        OutlinedButton(
+                                            onClick = {
+                                                var lastName = stepName
+                                                repeat(fwd) { redoOneMemoryStep()?.let { lastName = it } }
+                                                showUndoHistory = false
+                                                AccessibilityHelper.announceAction(
+                                                    view, context,
+                                                    "Went forward " + fwd + (if (fwd == 1) " step. Redid " else " steps. Redid ") + lastName + "."
+                                                )
+                                            },
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(min = 48.dp)
+                                                .testTag("btn_redo_step_$fwd")
+                                        ) {
+                                            Text(
+                                                if (fwd == 1) "Forward 1 step: $stepName" else "Forward $fwd steps, nearest is $stepName",
                                                 fontWeight = FontWeight.Bold
                                             )
                                         }
@@ -2500,6 +2585,9 @@ fun AudioFeatureWorkspaceScreen(
                                 undoStack.clear()
                                 rightUndoStack.clear()
                                 undoLabels.clear()
+                                redoStack.clear()
+                                redoRightStack.clear()
+                                redoLabels.clear()
                                 workingSampleRate = sr
                                 trimStartMs = 0L
                                 trimEndMs = 5000L
@@ -3445,6 +3533,9 @@ fun AudioFeatureWorkspaceScreen(
                                                 undoStack.clear()
                                                 rightUndoStack.clear()
                                                 undoLabels.clear()
+                                                redoStack.clear()
+                                                redoRightStack.clear()
+                                                redoLabels.clear()
                                                 fileUndoStack.clear()
                                                 workingFilePath = null
                                                 workingFileDurationMs = 0L
@@ -3557,6 +3648,9 @@ fun AudioFeatureWorkspaceScreen(
                                 undoStack.clear()
                                 rightUndoStack.clear()
                                 undoLabels.clear()
+                                redoStack.clear()
+                                redoRightStack.clear()
+                                redoLabels.clear()
                                 fileUndoStack.clear()
                                 workingFilePath = null
                                 workingFileDurationMs = 0L
@@ -3701,6 +3795,9 @@ fun AudioFeatureWorkspaceScreen(
                                             undoStack.clear()
                                             rightUndoStack.clear()
                                             undoLabels.clear()
+                                            redoStack.clear()
+                                            redoRightStack.clear()
+                                            redoLabels.clear()
                                             workingFilePath = null
                                             workingFileDurationMs = 0L
                                             fileUndoStack.clear()

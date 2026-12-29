@@ -436,7 +436,16 @@ fun AudioWorkspaceEffectsSection(
         "Full Track: 00:00.0 to ${AccessibilityHelper.formatTimeVisual(durationMs)}"
     }
 
-    fun toggleEffectPreview(key: String, label: String, transform: (ShortArray) -> ShortArray) {
+    /**
+     * A preview that runs the same block transform Apply runs, so the two cannot sound different
+     * and the spoken percentage comes from the block loop rather than an estimate.
+     */
+    fun toggleEffectPreviewWithBlock(
+        key: String,
+        label: String,
+        blockTransform: (() -> StreamingAudioFile.BlockTransform)?,
+        transform: (ShortArray) -> ShortArray
+    ) {
         if (activePreviewKey == key && isPlayingAudio && isAuditioningPreview) {
             activePreviewKey = null
             onStopPreview?.invoke()
@@ -496,7 +505,17 @@ fun AudioWorkspaceEffectsSection(
                 val previewPcm = EffectSpeech.track(view, context, what) {
                     withContext(Dispatchers.Default) {
                         val region = if (capped) wanted.copyOf(cap) else wanted
-                        transform(region)
+                        val factory = blockTransform
+                        if (factory != null) {
+                            // The same block transform Apply runs, over the preview region, so a
+                            // preview cannot sound different from Apply and both speak the same
+                            // percentage from the same block loop.
+                            StreamingAudioFile.processInMemory(region, srSnap, factory()) { percent ->
+                                EffectProgress.report(percent)
+                            }
+                        } else {
+                            transform(region)
+                        }
                     }
                 }
                 if (previewPcm.isEmpty()) {
@@ -526,6 +545,10 @@ fun AudioWorkspaceEffectsSection(
                 isPreviewGenerating = false
             }
         }
+    }
+
+    fun toggleEffectPreview(key: String, label: String, transform: (ShortArray) -> ShortArray) {
+        toggleEffectPreviewWithBlock(key, label, null, transform)
     }
 
     // Off by default. When on, a whole-track effect is queued instead of applied, and the queue
@@ -939,6 +962,70 @@ fun AudioWorkspaceEffectsSection(
 
             when {
                 focusedAdaptiveDenoise -> {
+                    // One live re-render for every slider in this panel. It runs the cleaner he
+                    // has chosen, so a slider moved during the preview is heard at once and the
+                    // preview is the same cleaner Apply will run. A short wait lets a dragged
+                    // slider settle before any work starts.
+                    fun rerenderLivePreview() {
+                        if (!(isAbPlayingPreview && isPlayingAudio && pcm.isNotEmpty() &&
+                                onLivePreviewBuffer != null && !denoiseParams.bypass)
+                        ) {
+                            return
+                        }
+                        livePreviewGeneration += 1
+                        val generation = livePreviewGeneration
+                        val cleanerSnap = denoiseCleaner
+                        val neuralReadySnap = neuralCleanerReady
+                        val neuralSnap = neuralStrength
+                        val podcastSnap = podcastStrength
+                        val bandsSnap = bandSettings
+                        val anticipateSnap = bandAnticipate
+                        val smootherSnap = bandSmoother
+                        val paramsForLive = denoiseParams.copy(bypass = false)
+                        val profSnap = activeNoiseProfile
+                        val pcmForLive = pcm
+                        val srForLive = sampleRate.coerceAtLeast(8000)
+                        val startForLive = ((trimStartMs.toDouble() / 1000.0) * srForLive)
+                            .toInt()
+                            .coerceIn(0, pcmForLive.size)
+                        livePreviewJob?.cancel()
+                        livePreviewJob = previewScope.launch {
+                            delay(250L)
+                            if (generation != livePreviewGeneration) return@launch
+                            val buf = withContext(Dispatchers.Default) {
+                                val window = (srForLive.toLong() * LIVE_PREVIEW_SECONDS).toInt()
+                                val end = (startForLive + window).coerceAtMost(pcmForLive.size)
+                                if (end - startForLive <= 0) {
+                                    ShortArray(0)
+                                } else {
+                                    previewClean(
+                                        region = pcmForLive.copyOfRange(startForLive, end),
+                                        sr = srForLive,
+                                        cleaner = cleanerSnap,
+                                        neuralReady = neuralReadySnap,
+                                        neuralStrengthPct = neuralSnap,
+                                        podcastStrengthValue = podcastSnap,
+                                        bands = bandsSnap,
+                                        anticipate = anticipateSnap,
+                                        smoother = smootherSnap,
+                                        params = paramsForLive,
+                                        profile = profSnap
+                                    )
+                                }
+                            }
+                            if (generation != livePreviewGeneration || buf.isEmpty()) return@launch
+                            onLivePreviewBuffer?.invoke(buf)
+                            if (!livePreviewSpokeOnce) {
+                                livePreviewSpokeOnce = true
+                                AccessibilityHelper.announceAction(
+                                    view,
+                                    context,
+                                    "Live preview. The slider now changes what you hear."
+                                )
+                            }
+                        }
+                    }
+
                     AdaptiveNoiseReductionPanel(
                         params = denoiseParams,
                         cleaner = denoiseCleaner,
@@ -950,6 +1037,9 @@ fun AudioWorkspaceEffectsSection(
                         onNeuralStrengthChange = {
                             neuralStrength = it
                             NeuralStrengthPreference.save(context, it)
+                            // The strength slider used to only store its value, so moving it while
+                            // the preview played changed nothing he could hear.
+                            rerenderLivePreview()
                         },
                         chainNotchDepth = chainNotchDepth,
                         onChainNotchDepthChange = { chainNotchDepth = it },
@@ -987,51 +1077,10 @@ fun AudioWorkspaceEffectsSection(
                                 )
                             }
                             // While the preview is playing, the piece he is listening to is
-                            // de-noised again with the new setting, so the slider is heard at once
-                            // instead of only after Apply.
-                            if (isAbPlayingPreview && isPlayingAudio && pcm.isNotEmpty() &&
-                                onLivePreviewBuffer != null && !next.bypass
-                            ) {
-                                livePreviewGeneration += 1
-                                val generation = livePreviewGeneration
-                                val paramsForLive = next.copy(bypass = false)
-                                val pcmForLive = pcm
-                                val srForLive = sampleRate.coerceAtLeast(8000)
-                                val startForLive = ((trimStartMs.toDouble() / 1000.0) * srForLive)
-                                    .toInt()
-                                    .coerceIn(0, pcmForLive.size)
-                                livePreviewJob?.cancel()
-                                livePreviewJob = previewScope.launch {
-                                    // A short wait lets a dragged slider settle before any work is done.
-                                    delay(250L)
-                                    if (generation != livePreviewGeneration) return@launch
-                                    val buf = withContext(Dispatchers.Default) {
-                                        val window = (srForLive.toLong() * LIVE_PREVIEW_SECONDS).toInt()
-                                        val end = (startForLive + window).coerceAtMost(pcmForLive.size)
-                                        if (end - startForLive <= 0) {
-                                            ShortArray(0)
-                                        } else {
-                                            AdaptiveSpectralDenoiser.processOffline(
-                                                samples = pcmForLive.copyOfRange(startForLive, end),
-                                                sampleRate = srForLive,
-                                                channels = 1,
-                                                params = paramsForLive,
-                                                noiseProfile = capturedProf
-                                            )
-                                        }
-                                    }
-                                    if (generation != livePreviewGeneration || buf.isEmpty()) return@launch
-                                    onLivePreviewBuffer?.invoke(buf)
-                                    if (!livePreviewSpokeOnce) {
-                                        livePreviewSpokeOnce = true
-                                        AccessibilityHelper.announceAction(
-                                            view,
-                                            context,
-                                            "Live preview. The slider now changes what you hear."
-                                        )
-                                    }
-                                }
-                            }
+                            // rendered again with the new setting, so the slider is heard at once
+                            // instead of only after Apply. It goes through the same path as the
+                            // strength slider, so it runs the cleaner he actually chose.
+                            rerenderLivePreview()
                         },
                         learnedProfile = activeNoiseProfile,
                         isPlayingLivePreview = isAbPlayingPreview && isPlayingAudio,
@@ -1581,6 +1630,154 @@ fun AudioWorkspaceEffectsSection(
                 }
 
                 focusedRackKey != null -> {
+                    // Each effect builds its block transform and its in-memory transform once, so
+                    // the preview and Apply run the same code over the same settings. The preview
+                    // reports the block loop's own percentage, which is what makes the spoken
+                    // number true rather than estimated.
+                    val echoFactory: () -> StreamingAudioFile.BlockTransform = {
+                        LiveEffectChain(
+                            LiveEffectChain.Spec(
+                                echoEnabled = true,
+                                echoDelayMs = editSettings.echoDelayMs,
+                                echoFeedback = editSettings.echoFeedback,
+                                echoMix = editSettings.echoMix
+                            )
+                        )
+                    }
+                    val echoFn: (ShortArray) -> ShortArray = { src ->
+                        audioProcessor.applyEcho(src, editSettings.echoDelayMs, editSettings.echoFeedback, editSettings.echoMix, sampleRate)
+                    }
+                    val reverbFactory: () -> StreamingAudioFile.BlockTransform = {
+                        ReverbBlockTransform(editSettings.reverbRoomSize, editSettings.reverbDamping, editSettings.reverbMix)
+                    }
+                    val reverbFn: (ShortArray) -> ShortArray = { src ->
+                        audioProcessor.applyReverb(src, editSettings.reverbRoomSize, editSettings.reverbDamping, editSettings.reverbMix, sampleRate)
+                    }
+                    val compressorFactory: () -> StreamingAudioFile.BlockTransform = {
+                        LiveEffectChain(
+                            LiveEffectChain.Spec(
+                                compressorEnabled = true,
+                                compressorThresholdDb = fxSettings.compressorThresholdDb,
+                                compressorRatio = fxSettings.compressorRatio,
+                                compressorMakeupGainDb = fxSettings.compressorMakeupGainDb,
+                                compressorPeakLimiter = false
+                            )
+                        )
+                    }
+                    val compressorFn: (ShortArray) -> ShortArray = { src ->
+                        StudioAudioProcessor.applyCompressor(
+                            src,
+                            fxSettings.compressorThresholdDb,
+                            fxSettings.compressorRatio,
+                            fxSettings.compressorMakeupGainDb,
+                            peakLimiter = false
+                        )
+                    }
+                    val limiterFactory: () -> StreamingAudioFile.BlockTransform = {
+                        LiveEffectChain(
+                            LiveEffectChain.Spec(
+                                limiterEnabled = true,
+                                limiterCeilingDb = fxSettings.peakLimiterCeilingDb
+                            )
+                        )
+                    }
+                    val limiterFn: (ShortArray) -> ShortArray = { src ->
+                        StudioAudioProcessor.applyTruePeakLimiter(src, fxSettings.peakLimiterCeilingDb)
+                    }
+                    val flangerFactory: () -> StreamingAudioFile.BlockTransform = {
+                        FlangerBlockTransform(
+                            fxSettings.flangerRateHz,
+                            fxSettings.flangerDepthMs,
+                            fxSettings.flangerFeedback,
+                            fxSettings.flangerMix
+                        )
+                    }
+                    val flangerFn: (ShortArray) -> ShortArray = { src ->
+                        StudioAudioProcessor.applyFlanger(
+                            src,
+                            fxSettings.flangerRateHz,
+                            fxSettings.flangerDepthMs,
+                            fxSettings.flangerFeedback,
+                            fxSettings.flangerMix,
+                            sampleRate
+                        )
+                    }
+                    val chorusFactory: () -> StreamingAudioFile.BlockTransform = {
+                        ChorusBlockTransform(fxSettings.chorusRateHz, fxSettings.chorusDepthMs, fxSettings.chorusMix)
+                    }
+                    val chorusFn: (ShortArray) -> ShortArray = { src ->
+                        StudioAudioProcessor.applyChorus(src, fxSettings.chorusRateHz, fxSettings.chorusDepthMs, fxSettings.chorusMix, sampleRate)
+                    }
+                    val distortionFactory: () -> StreamingAudioFile.BlockTransform = {
+                        LiveEffectChain(
+                            LiveEffectChain.Spec(
+                                overdriveEnabled = true,
+                                overdriveDrive = fxSettings.distortionDrive,
+                                overdriveTone = fxSettings.distortionTone
+                            )
+                        )
+                    }
+                    val distortionFn: (ShortArray) -> ShortArray = { src ->
+                        StudioAudioProcessor.applyDistortion(src, fxSettings.distortionDrive, fxSettings.distortionTone)
+                    }
+                    val eq7Factory: () -> StreamingAudioFile.BlockTransform = {
+                        Eq7BandBlockTransform(
+                            fxSettings.eqBand60Hz,
+                            fxSettings.eqBand150Hz,
+                            fxSettings.eqBand400Hz,
+                            fxSettings.eqBand1kHz,
+                            fxSettings.eqBand2_5kHz,
+                            fxSettings.eqBand6kHz,
+                            fxSettings.eqBand15kHz
+                        )
+                    }
+                    val eq7Fn: (ShortArray) -> ShortArray = { src ->
+                        StudioAudioProcessor.apply7BandEq(
+                            src,
+                            fxSettings.eqBand60Hz,
+                            fxSettings.eqBand150Hz,
+                            fxSettings.eqBand400Hz,
+                            fxSettings.eqBand1kHz,
+                            fxSettings.eqBand2_5kHz,
+                            fxSettings.eqBand6kHz,
+                            fxSettings.eqBand15kHz
+                        )
+                    }
+                    val eq10Factory: () -> StreamingAudioFile.BlockTransform = {
+                        GraphicEq10BlockTransform(
+                            listOf(
+                                fxSettings.eq10Band31Hz,
+                                fxSettings.eq10Band62Hz,
+                                fxSettings.eq10Band125Hz,
+                                fxSettings.eq10Band250Hz,
+                                fxSettings.eq10Band500Hz,
+                                fxSettings.eq10Band1kHz,
+                                fxSettings.eq10Band2kHz,
+                                fxSettings.eq10Band4kHz,
+                                fxSettings.eq10Band8kHz,
+                                fxSettings.eq10Band16kHz
+                            ).toFloatArray(),
+                            fxSettings.eq10BandLowCut
+                        )
+                    }
+                    val eq10Fn: (ShortArray) -> ShortArray = { src ->
+                        StudioAudioProcessor.apply10BandEq(
+                            src,
+                            listOf(
+                                fxSettings.eq10Band31Hz,
+                                fxSettings.eq10Band62Hz,
+                                fxSettings.eq10Band125Hz,
+                                fxSettings.eq10Band250Hz,
+                                fxSettings.eq10Band500Hz,
+                                fxSettings.eq10Band1kHz,
+                                fxSettings.eq10Band2kHz,
+                                fxSettings.eq10Band4kHz,
+                                fxSettings.eq10Band8kHz,
+                                fxSettings.eq10Band16kHz
+                            ),
+                            fxSettings.eq10BandLowCut
+                        )
+                    }
                     when (focusedRackKey) {
                         StudioSingleEffectKey.ECHO -> EchoEffectCard(
                             echoEnabled = editSettings.echoEnabled,
@@ -1614,30 +1811,15 @@ fun AudioWorkspaceEffectsSection(
                             },
                             alwaysExpanded = true,
                             onPreviewSingleEffect = {
-                                toggleEffectPreview("rack_echo", "Echo Delay") { src ->
-                                    audioProcessor.applyEcho(src, editSettings.echoDelayMs, editSettings.echoFeedback, editSettings.echoMix, sampleRate)
-                                }
+                                toggleEffectPreviewWithBlock("rack_echo", "Echo Delay", echoFactory, echoFn)
                             },
                             isPreviewPlaying = activePreviewKey == "rack_echo" && isPlayingAudio && isAuditioningPreview,
                             onApplySingleEffect = {
-                                val d = editSettings.echoDelayMs
-                                val fb = editSettings.echoFeedback
-                                val mx = editSettings.echoMix
                                 scopedBlockTransform(
                                     label = "Applied Echo delay",
-                                    transformFactory = {
-                                        LiveEffectChain(
-                                            LiveEffectChain.Spec(
-                                                echoEnabled = true,
-                                                echoDelayMs = d,
-                                                echoFeedback = fb,
-                                                echoMix = mx
-                                            )
-                                        )
-                                    }
-                                ) { src ->
-                                    audioProcessor.applyEcho(src, d, fb, mx, sampleRate)
-                                }
+                                    transformFactory = echoFactory,
+                                    fn = echoFn
+                                )
                             }
                         )
                         StudioSingleEffectKey.REVERB -> ReverbEffectCard(
@@ -1672,21 +1854,15 @@ fun AudioWorkspaceEffectsSection(
                             },
                             alwaysExpanded = true,
                             onPreviewSingleEffect = {
-                                toggleEffectPreview("rack_reverb", "Reverb") { src ->
-                                    audioProcessor.applyReverb(src, editSettings.reverbRoomSize, editSettings.reverbDamping, editSettings.reverbMix, sampleRate)
-                                }
+                                toggleEffectPreviewWithBlock("rack_reverb", "Reverb", reverbFactory, reverbFn)
                             },
                             isPreviewPlaying = activePreviewKey == "rack_reverb" && isPlayingAudio && isAuditioningPreview,
                             onApplySingleEffect = {
-                                val rs = editSettings.reverbRoomSize
-                                val dp = editSettings.reverbDamping
-                                val mx = editSettings.reverbMix
                                 scopedBlockTransform(
                                     label = "Applied Reverb",
-                                    transformFactory = { ReverbBlockTransform(rs, dp, mx) }
-                                ) { src ->
-                                    audioProcessor.applyReverb(src, rs, dp, mx, sampleRate)
-                                }
+                                    transformFactory = reverbFactory,
+                                    fn = reverbFn
+                                )
                             }
                         )
                         StudioSingleEffectKey.COMPRESSOR -> CompressorEffectCard(
@@ -1708,31 +1884,15 @@ fun AudioWorkspaceEffectsSection(
                             },
                             alwaysExpanded = true,
                             onPreviewSingleEffect = {
-                                toggleEffectPreview("rack_compressor", "Dynamics Compressor") { src ->
-                                    StudioAudioProcessor.applyCompressor(src, fxSettings.compressorThresholdDb, fxSettings.compressorRatio, fxSettings.compressorMakeupGainDb, peakLimiter = false)
-                                }
+                                toggleEffectPreviewWithBlock("rack_compressor", "Dynamics Compressor", compressorFactory, compressorFn)
                             },
                             isPreviewPlaying = activePreviewKey == "rack_compressor" && isPlayingAudio && isAuditioningPreview,
                             onApplySingleEffect = {
-                                val th = fxSettings.compressorThresholdDb
-                                val ra = fxSettings.compressorRatio
-                                val mk = fxSettings.compressorMakeupGainDb
                                 scopedBlockTransform(
                                     label = "Applied Dynamics Compressor",
-                                    transformFactory = {
-                                        LiveEffectChain(
-                                            LiveEffectChain.Spec(
-                                                compressorEnabled = true,
-                                                compressorThresholdDb = th,
-                                                compressorRatio = ra,
-                                                compressorMakeupGainDb = mk,
-                                                compressorPeakLimiter = false
-                                            )
-                                        )
-                                    }
-                                ) { src ->
-                                    StudioAudioProcessor.applyCompressor(src, th, ra, mk, peakLimiter = false)
-                                }
+                                    transformFactory = compressorFactory,
+                                    fn = compressorFn
+                                )
                             }
                         )
                         StudioSingleEffectKey.PEAK_LIMITER -> PeakLimiterEffectCard(
@@ -1748,26 +1908,15 @@ fun AudioWorkspaceEffectsSection(
                             },
                             alwaysExpanded = true,
                             onPreviewSingleEffect = {
-                                toggleEffectPreview("rack_peak_limiter", "Peak Limiter") { src ->
-                                    StudioAudioProcessor.applyTruePeakLimiter(src, fxSettings.peakLimiterCeilingDb)
-                                }
+                                toggleEffectPreviewWithBlock("rack_peak_limiter", "Peak Limiter", limiterFactory, limiterFn)
                             },
                             isPreviewPlaying = activePreviewKey == "rack_peak_limiter" && isPlayingAudio && isAuditioningPreview,
                             onApplySingleEffect = {
-                                val ceil = fxSettings.peakLimiterCeilingDb
                                 scopedBlockTransform(
                                     label = "Applied Peak Limiter",
-                                    transformFactory = {
-                                        LiveEffectChain(
-                                            LiveEffectChain.Spec(
-                                                limiterEnabled = true,
-                                                limiterCeilingDb = ceil
-                                            )
-                                        )
-                                    }
-                                ) { src ->
-                                    StudioAudioProcessor.applyTruePeakLimiter(src, ceil)
-                                }
+                                    transformFactory = limiterFactory,
+                                    fn = limiterFn
+                                )
                             }
                         )
                         StudioSingleEffectKey.FLANGER -> FlangerEffectCard(
@@ -1783,22 +1932,15 @@ fun AudioWorkspaceEffectsSection(
                             },
                             alwaysExpanded = true,
                             onPreviewSingleEffect = {
-                                toggleEffectPreview("rack_flanger", "Flanger") { src ->
-                                    StudioAudioProcessor.applyFlanger(src, fxSettings.flangerRateHz, fxSettings.flangerDepthMs, fxSettings.flangerFeedback, fxSettings.flangerMix, sampleRate)
-                                }
+                                toggleEffectPreviewWithBlock("rack_flanger", "Flanger", flangerFactory, flangerFn)
                             },
                             isPreviewPlaying = activePreviewKey == "rack_flanger" && isPlayingAudio && isAuditioningPreview,
                             onApplySingleEffect = {
-                                val r = fxSettings.flangerRateHz
-                                val d = fxSettings.flangerDepthMs
-                                val fb = fxSettings.flangerFeedback
-                                val mx = fxSettings.flangerMix
                                 scopedBlockTransform(
                                     label = "Applied Flanger",
-                                    transformFactory = { FlangerBlockTransform(r, d, fb, mx) }
-                                ) { src ->
-                                    StudioAudioProcessor.applyFlanger(src, r, d, fb, mx, sampleRate)
-                                }
+                                    transformFactory = flangerFactory,
+                                    fn = flangerFn
+                                )
                             }
                         )
                         StudioSingleEffectKey.CHORUS -> ChorusEffectCard(
@@ -1814,21 +1956,15 @@ fun AudioWorkspaceEffectsSection(
                             },
                             alwaysExpanded = true,
                             onPreviewSingleEffect = {
-                                toggleEffectPreview("rack_chorus", "Chorus") { src ->
-                                    StudioAudioProcessor.applyChorus(src, fxSettings.chorusRateHz, fxSettings.chorusDepthMs, fxSettings.chorusMix, sampleRate)
-                                }
+                                toggleEffectPreviewWithBlock("rack_chorus", "Chorus", chorusFactory, chorusFn)
                             },
                             isPreviewPlaying = activePreviewKey == "rack_chorus" && isPlayingAudio && isAuditioningPreview,
                             onApplySingleEffect = {
-                                val r = fxSettings.chorusRateHz
-                                val d = fxSettings.chorusDepthMs
-                                val mx = fxSettings.chorusMix
                                 scopedBlockTransform(
                                     label = "Applied Chorus",
-                                    transformFactory = { ChorusBlockTransform(r, d, mx) }
-                                ) { src ->
-                                    StudioAudioProcessor.applyChorus(src, r, d, mx, sampleRate)
-                                }
+                                    transformFactory = chorusFactory,
+                                    fn = chorusFn
+                                )
                             }
                         )
                         StudioSingleEffectKey.DISTORTION -> DistortionEffectCard(
@@ -1844,28 +1980,15 @@ fun AudioWorkspaceEffectsSection(
                             },
                             alwaysExpanded = true,
                             onPreviewSingleEffect = {
-                                toggleEffectPreview("rack_distortion", "Distortion") { src ->
-                                    StudioAudioProcessor.applyDistortion(src, fxSettings.distortionDrive, fxSettings.distortionTone)
-                                }
+                                toggleEffectPreviewWithBlock("rack_distortion", "Distortion", distortionFactory, distortionFn)
                             },
                             isPreviewPlaying = activePreviewKey == "rack_distortion" && isPlayingAudio && isAuditioningPreview,
                             onApplySingleEffect = {
-                                val dr = fxSettings.distortionDrive
-                                val tn = fxSettings.distortionTone
                                 scopedBlockTransform(
                                     label = "Applied Overdrive Distortion",
-                                    transformFactory = {
-                                        LiveEffectChain(
-                                            LiveEffectChain.Spec(
-                                                overdriveEnabled = true,
-                                                overdriveDrive = dr,
-                                                overdriveTone = tn
-                                            )
-                                        )
-                                    }
-                                ) { src ->
-                                    StudioAudioProcessor.applyDistortion(src, dr, tn)
-                                }
+                                    transformFactory = distortionFactory,
+                                    fn = distortionFn
+                                )
                             }
                         )
                         StudioSingleEffectKey.EQ_7_BAND -> Eq7BandEffectCard(
@@ -1890,25 +2013,15 @@ fun AudioWorkspaceEffectsSection(
                             },
                             alwaysExpanded = true,
                             onPreviewSingleEffect = {
-                                toggleEffectPreview("rack_eq7band", "7-Band EQ") { src ->
-                                    StudioAudioProcessor.apply7BandEq(src, fxSettings.eqBand60Hz, fxSettings.eqBand150Hz, fxSettings.eqBand400Hz, fxSettings.eqBand1kHz, fxSettings.eqBand2_5kHz, fxSettings.eqBand6kHz, fxSettings.eqBand15kHz)
-                                }
+                                toggleEffectPreviewWithBlock("rack_eq7band", "7-Band EQ", eq7Factory, eq7Fn)
                             },
                             isPreviewPlaying = activePreviewKey == "rack_eq7band" && isPlayingAudio && isAuditioningPreview,
                             onApplySingleEffect = {
-                                val b60 = fxSettings.eqBand60Hz
-                                val b150 = fxSettings.eqBand150Hz
-                                val b400 = fxSettings.eqBand400Hz
-                                val b1k = fxSettings.eqBand1kHz
-                                val b2k5 = fxSettings.eqBand2_5kHz
-                                val b6k = fxSettings.eqBand6kHz
-                                val b15k = fxSettings.eqBand15kHz
                                 scopedBlockTransform(
                                     label = "Applied 7-Band Graphic EQ",
-                                    transformFactory = { Eq7BandBlockTransform(b60, b150, b400, b1k, b2k5, b6k, b15k) }
-                                ) { src ->
-                                    StudioAudioProcessor.apply7BandEq(src, b60, b150, b400, b1k, b2k5, b6k, b15k)
-                                }
+                                    transformFactory = eq7Factory,
+                                    fn = eq7Fn
+                                )
                             }
                         )
                         StudioSingleEffectKey.EQ_10_BAND -> Eq10BandEffectCard(
@@ -1939,48 +2052,15 @@ fun AudioWorkspaceEffectsSection(
                             },
                             alwaysExpanded = true,
                             onPreviewSingleEffect = {
-                                toggleEffectPreview("rack_eq10band", "10-Band EQ") { src ->
-                                    StudioAudioProcessor.apply10BandEq(
-                                        src,
-                                        listOf(
-                                            fxSettings.eq10Band31Hz,
-                                            fxSettings.eq10Band62Hz,
-                                            fxSettings.eq10Band125Hz,
-                                            fxSettings.eq10Band250Hz,
-                                            fxSettings.eq10Band500Hz,
-                                            fxSettings.eq10Band1kHz,
-                                            fxSettings.eq10Band2kHz,
-                                            fxSettings.eq10Band4kHz,
-                                            fxSettings.eq10Band8kHz,
-                                            fxSettings.eq10Band16kHz
-                                        ),
-                                        fxSettings.eq10BandLowCut
-                                    )
-                                }
+                                toggleEffectPreviewWithBlock("rack_eq10band", "10-Band EQ", eq10Factory, eq10Fn)
                             },
                             isPreviewPlaying = activePreviewKey == "rack_eq10band" && isPlayingAudio && isAuditioningPreview,
                             onApplySingleEffect = {
-                                val bands = listOf(
-                                    fxSettings.eq10Band31Hz,
-                                    fxSettings.eq10Band62Hz,
-                                    fxSettings.eq10Band125Hz,
-                                    fxSettings.eq10Band250Hz,
-                                    fxSettings.eq10Band500Hz,
-                                    fxSettings.eq10Band1kHz,
-                                    fxSettings.eq10Band2kHz,
-                                    fxSettings.eq10Band4kHz,
-                                    fxSettings.eq10Band8kHz,
-                                    fxSettings.eq10Band16kHz
-                                )
-                                val lowCut = fxSettings.eq10BandLowCut
                                 scopedBlockTransform(
                                     label = "Applied 10-Band Graphic EQ",
-                                    transformFactory = {
-                                        GraphicEq10BlockTransform(bands.toFloatArray(), lowCut)
-                                    }
-                                ) { src ->
-                                    StudioAudioProcessor.apply10BandEq(src, bands, lowCut)
-                                }
+                                    transformFactory = eq10Factory,
+                                    fn = eq10Fn
+                                )
                             }
                         )
                         StudioSingleEffectKey.PITCH_POLARITY -> PitchPolarityEffectCard(

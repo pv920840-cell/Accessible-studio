@@ -1,10 +1,13 @@
 {
   "en": [
-    "The spectral cleaner has a chain around it now. Before the cleaner works, a notch stage cuts the steady tones in the room, and after it a gate closes the quiet gaps between words.",
-    "The notch tones are found in the recording itself, not fixed in advance. The panel says which frequencies it found, and they follow the take you open.",
-    "Three new sliders on the cleaner: notch depth, gate level and cleaner strength. Each speaks its name and its value, and one finger swiping up or down changes it."
+    "Previews now speak a real percentage while they work instead of only counting seconds. Each effect's preview runs the same processing Apply runs, so the number is measured from the work itself.",
+    "Every rack effect now builds its settings once and both the preview and Apply use that one copy, so a preview cannot sound different from Apply.",
+    "Moving a slider during the noise-reduction preview now changes what you hear straight away, and the preview always runs the cleaner you chose instead of the older one."
   ],
   "history": [
+    "The spectral cleaner has a chain around it now. Before the cleaner works, a notch stage cuts the steady tones in the room, and after it a gate closes the quiet gaps between words.",
+    "The notch tones are found in the recording itself, not fixed in advance. The panel says which frequencies it found, and they follow the take you open.",
+    "Three new sliders on the cleaner: notch depth, gate level and cleaner strength. Each speaks its name and its value, and one finger swiping up or down changes it.",
     "The spectral cleaner has a chain around it now. Before the cleaner works, a notch stage cuts the steady tones in the room, and after it a gate closes the quiet gaps between words.",
     "The notch tones are found in the recording itself, not fixed in advance. The panel says which frequencies it found, and they follow the take you open.",
     "Three new sliders on the cleaner: notch depth, gate level and cleaner strength. Each speaks its name and its value, and one finger swiping up or down changes it.",

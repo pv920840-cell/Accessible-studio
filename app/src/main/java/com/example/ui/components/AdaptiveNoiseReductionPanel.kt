@@ -194,6 +194,8 @@ fun AdaptiveNoiseReductionPanel(
         DenoiseCleaner.NEURAL -> "Voice Cleaner"
         DenoiseCleaner.PODCAST -> "Podcast Clean"
         DenoiseCleaner.BAND -> "Band Expander"
+        DenoiseCleaner.DPDFNET -> "DPDFNet"
+        DenoiseCleaner.GTCRN -> "GTCRN"
         else -> "Regular De-Noise"
     }
     val isHighContrast = LocalHighContrast.current
@@ -1084,7 +1086,21 @@ enum class DenoiseCleaner(val label: String) {
     SPECTRAL("Regular De-Noise"),
     NEURAL("Voice Cleaner"),
     PODCAST("Podcast Clean"),
-    BAND("Band Expander")
+    BAND("Band Expander"),
+    DPDFNET("DPDFNet"),
+    GTCRN("GTCRN")
+}
+
+/**
+ * The five ready-made settings for the noise models. Each one is a strength, in the same percent the
+ * strength slider speaks, so a preset and a hand set slider mean the same thing.
+ */
+enum class NoisePreset(val label: String, val amount: Int) {
+    LIGHT("Light", 30),
+    MEDIUM("Medium", 55),
+    STRONG("Strong", 80),
+    FAN("Fan", 70),
+    HUM("Hum", 65)
 }
 
 /**
@@ -1110,6 +1126,10 @@ private fun CleanerChoiceRow(
             "Podcast Clean is in use. It learns the fan from the quietest parts and turns the noise down, and it never fades a voice in and out."
         active == DenoiseCleaner.BAND ->
             "Band Expander is in use. Five bands, each with its own threshold and its own amount. A band is pulled down only when it is quieter than its own threshold."
+        active == DenoiseCleaner.DPDFNET ->
+            "DPDFNet is in use. It is made for speech and for steady noise like a fan or a hum. If it cannot start, Regular De-Noise is used and the app says so."
+        active == DenoiseCleaner.GTCRN ->
+            "GTCRN is in use. It is the smaller of the two spectrum models, so it finishes sooner on a long recording. If it cannot start, Regular De-Noise is used and the app says so."
         !neuralAvailable && cleaner == DenoiseCleaner.NEURAL ->
             "Voice Cleaner could not start, so Regular De-Noise is used."
         else -> "Regular De-Noise is in use."
@@ -1143,22 +1163,6 @@ private fun CleanerChoiceRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             FilterChip(
-                selected = active == DenoiseCleaner.SPECTRAL,
-                onClick = {
-                    if (onCleanerChange != null) {
-                        onCleanerChange(DenoiseCleaner.SPECTRAL)
-                        AccessibilityHelper.announceSelection(view, "Cleaner", "Regular De-Noise")
-                    }
-                },
-                label = { Text("Regular De-Noise", fontSize = 12.sp, fontWeight = FontWeight.Bold) },
-                modifier = Modifier
-                    .testTag("chip_dn_cleaner_spectral")
-                    .accessibleChipSemantics(
-                        "Regular De-Noise, the tuned spectral cleaner",
-                        active == DenoiseCleaner.SPECTRAL
-                    )
-            )
-            FilterChip(
                 selected = active == DenoiseCleaner.NEURAL,
                 enabled = neuralAvailable,
                 onClick = {
@@ -1177,19 +1181,35 @@ private fun CleanerChoiceRow(
                     )
             )
             FilterChip(
-                selected = active == DenoiseCleaner.PODCAST,
+                selected = active == DenoiseCleaner.DPDFNET,
                 onClick = {
                     if (onCleanerChange != null) {
-                        onCleanerChange(DenoiseCleaner.PODCAST)
-                        AccessibilityHelper.announceSelection(view, "Cleaner", "Podcast Clean")
+                        onCleanerChange(DenoiseCleaner.DPDFNET)
+                        AccessibilityHelper.announceSelection(view, "Cleaner", "DPDFNet")
                     }
                 },
-                label = { Text("Podcast Clean", fontSize = 12.sp, fontWeight = FontWeight.Bold) },
+                label = { Text("DPDFNet", fontSize = 12.sp, fontWeight = FontWeight.Bold) },
                 modifier = Modifier
-                    .testTag("chip_dn_cleaner_podcast")
+                    .testTag("chip_dn_cleaner_dpdfnet")
                     .accessibleChipSemantics(
-                        "Podcast Clean, a fan and hiss cleaner that keeps every voice",
-                        active == DenoiseCleaner.PODCAST
+                        "DPDFNet, a spectrum model made for speech",
+                        active == DenoiseCleaner.DPDFNET
+                    )
+            )
+            FilterChip(
+                selected = active == DenoiseCleaner.GTCRN,
+                onClick = {
+                    if (onCleanerChange != null) {
+                        onCleanerChange(DenoiseCleaner.GTCRN)
+                        AccessibilityHelper.announceSelection(view, "Cleaner", "GTCRN")
+                    }
+                },
+                label = { Text("GTCRN", fontSize = 12.sp, fontWeight = FontWeight.Bold) },
+                modifier = Modifier
+                    .testTag("chip_dn_cleaner_gtcrn")
+                    .accessibleChipSemantics(
+                        "GTCRN, a smaller spectrum model that runs faster",
+                        active == DenoiseCleaner.GTCRN
                     )
             )
             FilterChip(
@@ -1236,13 +1256,46 @@ private fun CleanerChoiceRow(
                 }
             }
         }
-        if (active == DenoiseCleaner.NEURAL && onNeuralStrengthChange != null) {
+        if ((active == DenoiseCleaner.NEURAL || active == DenoiseCleaner.DPDFNET || active == DenoiseCleaner.GTCRN) &&
+            onNeuralStrengthChange != null
+        ) {
             Text(
-                text = "Voice Cleaner strength",
+                text = when (active) {
+                    DenoiseCleaner.DPDFNET -> "DPDFNet strength"
+                    DenoiseCleaner.GTCRN -> "GTCRN strength"
+                    else -> "Voice Cleaner strength"
+                },
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.semantics { heading() }
             )
+            FlowRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("dn_noise_presets"),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                NoisePreset.values().forEach { preset ->
+                    FilterChip(
+                        selected = false,
+                        onClick = {
+                            onNeuralStrengthChange(preset.amount)
+                            AccessibilityHelper.announceSelection(
+                                view,
+                                "Noise preset",
+                                preset.label + ", " + preset.amount + " percent"
+                            )
+                        },
+                        label = { Text(preset.label, fontSize = 12.sp, fontWeight = FontWeight.Bold) },
+                        modifier = Modifier
+                            .testTag("chip_noise_preset_" + preset.name.lowercase())
+                            .accessibleChipSemantics(
+                                preset.label + " preset, " + preset.amount + " percent",
+                                false
+                            )
+                    )
+                }
+            }
             AccessibleEffectSlider(
                 title = "Voice Cleaner strength",
                 value = neuralStrength.toFloat(),

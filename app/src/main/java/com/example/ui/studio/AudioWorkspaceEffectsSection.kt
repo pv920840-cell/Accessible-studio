@@ -65,6 +65,9 @@ import com.example.audio.PodcastCleaner
 import com.example.audio.PodcastStrength
 import com.example.audio.NeuralCleanerHolder
 import com.example.audio.NeuralStrengthPreference
+import com.example.audio.SpectrumCleanerBlockTransform
+import com.example.audio.SpectrumDenoiser
+import com.example.audio.SpectrumModel
 import com.example.ui.components.DenoiseCleaner
 import com.example.audio.AudioEditSettings
 import com.example.audio.AudioEffectPresetsCatalog
@@ -297,6 +300,8 @@ fun AudioWorkspaceEffectsSection(
         cleaner == DenoiseCleaner.NEURAL && neuralReady -> "Voice Cleaner"
         cleaner == DenoiseCleaner.PODCAST -> "Podcast Clean"
         cleaner == DenoiseCleaner.BAND -> "Band Expander"
+        cleaner == DenoiseCleaner.DPDFNET -> "DPDFNet"
+        cleaner == DenoiseCleaner.GTCRN -> "GTCRN"
         else -> "Regular De-Noise"
     }
 
@@ -330,6 +335,10 @@ fun AudioWorkspaceEffectsSection(
                 PodcastCleaner.processOffline(region, sr, podcastStrengthValue) ?: spectral()
             cleaner == DenoiseCleaner.BAND ->
                 MultiBandExpander.processOffline(region, sr, bands, anticipate, smoother) ?: spectral()
+            cleaner == DenoiseCleaner.DPDFNET ->
+                SpectrumDenoiser.denoise(context, region, sr, SpectrumModel.DPDFNET, neuralStrengthPct / 100f) ?: spectral()
+            cleaner == DenoiseCleaner.GTCRN ->
+                SpectrumDenoiser.denoise(context, region, sr, SpectrumModel.GTCRN, neuralStrengthPct / 100f) ?: spectral()
             else -> spectral()
         }
     }
@@ -1173,6 +1182,24 @@ fun AudioWorkspaceEffectsSection(
                                     }
                                 ) { src ->
                                     PodcastCleaner.processOffline(src, sampleRate, strengthSnap)
+                                        ?: AdaptiveSpectralDenoiser.processOffline(
+                                            samples = src,
+                                            sampleRate = sampleRate,
+                                            channels = 1,
+                                            params = paramsSnap,
+                                            noiseProfile = profSnap
+                                        )
+                                }
+                            } else if (denoiseCleaner == DenoiseCleaner.DPDFNET || denoiseCleaner == DenoiseCleaner.GTCRN) {
+                                val modelSnap = if (denoiseCleaner == DenoiseCleaner.DPDFNET) SpectrumModel.DPDFNET else SpectrumModel.GTCRN
+                                val strengthSnap = neuralStrength
+                                scopedBlockTransform(
+                                    label = "Applied " + modelSnap.spoken,
+                                    transformFactory = {
+                                        SpectrumCleanerBlockTransform(context, modelSnap, strengthSnap, paramsSnap, profSnap)
+                                    }
+                                ) { src ->
+                                    SpectrumDenoiser.denoise(context, src, sampleRate, modelSnap, strengthSnap / 100f)
                                         ?: AdaptiveSpectralDenoiser.processOffline(
                                             samples = src,
                                             sampleRate = sampleRate,

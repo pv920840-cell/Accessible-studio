@@ -119,6 +119,38 @@ class BandExpanderBlockTransform(
  * next, and handing it the same samples twice would corrupt that memory. Each block goes to the
  * model at its own rate and comes back, so the model hears one unbroken stream.
  */
+/**
+ * The two spectrum models as a block transform, so a long or file backed recording goes through
+ * them a block at a time exactly as it does through the Voice Cleaner. A model that cannot run
+ * falls back to the spectral cleaner rather than leaving a block untouched.
+ */
+class SpectrumCleanerBlockTransform(
+    context: Context,
+    private val model: SpectrumModel,
+    private val strength: Int,
+    private val params: SpectralDenoiseParams,
+    private val noiseProfile: SpectralNoiseProfile?
+) : StreamingAudioFile.BlockTransform {
+
+    private val appContext = context.applicationContext
+
+    override fun process(buf: ShortArray, count: Int, sampleRate: Int) {
+        if (count <= 0) return
+        val input = ShortArray(count) { buf[it] }
+        val cleaned = SpectrumDenoiser.denoise(appContext, input, sampleRate, model, strength / 100f)
+            ?: AdaptiveSpectralDenoiser.processOffline(
+                samples = input,
+                sampleRate = sampleRate,
+                channels = 1,
+                params = params.copy(bypass = false),
+                noiseProfile = noiseProfile
+            )
+        for (i in 0 until count) {
+            buf[i] = if (i < cleaned.size) cleaned[i] else 0
+        }
+    }
+}
+
 class VoiceCleanerBlockTransform(
     context: Context,
     private val strength: Int,

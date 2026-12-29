@@ -1,0 +1,10 @@
+DPDFNet2 48 kHz high resolution speech enhancement model
+
+File: dpdfnet2_48khz_hr.onnx
+Source: https://huggingface.co/Ceva-IP/DPDFNet (onnx/dpdfnet2_48khz_hr.onnx)
+Developer: Ceva-IP
+Licence: Apache License, Version 2.0
+
+The model is used inside Accessible Studio to remove background noise from a
+recording on the phone itself. It is redistributed unmodified. The full text of
+the Apache License 2.0 is in LICENSE-APACHE in this same folder.

@@ -159,6 +159,20 @@ object CreditsCatalog {
 
     val COMPONENT_ENTRIES: List<CreditEntry> = listOf(
         CreditEntry(
+            title = "DPDFNet speech enhancement model",
+            developer = "Ceva-IP",
+            license = "Apache 2.0",
+            sourceUrl = "https://huggingface.co/Ceva-IP/DPDFNet",
+            note = "The 48 kHz spectrum model used by the Noise Reduction panel when DPDFNet is chosen. It ships inside the app and runs on the phone."
+        ),
+        CreditEntry(
+            title = "GTCRN speech enhancement model",
+            developer = "the GTCRN authors",
+            license = "MIT",
+            sourceUrl = "https://github.com/infinity-man/browser-noise-free-mic",
+            note = "The smaller 48 kHz spectrum model used by the Noise Reduction panel when GTCRN is chosen. It ships inside the app and runs on the phone."
+        ),
+        CreditEntry(
             title = "ONNX Runtime for Android",
             developer = "Microsoft",
             license = "MIT",

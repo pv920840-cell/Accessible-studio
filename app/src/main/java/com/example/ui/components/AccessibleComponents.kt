@@ -2175,51 +2175,6 @@ fun AccessibleEffectSlider(
                     }
                 }
         )
-        if (showStepButtons) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedButton(
-                    onClick = {
-                        val next = snapValue(clampedValue - effectiveStep)
-                        onValueChange(next)
-                        val spokenValue = stepValueText?.invoke(next) ?: formatStepNumber(next)
-                        AccessibilityHelper.announceAction(view, context, "Decreased $title to $spokenValue")
-                    },
-                    enabled = clampedValue > valueRange.start,
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .testTag("${testTag}_decrease")
-                        .semantics(mergeDescendants = true) {
-                            role = Role.Button
-                            contentDescription = "Decrease $title"
-                        }
-                ) {
-                    Text("-", fontWeight = FontWeight.Black)
-                }
-                OutlinedButton(
-                    onClick = {
-                        val next = snapValue(clampedValue + effectiveStep)
-                        onValueChange(next)
-                        val spokenValue = stepValueText?.invoke(next) ?: formatStepNumber(next)
-                        AccessibilityHelper.announceAction(view, context, "Increased $title to $spokenValue")
-                    },
-                    enabled = clampedValue < valueRange.endInclusive,
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .testTag("${testTag}_increase")
-                        .semantics(mergeDescendants = true) {
-                            role = Role.Button
-                            contentDescription = "Increase $title"
-                        }
-                ) {
-                    Text("+", fontWeight = FontWeight.Black)
-                }
-            }
-        }
     }
 }
 

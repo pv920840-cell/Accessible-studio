@@ -311,50 +311,23 @@ fun AudioWorkspaceToolsSection(
                             modifier = Modifier.heightIn(min = 48.dp).testTag("chip_mix_step_50")
                         )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        OutlinedButton(
-                            onClick = {
-                                mixOffsetMs = (mixOffsetMs - stepMs).coerceAtLeast(-5000L)
-                                AccessibilityHelper.announceAction(view, context, "Mix offset $mixOffsetMs milliseconds")
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .testTag("btn_mix_time_decrease")
-                                .semantics(mergeDescendants = true) {
-                                    role = Role.Button
-                                    contentDescription = "Decrease mix sync offset by $stepMs milliseconds"
-                                }
-                        ) { Text("- Offset") }
-                        OutlinedButton(
-                            onClick = {
-                                mixOffsetMs = 0L
-                                AccessibilityHelper.announceAction(view, context, "Reset mix offset to 0 milliseconds")
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .testTag("btn_mix_time_reset")
-                                .semantics(mergeDescendants = true) {
-                                    role = Role.Button
-                                    contentDescription = "Reset mix sync offset to 0 milliseconds"
-                                }
-                        ) { Text("Reset") }
-                        OutlinedButton(
-                            onClick = {
-                                mixOffsetMs = (mixOffsetMs + stepMs).coerceAtMost(5000L)
-                                AccessibilityHelper.announceAction(view, context, "Mix offset $mixOffsetMs milliseconds")
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .testTag("btn_mix_time_increase")
-                                .semantics(mergeDescendants = true) {
-                                    role = Role.Button
-                                    contentDescription = "Increase mix sync offset by $stepMs milliseconds"
-                                }
-                        ) { Text("+ Offset") }
-                    }
+                    // One slider moves the offset now, with one finger and up and down. The two
+                    // step buttons that used to sit here are gone; Reset stays because it is its
+                    // own action, not a step.
+                    OutlinedButton(
+                        onClick = {
+                            mixOffsetMs = 0L
+                            AccessibilityHelper.announceAction(view, context, "Reset mix offset to 0 milliseconds")
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("btn_mix_time_reset")
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                contentDescription = "Reset mix sync offset to 0 milliseconds"
+                            }
+                    ) { Text("Reset Sync Offset") }
                     AccessibleEffectSlider(
                         title = "Sync Offset (ms)",
                         value = mixOffsetMs.toFloat(),

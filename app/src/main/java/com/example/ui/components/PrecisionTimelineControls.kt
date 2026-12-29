@@ -50,6 +50,8 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.scrollBy
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -196,54 +198,24 @@ fun PrecisionStepSelector(
                 .semantics {
                     contentDescription = "Step size slider from $minSpoken to $maxSpoken, current $spokenLabel"
                     stateDescription = spokenLabel
+                    // One finger, up and down, the same as every other slider in the app.
+                    setProgress { target ->
+                        val idx = target.roundToInt().coerceIn(0, safeSteps.lastIndex)
+                        val nextMs = safeSteps[idx]
+                        if (nextMs != currentStepMs) onSelectStepMs(nextMs)
+                        true
+                    }
+                    scrollBy { _, y ->
+                        if (y != 0f) {
+                            val nextIdx = (currentIndex + if (y > 0f) 1 else -1).coerceIn(0, safeSteps.lastIndex)
+                            val nextMs = safeSteps[nextIdx]
+                            if (nextMs != currentStepMs) onSelectStepMs(nextMs)
+                        }
+                        true
+                    }
                 }
         )
 
-        if (showStepButtons) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedButton(
-                    onClick = {
-                        val prevIdx = (currentIndex - 1).coerceAtLeast(0)
-                        val nextMs = safeSteps[prevIdx]
-                        onSelectStepMs(nextMs)
-                        AccessibilityHelper.announceSelection(view, "Step size", formatTimelineStepSpoken(nextMs))
-                    },
-                    enabled = currentIndex > 0,
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .testTag("btn_${testTagPrefix}_step_decrease")
-                        .semantics(mergeDescendants = true) {
-                            role = Role.Button
-                            contentDescription = "Finer step size down toward $minSpoken. Current $spokenLabel"
-                        }
-                ) {
-                    Text("Finer (-)", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                }
-                OutlinedButton(
-                    onClick = {
-                        val nextIdx = (currentIndex + 1).coerceAtMost(safeSteps.lastIndex)
-                        val nextMs = safeSteps[nextIdx]
-                        onSelectStepMs(nextMs)
-                        AccessibilityHelper.announceSelection(view, "Step size", formatTimelineStepSpoken(nextMs))
-                    },
-                    enabled = currentIndex < safeSteps.lastIndex,
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .testTag("btn_${testTagPrefix}_step_increase")
-                        .semantics(mergeDescendants = true) {
-                            role = Role.Button
-                            contentDescription = "Coarser step size up toward $maxSpoken. Current $spokenLabel"
-                        }
-                ) {
-                    Text("Coarser (+)", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                }
-            }
-        }
     }
 }
 

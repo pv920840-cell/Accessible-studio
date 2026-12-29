@@ -379,33 +379,24 @@ fun StudioMixAudioDialog(
                     }
                 }
 
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = { syncOffsetMs -= selectedStepMs },
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp)
-                            .testTag("btn_mix_time_decrease")
-                    ) {
-                        Text("-${selectedStepMs}ms", fontWeight = FontWeight.Bold)
-                    }
-                    OutlinedButton(
-                        onClick = { syncOffsetMs = 0L },
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .testTag("btn_mix_time_reset")
-                    ) {
-                        Text("Reset", fontWeight = FontWeight.Bold)
-                    }
-                    OutlinedButton(
-                        onClick = { syncOffsetMs += selectedStepMs },
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp)
-                            .testTag("btn_mix_time_increase")
-                    ) {
-                        Text("+${selectedStepMs}ms", fontWeight = FontWeight.Bold)
-                    }
+                AccessibleEffectSlider(
+                    title = "Sync Offset",
+                    value = syncOffsetMs.toFloat(),
+                    onValueChange = { syncOffsetMs = it.toLong() },
+                    valueRange = minOf(syncOffsetMs, -10000L).toFloat()..maxOf(syncOffsetMs, 10000L).toFloat(),
+                    step = selectedStepMs.toFloat(),
+                    displayValue = "${if (syncOffsetMs > 0L) "+" else ""}${syncOffsetMs}ms",
+                    spokenDescription = "Sync offset ${if (syncOffsetMs > 0L) "plus " else ""}${syncOffsetMs} milliseconds",
+                    testTag = "slider_mix_sync_offset"
+                )
+                OutlinedButton(
+                    onClick = { syncOffsetMs = 0L },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("btn_mix_time_reset")
+                ) {
+                    Text("Reset Sync Offset", fontWeight = FontWeight.Bold)
                 }
 
                 AccessibleEffectSlider(
@@ -548,44 +539,27 @@ fun MixSyncOffsetControl(
                 )
             }
         }
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(
-                onClick = {
-                    val next = offsetMs - selectedStepMs
-                    onOffsetChange(next)
-                    AccessibilityHelper.announceAction(view, "Decreased offset to $next milliseconds")
-                },
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 48.dp)
-                    .testTag("btn_vo_sync_decrease")
-            ) {
-                Text("-${selectedStepMs}ms", fontWeight = FontWeight.Bold)
-            }
-            OutlinedButton(
-                onClick = {
-                    onOffsetChange(0L)
-                    AccessibilityHelper.announceAction(view, "Reset sync offset to zero")
-                },
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .testTag("btn_vo_sync_reset")
-            ) {
-                Text("Reset", fontWeight = FontWeight.Bold)
-            }
-            OutlinedButton(
-                onClick = {
-                    val next = offsetMs + selectedStepMs
-                    onOffsetChange(next)
-                    AccessibilityHelper.announceAction(view, "Increased offset to $next milliseconds")
-                },
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 48.dp)
-                    .testTag("btn_vo_sync_increase")
-            ) {
-                Text("+${selectedStepMs}ms", fontWeight = FontWeight.Bold)
-            }
+        AccessibleEffectSlider(
+            title = "Sync Offset",
+            value = offsetMs.toFloat(),
+            onValueChange = { onOffsetChange(it.toLong()) },
+            valueRange = minOf(offsetMs, -10000L).toFloat()..maxOf(offsetMs, 10000L).toFloat(),
+            step = selectedStepMs.toFloat(),
+            displayValue = "${offsetSign}${offsetMs}ms",
+            spokenDescription = "Sync offset ${if (offsetMs > 0L) "plus " else ""}${offsetMs} milliseconds",
+            testTag = "slider_vo_sync_offset"
+        )
+        OutlinedButton(
+            onClick = {
+                onOffsetChange(0L)
+                AccessibilityHelper.announceAction(view, "Reset sync offset to zero")
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .testTag("btn_vo_sync_reset")
+        ) {
+            Text("Reset Sync Offset", fontWeight = FontWeight.Bold)
         }
     }
 }

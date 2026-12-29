@@ -25,11 +25,15 @@ object Spectrum48k {
     const val HOP = 480
     const val BINS = FFT_SIZE / 2 + 1
 
+    /**
+     * The vorbis window, which is what these two models were trained on. It is not the half-sine
+     * squared the Voice Cleaner uses, and using the wrong one hands the model a picture of the sound
+     * it has never seen.
+     */
     val window = FloatArray(FFT_SIZE) { i ->
-        val s = sin(0.5 * PI * (i + 0.5) / (FFT_SIZE / 2))
-        (s * s).toFloat()
+        val inner = kotlin.math.sin(PI * (i + 0.5) / FFT_SIZE)
+        kotlin.math.sin(0.5 * PI * inner * inner).toFloat()
     }
-    val wnorm = 1.0f / (FFT_SIZE.toFloat() * FFT_SIZE.toFloat() / (2 * HOP))
 }
 
 /** The two models that can be chosen for noise reduction. */
@@ -42,33 +46,39 @@ enum class SpectrumModel(val assetName: String, val spoken: String) {
  * One stream of windows in, one stream of windows out, with the overlap kept between windows so a
  * recording is never cut into pieces that click at the joins.
  */
-private class SpectrumFrames {
+/**
+ * Cuts the sound into windows and puts it back together exactly the way the models' reference
+ * implementation does: an unnormalised transform on the way in, and a weighted overlap-add divided
+ * by the summed window energy on the way out. Feeding a model a differently scaled spectrum is what
+ * made its output come back about thirty decibels too quiet.
+ */
+private class SpectrumFrames(private val total: Int) {
     private val fft = Fft(Spectrum48k.FFT_SIZE / 2)
-    private val analysisMem = FloatArray(Spectrum48k.HOP)
-    private val synthesisMem = FloatArray(Spectrum48k.HOP)
+    val out = FloatArray(total + Spectrum48k.FFT_SIZE)
+    val weight = FloatArray(total + Spectrum48k.FFT_SIZE)
 
-    fun analysis(input: FloatArray, offset: Int, out: ComplexArray) {
+    fun analysis(input: FloatArray, offset: Int, outSpec: ComplexArray) {
         val n = Spectrum48k.FFT_SIZE
-        val hop = Spectrum48k.HOP
         val buf = FloatArray(n)
-        for (i in 0 until n - hop) buf[i] = analysisMem[i] * Spectrum48k.window[i]
-        for (i in 0 until hop) buf[n - hop + i] = input[offset + i] * Spectrum48k.window[n - hop + i]
-        for (i in 0 until hop) analysisMem[i] = input[offset + i]
-        fft.realForward(buf, out)
-        for (i in 0 until Spectrum48k.BINS) {
-            out.re[i] *= Spectrum48k.wnorm
-            out.im[i] *= Spectrum48k.wnorm
+        for (i in 0 until n) {
+            val idx = offset + i
+            buf[i] = (if (idx < input.size) input[idx] else 0f) * Spectrum48k.window[i]
         }
+        fft.realForward(buf, outSpec)
     }
 
-    fun synthesis(spec: ComplexArray, out: FloatArray, outOffset: Int) {
+    fun synthesis(spec: ComplexArray, offset: Int) {
         val n = Spectrum48k.FFT_SIZE
-        val hop = Spectrum48k.HOP
         val x = FloatArray(n)
         fft.realInverse(spec, x)
-        for (i in 0 until n) x[i] *= Spectrum48k.window[i] * n
-        for (i in 0 until hop) out[outOffset + i] = x[i] + synthesisMem[i]
-        for (i in 0 until hop) synthesisMem[i] = x[hop + i]
+        for (i in 0 until n) {
+            val idx = offset + i
+            if (idx < out.size) {
+                val w = Spectrum48k.window[i]
+                out[idx] += x[i] * w
+                weight[idx] += w * w
+            }
+        }
     }
 }
 
@@ -149,14 +159,14 @@ object SpectrumDenoiser {
     private fun runDpdfNet(e: OrtEnvironment, session: OrtSession, dry: FloatArray): FloatArray {
         val hop = Spectrum48k.HOP
         val bins = Spectrum48k.BINS
-        val padded = FloatArray(dry.size + 2 * hop)
-        System.arraycopy(dry, 0, padded, hop, dry.size)
-        val frames = SpectrumFrames()
+        val n = Spectrum48k.FFT_SIZE
+        val padded = FloatArray(dry.size + n)
+        System.arraycopy(dry, 0, padded, n / 2, dry.size)
+        val frames = SpectrumFrames(padded.size)
         val spec = ComplexArray(bins)
-        val out = FloatArray(padded.size)
         var state = FloatArray(56436)
         var offset = 0
-        while (offset + hop <= padded.size) {
+        while (offset + n <= padded.size) {
             frames.analysis(padded, offset, spec)
             val specBuf = FloatArray(bins * 2)
             for (i in 0 until bins) {
@@ -174,9 +184,7 @@ object SpectrumDenoiser {
                     spec.re[i] = frame[i][0]
                     spec.im[i] = frame[i][1]
                 }
-                // The state comes back as a flat array of 56,436 floats on some builds and as a
-                // single-row array on others. Read either without assuming which, because guessing
-                // here is what threw a float cast error and sent the model straight to the fallback.
+                // The state comes back flat on some builds and as a single row on others.
                 val rawState = nextState.value
                 state = when (rawState) {
                     is FloatArray -> rawState
@@ -186,21 +194,21 @@ object SpectrumDenoiser {
             }
             specTensor.close()
             stateTensor.close()
-            frames.synthesis(spec, out, offset)
+            frames.synthesis(spec, offset)
             offset += hop
         }
-        return FloatArray(dry.size) { i -> out[i + hop] }
+        return collapse(frames, dry.size, n / 2)
     }
 
     /** GTCRN takes a batch of windows at once, so they are handed over in groups. */
     private fun runGtcrn(e: OrtEnvironment, session: OrtSession, dry: FloatArray): FloatArray {
         val hop = Spectrum48k.HOP
         val bins = Spectrum48k.BINS
-        val padded = FloatArray(dry.size + 2 * hop)
-        System.arraycopy(dry, 0, padded, hop, dry.size)
-        val frames = SpectrumFrames()
-        val out = FloatArray(padded.size)
-        val frameCount = padded.size / hop
+        val n = Spectrum48k.FFT_SIZE
+        val padded = FloatArray(dry.size + n)
+        System.arraycopy(dry, 0, padded, n / 2, dry.size)
+        val frames = SpectrumFrames(padded.size)
+        val frameCount = ((padded.size - n) / hop) + 1
         val batchSize = 32
         var done = 0
         val specs = ArrayList<ComplexArray>(batchSize)
@@ -210,19 +218,19 @@ object SpectrumDenoiser {
             positions.clear()
             var offset = done * hop
             while (specs.size < batchSize && done < frameCount) {
-                val s = ComplexArray(bins)
-                frames.analysis(padded, offset, s)
-                specs.add(s)
+                val one = ComplexArray(bins)
+                frames.analysis(padded, offset, one)
+                specs.add(one)
                 positions.add(offset)
                 done++
                 offset += hop
             }
             val flat = FloatArray(specs.size * bins * 2)
             for (f in specs.indices) {
-                val s = specs[f]
+                val one = specs[f]
                 for (i in 0 until bins) {
-                    flat[(f * bins + i) * 2] = s.re[i]
-                    flat[(f * bins + i) * 2 + 1] = s.im[i]
+                    flat[(f * bins + i) * 2] = one.re[i]
+                    flat[(f * bins + i) * 2 + 1] = one.im[i]
                 }
             }
             val tensor = OnnxTensor.createTensor(
@@ -235,17 +243,25 @@ object SpectrumDenoiser {
                 val values = cleaned.value as Array<Array<Array<FloatArray>>>
                 val framesOut = values[0]
                 for (f in specs.indices) {
-                    val s = specs[f]
+                    val one = specs[f]
                     val row = framesOut[f]
                     for (i in 0 until bins) {
-                        s.re[i] = row[i][0]
-                        s.im[i] = row[i][1]
+                        one.re[i] = row[i][0]
+                        one.im[i] = row[i][1]
                     }
                 }
             }
             tensor.close()
-            for (f in specs.indices) frames.synthesis(specs[f], out, positions[f])
+            for (f in specs.indices) frames.synthesis(specs[f], positions[f])
         }
-        return FloatArray(dry.size) { i -> out[i + hop] }
+        return collapse(frames, dry.size, n / 2)
     }
+
+    /** Divides the summed windows back out, which is what makes the level come out where it should. */
+    private fun collapse(frames: SpectrumFrames, length: Int, shift: Int): FloatArray =
+        FloatArray(length) { i ->
+            val idx = i + shift
+            val w = frames.weight[idx]
+            if (w > 1e-6f) frames.out[idx] / w else 0f
+        }
 }

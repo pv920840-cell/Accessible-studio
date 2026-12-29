@@ -1,10 +1,12 @@
 {
   "en": [
-    "What's New listed the wrong lines in the last build. This build lists its own changes.",
-    "The Presets button now says what is actually set, and Use my settings puts back what you had before a preset.",
-    "Noise Reduction is named as one feature, and its guide starts with the model choice instead of the old sliders."
+    "DPDFNet and GTCRN come out at the right level now. They were being handed the sound cut up and scaled differently from the way they were trained, so a cleaned recording arrived about thirty decibels too quiet.",
+    "Both spectrum models now use their own window and their own scaling, and the level is divided back out when the sound is put together again."
   ],
   "history": [
+    "What's New listed the wrong lines in the last build. This build lists its own changes.",
+    "The Presets button now says what is actually set, and Use my settings puts back what you had before a preset.",
+    "Noise Reduction is named as one feature, and its guide starts with the model choice instead of the old sliders.",
     "Noise Reduction is one entry now. The model lives inside it: Voice Cleaner stays the default, and DPDFNet and GTCRN are two more models that ship inside the app and run on the phone.",
     "The noise panel has five ready-made settings, Light, Medium, Strong, Fan and Hum, so a take is cleaned in one press instead of a slider hunt.",
     "Regular De-Noise and Podcast Clean no longer appear as separate choices. Nothing was removed from the app: Broadcast Ready and the fallback still use the same spectral cleaner.",

@@ -1,9 +1,10 @@
 {
   "en": [
-    "DPDFNet and GTCRN come out at the right level now. They were being handed the sound cut up and scaled differently from the way they were trained, so a cleaned recording arrived about thirty decibels too quiet.",
-    "Both spectrum models now use their own window and their own scaling, and the level is divided back out when the sound is put together again."
+    "Apply now names the cleaner that actually ran. When a spectrum model cannot start, it says so and gives the reason, instead of announcing the model while the older cleaner did the work."
   ],
   "history": [
+    "DPDFNet and GTCRN come out at the right level now. They were being handed the sound cut up and scaled differently from the way they were trained, so a cleaned recording arrived about thirty decibels too quiet.",
+    "Both spectrum models now use their own window and their own scaling, and the level is divided back out when the sound is put together again.",
     "What's New listed the wrong lines in the last build. This build lists its own changes.",
     "The Presets button now says what is actually set, and Use my settings puts back what you had before a preset.",
     "Noise Reduction is named as one feature, and its guide starts with the model choice instead of the old sliders.",

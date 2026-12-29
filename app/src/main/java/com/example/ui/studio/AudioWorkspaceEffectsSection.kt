@@ -1244,8 +1244,21 @@ fun AudioWorkspaceEffectsSection(
                             } else if (denoiseCleaner == DenoiseCleaner.DPDFNET || denoiseCleaner == DenoiseCleaner.GTCRN) {
                                 val modelSnap = if (denoiseCleaner == DenoiseCleaner.DPDFNET) SpectrumModel.DPDFNET else SpectrumModel.GTCRN
                                 val strengthSnap = neuralStrength
+                                // Ask the model whether it can start before naming it. A model that
+                                // cannot start falls back to the spectral cleaner, and Apply used to
+                                // say the model's name anyway, so what he heard was a different
+                                // cleaner from the one the app announced.
+                                val modelReady = SpectrumDenoiser.isReady(context, modelSnap)
+                                val modelWhy = if (modelReady) null else SpectrumDenoiser.failureReason(context, modelSnap)
+                                val appliedLabel = when {
+                                    modelReady -> "Applied " + modelSnap.spoken
+                                    modelWhy.isNullOrBlank() ->
+                                        "Applied Regular De-Noise, because " + modelSnap.spoken + " could not start"
+                                    else ->
+                                        "Applied Regular De-Noise, because " + modelSnap.spoken + " could not start: " + modelWhy
+                                }
                                 scopedBlockTransform(
-                                    label = "Applied " + modelSnap.spoken,
+                                    label = appliedLabel,
                                     transformFactory = {
                                         SpectrumCleanerBlockTransform(context, modelSnap, strengthSnap, paramsSnap, profSnap)
                                     }

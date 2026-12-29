@@ -1967,7 +1967,7 @@ fun AccessibleEffectSlider(
     spokenDescription: String,
     testTag: String,
     modifier: Modifier = Modifier,
-    showStepButtons: Boolean = true,
+    showStepButtons: Boolean = false,
     onDoubleTapPlay: (() -> Unit)? = null,
     stepMs: Long? = null,
     onStepAnnounce: ((Float) -> Unit)? = null,
@@ -2123,6 +2123,28 @@ fun AccessibleEffectSlider(
                                     timeStepMs,
                                     if (y > 0f) 1 else -1
                                 )
+                                if (next != clampedValue) {
+                                    onValueChange(next)
+                                    onStepAnnounce?.invoke(next)
+                                }
+                            }
+                            true
+                        }
+                    } else {
+                        // Every slider answers a screen reader's up and down, not only the time ones.
+                        // Before this an ordinary effect slider had no adjust action at all, so the
+                        // only way to change it was the Increase and Decrease buttons beside it.
+                        setProgress { target ->
+                            val next = snapValue(target)
+                            if (next != clampedValue) {
+                                onValueChange(next)
+                                onStepAnnounce?.invoke(next)
+                            }
+                            true
+                        }
+                        scrollBy { _, y ->
+                            if (y != 0f) {
+                                val next = snapValue(clampedValue + if (y > 0f) effectiveStep else -effectiveStep)
                                 if (next != clampedValue) {
                                     onValueChange(next)
                                     onStepAnnounce?.invoke(next)

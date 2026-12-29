@@ -1139,13 +1139,13 @@ fun AudioWorkspaceToolsSection(
                                         preview,
                                         com.example.audio.MdxOnnxSeparator.MODEL_SAMPLE_RATE
                                     )
-                                    playerManager.play()
+                                    // Separation finishes silently. Press Play to hear it.
                                     AccessibilityHelper.announceForAccessibility(
                                         context,
                                         com.example.audio.MaskSteps.spoken(maskLevel) + " " +
                                             com.example.audio.MaskSteps.movedSentence(render.keptFraction) +
-                                            " Playing five seconds from where you were, in one channel. " +
-                                            "That took " + took + " seconds."
+                                            " Ready to hear five seconds from where you were, in one channel. " +
+                                            "Press Play. That took " + took + " seconds."
                                     )
                                 }
                             } catch (t: Throwable) {

@@ -3372,13 +3372,13 @@ fun AudioStudioScreen(
                                             } else {
                                                 playerManager.stop()
                                                 playerManager.loadPcmData(pcm, MdxOnnxSeparator.MODEL_SAMPLE_RATE)
-                                                playerManager.play()
+                                                // Separation finishes silently. Press Play to hear it.
                                                 AccessibilityHelper.announceForAccessibility(
                                                     context,
                                                     MaskSteps.spoken(maskLevel) + " " +
                                                         MaskSteps.movedSentence(render.keptFraction) +
-                                                        " Playing five seconds from where you were, in one channel. " +
-                                                        "That took " + took + " seconds."
+                                                        " Ready to hear five seconds from where you were, in one channel. " +
+                                                        "Press Play. That took " + took + " seconds."
                                                 )
                                             }
                                         } catch (t: Throwable) {

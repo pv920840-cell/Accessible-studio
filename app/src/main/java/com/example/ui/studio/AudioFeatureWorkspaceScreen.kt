@@ -1784,8 +1784,8 @@ fun AudioFeatureWorkspaceScreen(
         )
     }
 
-    fun ensureMainBufferLoadedForTransport() {
-        if (isAuditioningPreview) {
+    fun ensureMainBufferLoadedForTransport(force: Boolean = false) {
+        if (force || isAuditioningPreview) {
             isAuditioningPreview = false
             if (isFileBacked && workingFilePath != null) {
                 playerManager.loadUri(Uri.fromFile(File(workingFilePath!!)))
@@ -1798,10 +1798,20 @@ fun AudioFeatureWorkspaceScreen(
     // The one transport toggle the Effects Scope card reuses, so play there behaves exactly like
     // play in the transport bar.
     fun toggleTransportPlayback() {
-        ensureMainBufferLoadedForTransport()
-        if (isPlaying && !isMarkerStepAuditioning) {
+        // Play is one honest toggle. If anything is audible - the transport, a preview, or a
+        // marker audition that started on its own - the press stops it and nothing starts.
+        // A second press is what plays, so a button that says Play can never add a second stream.
+        val anythingAudible = playerManager.isPlaying.value || isAuditioningPreview || isMarkerStepAuditioning
+        if (anythingAudible) {
             playerManager.pause()
+            val resumeAt = currentPosMs
+            isAuditioningPreview = false
+            isMarkerStepAuditioning = false
+            playFromMovedStartMarker = false
+            ensureMainBufferLoadedForTransport(force = true)
+            playerManager.seekTo(resumeAt.coerceAtLeast(0L))
         } else {
+            ensureMainBufferLoadedForTransport()
             val startMs = if (playFromMovedStartMarker) {
                 trimStartMs.coerceIn(0L, initialDurationMs)
             } else {
@@ -2661,7 +2671,7 @@ fun AudioFeatureWorkspaceScreen(
                             onPreviewCursor = { triggerPreviewAroundCursorOrSelection() },
                 onSeekCursor = { playerManager.seekTo(it) },
                 isPlaying = isPlaying,
-                onTogglePlayPause = { if (isPlaying) playerManager.pause() else playerManager.play(startFromMs = playerManager.currentPositionMs.value) },
+                onTogglePlayPause = { toggleTransportPlayback() },
                 onPlayFromCursor = { playerManager.play(startFromMs = playerManager.currentPositionMs.value) },
                 onSaveSelectionAsFile = {
                     val start = trimStartMs.coerceIn(0L, initialDurationMs.coerceAtLeast(0L))
@@ -3204,7 +3214,7 @@ fun AudioFeatureWorkspaceScreen(
                                 onPreviewCursor = { triggerPreviewAroundCursorOrSelection() },
                 onSeekCursor = { playerManager.seekTo(it) },
                 isPlaying = isPlaying,
-                onTogglePlayPause = { if (isPlaying) playerManager.pause() else playerManager.play(startFromMs = playerManager.currentPositionMs.value) },
+                onTogglePlayPause = { toggleTransportPlayback() },
                 onPlayFromCursor = { playerManager.play(startFromMs = playerManager.currentPositionMs.value) },
                 onApplyTrim = {
                     val trimS = trimStartMs

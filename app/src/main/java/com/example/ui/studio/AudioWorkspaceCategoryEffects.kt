@@ -92,6 +92,7 @@ enum class CategoryUtilityEffectKey(
     AI_NOISE("ai_noise", "AI Noise Reduction", "AI Noise", EffectsWorkspaceCategory.REPAIR),
     DE_HUM("de_hum", "De-Hum & Mains Notch Filter", "De-Hum Notch", EffectsWorkspaceCategory.REPAIR),
     DE_CLICK("de_click", "Pop/Click Repair", "Pop/Click", EffectsWorkspaceCategory.REPAIR),
+    DECLICK_FILTER("declick_filter", "De-Click Filter (Clicks and Cracks)", "De-Click Filter", EffectsWorkspaceCategory.REPAIR),
     DC_OFFSET("dc_offset", "DC Offset", "DC Offset", EffectsWorkspaceCategory.REPAIR),
     REPAIR_ASSISTANT("repair_assistant", "Repair Assistant (Runs Every Repair)", "Repair Assistant", EffectsWorkspaceCategory.REPAIR),
 
@@ -381,6 +382,11 @@ internal fun CategoryUtilitySingleEffectPanel(
                 val sens = deClickSens
                 onQueueScopedEffect("Pop/Click Repair ($sens)", false) { src, _ ->
                     StudioAudioProcessor.deClickDeCrackle(src, sens)
+                }
+            }
+            CategoryUtilityEffectKey.DECLICK_FILTER -> {
+                onQueueScopedEffect("De-Click Filter", false) { src, _ ->
+                    StudioAudioProcessor.deClickDeCrackle(src)
                 }
             }
             CategoryUtilityEffectKey.INTERPOLATE -> {
@@ -1156,6 +1162,36 @@ internal fun CategoryUtilitySingleEffectPanel(
                         },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_de_click")
                     ) { Text("Apply Pop/Click", fontWeight = FontWeight.Bold) }
+                }
+
+                CategoryUtilityEffectKey.DECLICK_FILTER -> {
+                    // This is the De-Click button that used to sit beside Apply Noise Reduction.
+                    // Same filter, same default sensitivity, same peak-safe result, one press.
+                    Text(
+                        text = "Removes clicks and cracks with the filter that was on the Noise " +
+                            "Reduction panel. It runs at its own fixed sensitivity, so there is " +
+                            "nothing to set here.",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.testTag("txt_fx_declick_filter_note")
+                    )
+                    PreviewEffectButton(
+                        activePreviewKey == "repair_declick_filter",
+                        "De-Click Filter",
+                        "btn_fx_preview_declick_filter"
+                    ) {
+                        onTogglePreview("repair_declick_filter", "De-Click Filter") { src ->
+                            StudioAudioProcessor.deClickDeCrackle(src)
+                        }
+                    }
+                    Button(
+                        onClick = {
+                            applyBlockScopedAndClose(
+                                label = "Applied De-Click Filter",
+                                transformFactory = { DeClickBlockTransform() }
+                            ) { src -> StudioAudioProcessor.deClickDeCrackle(src) }
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_declick_filter")
+                    ) { Text("Apply De-Click Filter", fontWeight = FontWeight.Bold) }
                 }
 
                 CategoryUtilityEffectKey.DC_OFFSET -> {

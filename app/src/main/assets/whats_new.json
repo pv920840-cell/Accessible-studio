@@ -1,10 +1,13 @@
 {
   "en": [
-    "Make It Broadcast Ready no longer describes a step as done when that step silently failed. If a step throws, the spoken summary says which steps did not run, and says the rest of the chain was applied.",
-    "Its undo step has its own name now. Undo says \"Undid Broadcast Ready\" instead of calling it a queued effect.",
-    "Nothing else in that chain changed: the same steps, in the same order, with the same settings."
+    "A/B Two Files is a new tool: open two files, press Hear B or Hear A, and the same point plays in the other one, so a recording can be heard next to the export made from it.",
+    "The Noise Reduction panel is shorter: the five ready-made settings are one Presets button below the sliders, and the window size is behind a More settings row at the bottom that says which window is in use.",
+    "De-Click has moved out of that panel into Audio Repair, as its own entry, De-Click Filter. The three chain sliders say their name and value now, and their explanation is in the Feature Guide."
   ],
   "history": [
+    "A/B Two Files is a new tool: open two files, press Hear B or Hear A, and the same point plays in the other one, so a recording can be heard next to the export made from it.",
+    "The Noise Reduction panel is shorter: the five ready-made settings are one Presets button below the sliders, and the window size is behind a More settings row at the bottom that says which window is in use.",
+    "De-Click has moved out of that panel into Audio Repair, as its own entry, De-Click Filter. The three chain sliders say their name and value now, and their explanation is in the Feature Guide.",
     "Pressing Play in the effects screen no longer loses his place. The Play control keeps one name and says Playing or Stopped as its state, the panel stops clearing its preview state when plain playback starts, and focus goes back to the Noise Reduction heading.",
     "With Noise Reduction open on Regular De-Noise, moving a noise slider while the track plays is heard straight away: the panel now arms the player's realtime cleaner as it plays.",
     "That live adjust runs on Regular De-Noise. On Voice Cleaner, DPDFNet, GTCRN or Band Expander the sliders take effect when he presses Apply, and the panel says so on the screen.",

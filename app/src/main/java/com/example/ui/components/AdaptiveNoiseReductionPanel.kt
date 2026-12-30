@@ -26,7 +26,7 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.filled.Waves
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -288,6 +288,7 @@ fun AdaptiveNoiseReductionPanel(
     onLearnNoiseProfile: () -> Unit,
     onClearNoiseProfile: () -> Unit,
     onApplyOfflineClean: () -> Unit,
+    /** Kept so existing callers compile; De-Click is its own entry in Audio Repair now. */
     onApplyDeClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     isEnabled: Boolean = true,
@@ -340,6 +341,8 @@ fun AdaptiveNoiseReductionPanel(
     val view = LocalView.current
     val safeParams = params.clamped()
     var showLocalGuide by remember { mutableStateOf(false) }
+    // The window size chips live behind this row now, closed by default.
+    var showMoreSettings by remember { mutableStateOf(false) }
 
     Card(
         modifier = modifier
@@ -437,14 +440,9 @@ fun AdaptiveNoiseReductionPanel(
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.semantics { heading() }
                 )
-                Text(
-                    text = "Notch depth 0 and gate level -80 turn the chain off, so a cleaner sounds " +
-                        "exactly as it did on its own. Cleaner strength sets how hard Regular De-Noise " +
-                        "works; on a model, its own strength above sets that.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag("txt_chain_off_hint")
-                )
+                // The two long explanation lines that used to sit here are in the Feature Guide
+                // now. The card keeps its heading and its three sliders; the sliders say their own
+                // name and value, and the guide explains what turning them down does.
                 if (detectedNotches.isNotEmpty()) {
                     Text(
                         text = "Tones found in this recording: " +
@@ -463,7 +461,7 @@ fun AdaptiveNoiseReductionPanel(
                         valueRange = 0f..1f,
                         step = 0.05f,
                         displayValue = "${(chainNotchDepth * 100).toInt()}%",
-                        spokenDescription = "Notch depth ${(chainNotchDepth * 100).toInt()} percent. Higher cuts the room's steady tones deeper.",
+                        spokenDescription = "Notch depth ${(chainNotchDepth * 100).toInt()} percent",
                         testTag = "slider_chain_notch_depth"
                     )
                 }
@@ -475,20 +473,11 @@ fun AdaptiveNoiseReductionPanel(
                         valueRange = -80f..-20f,
                         step = 1f,
                         displayValue = "${chainGateDb.toInt()} dB",
-                        spokenDescription = "Gate closes below ${chainGateDb.toInt()} decibels. Higher closes more of the gaps between words.",
+                        spokenDescription = "Gate level ${chainGateDb.toInt()} decibels",
                         testTag = "slider_chain_gate"
                     )
                 }
                 if (onChainStrengthChange != null) {
-                    if (cleaner != DenoiseCleaner.SPECTRAL) {
-                        Text(
-                            text = "Cleaner strength below applies to Regular De-Noise only. On " +
-                                cleaner.label + ", the strength row above sets how hard it works.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.testTag("txt_chain_strength_scope")
-                        )
-                    }
                     AccessibleEffectSlider(
                         title = if (cleaner == DenoiseCleaner.SPECTRAL) "Cleaner strength" else "Cleaner strength, Regular De-Noise only",
                         value = chainStrength,
@@ -496,12 +485,7 @@ fun AdaptiveNoiseReductionPanel(
                         valueRange = 0f..1f,
                         step = 0.05f,
                         displayValue = "${(chainStrength * 100).toInt()}%",
-                        spokenDescription = if (cleaner == DenoiseCleaner.SPECTRAL) {
-                            "Cleaner strength ${(chainStrength * 100).toInt()} percent"
-                        } else {
-                            "Cleaner strength ${(chainStrength * 100).toInt()} percent. This one only affects Regular De-Noise. " +
-                                "On " + cleaner.label + ", the strength row above sets it."
-                        },
+                        spokenDescription = "Cleaner strength ${(chainStrength * 100).toInt()} percent",
                         testTag = "slider_chain_strength"
                     )
                 }
@@ -528,42 +512,9 @@ fun AdaptiveNoiseReductionPanel(
 
             AnimatedVisibility(visible = isEnabled) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    // Preset Selector Chips
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        AdaptiveNoiseReductionPresets.presets.forEach { preset ->
-                            val isSelected = AdaptiveNoiseReductionPresets.matchesPreset(safeParams, preset.params)
-                            FilterChip(
-                                selected = isSelected,
-                                onClick = {
-                                    onParamsChange(
-                                        preset.params.copy(
-                                            bypass = safeParams.bypass,
-                                            adaptiveMode = safeParams.adaptiveMode
-                                        )
-                                    )
-                                    AccessibilityHelper.announceSelection(view, "De-noise preset", preset.label)
-                                },
-                                label = {
-                                    Text(
-                                        text = preset.label,
-                                        fontWeight = if (isSelected) FontWeight.Black else FontWeight.SemiBold,
-                                        fontSize = 12.sp
-                                    )
-                                },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                                    selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                                ),
-                                modifier = Modifier
-                                    .testTag(preset.testTag)
-                                    .accessibleChipSemantics("${preset.label} preset. ${preset.summary}", isSelected)
-                            )
-                        }
-                    }
-
+                    // The five ready-made settings are one Presets button now, the one below
+                    // the sliders, which opens the same five as a list. The row of five chips
+                    // that used to sit here is gone; nothing else about them changed.
                     // Real-Time Live Preview & Instant A/B Compare Controls
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -751,42 +702,6 @@ fun AdaptiveNoiseReductionPanel(
                         )
                     }
 
-                    // 5. STFT Window Size Resolution (2048 Low Latency vs 4096 High Precision)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "STFT Resolution:",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.weight(1f)
-                        )
-                        FilterChip(
-                            selected = safeParams.fftSize == 2048,
-                            onClick = {
-                                onParamsChange(safeParams.copy(fftSize = 2048))
-                                AccessibilityHelper.announceSelection(view, "STFT Resolution", "2048 Fast")
-                            },
-                            label = { Text("2048 Fast", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
-                            modifier = Modifier
-                                .testTag("chip_dn_fft_2048")
-                                .accessibleChipSemantics("2048 point low latency STFT window", safeParams.fftSize == 2048)
-                        )
-                        FilterChip(
-                            selected = safeParams.fftSize == 4096,
-                            onClick = {
-                                onParamsChange(safeParams.copy(fftSize = 4096))
-                                AccessibilityHelper.announceSelection(view, "STFT Resolution", "4096 Studio")
-                            },
-                            label = { Text("4096 Studio", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
-                            modifier = Modifier
-                                .testTag("chip_dn_fft_4096")
-                                .accessibleChipSemantics("4096 point high precision STFT window", safeParams.fftSize == 4096)
-                        )
-                    }
-
                     EffectPresetDropdown(
                         effectId = "adaptive_denoise",
                         effectTitle = "Noise Reduction",
@@ -833,6 +748,75 @@ fun AdaptiveNoiseReductionPanel(
                         },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_reset_adaptive_denoise")
                     ) { Text("Reset sliders", fontWeight = FontWeight.Bold) }
+
+                    // The window size choice is a bottom row now, closed by default, and its own
+                    // name says which window is in use, so it can be read without opening it.
+                    val windowLabel = if (safeParams.fftSize >= 4096) "4096 Studio" else "2048 Fast"
+                    Button(
+                        onClick = {
+                            showMoreSettings = !showMoreSettings
+                            AccessibilityHelper.announceAction(
+                                view,
+                                message = "More settings " + (if (showMoreSettings) "opened" else "closed") +
+                                    ". Window " + windowLabel + "."
+                            )
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("btn_dn_more_settings")
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                contentDescription = "More settings. Window " + windowLabel + "."
+                                stateDescription = if (showMoreSettings) "Open" else "Closed"
+                            }
+                    ) {
+                        Icon(Icons.Default.Tune, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "More settings: window " + windowLabel,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp
+                        )
+                    }
+                    AnimatedVisibility(visible = showMoreSettings) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = "Window size",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.semantics { heading() }
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                FilterChip(
+                                    selected = safeParams.fftSize == 2048,
+                                    onClick = {
+                                        onParamsChange(safeParams.copy(fftSize = 2048))
+                                        AccessibilityHelper.announceSelection(view, "Window size", "2048 Fast")
+                                    },
+                                    label = { Text("2048 Fast", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
+                                    modifier = Modifier
+                                        .testTag("chip_dn_fft_2048")
+                                        .accessibleChipSemantics("2048 point low latency window", safeParams.fftSize == 2048)
+                                )
+                                FilterChip(
+                                    selected = safeParams.fftSize == 4096,
+                                    onClick = {
+                                        onParamsChange(safeParams.copy(fftSize = 4096))
+                                        AccessibilityHelper.announceSelection(view, "Window size", "4096 Studio")
+                                    },
+                                    label = { Text("4096 Studio", fontSize = 11.sp, fontWeight = FontWeight.Bold) },
+                                    modifier = Modifier
+                                        .testTag("chip_dn_fft_4096")
+                                        .accessibleChipSemantics("4096 point high precision window", safeParams.fftSize == 4096)
+                                )
+                            }
+                        }
+                    }
                     HorizontalDivider()
 
                     // Offline Render & Optional De-Click Actions
@@ -840,27 +824,8 @@ fun AdaptiveNoiseReductionPanel(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        if (onApplyDeClick != null) {
-                            OutlinedButton(
-                                onClick = {
-                                    AccessibilityHelper.announceAction(view, message = "Applying De-Click filter")
-                                    onApplyDeClick()
-                                },
-                                modifier = Modifier
-                                    .weight(0.85f)
-                                    .heightIn(min = 48.dp)
-                                    .testTag("btn_dn_declick")
-                                    .semantics(mergeDescendants = true) {
-                                        role = Role.Button
-                                        contentDescription = "Apply De-Click filter with peak limiter"
-                                    },
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary)
-                            ) {
-                                Icon(Icons.Default.Waves, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text("De-Click", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                            }
-                        }
+                        // De-Click is its own entry in Audio Repair now, so the panel carries
+                        // only Apply Noise Reduction. Nothing about the De-Click filter changed.
                         Button(
                             onClick = {
                                 AccessibilityHelper.announceAction(view, message = "Applying " + applyCleanerName)

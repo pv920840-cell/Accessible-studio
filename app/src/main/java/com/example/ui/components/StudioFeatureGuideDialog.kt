@@ -252,6 +252,7 @@ enum class FeatureGuideTopic {
     AUDIO_INSERT_SILENCE,
     AUDIO_CUE_POINTS,
     AUDIO_CHAPTERS,
+    AUDIO_AB_COMPARE,
     AUDIO_STATS_INSPECTOR,
     AUDIO_BATCH_PROCESSING,
     AUDIO_MULTI_TRIM,
@@ -333,6 +334,7 @@ object FeatureGuideCatalog {
         AudioFeatureTool.INSERT_SILENCE -> FeatureGuideTopic.AUDIO_INSERT_SILENCE
         AudioFeatureTool.CUE_POINTS -> FeatureGuideTopic.AUDIO_CUE_POINTS
         AudioFeatureTool.CHAPTERS -> FeatureGuideTopic.AUDIO_CHAPTERS
+        AudioFeatureTool.AB_COMPARE -> FeatureGuideTopic.AUDIO_AB_COMPARE
         AudioFeatureTool.AUDIO_STATS -> FeatureGuideTopic.AUDIO_STATS_INSPECTOR
         AudioFeatureTool.FULL_DAW_STUDIO -> FeatureGuideTopic.AUDIO_TRIM_CUT
     }
@@ -972,11 +974,14 @@ object FeatureGuideCatalog {
             overview = "One noise reduction with the model inside it. Voice Cleaner is made for speech, DPDFNet and GTCRN are spectrum models that ship inside the app, and the spectral controls underneath are there for fine tuning.",
             steps = listOf(
                 "1. Choose the cleaner first. Voice Cleaner is the default; DPDFNet and GTCRN are the two spectrum models and need nothing downloaded.",
-                "2. Pick a ready-made setting: Light, Medium, Strong, Fan or Hum, or set the strength slider yourself.",
+                "2. The five ready-made settings are one Presets button, below the sliders: Voice Clean, Fan & Motor, Studio Ultra, Gentle De-Hiss and Music De-Noise. The button says which one is on, or that these are your own settings.",
                 "3. Press Live Preview to hear four seconds from the playhead, then Apply Noise Reduction for the whole recording.",
-                "4. For the spectral cleaner, mark a short noise-only gap (0.2s-4s) and tap Learn Noise Print, or rely on Auto Adaptive."
+                "4. For the spectral cleaner, mark a short noise-only gap (0.2s-4s) and tap Learn Noise Print, or rely on Auto Adaptive.",
+                "5. The Studio chain runs after whichever cleaner is chosen. Notch depth 0 with gate level -80 turns the chain off, so a cleaner sounds exactly as it did on its own. Cleaner strength sets how hard Regular De-Noise works; on a model, its own strength row above sets that.",
+                "6. The window size is behind the More settings row at the bottom of the panel, closed by default. The row's own name says which window is in use, 2048 Fast or 4096 Studio.",
+                "7. De-Click is not on this panel any more. It has its own entry in Audio Repair, named De-Click Filter, and it removes clicks and cracks with the same filter it always used."
             ),
-            keyControls = "Cleaner choice, presets, strength, Learn/Clear Noise Print, Threshold/Reduction/Smoothing sliders, Voice Focus, Live Preview, Apply.",
+            keyControls = "Cleaner choice, strength, Learn/Clear Noise Print, the Presets button, Threshold/Reduction/Smoothing sliders, Voice Focus, the three Studio chain sliders, the More settings row, Live Preview, Apply.",
             studioTip = "Always learn a Noise Print from quiet room tone when available for cleaner background removal with zero vocal warble."
         )
 
@@ -1089,6 +1094,21 @@ object FeatureGuideCatalog {
             ),
             keyControls = "Silence Threshold, How Long a Pause Must Be and Shortest Chapter sliders, Find Chapters, Add as Cue Markers, Clear, and one heading for each chapter.",
             studioTip = "A two hour class usually settles at a two second pause and a fifteen second shortest chapter; raise the pause for fewer, longer chapters."
+        )
+
+        FeatureGuideTopic.AUDIO_AB_COMPARE -> SingleFeatureGuideContent(
+            title = "A/B Two Files",
+            overview = "Opens two separate files and switches between them at the same point, so one recording can be compared with the export made from it. The only other A/B in the app compares a file with its own cleaned copy inside the noise panel; this one takes any two files. Nothing is changed and nothing is exported.",
+            steps = listOf(
+                "1. Choose File A, or press Use the Open Recording as File A to put the project you are in on the A side.",
+                "2. Choose File B, which is usually the exported file you want to compare against it.",
+                "3. The card says how long each file is, and whether one is longer than the other.",
+                "4. Press Play. The position slider says where you are, and one swipe moves by the step.",
+                "5. Press Hear B or Hear A. The same point plays in the other file, so the two versions are heard one after the other.",
+                "6. Set the Step slider to 1, 5, 15 or 30 seconds, which is how far one swipe on the position slider moves."
+            ),
+            keyControls = "Choose File A, Use the Open Recording as File A, Choose File B, the position slider, the Step slider, Play, and the Hear A or Hear B switch.",
+            studioTip = "For the usual job, put the recording you are working on in file A and the file you exported in file B, then play a few seconds and switch back and forth at the same point."
         )
 
         FeatureGuideTopic.AUDIO_STATS_INSPECTOR -> SingleFeatureGuideContent(

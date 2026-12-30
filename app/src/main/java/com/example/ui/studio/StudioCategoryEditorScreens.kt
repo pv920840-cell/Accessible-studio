@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.ContentCut
+import androidx.compose.material.icons.filled.CompareArrows
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.FolderOpen
@@ -478,6 +479,17 @@ fun AudioEditorScreen(
                 isHighContrast = isHighContrast,
                 tag = "btn_audio_editor_chapters",
                 onClick = { onOpenAudioTool(AudioFeatureTool.CHAPTERS) }
+                )
+                }
+
+                item(key = "audio_tool_ab_compare") {
+                CategoryFeatureButton(
+                title = AudioFeatureTool.AB_COMPARE.title,
+                subtitle = AudioFeatureTool.AB_COMPARE.subtitle,
+                icon = Icons.Default.CompareArrows,
+                isHighContrast = isHighContrast,
+                tag = "btn_audio_editor_ab_compare",
+                onClick = { onOpenAudioTool(AudioFeatureTool.AB_COMPARE) }
                 )
                 }
 

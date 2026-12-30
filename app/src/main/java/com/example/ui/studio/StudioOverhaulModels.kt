@@ -152,6 +152,11 @@ enum class AudioFeatureTool(
         subtitle = "Find the pauses in a long recording and start a chapter at each one, then jump from chapter to chapter",
         tag = "hub_feature_audio_chapters"
     ),
+    AB_COMPARE(
+        title = "A/B Two Files",
+        subtitle = "Open two files, hear either one at the same point, and switch between them with one button",
+        tag = "hub_feature_audio_ab_compare"
+    ),
     BACKING_TRACK(
         title = "Backing Track",
         subtitle = "Play a track while you record over it: the music goes to your headphones and the microphone records you on top",
@@ -193,6 +198,7 @@ fun accessibleAudioTools(): List<AudioFeatureTool> = listOf(
     AudioFeatureTool.INSERT_SILENCE,
     AudioFeatureTool.CUE_POINTS,
     AudioFeatureTool.CHAPTERS,
+    AudioFeatureTool.AB_COMPARE,
     AudioFeatureTool.AUDIO_STATS
 )
 

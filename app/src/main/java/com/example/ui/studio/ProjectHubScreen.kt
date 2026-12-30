@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.ContentCut
+import androidx.compose.material.icons.filled.CompareArrows
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Equalizer
@@ -583,6 +584,7 @@ fun ProjectHubScreen(
                             AudioFeatureTool.INSERT_SILENCE,
                             AudioFeatureTool.CUE_POINTS,
                             AudioFeatureTool.CHAPTERS,
+                            AudioFeatureTool.AB_COMPARE,
                             AudioFeatureTool.AUDIO_STATS
                         ),
                         key = { it.name }
@@ -823,6 +825,7 @@ private fun audioToolIcon(tool: AudioFeatureTool): ImageVector = when (tool) {
     AudioFeatureTool.INSERT_SILENCE -> Icons.Default.Add
     AudioFeatureTool.CUE_POINTS -> Icons.Default.Bookmarks
     AudioFeatureTool.CHAPTERS -> Icons.Default.Bookmarks
+    AudioFeatureTool.AB_COMPARE -> Icons.Default.CompareArrows
     AudioFeatureTool.AUDIO_STATS -> Icons.Default.Equalizer
     AudioFeatureTool.BACKING_TRACK -> Icons.Default.Mic
     AudioFeatureTool.TAKES -> Icons.Default.PlaylistAdd

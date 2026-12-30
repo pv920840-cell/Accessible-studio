@@ -3464,7 +3464,7 @@ fun AudioFeatureWorkspaceScreen(
                 }
 
                 else -> {
-                    if (workingPcm.isNotEmpty() || tool == AudioFeatureTool.RECORD_VOICE || tool == AudioFeatureTool.VOICE_OVER || tool == AudioFeatureTool.TONE_GENERATOR || tool == AudioFeatureTool.CHAPTERS) {
+                    if (workingPcm.isNotEmpty() || tool == AudioFeatureTool.RECORD_VOICE || tool == AudioFeatureTool.VOICE_OVER || tool == AudioFeatureTool.TONE_GENERATOR || tool == AudioFeatureTool.CHAPTERS || tool == AudioFeatureTool.AB_COMPARE) {
                         if (workingPcm.isNotEmpty() && tool == AudioFeatureTool.MULTI_TRIM) {
                             val multiTrimMinGap = if (initialDurationMs > 0L) 1L else 0L
                             AccessibleTrimSection(

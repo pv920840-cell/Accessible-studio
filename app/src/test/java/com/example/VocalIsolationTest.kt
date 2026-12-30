@@ -205,7 +205,10 @@ class VocalIsolationTest {
         composeRule.onNodeWithTag("slider_dn_smoothing").performScrollTo().assertExists()
         composeRule.onNodeWithTag("switch_dn_voice_focus").performScrollTo().assertExists()
 
-        composeRule.onNodeWithTag("chip_dn_preset_fan_motor").performScrollTo().performClick()
+        // The five ready-made settings are one Presets button now; the same five are in its list.
+        composeRule.onNodeWithTag("dropdown_preset_adaptive_denoise").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("preset_adaptive_denoise_fan_motor").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("btn_dn_apply_offline").performScrollTo().performClick()
         composeRule.waitForIdle()
@@ -307,7 +310,9 @@ class VocalIsolationTest {
 
         // Unified Adaptive De-Noise panel + Learn Mode + A/B Compare + Offline Render
         composeRule.onNodeWithTag("panel_adaptive_denoise").performScrollTo().assertExists()
-        composeRule.onNodeWithTag("chip_dn_preset_ultra").performScrollTo().performClick()
+        composeRule.onNodeWithTag("dropdown_preset_adaptive_denoise").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("preset_adaptive_denoise_studio_ultra").performClick()
         composeRule.onNodeWithTag("btn_dn_learn_profile").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 3_000L) {
             composeRule.onAllNodes(hasTestTag("btn_dn_clear_profile")).fetchSemanticsNodes().isNotEmpty()

@@ -2934,6 +2934,17 @@ fun AudioWorkspaceToolsSection(
             }
         }
 
+        AudioFeatureTool.AB_COMPARE -> {
+            AbComparePanel(
+                openPcm = pcm,
+                openTitle = sessionTitle,
+                openIsLongRecording = mainIsLongRecording,
+                sampleRate = sampleRate,
+                audioProcessor = audioProcessor,
+                sessionPlayer = playerManager
+            )
+        }
+
         AudioFeatureTool.AUDIO_STATS -> {
             val stats = remember(pcm, sampleRate) { StudioAudioProcessor.computeStatistics(pcm, sampleRate) }
             val lufs = remember(pcm, sampleRate) { StudioAudioProcessor.computeIntegratedLufs(pcm, sampleRate) }

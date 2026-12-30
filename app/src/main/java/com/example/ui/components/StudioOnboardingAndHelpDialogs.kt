@@ -59,7 +59,7 @@ object StudioUserGuideContent {
         """
 Accessible Studio is a free audio and video editor for Android, made to be used with TalkBack. It works entirely on the phone: no account, no sign-in, no advertising, no tracking, and no internet needed to edit or export. Every control is a button, a switch or a slider with a spoken label and a spoken value, and nothing has to be dragged.
 
-Accessible Studio gives you 57 features, 38 for video and 19 for audio, and every one of them is built to work with TalkBack.
+Accessible Studio gives you 58 features, 38 for video and 20 for audio, and every one of them is built to work with TalkBack.
 """.trimIndent()
 
     val HELP_ENGLISH_GUIDE =
@@ -84,6 +84,7 @@ Accessible Studio gives you 57 features, 38 for video and 19 for audio, and ever
 • Play 1 plays only the marked range. Play 2 plays the whole track.
 • Smart Zoom changes the step size as you zoom, and speaks the zoom level, the window and the cursor position. It never starts playing by itself.
 • Preview plays around the cursor. Rewind and Forward move in audible steps, and their size is set in Settings.
+• A/B Two Files opens two separate files and switches between them at the same point, so a recording can be heard next to the export made from it. One button switches, the card says which file is being heard and how long each one is, and the position slider speaks the time in that file.
 
 4. Mixing, narration and ducking
 • Mix Audio and Voice Over blend clipboard audio, another open project, or a music file into the track.
@@ -94,6 +95,7 @@ Accessible Studio gives you 57 features, 38 for video and 19 for audio, and ever
 5. Cleaning up a recording
 • Every effect works on the marked range, or on the whole track when nothing is marked.
 • Adaptive Noise Reduction has Learn Noise Profile, Live Preview, and A and B Compare. Repair fixes DC offset and clicks, and Auto Gain evens out the level.
+• The noise panel is shorter now: the five ready-made settings are one Presets button below the sliders, the window size is behind a More settings row at the bottom, the two long explanation lines are in the panel's Feature Guide, and the three chain sliders say their name and value only. De-Click is its own entry in Audio Repair, named De-Click Filter.
 • Voice Cleaner is trained on speech for the hardest recordings. There is also a noise gate, a de-esser, a click repair, and Pro Tone, which checks the balance of a take and says what it changed.
 • AI Noise Reduction is in Audio Repair, spoken as AI Noise Reduction with AI Noise on its button. It needs a model of about 77 megabytes, which the card downloads the first time it is used and which can be deleted again to free the space.
 • The card has Download the AI model, Check the AI model and Apply AI Noise Reduction. Check runs one second of test audio through the model and says exactly what happened, so the engine can be tested without a project.

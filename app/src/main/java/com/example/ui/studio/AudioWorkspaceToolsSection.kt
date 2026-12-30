@@ -1531,7 +1531,7 @@ fun AudioWorkspaceToolsSection(
                                                     RecordingTakeStore.readTakePcm(foundTake, sampleRate)
                                                 }
                                                 if (recovered != null && recovered.isNotEmpty()) {
-                                                    RecordingTakeStore.deleteTake(foundTake)
+                                                    RecordingTakeStore.discardTake(context, foundTake)
                                                     if (foundTake.markersMs.isNotEmpty()) {
                                                         onUpdateCuePoints(
                                                             cuePoints + foundTake.markersMs.mapIndexed { index, position ->
@@ -1572,9 +1572,17 @@ fun AudioWorkspaceToolsSection(
                                 }
                                 OutlinedButton(
                                     onClick = {
-                                        RecordingTakeStore.deleteTake(foundTake)
+                                        val kept = RecordingTakeStore.discardTake(context, foundTake)
                                         pendingTake = RecordingTakeStore.pendingTake(context)
-                                        AccessibilityHelper.announceAction(view, context, "The unfinished recording was thrown away.")
+                                        AccessibilityHelper.announceAction(
+                                            view,
+                                            context,
+                                            if (kept) {
+                                                "The unfinished recording was thrown away and is in the Bin if you want it back."
+                                            } else {
+                                                "The unfinished recording was thrown away."
+                                            }
+                                        )
                                     },
                                     modifier = Modifier
                                         .fillMaxWidth()

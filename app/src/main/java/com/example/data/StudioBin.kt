@@ -19,6 +19,7 @@ object StudioBin {
 
     const val KIND_PROJECT = "project"
     const val KIND_EXPORT = "export"
+    const val KIND_RECORDING = "recording"
 
     /** One deleted thing: what it was called, where it lived, and where it waits now. */
     data class BinnedItem(
@@ -28,9 +29,16 @@ object StudioBin {
         val savedPath: String,
         val originalPath: String,
         val deletedAt: Long,
-        val projectJson: String
+        val projectJson: String,
+        /** A take has two files: its sound and the note that says where it stopped. */
+        val savedPath2: String = "",
+        val originalPath2: String = ""
     ) {
-        val kindWords: String get() = if (kind == KIND_PROJECT) "project" else "export"
+        val kindWords: String get() = when (kind) {
+            KIND_PROJECT -> "project"
+            KIND_RECORDING -> "recording"
+            else -> "export"
+        }
     }
 
     private fun binDir(context: Context): File =
@@ -57,7 +65,9 @@ object StudioBin {
                         savedPath = obj.optString("savedPath", ""),
                         originalPath = obj.optString("originalPath", ""),
                         deletedAt = obj.optLong("deletedAt", 0L),
-                        projectJson = obj.optString("projectJson", "")
+                        projectJson = obj.optString("projectJson", ""),
+                        savedPath2 = obj.optString("savedPath2", ""),
+                        originalPath2 = obj.optString("originalPath2", "")
                     )
                 )
             }
@@ -82,6 +92,8 @@ object StudioBin {
                         put("originalPath", item.originalPath)
                         put("deletedAt", item.deletedAt)
                         put("projectJson", item.projectJson)
+                        put("savedPath2", item.savedPath2)
+                        put("originalPath2", item.originalPath2)
                     }
                 )
             }
@@ -149,22 +161,22 @@ object StudioBin {
 
     /** Puts a deleted project in the bin. Returns true when the file is safely in the bin. */
     fun binProject(context: Context, project: StudioProjectSummary): Boolean {
-        val path = project.filePath ?: return false
-        val source = File(path)
-        if (!source.exists()) return false
         val id = "project_${System.currentTimeMillis()}"
-        val saved = moveIntoBin(context, source, id) ?: return false
+        val source = project.filePath?.let { File(it) }
+        // A project he made from a file he picked has no file of the app's own, so only the project
+        // itself is kept. The record is what he loses when he deletes it, and it is what comes back.
+        val saved = if (source != null && source.exists()) (moveIntoBin(context, source, id) ?: "") else ""
         val item = BinnedItem(
             id = id,
-            name = project.title.ifBlank { source.name },
+            name = project.title.ifBlank { source?.name ?: "Project" }.toString(),
             kind = KIND_PROJECT,
             savedPath = saved,
-            originalPath = source.absolutePath,
+            originalPath = source?.absolutePath ?: "",
             deletedAt = System.currentTimeMillis(),
             projectJson = projectJsonFor(project)
         )
         saveItems(context, items(context) + item)
-        return true
+        return items(context).any { it.id == id }
     }
 
     /** Puts a deleted export in the bin. Returns true when the file is safely in the bin. */
@@ -175,7 +187,12 @@ object StudioBin {
         val item = BinnedItem(
             id = id,
             name = name.ifBlank { file.name },
-            kind = KIND_EXPORT,
+            // A saved recording is a recording, not an export, whatever shelf it sat on.
+            kind = if (name.startsWith("Recording", ignoreCase = true) || file.name.startsWith("Recording", ignoreCase = true)) {
+                KIND_RECORDING
+            } else {
+                KIND_EXPORT
+            },
             savedPath = saved,
             originalPath = file.absolutePath,
             deletedAt = System.currentTimeMillis(),
@@ -185,8 +202,42 @@ object StudioBin {
         return true
     }
 
+    /** Puts a recording he threw away in the bin, with the note that lets it be recovered. */
+    fun binRecording(context: Context, audioFile: File, journalFile: File?, name: String): Boolean {
+        if (!audioFile.exists()) return false
+        val id = "recording_${System.currentTimeMillis()}"
+        val saved = moveIntoBin(context, audioFile, id) ?: return false
+        val savedJournal = journalFile?.let { moveIntoBin(context, it, "${id}_note") } ?: ""
+        val item = BinnedItem(
+            id = id,
+            name = name.ifBlank { audioFile.name },
+            kind = KIND_RECORDING,
+            savedPath = saved,
+            originalPath = audioFile.absolutePath,
+            deletedAt = System.currentTimeMillis(),
+            projectJson = "",
+            savedPath2 = savedJournal,
+            originalPath2 = journalFile?.absolutePath ?: ""
+        )
+        saveItems(context, items(context) + item)
+        return true
+    }
+
     /** Brings one thing back. A project returns to the project list as well as to its file. */
     fun restore(context: Context, item: BinnedItem): Boolean {
+        if (item.savedPath.isBlank()) {
+            // Nothing was moved into the bin for this one: only its record has to come back.
+            if (item.kind == KIND_PROJECT) {
+                val summary = summaryFromJson(item.projectJson)
+                if (summary != null) {
+                    val current = StudioProjectStorage.loadSavedProjects(context).filterNot { it.id == summary.id }
+                    StudioProjectStorage.restoreProject(context, summary, current)
+                    saveItems(context, items(context).filterNot { it.id == item.id })
+                    return true
+                }
+            }
+            return false
+        }
         val saved = File(item.savedPath)
         if (!saved.exists()) {
             saveItems(context, items(context).filterNot { it.id == item.id })
@@ -200,6 +251,19 @@ object StudioBin {
             if (!moved) {
                 false
             } else {
+                if (item.savedPath2.isNotBlank() && item.originalPath2.isNotBlank()) {
+                    runCatching {
+                        val noteSaved = File(item.savedPath2)
+                        val noteTarget = File(item.originalPath2)
+                        if (noteSaved.exists()) {
+                            noteTarget.parentFile?.let { if (!it.exists()) it.mkdirs() }
+                            if (!noteSaved.renameTo(noteTarget)) {
+                                noteSaved.copyTo(noteTarget, overwrite = true)
+                                noteSaved.delete()
+                            }
+                        }
+                    }
+                }
                 if (item.kind == KIND_PROJECT) {
                     val summary = summaryFromJson(item.projectJson)
                     if (summary != null) {
@@ -219,6 +283,9 @@ object StudioBin {
     fun purge(context: Context, item: BinnedItem): Boolean {
         val deleted = try {
             val saved = File(item.savedPath)
+            if (item.savedPath2.isNotBlank()) {
+                runCatching { File(item.savedPath2).takeIf { it.exists() }?.delete() }
+            }
             !saved.exists() || saved.delete()
         } catch (_: Throwable) {
             false
@@ -233,6 +300,9 @@ object StudioBin {
         var gone = 0
         for (item in all) {
             val saved = File(item.savedPath)
+            if (item.savedPath2.isNotBlank()) {
+                runCatching { File(item.savedPath2).takeIf { it.exists() }?.delete() }
+            }
             if (!saved.exists() || saved.delete()) gone++
         }
         saveItems(context, emptyList())

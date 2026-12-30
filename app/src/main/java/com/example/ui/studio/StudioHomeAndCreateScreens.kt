@@ -654,7 +654,7 @@ private fun BulkDeleteProjectsDialog(
         text = {
             Text(
                 text = "This deletes ${projects.size} saved $noun and the files behind them: $names. " +
-                    "This cannot be undone. Delete them, or keep them?",
+                    "They wait in the Bin, where you can put them back. Delete them, or keep them?",
                 style = MaterialTheme.typography.bodyMedium
             )
         },
@@ -1284,7 +1284,7 @@ internal fun ProjectItemActionDialogs(
             title = { Text("Delete / Remove Project?", fontWeight = FontWeight.Black) },
             text = {
                 Text(
-                    text = "Remove \"${project.title}\" from your saved projects? This cannot be undone.",
+                    text = "Remove \"${project.title}\" from your saved projects? It waits in the Bin, so you can put it back.",
                     style = MaterialTheme.typography.bodyMedium
                 )
             },

@@ -450,7 +450,7 @@ fun StudioRootCoordinator(
             activeVideoSession = null
         }
         if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.CLICK)
-        AccessibilityHelper.announceAction(view, context, "Removed ${project.title}")
+        AccessibilityHelper.announceAction(view, context, "Removed ${project.title}. It is in the Bin if you want it back.")
         Toast.makeText(context, "Removed ${project.title}", Toast.LENGTH_SHORT).show()
     }
 
@@ -1483,7 +1483,8 @@ fun StudioRootCoordinator(
                             queuedEditsCount = vSession?.queuedEdits?.size ?: 0,
                             queuedEditsSummary = vSession?.queuedEdits?.mapIndexed { idx, e -> "${idx + 1}. ${e.toolTitle}: ${e.summary}" } ?: emptyList(),
                             onApplyAllQueuedEdits = { applyAllQueuedVideoEdits() },
-                            videoAppliedReadyToExport = vSession?.appliedEditsReadyToExport ?: false
+                            videoAppliedReadyToExport = vSession?.appliedEditsReadyToExport ?: false,
+                            onOpenBin = { showBinDialog = true }
                         )
                     } else {
                         val aSession = activeAudioSession
@@ -1530,7 +1531,8 @@ fun StudioRootCoordinator(
                             },
                             queuedEditsCount = aSession?.queuedEdits?.size ?: 0,
                             queuedEditsSummary = aSession?.queuedEdits?.mapIndexed { idx, e -> "${idx + 1}. ${e.toolTitle}: ${e.summary}" } ?: emptyList(),
-                            onApplyAllQueuedEdits = { applyAllQueuedAudioEdits() }
+                            onApplyAllQueuedEdits = { applyAllQueuedAudioEdits() },
+                            onOpenBin = { showBinDialog = true }
                         )
                     }
                 }

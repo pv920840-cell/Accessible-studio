@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.CompareArrows
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Hearing
@@ -112,7 +113,8 @@ fun ProjectHubScreen(
     queuedEditsSummary: List<String> = emptyList(),
     onApplyAllQueuedEdits: () -> Unit = {},
     videoAppliedReadyToExport: Boolean = false,
-    videoPlayer: VideoPlayerManager? = null
+    videoPlayer: VideoPlayerManager? = null,
+    onOpenBin: () -> Unit = {}
 ) {
     val isHighContrast = LocalHighContrast.current
     val view = LocalView.current
@@ -586,6 +588,7 @@ fun ProjectHubScreen(
                             AudioFeatureTool.CUE_POINTS,
                             AudioFeatureTool.CHAPTERS,
                             AudioFeatureTool.AB_COMPARE,
+                            AudioFeatureTool.LISTENING,
                             AudioFeatureTool.AUDIO_STATS
                         ),
                         key = { it.name }
@@ -597,6 +600,16 @@ fun ProjectHubScreen(
                             tag = tool.tag,
                             isHighContrast = isHighContrast,
                             onClick = { onOpenAudioTool(tool) }
+                        )
+                    }
+                    item(key = "hub_bin") {
+                        AudioLinearFeatureButtonCard(
+                            title = "Bin",
+                            subtitle = "Projects and exports you deleted wait here, so a wrong delete can be put back",
+                            icon = Icons.Default.Delete,
+                            tag = "hub_feature_bin",
+                            isHighContrast = isHighContrast,
+                            onClick = onOpenBin
                         )
                     }
                 }

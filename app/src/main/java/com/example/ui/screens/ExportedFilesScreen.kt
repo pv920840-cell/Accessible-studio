@@ -426,7 +426,7 @@ fun ExportedFilesScreen(
         AlertDialog(
             onDismissRequest = { itemToDelete = null },
             title = { Text("Delete Exported File?") },
-            text = { Text("Are you sure you want to delete '${target.title}'? This action cannot be undone.") },
+            text = { Text("Are you sure you want to delete '${target.title}'? It waits in the Bin, so you can put it back.") },
             confirmButton = {
                 Button(
                     onClick = {

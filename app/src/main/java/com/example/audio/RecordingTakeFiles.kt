@@ -366,6 +366,24 @@ object RecordingTakeStore {
         }
     }
 
+    /**
+     * Throws a take away because he said so, keeping it in the bin first, so a wrong discard can be undone.
+     * Returns true when the sound is safely in the bin.
+     */
+    fun discardTake(context: Context, take: PendingTake): Boolean {
+        val name = "Recording of ${SimpleDateFormat("d MMM, HH:mm", Locale.US).format(Date(take.startedAtMs))}"
+        val binned = try {
+            com.example.data.StudioBin.binRecording(context, take.audioFile, take.journalFile, name)
+        } catch (_: Throwable) {
+            false
+        }
+        if (!binned) return false
+        // The bin now holds both files, so the working copies are only removed when they are still there.
+        try { if (take.audioFile.exists()) take.audioFile.delete() } catch (_: Throwable) {}
+        try { if (take.journalFile.exists()) take.journalFile.delete() } catch (_: Throwable) {}
+        return true
+    }
+
     /** Removes a found take once its sound has been taken into the editor. */
     fun deleteTake(take: PendingTake) {
         try { take.audioFile.delete() } catch (_: Throwable) {}

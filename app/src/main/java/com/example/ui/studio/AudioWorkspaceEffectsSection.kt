@@ -46,6 +46,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -240,6 +241,7 @@ fun AudioWorkspaceEffectsSection(
     learnedNoiseProfile: SpectralNoiseProfile? = null,
     onLearnedNoiseProfileChange: ((SpectralNoiseProfile?) -> Unit)? = null,
     isPlayingAudio: Boolean = false,
+    onSetLiveDenoise: ((SpectralDenoiseParams?, Boolean) -> Unit)? = null,
     isAuditioningPreview: Boolean = false,
     onStopPreview: (() -> Unit)? = null,
     onTogglePlayback: (() -> Unit)? = null,
@@ -279,8 +281,14 @@ fun AudioWorkspaceEffectsSection(
     var livePreviewJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     var livePreviewGeneration by remember { mutableStateOf(0) }
     var livePreviewSpokeOnce by remember { mutableStateOf(false) }
+    // Preview state is cleared when an audition ends, not whenever playback changes. Clearing it on
+    // every playback change recomposed the whole panel under him and lost his place.
+    var wasAuditioning by remember { mutableStateOf(false) }
     LaunchedEffect(isPlayingAudio, isAuditioningPreview) {
-        if (!isPlayingAudio || !isAuditioningPreview) {
+        if (isAuditioningPreview) {
+            wasAuditioning = true
+        } else if (wasAuditioning) {
+            wasAuditioning = false
             isAbPlayingPreview = false
             activePreviewKey = null
         }
@@ -432,6 +440,32 @@ fun AudioWorkspaceEffectsSection(
             fftSize = editSettings.noiseFftSize
         ).clamped()
     }
+
+    // Live adjust while the plain Play runs. The player has a realtime denoise stage; it runs the
+    // app's own spectral cleaner, so it is armed only when the noise panel is open on Regular
+    // De-Noise, and the panel says so.
+    val noiseHeadingFocus = remember { FocusRequester() }
+    val noisePanelOpen = focusedAdaptiveDenoise && denoisePanelMode == DenoisePanelMode.NOISE_REDUCTION
+    val liveAdjustEligible = noisePanelOpen && denoiseCleaner == DenoiseCleaner.SPECTRAL
+    LaunchedEffect(isPlayingAudio, liveAdjustEligible, denoiseParams, onSetLiveDenoise) {
+        val setter = onSetLiveDenoise ?: return@LaunchedEffect
+        if (isPlayingAudio && liveAdjustEligible) {
+            setter(denoiseParams.copy(bypass = false), true)
+        } else {
+            setter(null, false)
+        }
+    }
+    // After Play starts, focus goes back to the panel heading instead of being thrown to the top.
+    LaunchedEffect(isPlayingAudio) {
+        if (isPlayingAudio && noisePanelOpen) {
+            delay(150)
+            try {
+                noiseHeadingFocus.requestFocus()
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
 
     val measuredDcOffsetPct = remember(pcm) { StudioAudioProcessor.measureDcOffsetPercent(pcm) }
     val isSubRange = StudioAudioProcessor.isSubRangeSelection(pcm.size, trimStartMs, trimEndMs, sampleRate)
@@ -726,11 +760,9 @@ fun AudioWorkspaceEffectsSection(
                     .testTag("btn_effects_play")
                     .semantics(mergeDescendants = true) {
                         role = Role.Button
-                        contentDescription = if (isPlayingAudio) {
-                            "Stop playback and keep the playhead where it is"
-                        } else {
-                            "Play the track from the playhead"
-                        }
+                        // One name that never changes under his finger; the state is separate.
+                        contentDescription = "Play or stop the track from the playhead"
+                        stateDescription = if (isPlayingAudio) "Playing" else "Stopped"
                     }
             ) {
                 Text(
@@ -1033,6 +1065,7 @@ fun AudioWorkspaceEffectsSection(
 
                     AdaptiveNoiseReductionPanel(
                         mode = denoisePanelMode,
+                        headingFocusRequester = noiseHeadingFocus,
                         params = denoiseParams,
                         cleaner = denoiseCleaner,
                         onCleanerChange = { denoiseCleaner = it },

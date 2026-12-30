@@ -3,6 +3,7 @@ package com.example.ui.components
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -47,6 +48,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -288,6 +291,7 @@ fun AdaptiveNoiseReductionPanel(
     onApplyDeClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     isEnabled: Boolean = true,
+    headingFocusRequester: FocusRequester? = null,
     onEnabledChange: ((Boolean) -> Unit)? = null,
     onOpenGuide: (() -> Unit)? = null,
     cleaner: DenoiseCleaner = DenoiseCleaner.SPECTRAL,
@@ -381,7 +385,13 @@ fun AdaptiveNoiseReductionPanel(
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Black,
                         color = if (isHighContrast) Color.White else MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.semantics { heading() }
+                        modifier = Modifier
+                            .then(
+                                if (headingFocusRequester != null) {
+                                    Modifier.focusRequester(headingFocusRequester).focusable()
+                                } else Modifier
+                            )
+                            .semantics { heading() }
                     )
                     Text(
                         text = "Offline ${safeParams.fftSize}-pt 75% Overlap STFT • Two-Step Wiener & Comb Suppressor",
@@ -648,6 +658,14 @@ fun AdaptiveNoiseReductionPanel(
                     }
 
                     HorizontalDivider()
+
+                    Text(
+                        text = "While the track plays, moving these sliders is heard at once on " +
+                            "Regular De-Noise. On a model, they take effect when you press Apply.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("txt_live_adjust_scope")
+                    )
 
                     // 1. Threshold (dB): -60 dB to 0 dB
                     AccessibleEffectSlider(

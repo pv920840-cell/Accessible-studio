@@ -3337,6 +3337,15 @@ fun AudioFeatureWorkspaceScreen(
                                 hasChanges = true
                             },
                             isPlayingAudio = isPlaying,
+                            onSetLiveDenoise = { params, on ->
+                                if (on && params != null) {
+                                    playerManager.setRealtimeDenoiseParams(params)
+                                    playerManager.setRealtimeNoiseProfile(learnedNoiseProfile)
+                                    playerManager.setRealtimeDenoiseEnabled(true)
+                                } else {
+                                    playerManager.setRealtimeDenoiseEnabled(false)
+                                }
+                            },
                             isAuditioningPreview = isAuditioningPreview,
                             onTogglePlayback = { toggleTransportPlayback() },
                             onStopPreview = {

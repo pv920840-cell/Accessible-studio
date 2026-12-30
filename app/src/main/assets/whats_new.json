@@ -1,10 +1,13 @@
 {
   "en": [
-    "A stereo recording keeps both channels all the way to the file. MP3, FLAC, M4A, AAC, Opus and AIFF used to be saved as one channel; they are saved as stereo now, the same as WAV already was.",
-    "Save selection as new file keeps both channels too, and the Format Converter no longer throws the second one away.",
-    "A mono recording is unchanged: it saves as one channel exactly as before, unless the Stereo Output switch is on."
+    "Pressing Play in the effects screen no longer loses his place. The Play control keeps one name and says Playing or Stopped as its state, the panel stops clearing its preview state when plain playback starts, and focus goes back to the Noise Reduction heading.",
+    "With Noise Reduction open on Regular De-Noise, moving a noise slider while the track plays is heard straight away: the panel now arms the player's realtime cleaner as it plays.",
+    "That live adjust runs on Regular De-Noise. On Voice Cleaner, DPDFNet, GTCRN or Band Expander the sliders take effect when he presses Apply, and the panel says so on the screen."
   ],
   "history": [
+    "A stereo recording keeps both channels all the way to the file. MP3, FLAC, M4A, AAC, Opus and AIFF used to be saved as one channel; they are saved as stereo now, the same as WAV already was.",
+    "Save selection as new file keeps both channels too, and the Format Converter no longer throws the second one away.",
+    "A mono recording is unchanged: it saves as one channel exactly as before, unless the Stereo Output switch is on.",
     "There is a Chapters tool now. It finds the pauses in a long recording and starts a chapter where the words come back, so a two hour class can be jumped through instead of scrubbed. Nothing is cut.",
     "Every chapter is one item marked as a heading, so a heading swipe moves from chapter to chapter, and each one says where it starts and how long it lasts. Add them as cue markers and Previous and Next Cue work with them.",
     "Redo now says what it is redoing, in the Effects editor and in the main studio. It names the change and says how many more steps can be redone, the same way Undo does.",

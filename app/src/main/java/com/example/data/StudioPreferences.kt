@@ -91,6 +91,10 @@ object StudioPreferences {
     private const val KEY_REC_KEEP_SCREEN_ON = "pref_rec_keep_screen_on"
     private const val KEY_REC_PEAK_CEILING_DB = "pref_rec_peak_ceiling_db"
     private const val KEY_REC_MIC_DEVICE = "pref_rec_mic_device"
+    private const val KEY_SKIP_DEAD_AIR = "pref_skip_dead_air"
+    private const val KEY_SKIP_DEAD_AIR_PAUSE_MS = "pref_skip_dead_air_pause_ms"
+    private const val KEY_LISTENING_POSITION_PREFIX = "pref_listening_position_"
+    private const val KEY_SPOKEN_SLATE = "pref_spoken_slate"
     private const val KEY_AUDIO_SCRUB_SPEED = "pref_audio_scrub_speed"
     private const val KEY_AUDIO_PLAYBACK_RATE = "pref_audio_playback_rate"
     private const val KEY_VISUAL_MODE = "pref_visual_mode_enabled"
@@ -225,6 +229,41 @@ object StudioPreferences {
 
     fun saveRecordingMicDevice(context: Context, key: String) {
         prefs(context).edit().putString(KEY_REC_MIC_DEVICE, key).apply()
+    }
+
+    /** Whether quiet stretches are jumped over while a recording plays. Off by default. */
+    fun loadSkipDeadAir(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_SKIP_DEAD_AIR, false)
+
+    fun saveSkipDeadAir(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_SKIP_DEAD_AIR, enabled).apply()
+    }
+
+    /** The shortest quiet stretch worth jumping over, in milliseconds. */
+    fun loadSkipDeadAirPauseMs(context: Context): Long =
+        prefs(context).getLong(KEY_SKIP_DEAD_AIR_PAUSE_MS, 700L).coerceIn(200L, 5000L)
+
+    fun saveSkipDeadAirPauseMs(context: Context, millis: Long) {
+        prefs(context).edit().putLong(KEY_SKIP_DEAD_AIR_PAUSE_MS, millis.coerceIn(200L, 5000L)).apply()
+    }
+
+    /** Whether an export starts with the file's name and length spoken. Off by default. */
+    fun loadSpokenSlate(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_SPOKEN_SLATE, false)
+
+    fun saveSpokenSlate(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_SPOKEN_SLATE, enabled).apply()
+    }
+
+    /** Where listening stopped in one file, so the same file opens at the same place. */
+    fun loadListeningPositionMs(context: Context, fileKey: String): Long {
+        if (fileKey.isBlank()) return 0L
+        return prefs(context).getLong(KEY_LISTENING_POSITION_PREFIX + fileKey, 0L).coerceAtLeast(0L)
+    }
+
+    fun saveListeningPositionMs(context: Context, fileKey: String, millis: Long) {
+        if (fileKey.isBlank()) return
+        prefs(context).edit().putLong(KEY_LISTENING_POSITION_PREFIX + fileKey, millis.coerceAtLeast(0L)).apply()
     }
 
     fun isWelcomeHidden(context: Context): Boolean =

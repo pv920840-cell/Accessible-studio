@@ -262,6 +262,17 @@ object StudioProjectStorage {
         return current
     }
 
+    /** Puts a project back in the list after it comes out of the bin. */
+    fun restoreProject(
+        context: Context,
+        summary: StudioProjectSummary,
+        existing: List<StudioProjectSummary>
+    ) {
+        val updated = (existing.filterNot { it.id == summary.id } + summary)
+            .sortedByDescending { it.lastModifiedMillis }
+        persistProjects(context, updated)
+    }
+
     fun deleteProject(
         context: Context,
         projectId: String
@@ -272,10 +283,14 @@ object StudioProjectStorage {
         persistProjects(context, current)
         try {
             val projectsDir = File(context.filesDir, "studio_projects").canonicalFile
-            target?.filePath?.let { path ->
-                val f = File(path).canonicalFile
-                if (f.parentFile == projectsDir && f.exists()) {
-                    f.delete()
+            // The project's audio goes to the bin first, so a wrong delete can be undone.
+            val binned = target?.let { StudioBin.binProject(context, it) } ?: false
+            if (!binned) {
+                target?.filePath?.let { path ->
+                    val f = File(path).canonicalFile
+                    if (f.parentFile == projectsDir && f.exists()) {
+                        f.delete()
+                    }
                 }
             }
         } catch (_: Throwable) {}

@@ -22,7 +22,9 @@ data class SilenceSettings(
     val reducePercent: Int = 10,
     val maxSilenceMs: Long = 300L,
     val crossfadeMs: Long = 20L,
-    val keepEdgeMs: Long = 80L
+    val keepEdgeMs: Long = 80L,
+    /** How much of the recording's own room tone to leave at every join. Zero keeps the old behaviour. */
+    val roomToneMs: Long = 0L
 )
 
 /** What one run did, in numbers that can be spoken. */
@@ -48,7 +50,8 @@ object SilenceRemover {
         reducePercent = s.reducePercent.coerceIn(0, 100),
         maxSilenceMs = s.maxSilenceMs.coerceIn(0L, 5000L),
         crossfadeMs = s.crossfadeMs.coerceIn(0L, 250L),
-        keepEdgeMs = s.keepEdgeMs.coerceIn(0L, 2000L)
+        keepEdgeMs = s.keepEdgeMs.coerceIn(0L, 2000L),
+        roomToneMs = s.roomToneMs.coerceIn(0L, 1200L)
     )
 
     /** The silent stretches, as start and length in samples, for a whole array. */
@@ -70,11 +73,21 @@ object SilenceRemover {
         return found
     }
 
-    /** How many samples of a silent stretch are kept. */
+    /**
+     * How many samples of a silent stretch are kept.
+     *
+     * With room tone turned on, a short piece of the quiet is always kept, and it is the recording's
+     * own quiet rather than added silence, so a join never lands on a hard cut into dead air.
+     */
     private fun kept(lengthSamples: Long, sampleRate: Int, s: SilenceSettings): Long {
         val share = (lengthSamples.toDouble() * s.reducePercent / 100.0).roundToInt().toLong()
         val cap = ((s.maxSilenceMs.toDouble() / 1000.0) * sampleRate).roundToInt().toLong()
-        return share.coerceAtMost(if (cap <= 0L) 0L else cap).coerceAtMost(lengthSamples).coerceAtLeast(0L)
+        var result = share.coerceAtMost(if (cap <= 0L) 0L else cap).coerceAtMost(lengthSamples).coerceAtLeast(0L)
+        if (s.roomToneMs > 0L) {
+            val floor = ((s.roomToneMs.toDouble() / 1000.0) * sampleRate).roundToInt().toLong().coerceAtLeast(0L)
+            result = max(result, min(floor, lengthSamples))
+        }
+        return result
     }
 
     /** Removes the silence from a whole array, the way the short recording tools work. */

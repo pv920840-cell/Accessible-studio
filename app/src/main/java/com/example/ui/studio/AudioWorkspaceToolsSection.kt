@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -119,6 +120,14 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
+/** How much audio fits in one file of this size, as 16-bit WAV at the rate and channels in use. */
+private fun sizeSplitIntervalMs(targetMb: Long, sampleRate: Int, channels: Int): Long {
+    val bytesPerSecond = sampleRate.coerceAtLeast(8000).toLong() * channels.coerceIn(1, 2).toLong() * 2L
+    if (bytesPerSecond <= 0L) return 1000L
+    val targetBytes = targetMb.coerceAtLeast(1L) * 1_000_000L
+    return ((targetBytes / bytesPerSecond) * 1000L).coerceAtLeast(1000L)
+}
+
 /** Says when an unfinished take was started, in words that carry the day as well as the time. */
 private fun recordingFoundWhen(startedAtMs: Long): String {
     val day = java.text.SimpleDateFormat("d MMMM yyyy", Locale.US).format(java.util.Date(startedAtMs))
@@ -167,6 +176,8 @@ fun AudioWorkspaceToolsSection(
     onLoadMainAudioPcm: ((ShortArray, Int, String) -> Unit)? = null,
     /** True when the open recording is too long to hold in memory, so a tool has to stream it. */
     mainIsLongRecording: Boolean = false,
+    /** A stable name for the open file, so the listening position is remembered for it. */
+    listeningFileKey: String = "",
     /** Mixes the timeline down into the one open recording. */
     onMixDownTimeline: ((AudioTimelineProject, Boolean) -> Unit)? = null,
     /** Runs a tool over the open long recording, a chunk at a time, and swaps the result in. */
@@ -1992,6 +2003,18 @@ fun AudioWorkspaceToolsSection(
             }
         }
 
+        AudioFeatureTool.LISTENING -> {
+            ListeningPanel(
+                pcm = pcm,
+                sampleRate = sampleRate,
+                title = sessionTitle,
+                fileKey = listeningFileKey,
+                cuePoints = cuePoints,
+                onUpdateCuePoints = onUpdateCuePoints,
+                playerManager = playerManager
+            )
+        }
+
         AudioFeatureTool.MULTI_TRIM -> {
             val ranges = remember { mutableStateListOf<Pair<Long, Long>>() }
             Card(modifier = Modifier.fillMaxWidth().testTag("card_workspace_multi_trim")) {
@@ -2494,6 +2517,8 @@ fun AudioWorkspaceToolsSection(
             var mode by remember { mutableStateOf("INTERVAL") }
             var intervalMs by remember { mutableLongStateOf(15_000L) }
             var partCount by remember { mutableIntStateOf(3) }
+            var sizeMb by remember { mutableLongStateOf(20L) }
+            val channelsInUse = if (rightPcm != null && rightPcm.size == pcm.size && pcm.isNotEmpty()) 2 else 1
             val initSplitStart = trimStartMs.coerceIn(0L, (safeDur - 1L).coerceAtLeast(0L))
             var rangeStartMs by remember(durationMs, trimStartMs) { mutableLongStateOf(initSplitStart) }
             var rangeEndMs by remember(durationMs, trimEndMs) {
@@ -2665,6 +2690,7 @@ fun AudioWorkspaceToolsSection(
                         FilterChip(selected = mode == "INTERVAL", onClick = { mode = "INTERVAL" }, label = { Text("By Length") }, modifier = Modifier.heightIn(min = 48.dp))
                         FilterChip(selected = mode == "COUNT", onClick = { mode = "COUNT" }, label = { Text("Equal Parts") }, modifier = Modifier.heightIn(min = 48.dp))
                         FilterChip(selected = mode == "SILENCE", onClick = { mode = "SILENCE" }, label = { Text("By Silence") }, modifier = Modifier.heightIn(min = 48.dp))
+                        FilterChip(selected = mode == "SIZE", onClick = { mode = "SIZE" }, label = { Text("By Size") }, modifier = Modifier.heightIn(min = 48.dp))
                     }
                     if (mode == "INTERVAL") {
                         AccessibleEffectSlider(
@@ -2689,13 +2715,33 @@ fun AudioWorkspaceToolsSection(
                             spokenDescription = "Divide into $safeParts equal parts",
                             testTag = "slider_audio_auto_split_count"
                         )
+                    } else if (mode == "SIZE") {
+                        val targetMb = sizeMb.coerceIn(1L, 250L)
+                        AccessibleEffectSlider(
+                            title = "Size of each part",
+                            value = targetMb.toFloat(),
+                            onValueChange = { sizeMb = it.roundToInt().toLong().coerceIn(1L, 250L) },
+                            valueRange = 1f..250f,
+                            step = 1f,
+                            displayValue = "$targetMb megabytes",
+                            spokenDescription = "About $targetMb megabytes each, as WAV, which is about " +
+                                AccessibilityHelper.formatTimeSpoken(sizeSplitIntervalMs(targetMb, sampleRate, channelsInUse)) + " of audio",
+                            testTag = "slider_audio_auto_split_size"
+                        )
+                        Text(
+                            text = "About $targetMb megabytes a part as WAV, which is about " +
+                                AccessibilityHelper.formatTimeSpoken(sizeSplitIntervalMs(targetMb, sampleRate, channelsInUse)) +
+                                " of audio each. A compressed format makes smaller files from the same part.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
-                    val previewRanges = remember(pcm, sampleRate, mode, intervalMs, partCount, rangeStartMs, rangeEndMs) {
+                    val previewRanges = remember(pcm, sampleRate, mode, intervalMs, partCount, sizeMb, channelsInUse, rangeStartMs, rangeEndMs) {
                         StudioAudioProcessor.computeAutoSplitRanges(
                             samples = pcm,
                             sampleRate = sampleRate,
-                            mode = mode,
-                            intervalMs = intervalMs,
+                            mode = if (mode == "SIZE") "INTERVAL" else mode,
+                            intervalMs = if (mode == "SIZE") sizeSplitIntervalMs(sizeMb, sampleRate, channelsInUse) else intervalMs,
                             partCount = partCount,
                             rangeStartMs = rangeStartMs,
                             rangeEndMs = rangeEndMs
@@ -2751,7 +2797,7 @@ fun AudioWorkspaceToolsSection(
                             val capStart = rangeStartMs
                             val capEnd = rangeEndMs
                             val capMode = mode
-                            val capInterval = intervalMs
+                            val capInterval = if (mode == "SIZE") sizeSplitIntervalMs(sizeMb, sampleRate, channelsInUse) else intervalMs
                             val capCount = partCount
                             scope.launch {
                                 try {
@@ -2799,6 +2845,7 @@ fun AudioWorkspaceToolsSection(
         AudioFeatureTool.JOIN_MERGE_AUDIO -> {
             val extraClips = remember { mutableStateListOf<Pair<String, ShortArray>>() }
             var crossfadeMs by remember { mutableLongStateOf(20L) }
+            var gapMs by remember { mutableLongStateOf(0L) }
             val pickJoinLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
                 uri ?: return@rememberLauncherForActivityResult
                 scope.launch {
@@ -2820,14 +2867,22 @@ fun AudioWorkspaceToolsSection(
                     }
                 }
             }
-            LaunchedEffect(extraClips.size, crossfadeMs) {
+            LaunchedEffect(extraClips.size, crossfadeMs, gapMs) {
                 if (extraClips.isNotEmpty()) {
-                    val extras = extraClips.map { it.second }.toList()
+                    val gapSamples = if (gapMs > 0L) {
+                        ((gapMs.toDouble() / 1000.0) * sampleRate).toInt().coerceAtLeast(0)
+                    } else {
+                        0
+                    }
+                    val extras = extraClips.map { clip ->
+                        if (gapSamples > 0) ShortArray(gapSamples) + clip.second else clip.second
+                    }.toList()
                     val capFade = crossfadeMs
                     onUpdatePendingQueueEdit?.invoke(
                         QueuedAudioEdit(
                             toolTitle = AudioFeatureTool.JOIN_MERGE_AUDIO.title,
-                            summary = "Join +${extras.size} clips (${capFade}ms crossfade)",
+                            summary = "Join +${extras.size} clips (${capFade}ms crossfade)" +
+                                if (gapMs > 0L) ", ${gapMs}ms gap" else "",
                             transform = { src, sr ->
                                 StudioAudioProcessor.joinAudioTracks(listOf(src) + extras, capFade, sr)
                             }
@@ -2857,9 +2912,59 @@ fun AudioWorkspaceToolsSection(
                         spokenDescription = "Join crossfade $crossfadeMs milliseconds",
                         testTag = "slider_join_crossfade"
                     )
+                    AccessibleEffectSlider(
+                        title = "Gap between clips",
+                        value = gapMs.toFloat(),
+                        onValueChange = { gapMs = it.toLong().coerceIn(0L, 5000L) },
+                        valueRange = 0f..5000f,
+                        step = 100f,
+                        displayValue = if (gapMs <= 0L) "no gap" else AccessibilityHelper.formatTimeSpoken(gapMs),
+                        spokenDescription = "Gap between joined clips, " +
+                            if (gapMs <= 0L) "none" else AccessibilityHelper.formatTimeSpoken(gapMs),
+                        testTag = "slider_join_gap"
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            val rate = sampleRate.coerceAtLeast(8000)
+                            val mainSamples = if (mainIsLongRecording) {
+                                ((durationMs.toDouble() / 1000.0) * rate).toLong()
+                            } else {
+                                pcm.size.toLong()
+                            }
+                            val clipsSamples = extraClips.sumOf { it.second.size.toLong() }
+                            val gapSamples = if (gapMs > 0L && extraClips.isNotEmpty()) {
+                                ((gapMs.toDouble() / 1000.0) * rate).toLong() * extraClips.size
+                            } else {
+                                0L
+                            }
+                            val totalMs = (((mainSamples + clipsSamples + gapSamples).toDouble() / rate) * 1000.0).toLong()
+                            val gapWords = if (gapMs <= 0L) "no gap" else "a gap of ${AccessibilityHelper.formatTimeSpoken(gapMs)}"
+                            AccessibilityHelper.announceAction(
+                                view,
+                                context,
+                                "The joined file will be ${AccessibilityHelper.formatTimeSpoken(totalMs)} long, " +
+                                    "with ${extraClips.size} clip${if (extraClips.size == 1) "" else "s"} added and $gapWords."
+                            )
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("btn_join_speak_total")
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                contentDescription = "Speak the total length before joining"
+                            }
+                    ) { Text("Speak the total length first", fontWeight = FontWeight.SemiBold) }
                     Button(
                         onClick = {
-                            val clips = extraClips.map { it.second }.toList()
+                            val gapSamples = if (gapMs > 0L) {
+                                ((gapMs.toDouble() / 1000.0) * sampleRate).toInt().coerceAtLeast(0)
+                            } else {
+                                0
+                            }
+                            val clips = extraClips.map { clip ->
+                                if (gapSamples > 0) ShortArray(gapSamples) + clip.second else clip.second
+                            }.toList()
                             val label = "Joined ${clips.size + 1} audio clips"
                             val longRunner = onApplyLongAudioTool
                             if (mainIsLongRecording && longRunner != null && clips.isNotEmpty()) {
@@ -3063,6 +3168,38 @@ fun AudioWorkspaceToolsSection(
 
         AudioFeatureTool.INSERT_SILENCE -> {
             var silenceMs by remember { mutableLongStateOf(1000L) }
+            var insertTitle by remember { mutableStateOf("") }
+            var insertPcm by remember { mutableStateOf(ShortArray(0)) }
+            var insertBusy by remember { mutableStateOf(false) }
+            val insertFileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+                uri ?: return@rememberLauncherForActivityResult
+                scope.launch {
+                    insertBusy = true
+                    try {
+                        val loaded = withContext(Dispatchers.IO) {
+                            val decoded = audioProcessor.decodeUriToPcm(uri, sampleRate)
+                            val name = audioProcessor.queryAudioDisplayName(uri) ?: "Chosen file"
+                            decoded to name
+                        }
+                        if (loaded.first.isNotEmpty()) {
+                            insertPcm = loaded.first
+                            insertTitle = loaded.second
+                            AccessibilityHelper.announceAction(
+                                view,
+                                context,
+                                "Chosen ${loaded.second}, ${AccessibilityHelper.formatTimeSpoken(((loaded.first.size.toDouble() / sampleRate.coerceAtLeast(8000)) * 1000.0).toLong())} long, to insert at the cursor."
+                            )
+                        } else {
+                            AccessibilityHelper.announceAction(view, context, "That file could not be read, so nothing was chosen.")
+                        }
+                    } catch (t: Throwable) {
+                        if (t is CancellationException) throw t
+                        AccessibilityHelper.announceAction(view, context, "That file could not be read: ${t.localizedMessage ?: "unsupported format"}")
+                    } finally {
+                        insertBusy = false
+                    }
+                }
+            }
             LaunchedEffect(silenceMs, currentPosMs) {
                 val capSilence = silenceMs
                 val capPos = currentPosMs
@@ -3096,6 +3233,70 @@ fun AudioWorkspaceToolsSection(
                         },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_insert_silence_apply")
                     ) { Text("Insert Silence at Cursor", fontWeight = FontWeight.Bold) }
+
+                    // The same idea with a file instead of silence: the chosen audio is dropped in
+                    // at the cursor and everything after it moves along, so nothing is overwritten.
+                    Text(
+                        text = "Insert a file here",
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.semantics { heading() }
+                    )
+                    Text(
+                        text = if (insertPcm.isEmpty()) {
+                            "No file chosen yet. Choose one and it is inserted at the cursor, and the rest of the recording moves along behind it."
+                        } else {
+                            "Chosen: $insertTitle, " +
+                                AccessibilityHelper.formatTimeSpoken(((insertPcm.size.toDouble() / sampleRate.coerceAtLeast(8000)) * 1000.0).toLong()) +
+                                " long. It goes in at ${AccessibilityHelper.formatTimeVisual(currentPosMs)}."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("txt_insert_file_summary")
+                    )
+                    OutlinedButton(
+                        onClick = { insertFileLauncher.launch(arrayOf("audio/*")) },
+                        enabled = !insertBusy,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("btn_insert_file_choose")
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                contentDescription = "Choose a file to insert at the cursor"
+                            }
+                    ) {
+                        Icon(Icons.Default.FolderOpen, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (insertBusy) "Reading the file..." else "Choose a File to Insert", fontWeight = FontWeight.SemiBold)
+                    }
+                    Button(
+                        onClick = {
+                            val piece = insertPcm
+                            val at = currentPosMs
+                            val name = insertTitle
+                            if (piece.isEmpty()) {
+                                AccessibilityHelper.announceAction(view, context, "Choose a file first, then it can be inserted at the cursor.")
+                            } else {
+                                onApplyPcmTransform("Inserted $name at the cursor") { src ->
+                                    StudioAudioProcessor.insertPcmAt(src, at, piece, sampleRate)
+                                }
+                            }
+                        },
+                        enabled = insertPcm.isNotEmpty(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("btn_insert_file_apply")
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                contentDescription = if (insertPcm.isEmpty()) {
+                                    "Insert the chosen file at the cursor, choose a file first"
+                                } else {
+                                    "Insert $insertTitle at the cursor"
+                                }
+                            }
+                    ) { Text("Insert This File at Cursor", fontWeight = FontWeight.Bold) }
                 }
             }
         }

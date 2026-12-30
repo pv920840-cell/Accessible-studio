@@ -73,6 +73,10 @@ Accessible Studio gives you 58 features, 38 for video and 20 for audio, and ever
 • A take is written to the phone as it records, so a crash, a closed app or a flat battery cannot lose it. The recording keeps going with the screen off, and a notification stays in the shade while it runs.
 • Voice Recorder says how many minutes there is room for before a take, speaks the highest peak, warns once past the ceiling you set, and drops a mark into the take with Mark this moment. The marks become cue markers when the take stops.
 • Microphone lists the phone's own microphone, a wired headset and a Bluetooth headset, and remembers the choice. A call coming in pauses the take, and it carries on when the call ends.
+• Listening is its own tool. Skip dead air jumps over quiet stretches while it plays, Replay the last ten seconds goes back ten seconds, Jump back to the last pause goes to the quiet before the words, Compare two places plays point A or point B, and every cue marker can be heard with three seconds around it or renamed. Nothing there cuts or saves anything.
+• A project opens where you left it, and the button in the title bar speaks the file: its name, its length, mono or stereo, the rate, where it came from and whether there are unsaved changes.
+• Remove Silence has Room tone at the joins, so a join keeps a short piece of the recording's own quiet instead of a hard cut. Auto Splitter has By Size, which cuts parts by megabytes and says how much audio that is. Join has a gap between clips and a button that speaks the total length first. Insert Silence can insert a chosen file at the cursor, not only silence.
+• A file opened or shared from another app comes straight into the editor, and the Start recording shortcut on the home screen opens the Voice Recorder on a fresh take.
 • If a take was interrupted, Voice Recorder offers it back with Keep this recording or Discard it, saying when it started and how long it is. A take too long to hold in memory is saved into Music, Audio Studio instead.
 
 2. Marking a range and cutting

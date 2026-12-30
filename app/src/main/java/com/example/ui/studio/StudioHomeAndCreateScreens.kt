@@ -117,7 +117,8 @@ fun StudioHomeScreen(
     onChangeProjectType: (StudioProjectSummary, ProjectMediaType) -> Unit = { _, _ -> },
     onDeleteProject: (StudioProjectSummary) -> Unit = {},
     onDeleteProjects: (List<StudioProjectSummary>) -> Unit = {},
-    onShareProject: ((StudioProjectSummary) -> Unit)? = null
+    onShareProject: ((StudioProjectSummary) -> Unit)? = null,
+    onOpenBin: () -> Unit = {}
 ) {
     val isHighContrast = LocalHighContrast.current
     val context = LocalContext.current
@@ -345,6 +346,14 @@ fun StudioHomeScreen(
                         tag = "btn_home_settings",
                         isHighContrast = isHighContrast,
                         onClick = onOpenSettings,
+                        modifier = Modifier.weight(1f)
+                    )
+                    HomeSecondaryNavButton(
+                        label = "Bin",
+                        icon = Icons.Default.Delete,
+                        tag = "btn_home_bin",
+                        isHighContrast = isHighContrast,
+                        onClick = onOpenBin,
                         modifier = Modifier.weight(1f)
                     )
                 }

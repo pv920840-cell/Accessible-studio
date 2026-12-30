@@ -135,7 +135,12 @@ class MediaRepository(private val context: Context) {
     suspend fun deleteExport(media: ExportedMedia): Boolean = withContext(Dispatchers.IO) {
         val deleted = try {
             val file = File(media.filePath)
-            if (file.exists()) file.delete() else false
+            if (file.exists()) {
+                // The file waits in the bin, so a wrong delete can be undone.
+                StudioBin.binExport(context, file, media.title) || file.delete()
+            } else {
+                false
+            }
         } catch (_: Throwable) {
             false
         }

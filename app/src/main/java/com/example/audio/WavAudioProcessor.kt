@@ -84,7 +84,9 @@ data class AudioExportOptions(
     val title: String = "",
     val artist: String = "",
     val album: String = "",
-    val trackNumber: String = ""
+    val trackNumber: String = "",
+    /** Says the file's name and length at the very start of the exported audio. */
+    val spokenSlate: Boolean = false
 )
 
 class WavAudioProcessor(val context: Context? = null) {
@@ -1626,6 +1628,20 @@ class WavAudioProcessor(val context: Context? = null) {
         }
     }
 
+    /** Any rate to any other, for a spoken slate that has to match the export's rate. */
+    private fun resampleLinearMono(pcm: ShortArray, fromRate: Int, toRate: Int): ShortArray {
+        if (pcm.isEmpty() || fromRate == toRate || fromRate <= 0 || toRate <= 0) return pcm
+        val ratio = fromRate.toDouble() / toRate.toDouble()
+        val outCount = (pcm.size / ratio).toInt().coerceAtLeast(1)
+        return ShortArray(outCount) { index ->
+            val position = index * ratio
+            val left = position.toInt().coerceIn(0, pcm.size - 1)
+            val right = (left + 1).coerceAtMost(pcm.size - 1)
+            val fraction = position - left
+            ((pcm[left] * (1.0 - fraction)) + (pcm[right] * fraction)).toInt().toShort()
+        }
+    }
+
     suspend fun exportSingleAudioFile(
         mainPcm: ShortArray,
         bgTrackConfig: BgTrackConfig? = null,
@@ -1715,6 +1731,42 @@ class WavAudioProcessor(val context: Context? = null) {
             }
         }
         onProgress(0.65f)
+
+        // A spoken slate: the file's name and how long it runs, said before the audio starts.
+        val slateContext = context
+        if (exportOptions.spokenSlate && slateContext != null) {
+            val totalSeconds = (rendered.size.toLong() / sr.coerceAtLeast(1)).coerceAtLeast(0L)
+            val minutes = totalSeconds / 60
+            val seconds = totalSeconds % 60
+            val lengthWords = when {
+                minutes > 0L && seconds > 0L ->
+                    "$minutes minute${if (minutes == 1L) "" else "s"} $seconds second${if (seconds == 1L) "" else "s"}"
+                minutes > 0L -> "$minutes minute${if (minutes == 1L) "" else "s"}"
+                else -> "$seconds second${if (seconds == 1L) "" else "s"}"
+            }
+            val spokenName = exportOptions.title.ifBlank { outputFileName }.trim().ifBlank { "Untitled" }
+            val slateText = "$spokenName. $lengthWords."
+            val clip = runCatching {
+                SpokenNarration.speakToClip(
+                    context = slateContext,
+                    text = slateText,
+                    voiceName = SpokenNarration.savedVoiceName(slateContext),
+                    label = "Spoken slate"
+                )
+            }.getOrNull()
+            if (clip != null && clip.pcm.isNotEmpty()) {
+                val slatePcm = resampleLinearMono(clip.pcm, clip.sampleRate, sr)
+                val gap = ShortArray((sr * 0.35f).toInt().coerceAtLeast(1))
+                val slateWithGap = slatePcm + gap
+                rendered = slateWithGap + rendered
+                renderedL?.let { renderedL = slateWithGap + it }
+                renderedR?.let { renderedR = slateWithGap + it }
+                onNotice?.invoke("The export starts with a spoken slate: $slateText")
+            } else {
+                onNotice?.invoke("This phone could not speak the slate, so the export went ahead without it.")
+            }
+            runCatching { clip?.filePath?.let { File(it).delete() } }
+        }
 
         val cleanFormat = format.trim().uppercase()
         val ext = when (cleanFormat) {

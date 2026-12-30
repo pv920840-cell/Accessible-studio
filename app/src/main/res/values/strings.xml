@@ -14,4 +14,6 @@
     <string name="cd_nudge_forward_small">Forward 0.5 seconds</string>
     <string name="cd_nudge_forward_large">Forward 5 seconds</string>
     <string name="export_complete_announcement">Export completed successfully. File saved to single output file.</string>
+    <string name="shortcut_record_short">Start recording</string>
+    <string name="shortcut_record_long">Start a recording in Accessible Studio</string>
 </resources>

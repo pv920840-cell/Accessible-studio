@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -104,6 +105,7 @@ import com.example.data.EffectPanelSettingsStore
 import com.example.data.FxDefaultsStore
 import com.example.data.MediaRepository
 import com.example.data.StudioSettingsState
+import com.example.data.StudioPreferences
 import com.example.ui.components.AccessibleAudioWaveform
 import com.example.ui.components.AccessibleTransportControls
 import com.example.ui.components.AccessibleTrimSection
@@ -303,6 +305,13 @@ fun AudioFeatureWorkspaceScreen(
 
     val isPlaying by playerManager.isPlaying.collectAsState()
     val currentPosMs by playerManager.currentPositionMs.collectAsState()
+
+    // Where the playhead is, written down for this project, so it opens where it was left.
+    LaunchedEffect(session.projectId, currentPosMs) {
+        if (session.projectId.isNotBlank() && currentPosMs > 0L) {
+            StudioPreferences.saveListeningPositionMs(context, session.projectId, currentPosMs)
+        }
+    }
     val scrubDir by playerManager.scrubDirection.collectAsState()
     val exports by mediaRepository.exportedFiles.collectAsState()
     val audioExports = remember(exports) { exports.filter { !it.isVideo } }
@@ -314,6 +323,24 @@ fun AudioFeatureWorkspaceScreen(
             playerManager.setPlaybackRate(settings.audioPlaybackRate)
             recorderManager.applySettings(settings)
         }
+    }
+
+    // A project opens where it was left, once, and says where that is.
+    val resumeHandledFor = remember(session.projectId) { mutableStateOf(false) }
+    LaunchedEffect(session.projectId, hasAudioLoaded, initialDurationMs) {
+        if (resumeHandledFor.value || !hasAudioLoaded || initialDurationMs <= 4000L) return@LaunchedEffect
+        val saved = StudioPreferences.loadListeningPositionMs(context, session.projectId)
+        if (saved <= 2000L || saved >= initialDurationMs - 2000L) {
+            resumeHandledFor.value = true
+            return@LaunchedEffect
+        }
+        resumeHandledFor.value = true
+        playerManager.seekTo(saved)
+        AccessibilityHelper.announceAction(
+            view,
+            context,
+            "Resumed where you left off, ${AccessibilityHelper.formatTimeSpoken(saved)} of ${AccessibilityHelper.formatTimeSpoken(initialDurationMs)}."
+        )
     }
 
     // Sync the long recording card handle when opening a file-backed mono or stereo 16-bit WAV session.
@@ -2089,6 +2116,35 @@ fun AudioFeatureWorkspaceScreen(
                     )
                 }
 
+                // One press says what this file is, for anyone who cannot see the title bar.
+                IconButton(
+                    onClick = {
+                        val channels = when {
+                            longRecording?.channels == 2 -> "stereo"
+                            workingRightPcm != null && workingRightPcm?.size == workingPcm.size && workingPcm.isNotEmpty() -> "stereo"
+                            else -> "mono"
+                        }
+                        val lengthText = AccessibilityHelper.formatTimeSpoken(initialDurationMs)
+                        val rateText = "${(workingSampleRate / 1000.0)} kilohertz".replace(".0 ", " ")
+                        val where = when {
+                            !hasAudioLoaded && longRecording == null -> "No file is open."
+                            longRecording != null -> "It is a long recording, held in a work file on the phone."
+                            isFileBacked -> "It came from a file on the phone."
+                            else -> "It was recorded or built in the app and is held in memory."
+                        }
+                        val unsaved = if (hasChanges) " There are changes not saved yet." else ""
+                        AccessibilityHelper.announceAction(
+                            view,
+                            context,
+                            "This file is ${workingTitle.ifBlank { "untitled" }}. It is $lengthText long, $channels, $rateText. $where$unsaved"
+                        )
+                    },
+                    modifier = Modifier
+                        .semantics { contentDescription = "Speak the status of this file" }
+                ) {
+                    Icon(Icons.Default.Info, contentDescription = null)
+                }
+
                 if (undoStack.isNotEmpty() || longUndoFiles.isNotEmpty() || fileUndoStack.isNotEmpty()) {
                     IconButton(
                         onClick = {
@@ -3542,6 +3598,7 @@ fun AudioFeatureWorkspaceScreen(
                         AudioWorkspaceToolsSection(
                             tool = tool,
                             sessionTitle = workingTitle,
+                            listeningFileKey = session.projectId,
                             pcm = workingPcm,
                             rightPcm = workingRightPcm,
                             sampleRate = workingSampleRate,

@@ -11,6 +11,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -20,15 +21,20 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.accessibility.AccessibilityHelper
 import com.example.audio.SilenceSettings
 import com.example.ui.components.AccessibleEffectSlider
 import kotlin.math.roundToInt
@@ -46,12 +52,15 @@ fun RemoveSilencePanel(
     onTrimEdges: (thresholdDb: Float, keepMs: Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val view = LocalView.current
     var thresholdDb by remember { mutableFloatStateOf(-40f) }
     var minSilenceMs by remember { mutableLongStateOf(450L) }
     var reducePercent by remember { mutableIntStateOf(10) }
     var maxSilenceMs by remember { mutableLongStateOf(300L) }
     var crossfadeMs by remember { mutableLongStateOf(20L) }
     var keepEdgeMs by remember { mutableLongStateOf(80L) }
+    var roomToneOn by remember { mutableStateOf(false) }
     var lastResult by remember { mutableStateOf("") }
 
     fun settings(): SilenceSettings = SilenceSettings(
@@ -60,7 +69,8 @@ fun RemoveSilencePanel(
         reducePercent = reducePercent,
         maxSilenceMs = maxSilenceMs,
         crossfadeMs = crossfadeMs,
-        keepEdgeMs = keepEdgeMs
+        keepEdgeMs = keepEdgeMs,
+        roomToneMs = if (roomToneOn) 150L else 0L
     )
 
     Card(
@@ -122,6 +132,40 @@ fun RemoveSilencePanel(
                     "Zero takes it out completely.",
                 testTag = "slider_remove_silence_keep_percent"
             )
+
+            // Room tone at the joins: a short piece of the recording's own quiet stays at every join,
+            // so a join never lands on a hard cut into dead air.
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Switch(
+                    checked = roomToneOn,
+                    onCheckedChange = { on ->
+                        roomToneOn = on
+                        AccessibilityHelper.announceAction(
+                            view,
+                            context,
+                            if (on) "Room tone at the joins on. A short piece of the recording's own quiet stays at every join."
+                            else "Room tone at the joins off."
+                        )
+                    },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("switch_remove_silence_room_tone")
+                        .semantics(mergeDescendants = true) {
+                            role = Role.Switch
+                            stateDescription = if (roomToneOn) "On" else "Off"
+                            contentDescription = "Keep room tone at the joins"
+                        }
+                )
+                Text(
+                    text = "Room tone at the joins",
+                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
             AccessibleEffectSlider(
                 title = "Longest Pause to Keep",
                 value = maxSilenceMs.toFloat(),

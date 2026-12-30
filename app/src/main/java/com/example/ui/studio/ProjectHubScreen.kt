@@ -33,6 +33,7 @@ import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.CompareArrows
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Hearing
 import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Layers
@@ -826,6 +827,7 @@ private fun audioToolIcon(tool: AudioFeatureTool): ImageVector = when (tool) {
     AudioFeatureTool.CUE_POINTS -> Icons.Default.Bookmarks
     AudioFeatureTool.CHAPTERS -> Icons.Default.Bookmarks
     AudioFeatureTool.AB_COMPARE -> Icons.Default.CompareArrows
+    AudioFeatureTool.LISTENING -> Icons.Default.Hearing
     AudioFeatureTool.AUDIO_STATS -> Icons.Default.Equalizer
     AudioFeatureTool.BACKING_TRACK -> Icons.Default.Mic
     AudioFeatureTool.TAKES -> Icons.Default.PlaylistAdd

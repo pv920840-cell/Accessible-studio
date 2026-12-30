@@ -170,6 +170,15 @@ class MainActivity : ComponentActivity() {
 
             val activityContext = this@MainActivity
             val appCoroutineScope = rememberCoroutineScope()
+            // A file handed over from another app, so it opens straight in the editor.
+            val handedOverFileUri = remember {
+                val data = intent?.data
+                if (data != null && intent?.action == android.content.Intent.ACTION_VIEW) data else null
+            }
+            // The home-screen shortcut asks for the recorder by name.
+            val startedFromRecordingShortcut = remember {
+                intent?.action == "com.example.action.START_RECORDING"
+            }
 
             // A take that stopped without being finished is spoken about once, so it is not forgotten.
             LaunchedEffect(Unit) {
@@ -497,6 +506,8 @@ class MainActivity : ComponentActivity() {
             AccessibleStudioTheme(isHighContrast = isHighContrast) {
                 StudioRootCoordinator(
                     mediaRepository = mediaRepository,
+                    openFileUri = handedOverFileUri,
+                    startWithRecorder = startedFromRecordingShortcut,
                     isHighContrast = isHighContrast,
                     hapticsEnabled = isHapticsEnabled,
                     defaultExportFormat = defaultExportFormat,

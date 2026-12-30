@@ -493,6 +493,17 @@ fun AudioEditorScreen(
                 )
                 }
 
+                item(key = "audio_tool_listening") {
+                CategoryFeatureButton(
+                title = AudioFeatureTool.LISTENING.title,
+                subtitle = AudioFeatureTool.LISTENING.subtitle,
+                icon = Icons.Default.Hearing,
+                isHighContrast = isHighContrast,
+                tag = "btn_audio_editor_listening",
+                onClick = { onOpenAudioTool(AudioFeatureTool.LISTENING) }
+                )
+                }
+
                 item(key = "audio_tool_audio_stats") {
                 CategoryFeatureButton(
                 title = AudioFeatureTool.AUDIO_STATS.title,

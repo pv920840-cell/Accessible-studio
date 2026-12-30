@@ -157,6 +157,11 @@ enum class AudioFeatureTool(
         subtitle = "Open two files, hear either one at the same point, and switch between them with one button",
         tag = "hub_feature_audio_ab_compare"
     ),
+    LISTENING(
+        title = "Listening",
+        subtitle = "Skip dead air while playing, replay the last ten seconds, jump back to the last pause, compare two places, and hear or rename a cue marker",
+        tag = "hub_feature_audio_listening"
+    ),
     BACKING_TRACK(
         title = "Backing Track",
         subtitle = "Play a track while you record over it: the music goes to your headphones and the microphone records you on top",
@@ -199,6 +204,7 @@ fun accessibleAudioTools(): List<AudioFeatureTool> = listOf(
     AudioFeatureTool.CUE_POINTS,
     AudioFeatureTool.CHAPTERS,
     AudioFeatureTool.AB_COMPARE,
+    AudioFeatureTool.LISTENING,
     AudioFeatureTool.AUDIO_STATS
 )
 

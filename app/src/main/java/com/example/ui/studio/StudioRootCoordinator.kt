@@ -1,5 +1,6 @@
 package com.example.ui.studio
 
+import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -209,7 +210,11 @@ fun StudioRootCoordinator(
     onOpenHelp: () -> Unit,
     onOpenWhatsNew: () -> Unit,
     onOpenBatchProcessing: () -> Unit,
-    studioSettings: StudioSettingsState = StudioSettingsState()
+    studioSettings: StudioSettingsState = StudioSettingsState(),
+    /** A file handed over by another app, opened as soon as the studio is ready. */
+    openFileUri: Uri? = null,
+    /** Started from the home-screen shortcut, so the recorder opens straight away. */
+    startWithRecorder: Boolean = false
 ) {
     val context = LocalContext.current
     val view = LocalView.current
@@ -289,6 +294,7 @@ fun StudioRootCoordinator(
 
     // Hub Export Modal State
     var showHubExportDialog by remember { mutableStateOf(false) }
+    var showBinDialog by remember { mutableStateOf(false) }
     var isHubExporting by remember { mutableStateOf(false) }
     var hubExportProgress by remember { mutableFloatStateOf(0f) }
     var hubExportedFile by remember { mutableStateOf<File?>(null) }
@@ -625,6 +631,71 @@ fun StudioRootCoordinator(
                 ).show()
             }
         }
+    }
+
+    // A file handed over by another app opens straight into the audio editor.
+    LaunchedEffect(openFileUri) {
+        val uri = openFileUri ?: return@LaunchedEffect
+        try {
+            context.contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        } catch (_: Throwable) {
+        }
+        val rawName = uri.lastPathSegment?.substringAfterLast('/').orEmpty()
+        val title = StudioPreferences.extractBaseFileName(rawName).ifBlank { "Opened file" }
+        val summary = StudioProjectSummary(
+            id = "audio_open_${UUID.randomUUID()}",
+            title = title,
+            mediaType = ProjectMediaType.AUDIO,
+            sourceUri = uri,
+            filePath = null,
+            durationMillis = 0L,
+            fileSizeBytes = 0L,
+            lastModifiedMillis = System.currentTimeMillis(),
+            statusBadge = "Active"
+        )
+        AccessibilityHelper.announceAction(view, context, "Opening $title, handed over by another app.")
+        openAudioProjectIntoHub(summary)
+    }
+
+    // The home-screen shortcut opens the recorder on a fresh take, with nothing to hunt for.
+    LaunchedEffect(startWithRecorder) {
+        if (!startWithRecorder) return@LaunchedEffect
+        audioPlayer.stop()
+        val tool = AudioFeatureTool.RECORD_VOICE
+        val hasActiveAudio = activeAudioSession != null && activeProject?.mediaType == ProjectMediaType.AUDIO
+        if (!hasActiveAudio) {
+            val newId = "audio_direct_${UUID.randomUUID()}"
+            val newTitle = "Voice Recording"
+            val summary = StudioProjectSummary(
+                id = newId,
+                title = newTitle,
+                mediaType = ProjectMediaType.AUDIO,
+                sourceUri = null,
+                filePath = null,
+                durationMillis = 0L,
+                fileSizeBytes = 0L,
+                lastModifiedMillis = System.currentTimeMillis(),
+                statusBadge = "Active"
+            )
+            activeAudioSession = AudioProjectSessionState(
+                projectId = newId,
+                title = newTitle,
+                baseFileName = null,
+                pcm = ShortArray(0),
+                sampleRate = StudioAudioProcessor.SAMPLE_RATE,
+                trimStartMs = 0L,
+                trimEndMs = 0L,
+                hasUnsavedChanges = false
+            )
+            activeVideoSession = null
+            upsertSessionProject(summary)
+        }
+        activeFeatureWorkspace = ActiveFeatureWorkspace.AudioTool(tool)
+        destination = StudioRootDestination.FEATURE_WORKSPACE
+        AccessibilityHelper.announceAction(view, context, "Voice Recorder open. Tap Start Recording when you are ready.")
     }
 
     fun openVideoProjectIntoHub(
@@ -1140,6 +1211,7 @@ fun StudioRootCoordinator(
                             }
                         },
                         onOpenExports = { destination = StudioRootDestination.EXPORTS },
+                        onOpenBin = { showBinDialog = true },
                         onOpenAbout = onOpenAbout,
                         onOpenRecordingSettings = onOpenRecordingSettings,
                         onOpenSettings = onOpenSettings,
@@ -1739,6 +1811,11 @@ fun StudioRootCoordinator(
                 }
             }
         }
+    }
+
+    // The bin: deleted projects and exports, waiting to be put back.
+    if (showBinDialog) {
+        StudioBinDialog(onDismiss = { showBinDialog = false })
     }
 
     // Export Dialog from Project Hub

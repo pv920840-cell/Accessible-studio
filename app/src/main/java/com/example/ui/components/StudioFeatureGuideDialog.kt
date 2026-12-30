@@ -253,6 +253,7 @@ enum class FeatureGuideTopic {
     AUDIO_CUE_POINTS,
     AUDIO_CHAPTERS,
     AUDIO_AB_COMPARE,
+    AUDIO_LISTENING,
     AUDIO_STATS_INSPECTOR,
     AUDIO_BATCH_PROCESSING,
     AUDIO_MULTI_TRIM,
@@ -335,6 +336,7 @@ object FeatureGuideCatalog {
         AudioFeatureTool.CUE_POINTS -> FeatureGuideTopic.AUDIO_CUE_POINTS
         AudioFeatureTool.CHAPTERS -> FeatureGuideTopic.AUDIO_CHAPTERS
         AudioFeatureTool.AB_COMPARE -> FeatureGuideTopic.AUDIO_AB_COMPARE
+        AudioFeatureTool.LISTENING -> FeatureGuideTopic.AUDIO_LISTENING
         AudioFeatureTool.AUDIO_STATS -> FeatureGuideTopic.AUDIO_STATS_INSPECTOR
         AudioFeatureTool.FULL_DAW_STUDIO -> FeatureGuideTopic.AUDIO_TRIM_CUT
     }
@@ -1099,6 +1101,21 @@ object FeatureGuideCatalog {
             ),
             keyControls = "Silence Threshold, How Long a Pause Must Be and Shortest Chapter sliders, Find Chapters, Add as Cue Markers, Clear, and one heading for each chapter.",
             studioTip = "A two hour class usually settles at a two second pause and a fifteen second shortest chapter; raise the pause for fewer, longer chapters."
+        )
+
+        FeatureGuideTopic.AUDIO_LISTENING -> SingleFeatureGuideContent(
+            title = "Listening",
+            overview = "The aids that only move the playhead. Nothing on this card cuts, silences or saves anything: every button here moves where you are listening to, and the file stays exactly as it is.",
+            steps = listOf(
+                "1. Skip dead air while playing jumps over the quiet stretches as the recording plays. The Shortest pause to skip slider decides which quiet stretches count, so a breath is not skipped and a real gap is.",
+                "2. Replay the last ten seconds goes back ten seconds from where you are, which is the quick way to hear a word again.",
+                "3. Jump back to the last pause goes to the start of the quiet stretch before the words you are in.",
+                "4. Compare two places: play to a place and press Set A here, play to another and press Set B here, then Hear A or Hear B plays four seconds from that point.",
+                "5. Each cue marker can be heard with three seconds around it, and renamed. The name is what TalkBack says, so name it after what is in it.",
+                "6. The listening position is written down for the file, so the same file offers Resume at the place you left."
+            ),
+            keyControls = "Skip dead air while playing switch, Shortest pause to skip slider, Replay the last ten seconds, Jump back to the last pause, Set A here, Set B here, Hear A, Hear B, Hear 3 seconds and Rename for each cue marker, and Resume at.",
+            studioTip = "On a long class, turn skip dead air on with a two second shortest pause: the teaching is kept and the walk between slides goes by."
         )
 
         FeatureGuideTopic.AUDIO_AB_COMPARE -> SingleFeatureGuideContent(

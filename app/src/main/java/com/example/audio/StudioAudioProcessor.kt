@@ -666,6 +666,27 @@ object StudioAudioProcessor {
     }
 
     /**
+     * Drops another piece of audio in at the cursor, keeping everything before and after it.
+     * The open recording grows by the length of the inserted piece; nothing is overwritten.
+     */
+    fun insertPcmAt(
+        original: ShortArray,
+        positionMs: Long,
+        insert: ShortArray,
+        sampleRate: Int = SAMPLE_RATE
+    ): ShortArray {
+        if (insert.isEmpty()) return original.copyOf()
+        val safeRate = sampleRate.coerceAtLeast(8000)
+        val samplePos = ((positionMs.coerceAtLeast(0L).toDouble() / 1000.0) * safeRate).toInt()
+            .coerceIn(0, original.size)
+        val output = ShortArray(original.size + insert.size)
+        System.arraycopy(original, 0, output, 0, samplePos)
+        System.arraycopy(insert, 0, output, samplePos, insert.size)
+        System.arraycopy(original, samplePos, output, samplePos + insert.size, original.size - samplePos)
+        return output
+    }
+
+    /**
      * Studio Audio Generator: Synthesizes Pure Sine wave, Square, or Noise
      */
     fun generateTone(

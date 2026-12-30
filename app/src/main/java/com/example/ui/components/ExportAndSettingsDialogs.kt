@@ -130,7 +130,9 @@ fun AccessibleExportDialog(
     onExportOriginal: (() -> Unit)? = null
 ) {
     val view = LocalView.current
+    val context = LocalContext.current
     val isHighContrast = LocalHighContrast.current
+    var spokenSlate by remember { mutableStateOf(StudioPreferences.loadSpokenSlate(context)) }
     var fileName by remember(defaultFileName) { mutableStateOf(defaultFileName) }
     var selectedAudioFormat by remember(initialFormat) {
         mutableStateOf(StudioPreferences.normalizeExportFormat(initialFormat))
@@ -514,6 +516,34 @@ fun AccessibleExportDialog(
                             )
                         }
                     }
+                    if (!isVideo) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Speak name and length first",
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Switch(
+                                checked = spokenSlate,
+                                onCheckedChange = {
+                                    spokenSlate = it
+                                    StudioPreferences.saveSpokenSlate(context, it)
+                                    AccessibilityHelper.announceAction(
+                                        view,
+                                        context,
+                                        if (it) "The export will start with the name and length spoken." else "No spoken slate."
+                                    )
+                                },
+                                modifier = Modifier.semantics {
+                                    contentDescription = "Speak the file name and length at the start of the export"
+                                }
+                            )
+                        }
+                    }
                 }
 
                 if (isExporting) {
@@ -565,7 +595,8 @@ fun AccessibleExportDialog(
                                             title = tagTitle.trim(),
                                             artist = tagArtist.trim(),
                                             album = tagAlbum.trim(),
-                                            trackNumber = tagTrack.trim()
+                                            trackNumber = tagTrack.trim(),
+                                            spokenSlate = spokenSlate
                                         )
                                     )
                                 } else {

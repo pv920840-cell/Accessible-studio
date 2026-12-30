@@ -1,6 +1,7 @@
 package com.example.ui.studio
 
 import android.Manifest
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.widget.Toast

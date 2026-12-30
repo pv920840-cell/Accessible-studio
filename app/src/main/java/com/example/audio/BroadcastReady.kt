@@ -34,9 +34,11 @@ object BroadcastReady {
      * fallback so the rest of the chain still runs. A silent button is a broken button, so a failure
      * here is always recorded and always named.
      */
-    private fun <T> guarded(stage: String, fallback: T, work: () -> T): T = try {
+    private fun <T> guarded(failed: MutableList<String>, stage: String, fallback: T, work: () -> T): T = try {
         work()
     } catch (t: Throwable) {
+        // The step did not run, so the spoken summary must not say it did.
+        failed.add(stage)
         com.example.util.StudioErrorReport.report(
             null,
             "Broadcast Ready: " + stage,
@@ -73,8 +75,11 @@ object BroadcastReady {
             )
         }
 
+        // Every stage that throws is named here, so the line he hears cannot describe it as done.
+        val failedSteps = mutableListOf<String>()
+
         onProgress(5)
-        val repaired = guarded("repair", ModelFreeRepairs.Result(pcm, 0, -1L)) {
+        val repaired = guarded(failedSteps, "repair", ModelFreeRepairs.Result(pcm, 0, -1L)) {
             ModelFreeRepairs.repairAssistant(pcm, rate)
         }
         var out = repaired.pcm
@@ -83,8 +88,8 @@ object BroadcastReady {
         // The fan's own tones, read from the noise the recording carries, then notched where they sit.
         // Each step is guarded on its own: one that cannot be done is written down and skipped, so the
         // rest of the chain still runs and the recording is never left untouched without a word.
-        val profile = guarded("noise profile", null) { PodcastCleaner.learnedProfile(out, rate) }
-        val notched = guarded("fan tones", BroadcastChain.NotchResult(out, emptyList())) {
+        val profile = guarded(failedSteps, "noise profile", null) { PodcastCleaner.learnedProfile(out, rate) }
+        val notched = guarded(failedSteps, "fan tones", BroadcastChain.NotchResult(out, emptyList())) {
             BroadcastChain.notchFanTones(out, rate, profile)
         }
         out = notched.pcm
@@ -99,17 +104,17 @@ object BroadcastReady {
         if (cleaned != null && cleaned.isNotEmpty()) out = cleaned
         onProgress(50)
 
-        out = guarded("tone shape", out) {
+        out = guarded(failedSteps, "tone shape", out) {
             BroadcastChain.toneShape(out, rate) { fraction ->
                 onProgress(50 + (fraction * 15) / 100)
             }
         }
         onProgress(65)
 
-        out = guarded("compressor", out) { BroadcastChain.compressor(out, rate) }
+        out = guarded(failedSteps, "compressor", out) { BroadcastChain.compressor(out, rate) }
         onProgress(75)
 
-        out = guarded("de-hiss", out) { BroadcastChain.deHiss(out, rate) }
+        out = guarded(failedSteps, "de-hiss", out) { BroadcastChain.deHiss(out, rate) }
         onProgress(85)
 
         out = StudioAudioProcessor.applyPodcastVoicePreset(out, rate)
@@ -123,9 +128,15 @@ object BroadcastReady {
         } else {
             "nothing needed repairing"
         }
-        val summary = "Broadcast ready. " + repairWords + ", " + fanWords +
-            "noise taken out, tone shaped, compressed gently, hiss taken off above three kilohertz, " +
-            "level set to minus 16 LUFS, and limited at minus 1 decibel."
+        val summary = if (failedSteps.isEmpty()) {
+            "Broadcast ready. " + repairWords + ", " + fanWords +
+                "noise taken out, tone shaped, compressed gently, hiss taken off above three kilohertz, " +
+                "level set to minus 16 LUFS, and limited at minus 1 decibel."
+        } else {
+            // Name what did not run, so a silent failure can never be heard as a success.
+            "Broadcast ready, but " + failedSteps.joinToString(", ") +
+                " did not run. The rest of the chain was applied."
+        }
         return Outcome(out, summary, null)
     }
 }

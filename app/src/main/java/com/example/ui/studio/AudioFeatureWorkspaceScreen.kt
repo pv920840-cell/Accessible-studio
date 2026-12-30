@@ -1761,7 +1761,7 @@ fun AudioFeatureWorkspaceScreen(
                     AccessibilityHelper.announceAction(view, context, refused)
                     return@launch
                 }
-                pushUndoSnapshot(source, rightSnap, label = "Queued Effect")
+                pushUndoSnapshot(source, rightSnap, label = "Broadcast Ready")
                 pendingQueueEdit = null
                 trimMarkersDirtySinceLastEdit = false
                 hasExplicitEndMarker = false

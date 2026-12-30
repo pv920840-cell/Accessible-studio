@@ -1,10 +1,13 @@
 {
   "en": [
-    "Pressing Play in the effects screen no longer loses his place. The Play control keeps one name and says Playing or Stopped as its state, the panel stops clearing its preview state when plain playback starts, and focus goes back to the Noise Reduction heading.",
-    "With Noise Reduction open on Regular De-Noise, moving a noise slider while the track plays is heard straight away: the panel now arms the player's realtime cleaner as it plays.",
-    "That live adjust runs on Regular De-Noise. On Voice Cleaner, DPDFNet, GTCRN or Band Expander the sliders take effect when he presses Apply, and the panel says so on the screen."
+    "Make It Broadcast Ready no longer describes a step as done when that step silently failed. If a step throws, the spoken summary says which steps did not run, and says the rest of the chain was applied.",
+    "Its undo step has its own name now. Undo says \"Undid Broadcast Ready\" instead of calling it a queued effect.",
+    "Nothing else in that chain changed: the same steps, in the same order, with the same settings."
   ],
   "history": [
+    "Pressing Play in the effects screen no longer loses his place. The Play control keeps one name and says Playing or Stopped as its state, the panel stops clearing its preview state when plain playback starts, and focus goes back to the Noise Reduction heading.",
+    "With Noise Reduction open on Regular De-Noise, moving a noise slider while the track plays is heard straight away: the panel now arms the player's realtime cleaner as it plays.",
+    "That live adjust runs on Regular De-Noise. On Voice Cleaner, DPDFNet, GTCRN or Band Expander the sliders take effect when he presses Apply, and the panel says so on the screen.",
     "A stereo recording keeps both channels all the way to the file. MP3, FLAC, M4A, AAC, Opus and AIFF used to be saved as one channel; they are saved as stereo now, the same as WAV already was.",
     "Save selection as new file keeps both channels too, and the Format Converter no longer throws the second one away.",
     "A mono recording is unchanged: it saves as one channel exactly as before, unless the Stereo Output switch is on.",

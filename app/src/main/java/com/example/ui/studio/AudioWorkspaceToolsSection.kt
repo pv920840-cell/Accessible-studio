@@ -1,9 +1,12 @@
 package com.example.ui.studio
 
+import android.Manifest
 import android.net.Uri
+import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -83,6 +86,7 @@ import com.example.audio.LongRecording
 import com.example.audio.AudioRecorderManager
 import com.example.audio.Chapter
 import com.example.audio.CuePoint
+import com.example.audio.RecordingTakeStore
 import com.example.audio.RoformerOnnxSeparator
 import com.example.audio.StemSeparationMode
 import com.example.audio.StudioAudioProcessor
@@ -94,9 +98,12 @@ import com.example.ui.components.AccessibleEffectSlider
 import com.example.ui.components.MusicRebalancePanel
 import com.example.ui.components.PrecisionStepSelector
 import com.example.ui.components.PrecisionTimeReadoutButton
+import com.example.ui.components.RecordingMicChoiceDialog
+import com.example.ui.components.RecordingPeakCeilingDialog
 import com.example.ui.components.RepairAndPlacementCard
 import com.example.ui.components.formatTimelineStepShort
 import com.example.ui.components.formatTimelineStepSpoken
+import com.example.ui.components.spokenDbfs
 import com.example.ui.components.rememberThrottledScrubCallback
 import com.example.ui.theme.LocalHighContrast
 import kotlinx.coroutines.CancellationException
@@ -110,6 +117,15 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
+
+/** Says when an unfinished take was started, in words that carry the day as well as the time. */
+private fun recordingFoundWhen(startedAtMs: Long): String {
+    val day = java.text.SimpleDateFormat("d MMMM yyyy", Locale.US).format(java.util.Date(startedAtMs))
+    val time = java.text.SimpleDateFormat("h:mm a", Locale.US).format(java.util.Date(startedAtMs))
+    val today = java.text.SimpleDateFormat("yyyyMMdd", Locale.US).format(java.util.Date())
+    val startedDay = java.text.SimpleDateFormat("yyyyMMdd", Locale.US).format(java.util.Date(startedAtMs))
+    return if (today == startedDay) "today at $time" else "on $day at $time"
+}
 
 /** One extra track in the Mix tool, beyond the second track that has its own controls. */
 private data class MixExtraTrack(
@@ -1373,6 +1389,55 @@ fun AudioWorkspaceToolsSection(
             var savedMp3Summary by remember { mutableStateOf("") }
             val hasRecordedAudio = pcm.isNotEmpty()
 
+            // The take on disk, the peak, the marks and the microphone all report here.
+            var pendingTake by remember { mutableStateOf(RecordingTakeStore.pendingTake(context)) }
+            var showMicDialog by remember { mutableStateOf(false) }
+            var showCeilingDialog by remember { mutableStateOf(false) }
+            var micOptions by remember { mutableStateOf(recorderManager.micOptions()) }
+            var selectedMicKey by remember { mutableStateOf(recorderManager.selectedMicKey) }
+            var ceilingDbfs by remember { mutableFloatStateOf(recorderManager.peakCeilingDbfs) }
+            val peakSample by recorderManager.peakSample.collectAsState()
+            val marks by recorderManager.markers.collectAsState()
+            val capacity = remember(sampleRate) { recorderManager.estimateCapacity() }
+            val capacityLine = if (capacity.minutes >= 1) {
+                "Room for about ${capacity.minutes} minutes at the current settings, from the storage and the memory the phone has free."
+            } else {
+                "There is room for less than a minute at the current settings. Free some space before recording."
+            }
+
+            val notificationPermissionLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.RequestPermission()
+            ) { }
+            val bluetoothPermissionLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.RequestPermission()
+            ) { granted ->
+                micOptions = recorderManager.micOptions()
+                if (granted) {
+                    recorderManager.selectMic(RecordingTakeStore.MIC_BLUETOOTH)
+                    selectedMicKey = RecordingTakeStore.MIC_BLUETOOTH
+                    AccessibilityHelper.announceAction(view, context, "Bluetooth headset microphone chosen.")
+                } else {
+                    AccessibilityHelper.announceAction(
+                        view,
+                        context,
+                        "Bluetooth permission was not given, so the phone microphone is still the one used."
+                    )
+                }
+            }
+            fun askForNotificationsIfNeeded() {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+                val granted = ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) == PackageManager.PERMISSION_GRANTED
+                if (!granted) {
+                    try {
+                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } catch (_: Throwable) {
+                    }
+                }
+            }
+
             val stableStatusLine = when {
                 isSavingMp3 -> "Saving recording as MP3..."
                 isRecording && isPaused -> "Recording paused (${AccessibilityHelper.formatTimeVisual(recordedDurationMs)}). Tap Resume, Stop, or Save MP3."
@@ -1398,6 +1463,122 @@ fun AudioWorkspaceToolsSection(
                         modifier = Modifier.semantics { heading() }
                     )
 
+                    // A take that stopped without being finished is offered back here.
+                    val foundTake = pendingTake
+                    if (foundTake != null) {
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("card_recording_recovery"),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.errorContainer
+                            )
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "An unfinished recording was found",
+                                    fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    modifier = Modifier.semantics { heading() }
+                                )
+                                Text(
+                                    text = "It was started ${recordingFoundWhen(foundTake.startedAtMs)} and holds " +
+                                        "${AccessibilityHelper.formatTimeSpoken(foundTake.durationMs)} of sound. " +
+                                        "It can be kept or thrown away.",
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                                Button(
+                                    onClick = {
+                                        scope.launch {
+                                            AccessibilityHelper.announceAction(view, context, "Keeping the unfinished recording.")
+                                            if (foundTake.isLong) {
+                                                val saved = withContext(Dispatchers.IO) {
+                                                    RecordingTakeStore.saveTakeToExports(context, foundTake)
+                                                }
+                                                if (saved != null) {
+                                                    mediaRepository.refreshExports()
+                                                    AccessibilityHelper.announceAction(
+                                                        view,
+                                                        context,
+                                                        "The recording is ${AccessibilityHelper.formatTimeSpoken(foundTake.durationMs)} long, " +
+                                                            "too long to hold in memory, so it is saved as ${saved.name} in Music, Audio Studio. " +
+                                                            "Open it with Open Audio to edit it."
+                                                    )
+                                                } else {
+                                                    AccessibilityHelper.announceAction(
+                                                        view,
+                                                        context,
+                                                        "The recording could not be saved, so nothing was thrown away."
+                                                    )
+                                                }
+                                            } else {
+                                                val recovered = withContext(Dispatchers.IO) {
+                                                    RecordingTakeStore.readTakePcm(foundTake, sampleRate)
+                                                }
+                                                if (recovered != null && recovered.isNotEmpty()) {
+                                                    RecordingTakeStore.deleteTake(foundTake)
+                                                    if (foundTake.markersMs.isNotEmpty()) {
+                                                        onUpdateCuePoints(
+                                                            cuePoints + foundTake.markersMs.mapIndexed { index, position ->
+                                                                CuePoint(positionMs = position, name = "Mark ${index + 1}")
+                                                            }
+                                                        )
+                                                    }
+                                                    onApplyPcmTransform(
+                                                        "Recovered recording, ${AccessibilityHelper.formatTimeSpoken(foundTake.durationMs)}"
+                                                    ) { recovered }
+                                                    AccessibilityHelper.announceAction(
+                                                        view,
+                                                        context,
+                                                        "Recovered ${AccessibilityHelper.formatTimeSpoken(foundTake.durationMs)} of sound, " +
+                                                            "started ${recordingFoundWhen(foundTake.startedAtMs)}."
+                                                    )
+                                                } else {
+                                                    AccessibilityHelper.announceAction(
+                                                        view,
+                                                        context,
+                                                        "The unfinished recording could not be read, so nothing was thrown away."
+                                                    )
+                                                }
+                                            }
+                                            pendingTake = RecordingTakeStore.pendingTake(context)
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 52.dp)
+                                        .testTag("btn_recording_recovery_keep")
+                                        .semantics(mergeDescendants = true) {
+                                            role = Role.Button
+                                            contentDescription = "Keep this recording, ${AccessibilityHelper.formatTimeSpoken(foundTake.durationMs)}, started ${recordingFoundWhen(foundTake.startedAtMs)}"
+                                        }
+                                ) {
+                                    Text("Keep this recording", fontWeight = FontWeight.Bold)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        RecordingTakeStore.deleteTake(foundTake)
+                                        pendingTake = RecordingTakeStore.pendingTake(context)
+                                        AccessibilityHelper.announceAction(view, context, "The unfinished recording was thrown away.")
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 52.dp)
+                                        .testTag("btn_recording_recovery_discard")
+                                        .semantics(mergeDescendants = true) {
+                                            role = Role.Button
+                                            contentDescription = "Discard the unfinished recording"
+                                        }
+                                ) {
+                                    Text("Discard it", fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+
                     Text(
                         text = stableStatusLine,
                         style = MaterialTheme.typography.bodyMedium,
@@ -1420,6 +1601,17 @@ fun AudioWorkspaceToolsSection(
                             if (!isRecording) {
                                 if (isPlayingTake) playerManager.stop()
                                 savedMp3Summary = ""
+                                AccessibilityHelper.announceAction(
+                                    view,
+                                    context,
+                                    if (capacity.minutes >= 1) {
+                                        "You can record about ${capacity.minutes} minutes at the current settings. " +
+                                            "The take keeps going while the screen is off, and a notification stays in the shade."
+                                    } else {
+                                        "There is room for less than a minute at the current settings. Free some space before recording."
+                                    }
+                                )
+                                askForNotificationsIfNeeded()
                                 onOpenRecordPermissionRequest {
                                     recorderManager.startRecording(
                                         onSuccess = {
@@ -1432,9 +1624,27 @@ fun AudioWorkspaceToolsSection(
                                 }
                             } else {
                                 val recorded = recorderManager.stopRecording()
+                                val marksMade = recorderManager.consumeMarkers()
+                                val longTakeFile = recorderManager.lastLongTakeFile
+                                if (recorded == null && longTakeFile != null) {
+                                    // The recorder has already said where it put it; this only refreshes the list.
+                                    scope.launch { mediaRepository.refreshExports() }
+                                }
                                 if (recorded != null && recorded.isNotEmpty()) {
                                     onApplyPcmTransform("Recording stopped. Ready to play or save as MP3") {
                                         recorded
+                                    }
+                                    if (marksMade.isNotEmpty()) {
+                                        onUpdateCuePoints(
+                                            cuePoints + marksMade.mapIndexed { index, position ->
+                                                CuePoint(positionMs = position, name = "Mark ${index + 1}")
+                                            }
+                                        )
+                                        AccessibilityHelper.announceAction(
+                                            view,
+                                            context,
+                                            "${marksMade.size} mark${if (marksMade.size == 1) "" else "s"} kept as cue markers."
+                                        )
                                     }
                                 } else {
                                     AccessibilityHelper.announceAction(view, context, "Recording stopped")
@@ -1515,6 +1725,40 @@ fun AudioWorkspaceToolsSection(
                             text = if (isPaused) "Resume Recording" else "Pause Recording",
                             fontWeight = FontWeight.Bold
                         )
+                    }
+
+                    // 2b. Mark a moment in the take as it records (Single persistent button slot)
+                    OutlinedButton(
+                        onClick = {
+                            val position = recorderManager.markMoment()
+                            if (position == null) {
+                                AccessibilityHelper.announceAction(
+                                    view,
+                                    context,
+                                    "Start a recording first, then a mark can be dropped into it."
+                                )
+                            } else {
+                                AccessibilityHelper.announceAction(
+                                    view,
+                                    context,
+                                    "Mark ${marks.size + 1} at ${AccessibilityHelper.formatTimeSpoken(position)}."
+                                )
+                            }
+                        },
+                        enabled = isRecording,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 52.dp)
+                            .testTag("btn_workspace_mark_moment")
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                stateDescription = if (isRecording) "${marks.size} marks" else "Inactive"
+                                contentDescription = "Mark this moment, drops a cue marker into the take as it records"
+                            }
+                    ) {
+                        Icon(Icons.Default.Bookmark, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Mark this moment", fontWeight = FontWeight.Bold)
                     }
 
                     // 3. Play Recording (Single persistent button slot)
@@ -1627,7 +1871,123 @@ fun AudioWorkspaceToolsSection(
                             fontWeight = FontWeight.Bold
                         )
                     }
+
+                    // 5. The take on disk, its peak, the ceiling and the microphone.
+                    Text(
+                        text = "Recording safety and microphone",
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.semantics { heading() }
+                    )
+                    Text(
+                        text = capacityLine,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("txt_recording_capacity")
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            if (peakSample <= 0) {
+                                AccessibilityHelper.announceAction(
+                                    view,
+                                    context,
+                                    "Nothing has been recorded yet, so there is no peak to speak."
+                                )
+                            } else {
+                                AccessibilityHelper.announceAction(
+                                    view,
+                                    context,
+                                    "The highest peak of this take is ${spokenDbfs(recorderManager.peakDbfs().toFloat())}. The ceiling is ${spokenDbfs(ceilingDbfs)}."
+                                )
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 52.dp)
+                            .testTag("btn_workspace_speak_peak")
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                contentDescription = "Speak the highest peak of the take"
+                            }
+                    ) {
+                        Icon(Icons.Default.Mic, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Speak the highest peak", fontWeight = FontWeight.Bold)
+                    }
+                    OutlinedButton(
+                        onClick = { showCeilingDialog = true },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 52.dp)
+                            .testTag("btn_workspace_peak_ceiling")
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                contentDescription = "Peak ceiling, ${spokenDbfs(ceilingDbfs)}. Opens the ceiling setting."
+                            }
+                    ) {
+                        Text("Peak ceiling: ${spokenDbfs(ceilingDbfs)}", fontWeight = FontWeight.Bold)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            micOptions = recorderManager.micOptions()
+                            showMicDialog = true
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 52.dp)
+                            .testTag("btn_workspace_microphone")
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                contentDescription = "Microphone: ${recorderManager.selectedMicLabel()}. Opens the microphone list."
+                            }
+                    ) {
+                        Text("Microphone: ${recorderManager.selectedMicLabel()}", fontWeight = FontWeight.Bold)
+                    }
                 }
+            }
+
+            if (showMicDialog) {
+                RecordingMicChoiceDialog(
+                    options = micOptions,
+                    selectedKey = selectedMicKey,
+                    onSelect = { option ->
+                        val needsBluetoothPermission = option.key == RecordingTakeStore.MIC_BLUETOOTH &&
+                            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                            ContextCompat.checkSelfPermission(
+                                context,
+                                Manifest.permission.BLUETOOTH_CONNECT
+                            ) != PackageManager.PERMISSION_GRANTED
+                        if (needsBluetoothPermission) {
+                            AccessibilityHelper.announceAction(
+                                view,
+                                context,
+                                "Bluetooth permission is needed to record from a Bluetooth headset. The app asks for it now, and uses it only to reach the headset."
+                            )
+                            try {
+                                bluetoothPermissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
+                            } catch (_: Throwable) {
+                            }
+                        } else {
+                            recorderManager.selectMic(option.key)
+                            selectedMicKey = option.key
+                            micOptions = recorderManager.micOptions()
+                            AccessibilityHelper.announceAction(view, context, "${option.label} chosen.")
+                        }
+                        showMicDialog = false
+                    },
+                    onDismiss = { showMicDialog = false }
+                )
+            }
+            if (showCeilingDialog) {
+                RecordingPeakCeilingDialog(
+                    ceilingDbfs = ceilingDbfs,
+                    onSave = { value ->
+                        recorderManager.setPeakCeiling(value)
+                        ceilingDbfs = value
+                    },
+                    onDismiss = { showCeilingDialog = false }
+                )
             }
         }
 

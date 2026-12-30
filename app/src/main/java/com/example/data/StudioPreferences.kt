@@ -89,6 +89,8 @@ object StudioPreferences {
     private const val KEY_REC_CHANNEL_MODE = "pref_rec_channel_mode"
     private const val KEY_REC_AUTO_GAIN = "pref_rec_auto_gain"
     private const val KEY_REC_KEEP_SCREEN_ON = "pref_rec_keep_screen_on"
+    private const val KEY_REC_PEAK_CEILING_DB = "pref_rec_peak_ceiling_db"
+    private const val KEY_REC_MIC_DEVICE = "pref_rec_mic_device"
     private const val KEY_AUDIO_SCRUB_SPEED = "pref_audio_scrub_speed"
     private const val KEY_AUDIO_PLAYBACK_RATE = "pref_audio_playback_rate"
     private const val KEY_VISUAL_MODE = "pref_visual_mode_enabled"
@@ -208,6 +210,22 @@ object StudioPreferences {
 
     fun loadLastKnownRemoteVersion(context: Context): String =
         prefs(context).getString(KEY_LAST_REMOTE_VERSION, "").orEmpty()
+
+    /** The level a take may reach before he is warned once, in dBFS. Minus 6 by default. */
+    fun loadRecordingPeakCeilingDbfs(context: Context): Float =
+        prefs(context).getFloat(KEY_REC_PEAK_CEILING_DB, -6f).coerceIn(-40f, 0f)
+
+    fun saveRecordingPeakCeilingDbfs(context: Context, dbfs: Float) {
+        prefs(context).edit().putFloat(KEY_REC_PEAK_CEILING_DB, dbfs.coerceIn(-40f, 0f)).apply()
+    }
+
+    /** The microphone he chose for recording: builtin, wired or bluetooth. */
+    fun loadRecordingMicDevice(context: Context): String =
+        prefs(context).getString(KEY_REC_MIC_DEVICE, "builtin") ?: "builtin"
+
+    fun saveRecordingMicDevice(context: Context, key: String) {
+        prefs(context).edit().putString(KEY_REC_MIC_DEVICE, key).apply()
+    }
 
     fun isWelcomeHidden(context: Context): Boolean =
         prefs(context).getBoolean(KEY_WELCOME_HIDDEN, false)

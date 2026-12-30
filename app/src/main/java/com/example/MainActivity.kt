@@ -171,6 +171,17 @@ class MainActivity : ComponentActivity() {
             val activityContext = this@MainActivity
             val appCoroutineScope = rememberCoroutineScope()
 
+            // A take that stopped without being finished is spoken about once, so it is not forgotten.
+            LaunchedEffect(Unit) {
+                val unfinished = com.example.audio.RecordingTakeStore.pendingTake(applicationContext)
+                if (unfinished != null) {
+                    AccessibilityHelper.announceForAccessibility(
+                        applicationContext,
+                        "An unfinished recording was found, ${AccessibilityHelper.formatTimeSpoken(unfinished.durationMs)} of sound. Open Voice Recorder to keep it or discard it."
+                    )
+                }
+            }
+
             fun launchApkInstallWithPermissionCheck(apkFile: java.io.File) {
                 when (val compat = AppUpdateChecker.checkDownloadedApkCompatibility(activityContext, apkFile)) {
                     is ApkInstallCompatibility.SignatureConflict -> {

@@ -70,6 +70,10 @@ Accessible Studio gives you 58 features, 38 for video and 20 for audio, and ever
 • You can keep more than one project open and switch between them.
 • Record, or Punch-In, records your voice from the transport bar.
 • Settings then Recordings sets the microphone, the sample rate, the input gain, and whether recording pauses and resumes.
+• A take is written to the phone as it records, so a crash, a closed app or a flat battery cannot lose it. The recording keeps going with the screen off, and a notification stays in the shade while it runs.
+• Voice Recorder says how many minutes there is room for before a take, speaks the highest peak, warns once past the ceiling you set, and drops a mark into the take with Mark this moment. The marks become cue markers when the take stops.
+• Microphone lists the phone's own microphone, a wired headset and a Bluetooth headset, and remembers the choice. A call coming in pauses the take, and it carries on when the call ends.
+• If a take was interrupted, Voice Recorder offers it back with Keep this recording or Discard it, saying when it started and how long it is. A take too long to hold in memory is saved into Music, Audio Studio instead.
 
 2. Marking a range and cutting
 • Mark Start and Mark End set the part you are working on, and the step size can be changed from very small to very large.

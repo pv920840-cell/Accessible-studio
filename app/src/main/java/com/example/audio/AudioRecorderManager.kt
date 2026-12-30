@@ -2,8 +2,12 @@ package com.example.audio
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.media.AudioDeviceInfo
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioRecord
+import android.media.AudioRecordingConfiguration
+import android.os.Build
 import com.example.data.RecordingAudioSource
 import com.example.data.StudioPreferences
 import com.example.data.StudioSettingsState
@@ -16,6 +20,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
@@ -75,6 +80,40 @@ class AudioRecorderManager(private val context: Context) {
 
     private val streamLock = Any()
     private val recordedByteStream = ByteArrayOutputStream()
+
+    // ---- The take on disk, and the controls that go with it --------------------------------
+
+    private val _peakSample = MutableStateFlow(0)
+    val peakSample: StateFlow<Int> = _peakSample.asStateFlow()
+
+    private val _markers = MutableStateFlow<List<Long>>(emptyList())
+    val markers: StateFlow<List<Long>> = _markers.asStateFlow()
+
+    /** The file a take was saved to when it grew too big to hold in memory. */
+    var lastLongTakeFile: File? = null
+        private set
+
+    /** The level the take may reach before he is warned once, in dBFS. */
+    var peakCeilingDbfs: Float = try {
+        StudioPreferences.loadRecordingPeakCeilingDbfs(context)
+    } catch (_: Throwable) {
+        -6f
+    }
+
+    /** Which microphone he chose: the phone's own, a wired headset or a Bluetooth headset. */
+    var selectedMicKey: String = try {
+        StudioPreferences.loadRecordingMicDevice(context)
+    } catch (_: Throwable) {
+        RecordingTakeStore.MIC_BUILTIN
+    }
+
+    private var take: RecordingTakeFile? = null
+    private var takeBytesWritten = 0L
+    private var takeOutgrewMemory = false
+    private var peakCeilingWarned = false
+    private var takePausedByCall = false
+    private var audioRecordingCallback: AudioManager.AudioRecordingCallback? = null
+    private var bluetoothRouteInUse = false
 
     fun applySettings(settings: StudioSettingsState) {
         configuredSettings = settings
@@ -163,6 +202,7 @@ class AudioRecorderManager(private val context: Context) {
             val safeTargetRateHz = targetStreamRateHz.coerceAtLeast(8000)
 
             var runningAgcGain = 1.0f
+            var lastJournalAtMs = 0L
 
             while (isActive && _isRecording.value && !_isPaused.value) {
                 val read = audioRecord?.read(buffer, 0, buffer.size) ?: 0
@@ -221,13 +261,39 @@ class AudioRecorderManager(private val context: Context) {
                     val outBytes = ByteArray(alignedChunk.size * 2)
                     ByteBuffer.wrap(outBytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().put(alignedChunk)
 
-                    val totalBytes = synchronized(streamLock) {
-                        recordedByteStream.write(outBytes, 0, outBytes.size)
-                        recordedByteStream.size()
+                    // The sound goes to the phone's storage as well, so nothing can take the take away.
+                    val runningTake = take
+                    if (runningTake != null) {
+                        try { runningTake.append(outBytes, outBytes.size) } catch (_: Throwable) {}
+                    }
+                    takeBytesWritten += outBytes.size.toLong()
+                    if (!takeOutgrewMemory) {
+                        synchronized(streamLock) {
+                            recordedByteStream.write(outBytes, 0, outBytes.size)
+                        }
+                        if (!hasMemoryRoomForMore()) {
+                            takeOutgrewMemory = true
+                            synchronized(streamLock) { recordedByteStream.reset() }
+                            speak("This take has outgrown the memory the app can hold, so from here it is written to the phone only. It is saved as a file when the take stops.")
+                        }
+                    }
+                    if (maxAmp > _peakSample.value) {
+                        _peakSample.value = maxAmp
+                        if (!peakCeilingWarned) {
+                            val peakDb = 20.0 * kotlin.math.log10(maxAmp.coerceAtLeast(1) / 32767.0)
+                            if (peakDb >= peakCeilingDbfs) {
+                                peakCeilingWarned = true
+                                speak("Too loud. The peak of the take reached ${spokenDbfs(peakDb)}, past the ceiling of ${spokenDbfs(peakCeilingDbfs.toDouble())}.")
+                            }
+                        }
+                    }
+                    val loopNowMs = android.os.SystemClock.elapsedRealtime()
+                    if (runningTake != null && loopNowMs - lastJournalAtMs >= 5000L) {
+                        lastJournalAtMs = loopNowMs
+                        try { runningTake.flushToDisk(_peakSample.value, _markers.value) } catch (_: Throwable) {}
                     }
                     _amplitude.value = (maxAmp.toFloat() / 32767f).coerceIn(0f, 1f)
-                    val totalSamples = totalBytes / 2L
-                    _recordedDurationMs.value = (totalSamples * 1000L) / safeTargetRateHz
+                    _recordedDurationMs.value = (takeBytesWritten / 2L) * 1000L / safeTargetRateHz
                 }
             }
         }
@@ -258,13 +324,26 @@ class AudioRecorderManager(private val context: Context) {
             sampleRate = effectiveResolved.sampleRateHz
 
             audioRecord?.startRecording()
+            val micNote = applySelectedMic(recordInstance)
             _isRecording.value = true
             _isPaused.value = false
             _recordedDurationMs.value = 0L
             _isTooLoudWarning.value = false
+            _peakSample.value = 0
+            _markers.value = emptyList()
+            peakCeilingWarned = false
+            takePausedByCall = false
+            takeBytesWritten = 0L
+            takeOutgrewMemory = false
+            lastLongTakeFile = null
             synchronized(streamLock) {
                 recordedByteStream.reset()
             }
+
+            startTakeMirror(effectiveResolved)
+            registerCallWatcher()
+            RecordingKeepAliveService.start(context)
+            if (micNote != null) speak(micNote)
 
             launchReadLoop(effectiveResolved, activeHardwareSampleRateHz)
             onSuccess()
@@ -291,6 +370,8 @@ class AudioRecorderManager(private val context: Context) {
             audioRecord?.release()
         } catch (_: Throwable) {}
         audioRecord = null
+        releaseMicRoute()
+        try { take?.flushToDisk(_peakSample.value, _markers.value) } catch (_: Throwable) {}
         _amplitude.value = 0f
         _isTooLoudWarning.value = false
     }
@@ -314,7 +395,9 @@ class AudioRecorderManager(private val context: Context) {
             audioRecord = recordInstance
             _resolvedConfig.value = effectiveResolved
             audioRecord?.startRecording()
+            val micNote = applySelectedMic(recordInstance)
             _isPaused.value = false
+            if (micNote != null) speak(micNote)
             launchReadLoop(effectiveResolved, activeHardwareSampleRateHz)
             onSuccess()
         } catch (e: Exception) {
@@ -336,6 +419,16 @@ class AudioRecorderManager(private val context: Context) {
             audioRecord?.release()
         } catch (_: Throwable) {}
         audioRecord = null
+        unregisterCallWatcher()
+        releaseMicRoute()
+        RecordingKeepAliveService.stop(context)
+        takePausedByCall = false
+        try { take?.abandon() } catch (_: Throwable) {}
+        take = null
+        takeBytesWritten = 0L
+        takeOutgrewMemory = false
+        _markers.value = emptyList()
+        _peakSample.value = 0
         _amplitude.value = 0f
         _isTooLoudWarning.value = false
         _recordedDurationMs.value = 0L
@@ -360,8 +453,34 @@ class AudioRecorderManager(private val context: Context) {
             audioRecord?.release()
         } catch (_: Exception) {}
         audioRecord = null
+        unregisterCallWatcher()
+        releaseMicRoute()
+        RecordingKeepAliveService.stop(context)
+        takePausedByCall = false
+        val outgrewMemory = takeOutgrewMemory
+        val finishedTake = take
+        take = null
+        takeOutgrewMemory = false
+        takeBytesWritten = 0L
         _amplitude.value = 0f
         _isTooLoudWarning.value = false
+
+        if (outgrewMemory) {
+            val savedFile = try { finishedTake?.finish() } catch (_: Throwable) { null }
+            lastLongTakeFile = if (savedFile != null) {
+                RecordingTakeStore.saveFinishedTakeToExports(context, savedFile, activeHardwareSampleRateHz, 1)
+            } else {
+                null
+            }
+            val name = lastLongTakeFile?.name
+            if (name != null) {
+                speak("The take was longer than the app can hold in memory. It is saved as $name in Music, Audio Studio. Open it with Open Audio to edit it.")
+            } else {
+                speak("The take was longer than the app can hold in memory, and it could not be saved. The sound is still on the phone in the recorder's own folder.")
+            }
+            return null
+        }
+        try { finishedTake?.abandon() } catch (_: Throwable) {}
 
         val bytes = synchronized(streamLock) {
             recordedByteStream.toByteArray()
@@ -388,6 +507,222 @@ class AudioRecorderManager(private val context: Context) {
         )
     }
 
+    /** The highest point the take has reached, in dBFS. Kept, so speech can read it at any time. */
+    fun peakDbfs(): Double {
+        val peak = _peakSample.value.coerceAtLeast(1)
+        return 20.0 * kotlin.math.log10(peak / 32767.0)
+    }
+
+    fun setPeakCeiling(dbfs: Float) {
+        peakCeilingDbfs = dbfs.coerceIn(-40f, 0f)
+        try { StudioPreferences.saveRecordingPeakCeilingDbfs(context, peakCeilingDbfs) } catch (_: Throwable) {}
+    }
+
+    /** Drops a marker into the take where it has reached, and hands back the place it landed. */
+    fun markMoment(): Long? {
+        if (!_isRecording.value) return null
+        val position = _recordedDurationMs.value
+        _markers.value = _markers.value + position
+        return position
+    }
+
+    /** Hands over the markers made during the take, and clears them for the next one. */
+    fun consumeMarkers(): List<Long> {
+        val marks = _markers.value
+        _markers.value = emptyList()
+        return marks
+    }
+
+    fun estimateCapacity(): RecordingCapacity {
+        val resolved = _resolvedConfig.value
+        return RecordingTakeStore.estimateCapacity(context, resolved.sampleRateHz, resolved.channelCount)
+    }
+
+    fun micOptions(): List<RecordingMicOption> {
+        val devices = inputDevices()
+        val builtIn = devices.isEmpty() || devices.any { it.type == AudioDeviceInfo.TYPE_BUILTIN_MIC }
+        val wired = devices.any {
+            it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                it.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
+                it.type == AudioDeviceInfo.TYPE_USB_DEVICE
+        }
+        val bluetooth = devices.any { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO }
+        return listOf(
+            RecordingMicOption(RecordingTakeStore.MIC_BUILTIN, "Phone microphone", builtIn),
+            RecordingMicOption(RecordingTakeStore.MIC_WIRED, "Wired headset microphone", wired),
+            RecordingMicOption(RecordingTakeStore.MIC_BLUETOOTH, "Bluetooth headset microphone", bluetooth)
+        )
+    }
+
+    fun selectMic(key: String) {
+        selectedMicKey = when (key) {
+            RecordingTakeStore.MIC_WIRED, RecordingTakeStore.MIC_BLUETOOTH -> key
+            else -> RecordingTakeStore.MIC_BUILTIN
+        }
+        try { StudioPreferences.saveRecordingMicDevice(context, selectedMicKey) } catch (_: Throwable) {}
+    }
+
+    fun selectedMicLabel(): String = when (selectedMicKey) {
+        RecordingTakeStore.MIC_WIRED -> "Wired headset microphone"
+        RecordingTakeStore.MIC_BLUETOOTH -> "Bluetooth headset microphone"
+        else -> "Phone microphone"
+    }
+
+    private fun inputDevices(): List<AudioDeviceInfo> {
+        return try {
+            val manager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            manager?.getDevices(AudioManager.GET_DEVICES_INPUTS)?.toList() ?: emptyList()
+        } catch (_: Throwable) {
+            emptyList()
+        }
+    }
+
+    /** Points the recorder at the microphone he chose. Hands back a line to speak when it fell back. */
+    private fun applySelectedMic(record: AudioRecord): String? {
+        val key = selectedMicKey
+        if (key == RecordingTakeStore.MIC_BUILTIN) return null
+        val wanted = when (key) {
+            RecordingTakeStore.MIC_WIRED -> intArrayOf(
+                AudioDeviceInfo.TYPE_WIRED_HEADSET,
+                AudioDeviceInfo.TYPE_USB_HEADSET,
+                AudioDeviceInfo.TYPE_USB_DEVICE
+            )
+            else -> intArrayOf(AudioDeviceInfo.TYPE_BLUETOOTH_SCO)
+        }
+        val label = if (key == RecordingTakeStore.MIC_BLUETOOTH) {
+            "Bluetooth headset microphone"
+        } else {
+            "Wired headset microphone"
+        }
+        val device = inputDevices().firstOrNull { info -> wanted.any { it == info.type } }
+            ?: return "The $label is not connected, so this take is using the phone microphone."
+        val pointed = try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) record.setPreferredDevice(device) else true
+        } catch (_: Throwable) {
+            false
+        }
+        if (!pointed) return "The $label could not be selected, so this take is using the phone microphone."
+        if (key == RecordingTakeStore.MIC_BLUETOOTH && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val opened = try {
+                val manager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                manager?.setCommunicationDevice(device) ?: false
+            } catch (_: Throwable) {
+                false
+            }
+            if (!opened) {
+                return "The Bluetooth headset could not be opened, so this take is using the phone microphone."
+            }
+            bluetoothRouteInUse = true
+        }
+        return null
+    }
+
+    private fun releaseMicRoute() {
+        if (!bluetoothRouteInUse) return
+        bluetoothRouteInUse = false
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        try {
+            val manager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            manager?.clearCommunicationDevice()
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun startTakeMirror(resolved: ResolvedRecordingConfig) {
+        try { take?.abandon() } catch (_: Throwable) {}
+        take = RecordingTakeStore.startTake(context, resolved.sampleRateHz, 1)
+        try { take?.flushToDisk(_peakSample.value, _markers.value) } catch (_: Throwable) {}
+    }
+
+    /** Watches for the phone silencing the microphone, which is what a call coming in looks like. */
+    private fun registerCallWatcher() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        if (audioRecordingCallback != null) return
+        val manager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        val callback = object : AudioManager.AudioRecordingCallback() {
+            override fun onRecordingConfigChanged(configs: MutableList<AudioRecordingConfiguration>) {
+                val silenced = try { configs.any { it.isClientSilenced } } catch (_: Throwable) { false }
+                onMicrophoneSilenced(silenced)
+            }
+        }
+        try {
+            manager.registerAudioRecordingCallback(callback, android.os.Handler(android.os.Looper.getMainLooper()))
+            audioRecordingCallback = callback
+        } catch (_: Throwable) {
+            audioRecordingCallback = null
+        }
+    }
+
+    private fun unregisterCallWatcher() {
+        val callback = audioRecordingCallback ?: return
+        audioRecordingCallback = null
+        try {
+            val manager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            manager?.unregisterAudioRecordingCallback(callback)
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun onMicrophoneSilenced(silenced: Boolean) {
+        if (!_isRecording.value) return
+        if (silenced) {
+            if (_isPaused.value) return
+            takePausedByCall = true
+            val where = spokenDuration(_recordedDurationMs.value)
+            pauseRecording()
+            speak("A call came in, so the recording paused at $where. It carries on when the call ends.")
+        } else if (takePausedByCall) {
+            takePausedByCall = false
+            val where = spokenDuration(_recordedDurationMs.value)
+            resumeRecording(
+                onSuccess = { speak("The call ended. Recording carried on from $where.") },
+                onError = { problem ->
+                    speak("The call ended, but recording could not restart: $problem. The take is kept up to $where.")
+                }
+            )
+        }
+    }
+
+    /** Speaks a line to the user straight away, from whichever screen is open. */
+    private fun speak(message: String) {
+        try {
+            com.example.accessibility.AccessibilityHelper.announceForAccessibility(context, message)
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun spokenDbfs(value: Double): String {
+        val rounded = kotlin.math.round(value).toInt()
+        return if (rounded < 0) "minus ${-rounded} dB" else "$rounded dB"
+    }
+
+    /**
+     * False once a long take has filled the heap, so the sound keeps going to the phone instead of
+     * dying. A short take always stays in memory, even in a project that is already using a lot of
+     * it, so the take still lands in the project the way it always has.
+     */
+    private fun hasMemoryRoomForMore(): Boolean {
+        return try {
+            val runtime = Runtime.getRuntime()
+            val free = runtime.maxMemory() - (runtime.totalMemory() - runtime.freeMemory())
+            val held = synchronized(streamLock) { recordedByteStream.size().toLong() }
+            free > MEMORY_FLOOR_BYTES || held < SMALL_TAKE_BYTES
+        } catch (_: Throwable) {
+            true
+        }
+    }
+
+    private fun spokenDuration(millis: Long): String {
+        val totalSeconds = millis.coerceAtLeast(0L) / 1000L
+        val minutes = totalSeconds / 60L
+        val seconds = totalSeconds % 60L
+        return when {
+            minutes <= 0L -> "$seconds second${if (seconds == 1L) "" else "s"}"
+            seconds == 0L -> "$minutes minute${if (minutes == 1L) "" else "s"}"
+            else -> "$minutes minute${if (minutes == 1L) "" else "s"} $seconds second${if (seconds == 1L) "" else "s"}"
+        }
+    }
+
     internal fun seedRecordingStateForTest(
         samples: ShortArray,
         sampleRateHz: Int = StudioAudioProcessor.SAMPLE_RATE,
@@ -408,6 +743,12 @@ class AudioRecorderManager(private val context: Context) {
     }
 
     companion object {
+        /** Kept free so the app can still finish the take and write its file when the heap is full. */
+        private const val MEMORY_FLOOR_BYTES = 64L * 1024L * 1024L
+
+        /** About six minutes at 44.1 kHz. Below this the take always stays in memory. */
+        private const val SMALL_TAKE_BYTES = 32L * 1024L * 1024L
+
         fun resampleLinear(input: ShortArray, fromRate: Int, toRate: Int): ShortArray {
             if (input.isEmpty() || fromRate <= 0 || toRate <= 0 || fromRate == toRate) return input
             val targetLen = ((input.size.toDouble() * toRate.toDouble()) / fromRate.toDouble())

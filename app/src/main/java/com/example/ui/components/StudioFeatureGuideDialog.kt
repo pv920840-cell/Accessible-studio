@@ -843,13 +843,18 @@ object FeatureGuideCatalog {
 
         FeatureGuideTopic.AUDIO_VOICE_RECORDER -> SingleFeatureGuideContent(
             title = "Voice Recorder",
-            overview = "Captures clean microphone voice recordings with Anti-Crackle & Auto-Gain leveling directly into your active audio project.",
+            overview = "Captures clean microphone voice recordings with Anti-Crackle & Auto-Gain leveling directly into your active audio project. A take is written to the phone while it records, so a crash, a closed app or a flat battery cannot lose it, and it keeps going with the screen off.",
             steps = listOf(
                 "1. Confirm Auto-Gain & Anti-Crackle is enabled for balanced voice levels.",
-                "2. Tap \"Start Recording\" (and allow Microphone permission if asked).",
-                "3. Monitor the live level bar, then tap \"Stop Recording\" to capture and clean your take automatically."
+                "2. Tap \"Start Recording\" (and allow Microphone permission if asked). Before the take starts it says how many minutes there is room for, from the storage and the memory the phone has free.",
+                "3. Monitor the live level bar, then tap \"Stop Recording\" to capture and clean your take automatically.",
+                "4. Mark this moment drops a cue marker into the take where it has reached, and the marks become cue markers when the take stops.",
+                "5. Speak the highest peak says the loudest point of the take so far. Peak ceiling sets the level that warns once when a take goes past it, and the warning does not change the recording.",
+                "6. Microphone lists the phone's own microphone, a wired headset and a Bluetooth headset, and the choice is remembered for the next take. A Bluetooth headset asks for Bluetooth permission the first time it is picked, and says why it needs it.",
+                "7. A call coming in pauses the take and says where it paused. It carries on when the call ends.",
+                "8. If the app was closed with a take unfinished, Voice Recorder opens with that recording offered back: when it started, how long it is, Keep this recording and Discard it. A take too long to hold in memory is saved into Music, Audio Studio instead, and Open Audio edits it."
             ),
-            keyControls = "Auto-Gain & Anti-Crackle toggle, Active Profile readout, Start Recording / Stop Recording button.",
+            keyControls = "Auto-Gain & Anti-Crackle toggle, Active Profile readout, Start Recording / Stop Recording button, Mark this moment, Speak the highest peak, Peak ceiling, Microphone, and the recovery card.",
             studioTip = "Hold your phone slightly off-axis from your mouth (about 15 cm) to avoid harsh breath pops."
         )
 

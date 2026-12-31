@@ -1046,7 +1046,8 @@ object FeatureGuideCatalog {
             steps = listOf(
                 "1. Pick an audio file or select your Clipboard Clip as the Audio Source.",
                 "2. Choose a Voice Over Preset (such as Tutorial or Podcast) and fine-tune Auto-Ducking, Voice Gain, and Music Volume.",
-                "3. Adjust Sync Offset and Loop options, then tap Apply Voice Over."
+                "3. Adjust Sync Offset and Loop options, then tap Apply Voice Over.",
+                "Ducking Presets below the voice-over presets are thirteen settings from the Tech Assistant for Blind ducking tool: each sets the music level, the voice level, how far the music drops, how fast it fades and how it finds the voice. The voice-over presets and the sliders work as before."
             ),
             keyControls = "Audio Source picker, Presets, Auto-Duck toggle, Voice Gain & Music Volume sliders, Sync Offset.",
             studioTip = "Enabling Auto-Duck lowers background music automatically whenever speech enters."

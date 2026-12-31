@@ -2948,7 +2948,8 @@ fun AudioStudioScreen(
                         loopMusic = cfg.loopMusic,
                         sampleRate = sr,
                         startOffsetMs = cfg.syncOffsetMs,
-                        startFromMs = 0L
+                        startFromMs = 0L,
+                        tuning = com.example.audio.DuckPresets.tuningFor(cfg.duckPresetId)
                     )
                 }
             },
@@ -2980,7 +2981,7 @@ fun AudioStudioScreen(
                 when {
                     cfg.sourceChoice == VoiceOverSourceChoice.ADD_AUDIO_AS_MUSIC && pickedPcm != null && pickedPcm.isNotEmpty() -> {
                         val modeLabel = if (cfg.autoDuckEnabled) "Auto-Ducking" else "Steady"
-                        applyTransform("Applied ${cfg.preset.displayName} Voice Over ($modeLabel)") { pcm ->
+                        applyTransform("Applied ${cfg.undoLabel} Voice Over ($modeLabel)") { pcm ->
                             AudioEffectsProEngine.applySmartMusicBedAutoDuck(
                                 voiceTrack = pcm,
                                 musicPcm = pickedPcm,
@@ -2990,31 +2991,34 @@ fun AudioStudioScreen(
                                 autoDuckEnabled = cfg.autoDuckEnabled,
                                 loopMusic = cfg.loopMusic,
                                 sampleRate = workingSampleRate,
-                                startOffsetMs = cfg.syncOffsetMs
+                                startOffsetMs = cfg.syncOffsetMs,
+                                tuning = com.example.audio.DuckPresets.tuningFor(cfg.duckPresetId)
                             )
                         }
                     }
                     cfg.sourceChoice == VoiceOverSourceChoice.ADD_AUDIO_AS_CLIP && pickedPcm != null && pickedPcm.isNotEmpty() -> {
-                        applyTransform("Applied ${cfg.preset.displayName} Voice Over") { pcm ->
+                        applyTransform("Applied ${cfg.undoLabel} Voice Over") { pcm ->
                             AudioEffectsProEngine.applyVoiceOverDuck(
                                 mainTrack = pcm,
                                 voiceClip = pickedPcm,
                                 insertAtMs = voiceOverPosMs + cfg.syncOffsetMs,
                                 musicDuckFactor = if (cfg.autoDuckEnabled) cfg.duckFactor else 1.0f,
                                 voiceGain = cfg.voiceGain,
-                                sampleRate = workingSampleRate
+                                sampleRate = workingSampleRate,
+                                tuning = com.example.audio.DuckPresets.tuningFor(cfg.duckPresetId)
                             )
                         }
                     }
                     cfg.sourceChoice == VoiceOverSourceChoice.CLIPBOARD_CLIP && clip != null && clip.isNotEmpty() -> {
-                        applyTransform("Applied ${cfg.preset.displayName} Voice Over (Clipboard)") { pcm ->
+                        applyTransform("Applied ${cfg.undoLabel} Voice Over (Clipboard)") { pcm ->
                             AudioEffectsProEngine.applyVoiceOverDuck(
                                 mainTrack = pcm,
                                 voiceClip = clip,
                                 insertAtMs = voiceOverPosMs + cfg.syncOffsetMs,
                                 musicDuckFactor = if (cfg.autoDuckEnabled) cfg.duckFactor else 1.0f,
                                 voiceGain = cfg.voiceGain,
-                                sampleRate = workingSampleRate
+                                sampleRate = workingSampleRate,
+                                tuning = com.example.audio.DuckPresets.tuningFor(cfg.duckPresetId)
                             )
                         }
                     }

@@ -1,10 +1,13 @@
 {
  "en": [
-  "Listening is a new tool: skip dead air while it plays, replay the last ten seconds, jump back to the last pause, compare two places, hear three seconds around any cue marker or rename it, and pick up where you left off.",
-  "Remove Silence keeps room tone at the joins, the Auto Splitter splits by file size, Join has a gap between clips and speaks the total first, Insert Silence can drop a file in at the cursor, and an export can start with the name and length spoken.",
-  "Deleted projects and exports wait in a Bin that puts them back, a project reopens where you left off, the title bar speaks what the file is, a file opened from another app comes straight in, and a home-screen shortcut starts a recording."
+  "Auto-Duck and Voice Over now carry the thirteen ducking presets from the Tech Assistant for Blind ducking tool, each one its own spoken choice.",
+  "A preset sets how far the music drops, how fast it fades, how long it waits after speech and the music and voice levels; the depth buttons and the sliders you had are all still there.",
+  "Auto-Duck remembers the preset you picked, and Check the duck measures the drop with it."
  ],
  "history": [
+  "Listening is a new tool: skip dead air while it plays, replay the last ten seconds, jump back to the last pause, compare two places, hear three seconds around any cue marker or rename it, and pick up where you left off.",
+  "Remove Silence keeps room tone at the joins, the Auto Splitter splits by file size, Join has a gap between clips and speaks the total first, Insert Silence can drop a file in at the cursor, and an export can start with the name and length spoken.",
+  "Deleted projects and exports wait in a Bin that puts them back, a project reopens where you left off, the title bar speaks what the file is, a file opened from another app comes straight in, and a home-screen shortcut starts a recording.",
   "A recording is written to the phone as it happens now, so a crash, a closed app or a flat battery cannot lose the take, and it keeps going with the screen off. A notification stays in the shade while it runs.",
   "Open Voice Recorder after an interrupted take and it offers the recording back, saying when it started and how long it is, with Keep this recording and Discard it.",
   "The recorder also says how many minutes there is room for before a take, speaks the highest peak and warns once past a ceiling you set, drops a mark into the take on one button, lists the phone, wired and Bluetooth microphones, and pauses itself for a phone call.",

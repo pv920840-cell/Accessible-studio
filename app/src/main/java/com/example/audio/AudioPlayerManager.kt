@@ -1395,7 +1395,8 @@ class AudioPlayerManager(private val context: Context) {
         fadeOutTailMs: Long = 500L,
         sampleRate: Int = _sampleRate.value,
         startOffsetMs: Long = 0L,
-        startFromMs: Long = 0L
+        startFromMs: Long = 0L,
+        tuning: DuckTuning = DuckTuning.APP_DEFAULT
     ) {
         if (voiceTrack.isEmpty()) {
             stop()
@@ -1449,8 +1450,8 @@ class AudioPlayerManager(private val context: Context) {
             } else {
                 BooleanArray(0)
             }
-            val attackAlpha = (1.0 - kotlin.math.exp(-1.0 / (0.055 * sr))).toFloat()
-            val releaseAlpha = (1.0 - kotlin.math.exp(-1.0 / (0.320 * sr))).toFloat()
+            val attackAlpha = (1.0 - kotlin.math.exp(-1.0 / (tuning.attackMs.coerceAtLeast(1) / 1000.0 * sr))).toFloat()
+            val releaseAlpha = (1.0 - kotlin.math.exp(-1.0 / (tuning.releaseMs.coerceAtLeast(1) / 1000.0 * sr))).toFloat()
             val loopFadeSamples = if (musicPcm.isNotEmpty()) {
                 ((0.012 * sr).toInt()).coerceIn(1, (musicPcm.size / 4).coerceAtLeast(1))
             } else {

@@ -318,7 +318,16 @@ class MultiMusicPreviewController(private val context: Context) {
             baseAudioActiveAtPlayhead = baseAudioActiveAtPlayhead
         )
         val targetDuck = if (smartDucking && speechActive) duckDepth.coerceIn(0.02f, 1f) else FULL_GAIN_MULTIPLIER
-        val alpha = if (targetDuck < smoothedDuckFactor) 0.45f else 0.18f
+        // With a Tech Assistant for Blind ducking preset chosen, the preview fades at that preset's
+        // own speed. With none chosen it smooths exactly as it always has.
+        val duckPreset = com.example.audio.DuckPresets.videoPreset(context)
+        val alpha = when {
+            duckPreset == null -> if (targetDuck < smoothedDuckFactor) 0.45f else 0.18f
+            targetDuck < smoothedDuckFactor ->
+                (1.0 - kotlin.math.exp(-200.0 / duckPreset.tuning.attackMs.coerceAtLeast(20).toDouble())).toFloat()
+            else ->
+                (1.0 - kotlin.math.exp(-200.0 / duckPreset.tuning.releaseMs.coerceAtLeast(20).toDouble())).toFloat()
+        }
         smoothedDuckFactor += (targetDuck - smoothedDuckFactor) * alpha
 
         for (track in musicTracks) {

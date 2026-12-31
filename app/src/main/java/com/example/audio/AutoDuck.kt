@@ -4,6 +4,7 @@ import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
 /**
@@ -78,10 +79,16 @@ object AutoDuck {
         voiceStartMs: Long = 0L,
         depth: Float = 0.25f,
         sampleRate: Int = StudioAudioProcessor.SAMPLE_RATE,
-        frameMs: Int = 10
+        frameMs: Int = 10,
+        /**
+         * The detector and fade settings. The default is exactly what this engine did before any
+         * preset existed, so an existing caller keeps the same curve.
+         */
+        tuning: DuckTuning = DuckTuning.APP_DEFAULT
     ): Plan {
         val sr = sampleRate.coerceAtLeast(8_000)
-        val frameSamples = ((frameMs / 1000.0) * sr).roundToInt().coerceAtLeast(16)
+        val windowMs = if (tuning.analysisWindowMs > 0) tuning.analysisWindowMs else frameMs
+        val frameSamples = ((windowMs / 1000.0) * sr).roundToInt().coerceAtLeast(16)
         val totalFrames = ((bedSamples + frameSamples - 1) / frameSamples).coerceAtLeast(1)
         val gains = FloatArray(totalFrames) { 1f }
         if (voice.isEmpty() || bedSamples <= 0) return Plan(gains, frameSamples, 0, totalFrames, 0f, 0f)
@@ -95,16 +102,41 @@ object AutoDuck {
         val sorted = levels.sortedArray()
         val low = percentile(sorted, 0.15)
         val high = percentile(sorted, 0.90)
-        val threshold = if (low > 60f && high > low * 2.2f) {
+        val autoThreshold = if (low > 60f && high > low * 2.2f) {
             // A voice over a quiet floor: sit between the floor and the speech level.
             max(120f, min(low * 1.85f + (high - low) * 0.14f, high * 0.45f))
         } else {
             max(120f, min(high * 0.35f, 900f))
         }
-        val active = BooleanArray(levels.size) { levels[it] >= threshold }
+        // A preset brings the site's own silence threshold in dBFS. Without one the detector keeps
+        // measuring the voice exactly as it always has.
+        val threshold = tuning.silenceThresholdDb?.let { db ->
+            (32768.0 * 10.0.pow(db / 20.0)).toFloat().coerceIn(40f, 30_000f)
+        } ?: autoThreshold
+        val rawActive = BooleanArray(levels.size) { levels[it] >= threshold }
+        // A preset can ask for the voice to last a moment before the music drops.
+        val minSpeechFrames = ((tuning.minSpeechMs.coerceAtLeast(0) / 1000.0) * sr / frameSamples).roundToInt()
+        val active = BooleanArray(levels.size)
+        if (minSpeechFrames <= 1) {
+            for (f in rawActive.indices) active[f] = rawActive[f]
+        } else {
+            var run = 0
+            for (f in rawActive.indices) {
+                if (rawActive[f]) {
+                    run++
+                    if (run >= minSpeechFrames) {
+                        for (k in (f - run + 1)..f) {
+                            if (k in active.indices) active[k] = true
+                        }
+                    }
+                } else {
+                    run = 0
+                }
+            }
+        }
 
-        val lookahead = ((0.040 * sr) / frameSamples).roundToInt().coerceIn(1, 8)
-        val hangover = ((0.220 * sr) / frameSamples).roundToInt().coerceIn(4, 40)
+        val lookahead = ((tuning.lookaheadMs.coerceAtLeast(0) / 1000.0 * sr) / frameSamples).roundToInt().coerceIn(0, 60)
+        val hangover = ((tuning.hangoverMs.coerceAtLeast(0) / 1000.0 * sr) / frameSamples).roundToInt().coerceIn(0, 600)
         val ducked = BooleanArray(levels.size)
         var hold = 0
         for (f in levels.indices) {
@@ -117,8 +149,8 @@ object AutoDuck {
         }
 
         val target = depth.coerceIn(0.02f, 1.0f)
-        val attack = (1.0 - exp(-1.0 / (0.055 * sr / frameSamples))).toFloat()
-        val release = (1.0 - exp(-1.0 / (0.320 * sr / frameSamples))).toFloat()
+        val attack = (1.0 - exp(-1.0 / (tuning.attackMs.coerceAtLeast(1) / 1000.0 * sr / frameSamples))).toFloat()
+        val release = (1.0 - exp(-1.0 / (tuning.releaseMs.coerceAtLeast(1) / 1000.0 * sr / frameSamples))).toFloat()
         var gain = 1f
         var speechFrames = 0
         for (f in 0 until totalFrames) {

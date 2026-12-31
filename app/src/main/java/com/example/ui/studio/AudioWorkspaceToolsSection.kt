@@ -580,6 +580,7 @@ fun AudioWorkspaceToolsSection(
             var duckFactor by remember { mutableFloatStateOf(preset.duckFactor) }
             var voiceGain by remember { mutableFloatStateOf(preset.voiceGain) }
             var musicVolume by remember { mutableFloatStateOf(preset.musicVolume) }
+            var duckPresetId by remember { mutableStateOf("") }
             val isPlayingAudio by playerManager.isPlaying.collectAsState()
             var isPreviewingVoiceOver by remember { mutableStateOf(false) }
             var isRenderingPreview by remember { mutableStateOf(false) }
@@ -731,12 +732,50 @@ fun AudioWorkspaceToolsSection(
                                     duckFactor = p.duckFactor
                                     voiceGain = p.voiceGain
                                     musicVolume = p.musicVolume
+                                    duckPresetId = ""
                                     AccessibilityHelper.announceAction(view, context, "Selected preset ${p.displayName}")
                                 },
                                 label = { Text(p.displayName, fontSize = 11.sp) },
                                 modifier = Modifier.heightIn(min = 48.dp)
                             )
                         }
+                    }
+
+                    Text("Ducking Presets", fontWeight = FontWeight.SemiBold)
+                    Text(
+                        text = "Thirteen settings from the Tech Assistant for Blind ducking tool. Each one sets the music level, the voice level, how far the music drops, how fast it fades and how it finds the voice.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        com.example.audio.DuckPresets.all.forEach { duckPreset ->
+                            FilterChip(
+                                selected = duckPresetId == duckPreset.id,
+                                onClick = {
+                                    duckPresetId = duckPreset.id
+                                    duckFactor = (duckPreset.duckedPercent / 100f).coerceIn(0.02f, 1f)
+                                    musicVolume = (duckPreset.musicPercent / 100f).coerceIn(0.10f, 1f)
+                                    voiceGain = (duckPreset.voicePercent / 100f).coerceIn(0.70f, 1.80f)
+                                    autoDuckEnabled = true
+                                    AccessibilityHelper.announceAction(
+                                        view,
+                                        context,
+                                        "Ducking preset ${duckPreset.displayName}. " + duckPreset.description +
+                                            " Music at ${duckPreset.musicPercent} percent, dropped to ${duckPreset.duckedPercent} percent while the voice speaks."
+                                    )
+                                },
+                                label = { Text(duckPreset.displayName, fontSize = 11.sp) },
+                                modifier = Modifier.heightIn(min = 48.dp)
+                            )
+                        }
+                    }
+                    val chosenDuckPreset = com.example.audio.DuckPresets.byId(duckPresetId)
+                    if (chosenDuckPreset != null) {
+                        Text(
+                            text = "${chosenDuckPreset.displayName}: ${chosenDuckPreset.description} Music at ${chosenDuckPreset.musicPercent} percent, dropped to ${chosenDuckPreset.duckedPercent} percent while the voice speaks.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
 
                     Row(
@@ -874,7 +913,8 @@ fun AudioWorkspaceToolsSection(
                                             musicBaseVolume = capMusicVol,
                                             autoDuckEnabled = capAutoDuck,
                                             loopMusic = capLoopMusic,
-                                            sampleRate = sampleRate
+                                            sampleRate = sampleRate,
+                                            tuning = com.example.audio.DuckPresets.tuningFor(duckPresetId)
                                         )
                                     }
                                 }
@@ -970,7 +1010,8 @@ fun AudioWorkspaceToolsSection(
                                                                     musicBaseVolume = capMusicVol,
                                                                     autoDuckEnabled = capAutoDuck,
                                                                     loopMusic = capLoopMusic,
-                                                                    sampleRate = srSnap
+                                                                    sampleRate = srSnap,
+                                                                    tuning = com.example.audio.DuckPresets.tuningFor(duckPresetId)
                                                                 )
                                                             }
                                                             isPreviewingVoiceOver = true

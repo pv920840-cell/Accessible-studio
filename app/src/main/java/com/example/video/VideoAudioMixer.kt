@@ -8,6 +8,7 @@ import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.net.Uri
 import com.example.audio.AutoDuck
+import com.example.audio.DuckPresets
 import com.example.audio.StudioAudioProcessor
 import com.example.audio.WavAudioProcessor
 import com.example.storage.StorageExportManager
@@ -362,7 +363,14 @@ class VideoAudioMixer(private val context: Context) {
             else -> ShortArray(0)
         }
         val duckPlan = if (autoDuckEnabled && musicTracks.isNotEmpty() && voiceForDucking.isNotEmpty()) {
-            AutoDuck.plan(targetSamples, voiceForDucking, 0L, autoDuckDepth, sampleRate)
+            AutoDuck.plan(
+                targetSamples,
+                voiceForDucking,
+                0L,
+                autoDuckDepth,
+                sampleRate,
+                tuning = DuckPresets.videoTuning(context)
+            )
         } else {
             null
         }

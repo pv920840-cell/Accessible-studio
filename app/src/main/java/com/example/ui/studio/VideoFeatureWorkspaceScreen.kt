@@ -653,6 +653,57 @@ fun VideoFeatureWorkspaceScreen(
                     }
                 }
             }
+            var duckPresetId by remember { mutableStateOf(com.example.audio.DuckPresets.videoPresetId(context)) }
+            Text("Ducking presets:", fontWeight = FontWeight.Bold)
+            Text(
+                "Thirteen ready-made ducking settings, the same ones the Tech Assistant for Blind ducking tool lists. Each sets how far the music drops and how it fades, and the export uses the one you pick.",
+                style = MaterialTheme.typography.bodySmall
+            )
+            Column(
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                com.example.audio.DuckPresets.all.forEach { preset ->
+                    val chosen = duckPresetId == preset.id
+                    OutlinedButton(
+                        onClick = {
+                            duckPresetId = preset.id
+                            com.example.audio.DuckPresets.saveVideoPreset(context, preset.id)
+                            draft = draft.copy(
+                                smartDucking = true,
+                                autoDuckDepth = (preset.duckedPercent / 100f).coerceIn(0.02f, 1f),
+                                hasUnsavedChanges = true
+                            )
+                            AccessibilityHelper.announceSelection(view, "Ducking preset", preset.displayName)
+                            AccessibilityHelper.announceAction(
+                                view,
+                                preset.description + " Auto-Duck is on, the music sits at " + preset.musicPercent +
+                                    " percent and drops to " + preset.duckedPercent + " percent while the voice speaks."
+                            )
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("btn_duck_preset_" + preset.id),
+                        border = BorderStroke(
+                            if (chosen) 2.dp else 1.dp,
+                            if (chosen) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                        )
+                    ) {
+                        Text(preset.displayName, fontWeight = if (chosen) FontWeight.Black else FontWeight.Bold)
+                    }
+                }
+            }
+            val chosenDuckPreset = com.example.audio.DuckPresets.byId(duckPresetId)
+            if (chosenDuckPreset != null) {
+                Text(
+                    chosenDuckPreset.displayName + ": " + chosenDuckPreset.description + " Music at " +
+                        chosenDuckPreset.musicPercent + " percent, dropped to " + chosenDuckPreset.duckedPercent +
+                        " percent while the voice speaks.",
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
             OutlinedButton(
                 onClick = {
                     val src = draft.sourceUri
@@ -673,7 +724,14 @@ fun VideoFeatureWorkspaceScreen(
                                     "This video or that music track has no sound to measure."
                                 } else {
                                     val plan = withContext(Dispatchers.Default) {
-                                        com.example.audio.AutoDuck.plan(music.size, voice, 0L, depth, mixer.sampleRate)
+                                        com.example.audio.AutoDuck.plan(
+                                            music.size,
+                                            voice,
+                                            0L,
+                                            depth,
+                                            mixer.sampleRate,
+                                            tuning = com.example.audio.DuckPresets.videoTuning(context)
+                                        )
                                     }
                                     val drop = kotlin.math.abs(com.example.audio.AutoDuck.appliedDuckDb(plan))
                                     "The music drops about %.0f decibels under the voice, for %.1f of the first %.1f seconds of music."

@@ -368,7 +368,8 @@ object AudioEffectsProEngine {
         insertAtMs: Long = 0L,
         musicDuckFactor: Float = 0.25f,
         voiceGain: Float = 1.0f,
-        sampleRate: Int = StudioAudioProcessor.SAMPLE_RATE
+        sampleRate: Int = StudioAudioProcessor.SAMPLE_RATE,
+        tuning: DuckTuning = DuckTuning.APP_DEFAULT
     ): ShortArray {
         if (mainTrack.isEmpty()) return voiceClip.copyOf()
         if (voiceClip.isEmpty()) return mainTrack.copyOf()
@@ -392,7 +393,8 @@ object AudioEffectsProEngine {
             voice = placedVoice,
             voiceStartMs = ((mainStartIndex.toLong() * 1000L) / sr),
             depth = musicDuckFactor,
-            sampleRate = sr
+            sampleRate = sr,
+            tuning = tuning
         )
 
         for (i in 0 until totalLen) {
@@ -422,7 +424,8 @@ object AudioEffectsProEngine {
         loopMusic: Boolean = true,
         fadeOutTailMs: Long = 500L,
         sampleRate: Int = StudioAudioProcessor.SAMPLE_RATE,
-        startOffsetMs: Long = 0L
+        startOffsetMs: Long = 0L,
+        tuning: DuckTuning = DuckTuning.APP_DEFAULT
     ): ShortArray {
         if (voiceTrack.isEmpty()) return ShortArray(0)
         if (musicPcm.isEmpty()) {
@@ -447,8 +450,8 @@ object AudioEffectsProEngine {
         }
 
         // Smooth sample-rate-independent attack (~55ms) and release (~320ms) gain envelope
-        val attackAlpha = (1.0 - exp(-1.0 / (0.055 * sr))).toFloat()
-        val releaseAlpha = (1.0 - exp(-1.0 / (0.320 * sr))).toFloat()
+        val attackAlpha = (1.0 - exp(-1.0 / (tuning.attackMs.coerceAtLeast(1) / 1000.0 * sr))).toFloat()
+        val releaseAlpha = (1.0 - exp(-1.0 / (tuning.releaseMs.coerceAtLeast(1) / 1000.0 * sr))).toFloat()
         val loopFadeSamples = ((0.012 * sr).roundToInt()).coerceIn(1, (musicPcm.size / 4).coerceAtLeast(1))
         var duckGain = 1.0f
         val out = ShortArray(totalLen)

@@ -734,8 +734,14 @@ data class VoiceOverApplyConfig(
     val voiceGain: Float,
     val musicVolume: Float,
     val loopMusic: Boolean,
-    val syncOffsetMs: Long = 0L
-)
+    val syncOffsetMs: Long = 0L,
+    /** The Tech Assistant for Blind ducking preset chosen in the dialog, or "" for the app's own settings. */
+    val duckPresetId: String = ""
+) {
+    /** The name that goes into Undo: the ducking preset when one is chosen, otherwise the voice-over preset. */
+    val undoLabel: String
+        get() = com.example.audio.DuckPresets.byId(duckPresetId)?.displayName ?: preset.displayName
+}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -768,6 +774,7 @@ fun StudioVoiceOverDialog(
     var loopMusic by remember { mutableStateOf(true) }
     var syncOffsetMs by remember { mutableStateOf(0L) }
     var showVoiceOverGuide by remember { mutableStateOf(false) }
+    var duckPresetId by remember { mutableStateOf("") }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -917,6 +924,7 @@ fun StudioVoiceOverDialog(
                                     musicVolume = preset.musicVolume
                                     duckFactor = preset.duckFactor
                                     autoDuckEnabled = preset.autoDuckEnabled
+                                    duckPresetId = ""
                                     AccessibilityHelper.announceSelection(view, "Voice over preset", preset.displayName)
                                 },
                                 label = { Text(preset.displayName, fontWeight = FontWeight.Bold) },
@@ -932,6 +940,52 @@ fun StudioVoiceOverDialog(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.testTag("vo_preset_subtitle")
                     )
+                }
+
+                // 2b. Ducking presets, the same list the Tech Assistant for Blind ducking tool shows
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Ducking Presets", fontWeight = FontWeight.Black, style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        text = "Thirteen settings from the Tech Assistant for Blind ducking tool. Each one sets the music level, the voice level, how far the music drops, how fast it fades and how it finds the voice.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        com.example.audio.DuckPresets.all.forEach { duckPreset ->
+                            val duckPresetSelected = duckPresetId == duckPreset.id
+                            FilterChip(
+                                selected = duckPresetSelected,
+                                onClick = {
+                                    duckPresetId = duckPreset.id
+                                    duckFactor = (duckPreset.duckedPercent / 100f).coerceIn(0.02f, 1f)
+                                    musicVolume = (duckPreset.musicPercent / 100f).coerceIn(0.10f, 1f)
+                                    voiceGain = (duckPreset.voicePercent / 100f).coerceIn(0.70f, 1.80f)
+                                    autoDuckEnabled = true
+                                    AccessibilityHelper.announceSelection(view, "Ducking preset", duckPreset.displayName)
+                                    AccessibilityHelper.announceAction(
+                                        view,
+                                        duckPreset.description + " Music at ${duckPreset.musicPercent} percent, dropped to ${duckPreset.duckedPercent} percent while the voice speaks."
+                                    )
+                                },
+                                label = { Text(duckPreset.displayName, fontWeight = FontWeight.Bold) },
+                                modifier = Modifier
+                                    .testTag("chip_duck_preset_${duckPreset.id}")
+                                    .accessibleChipSemantics("${duckPreset.displayName} ducking preset", duckPresetSelected)
+                            )
+                        }
+                    }
+                    val chosenDuckPreset = com.example.audio.DuckPresets.byId(duckPresetId)
+                    if (chosenDuckPreset != null) {
+                        Text(
+                            text = "${chosenDuckPreset.displayName}: ${chosenDuckPreset.description} Music at ${chosenDuckPreset.musicPercent} percent, dropped to ${chosenDuckPreset.duckedPercent} percent while the voice speaks.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("duck_preset_subtitle")
+                        )
+                    }
                 }
 
                 // 3. Auto-Ducking Option Switch + Sliders
@@ -977,7 +1031,7 @@ fun StudioVoiceOverDialog(
                         title = "Background Duck Level",
                         value = duckFactor,
                         onValueChange = { duckFactor = it },
-                        valueRange = 0.10f..0.85f,
+                        valueRange = 0.00f..1.00f,
                         step = 0.05f,
                         displayValue = "${(duckFactor * 100).toInt()}%",
                         spokenDescription = "Background volume dipped to ${(duckFactor * 100).toInt()} percent during speech",
@@ -1072,7 +1126,8 @@ fun StudioVoiceOverDialog(
                                     voiceGain = voiceGain,
                                     musicVolume = musicVolume,
                                     loopMusic = loopMusic,
-                                    syncOffsetMs = syncOffsetMs
+                                    syncOffsetMs = syncOffsetMs,
+                                    duckPresetId = duckPresetId
                                 )
                                 AccessibilityHelper.announceAction(view, "Playing voiceover audio preview")
                                 onPreviewVoiceOver(cfg)
@@ -1147,7 +1202,8 @@ fun StudioVoiceOverDialog(
                             voiceGain = voiceGain,
                             musicVolume = musicVolume,
                             loopMusic = loopMusic,
-                            syncOffsetMs = syncOffsetMs
+                            syncOffsetMs = syncOffsetMs,
+                            duckPresetId = duckPresetId
                         )
                     )
                 },

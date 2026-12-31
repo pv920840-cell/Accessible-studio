@@ -98,7 +98,7 @@ Accessible Studio gives you 58 features, 38 for video and 20 for audio, and ever
 • Mix Audio and Voice Over blend clipboard audio, another open project, or a music file into the track.
 • Main and Background volume can be changed while you listen.
 • Repeat Loop repeats a short piece of music until it fills the track, and it stops cleanly at the end.
-• Auto-Duck has its own tool on the video project screen and in the video workspace. It lowers the music under the voice by the depth you choose (10, 25, 40 or 60 percent), works for a recorded voiceover as well as the video's own audio, and Check the duck says how many decibels it will drop and for how long. The same curve is used by the preview and the export, and the voice itself is never ducked.
+• Auto-Duck has its own tool on the video project screen and in the video workspace. It lowers the music under the voice by the depth you choose (10, 25, 40 or 60 percent), works for a recorded voiceover as well as the video's own audio, and Check the duck says how many decibels it will drop and for how long. The same curve is used by the preview and the export, and the voice itself is never ducked. Thirteen ducking presets from the Tech Assistant for Blind ducking tool sit below the depth buttons, each its own button that says its name and what it does, and the preset you pick is remembered.
 
 5. Cleaning up a recording
 • Every effect works on the marked range, or on the whole track when nothing is marked.

@@ -1,10 +1,16 @@
 {
  "en": [
-  "Studio Voice is a new tool: it shortens the gaps, cuts the rumble, shapes the tone, evens out the levels and sets the loudness in one press, and every number it runs is a slider.",
-  "Remove Silence now lists every pause it finds, each one with where it starts and ends, so a single pause can be taken out on its own and the rest left alone.",
-  "The video editor has its own Studio Voice card and its own button, off until it is switched on, and the loudness target in Export still wins when it is set."
+  "Audio Enhancer is a new video tool: eleven processors on the video's own sound, each with its own card and its own Apply button, and they run when the video is exported.",
+  "Repairs, gate, seven band tone, compressor, voice style, pitch, room and echo, fades, limiter and loudness, plus Check the Levels, which reads the peak and the loudness before and after.",
+  "Studio Voice on the Video is its own button now and works the same way, with Apply and Remove instead of a switch, and nothing here cuts or moves the picture."
  ],
  "history": [
+  "Audio Enhancer is a new tool: eleven processors on the video's own sound, each with its own card and its own Apply button, and they run when the video is exported.",
+  "Repairs, gate, seven band tone, compressor, voice style, pitch, room and echo, fades, limiter and loudness, plus Check the Levels, which reads the peak and the loudness before and after.",
+  "Nothing here cuts or moves the picture, and the loudness target in Export still wins when it is set there.",
+  "Studio Voice is a new tool: it shortens the gaps, cuts the rumble, shapes the tone, evens out the levels and sets the loudness in one press, and every number it runs is a slider.",
+  "Remove Silence now lists every pause it finds, each one with where it starts and ends, so a single pause can be taken out on its own and the rest left alone.",
+  "The video editor has its own Studio Voice card and its own button, off until it is switched on, and the loudness target in Export still wins when it is set.",
   "Auto-Duck and Voice Over now carry the thirteen ducking presets from the Tech Assistant for Blind ducking tool, each one its own spoken choice.",
   "A preset sets how far the music drops, how fast it fades, how long it waits after speech and the music and voice levels; the depth buttons and the sliders you had are all still there.",
   "Auto-Duck remembers the preset you picked, and Check the duck measures the drop with it.",

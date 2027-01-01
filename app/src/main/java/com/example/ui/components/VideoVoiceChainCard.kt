@@ -9,7 +9,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -34,8 +35,8 @@ import com.example.ui.studio.StudioVoiceControls
  *
  * The same numbers the audio editor's one-press card carries, applied to the finished mix of the
  * video before it is written: the rumble cut, the two tone moves, the compressor, the loudness
- * target and the peak ceiling. It is off until it is switched on, so an export that never asked for
- * it sounds exactly as it did.
+ * target and the peak ceiling. Nothing is applied until Apply is pressed, so an export that never
+ * asked for it sounds exactly as it did.
  *
  * Nothing here changes the length of the sound, so the picture and the sound stay together. Cutting
  * the dead air out of a video is the Silence Remover's job, because that one cuts the picture with
@@ -46,9 +47,10 @@ import com.example.ui.studio.StudioVoiceControls
  */
 @Composable
 fun VideoVoiceChainCard(
-    enabled: Boolean,
+    applied: Boolean,
     settings: StudioVoiceSettings,
-    onToggle: (Boolean) -> Unit,
+    onApply: () -> Unit,
+    onRemove: () -> Unit,
     onChange: (StudioVoiceSettings) -> Unit
 ) {
     val context = LocalContext.current
@@ -77,43 +79,60 @@ fun VideoVoiceChainCard(
             Text(
                 text = "Shapes the sound of the video before it is exported: the rumble below the voice " +
                     "goes, a little boxiness comes out, the presence comes up, the loud and quiet parts are " +
-                    "evened out, and the level is set. Off until it is switched on, so an export that does " +
-                    "not want it sounds exactly as it did.",
+                    "evened out, and the level is set. Nothing is applied until Apply is pressed, so an " +
+                    "export that does not want it sounds exactly as it did.",
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.testTag("txt_video_voice_chain_note")
+            )
+            Text(
+                text = if (applied) "Applied. This runs when the video is exported." else "Not applied.",
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.testTag("txt_video_voice_chain_state")
             )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Switch(
-                    checked = enabled,
-                    onCheckedChange = { on ->
-                        onToggle(on)
+                Button(
+                    onClick = {
+                        onApply()
                         AccessibilityHelper.announceAction(
                             view,
                             context,
-                            if (on) "Voice chain on. The video's audio is shaped at export."
-                            else "Voice chain off. The video's audio is left as it is."
+                            "Studio voice applied. The video's audio is shaped at export."
                         )
                     },
                     modifier = Modifier
                         .heightIn(min = 48.dp)
-                        .testTag("switch_video_voice_chain")
+                        .testTag("btn_video_voice_chain_apply")
                         .semantics(mergeDescendants = true) {
-                            role = Role.Switch
-                            stateDescription = if (enabled) "On" else "Off"
-                            contentDescription = "Shape the video's audio with the voice chain"
+                            role = Role.Button
+                            contentDescription = "Apply Studio Voice to the video's audio"
                         }
-                )
-                Text(
-                    text = "Shape the video's audio",
-                    fontWeight = FontWeight.SemiBold,
-                    style = MaterialTheme.typography.bodyMedium
-                )
+                ) { Text("Apply", fontWeight = FontWeight.Bold) }
+                if (applied) {
+                    OutlinedButton(
+                        onClick = {
+                            onRemove()
+                            AccessibilityHelper.announceAction(
+                                view,
+                                context,
+                                "Studio voice removed. The video's audio is left as it is."
+                            )
+                        },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("btn_video_voice_chain_remove")
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                contentDescription = "Remove Studio Voice from the video's audio"
+                            }
+                    ) { Text("Remove", fontWeight = FontWeight.SemiBold) }
+                }
             }
-            if (enabled) {
+            run {
                 StudioVoiceControls(
                     settings = settings,
                     onChange = onChange,

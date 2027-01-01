@@ -202,6 +202,8 @@ enum class FeatureGuideTopic {
     VIDEO_AUDIO_MANAGER,
     VIDEO_NOISE_REDUCER,
     VIDEO_TO_AUDIO,
+    VIDEO_VOICE_CHAIN,
+    VIDEO_AUDIO_PROCESSORS,
 
     // Video Overlays & VFX
     VIDEO_TEXT_OVERLAY,
@@ -313,6 +315,8 @@ object FeatureGuideCatalog {
         VideoStudioFeatureButton.FORMAT_CONVERTER -> FeatureGuideTopic.VIDEO_FORMAT_CONVERTER
         VideoStudioFeatureButton.GIF_FRAME_EXTRACTOR -> FeatureGuideTopic.VIDEO_GIF_FRAME_EXTRACTOR
         VideoStudioFeatureButton.METADATA_TAGS -> FeatureGuideTopic.VIDEO_METADATA_TAGS
+        VideoStudioFeatureButton.VOICE_CHAIN -> FeatureGuideTopic.VIDEO_VOICE_CHAIN
+        VideoStudioFeatureButton.AUDIO_PROCESSORS -> FeatureGuideTopic.VIDEO_AUDIO_PROCESSORS
     }
 
     fun forAudioTool(tool: AudioFeatureTool): FeatureGuideTopic = when (tool) {
@@ -1241,6 +1245,30 @@ object FeatureGuideCatalog {
             ),
             keyControls = "Trim the Silence Gaps switch, Leave Each Gap This Long, Silence Threshold, Shortest Gap to Trim, Rumble Cut Below, Take Out This Frequency, How Much to Take Out, Lift This Frequency, How Much to Lift, Width of the Tone Moves, Compressor Threshold, Compressor Ratio, How Fast It Catches a Peak, How Slowly It Lets Go, Lift After Compressing, Loudness Target, Peak Ceiling, Loudness Range Target, Apply Studio Voice.",
             studioTip = "The defaults are the numbers a ten minute tutorial was finished with: gaps at 0.18 seconds, rumble out at 85 hertz, minus 1.5 decibels at 250, plus 1.5 at 3.5 kilohertz, three to one at minus 18, minus 16 LUFS and peaks at minus 1.5 decibels. Make It Broadcast Ready is the one that also repairs clicks and takes noise out; Studio Voice changes no noise."
+        )
+
+        FeatureGuideTopic.VIDEO_VOICE_CHAIN -> SingleFeatureGuideContent(
+            title = "Studio Voice on the Video",
+            overview = "Shapes the video's own sound when it is exported, the way a studio channel strip does: the rumble cut, a little boxiness taken out, the presence lifted, the loud and quiet parts evened out, the loudness set and the peaks held under a ceiling.",
+            steps = listOf(
+                "1. Switch Shape the video's audio on. It is off until it is switched on, so an export that does not want it sounds exactly as it did.",
+                "2. Set the numbers: the rumble cut, the two tone moves and their widths, the compressor's four numbers and its makeup, the loudness target, the peak ceiling and the loudness range.",
+                "3. Export the video. The chain runs on the finished mix, and the loudness target in the Export dialog still wins when it is set there."
+            ),
+            keyControls = "Shape the video's audio switch, Rumble Cut Below, Take Out This Frequency, How Much to Take Out, Lift This Frequency, How Much to Lift, Width of the Tone Moves, Compressor Threshold, Compressor Ratio, How Fast It Catches a Peak, How Slowly It Lets Go, Lift After Compressing, Loudness Target, Peak Ceiling, Loudness Range Target.",
+            studioTip = "Nothing here changes the length of the sound, so the picture and the sound stay together. Cutting the dead air out of a video is the Silence Remover's job, because that one cuts the picture with it, and the noise reduction switch runs before this chain."
+        )
+
+        FeatureGuideTopic.VIDEO_AUDIO_PROCESSORS -> SingleFeatureGuideContent(
+            title = "Audio Enhancer",
+            overview = "Eleven processors and a level check, all working on the video's finished sound at export. Each one has its own card and its own Apply, so only what is applied does any work, and they run in the order they are listed.",
+            steps = listOf(
+                "1. Open the card for the tool you want: Gain and Peak, Repairs, Gate, Equaliser, Compressor, Voice Style, Pitch, Room and Echo, Fades, Limiter or Loudness.",
+                "2. Set its numbers with the sliders, then tap Apply. That is what the export uses. Remove takes it off again. Repairs holds eight repairs of its own, one for each fault: hum, sibilance, mouth clicks, crackle, clipping, plosives, wind and room.",
+                "3. Tap Measure the Levels to hear the loudest peak and the loudness before and after everything that is applied, then export the video."
+            ),
+            keyControls = "One Apply and one Remove per card with its sliders under it, Back to flat on the equaliser, the voice style buttons, and Measure the Levels.",
+            studioTip = "These run after Studio Voice and before the file is written, and nothing here cuts or moves the picture. The loudness target in Export is separate and still wins when it is set there, and the Export dialog's own measure reads the sound without these processors."
         )
 
         FeatureGuideTopic.AUDIO_FORMAT_CONVERTER -> SingleFeatureGuideContent(

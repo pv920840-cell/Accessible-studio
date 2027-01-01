@@ -291,6 +291,8 @@ fun VideoFeatureWorkspaceScreen(
     var localExportedFile by remember { mutableStateOf<File?>(null) }
     var exportLoudnessTarget by remember { mutableStateOf<Float?>(null) }
     var loudnessStatus by remember { mutableStateOf("") }
+    var videoAudioLevelStatus by remember { mutableStateOf("") }
+    var isMeasuringVideoAudio by remember { mutableStateOf(false) }
     var draftSavedLocally by remember(draft.projectId, hasSavedDraft) {
         mutableStateOf(hasSavedDraft || StudioProjectStorage.hasVideoProjectDraft(context, draft.projectId))
     }
@@ -2317,11 +2319,16 @@ fun VideoFeatureWorkspaceScreen(
                             VideoFeatureTool.STUDIO_VOICE -> {
                                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                                     VideoVoiceChainCard(
-                                        enabled = draft.voiceChainEnabled,
+                                        applied = draft.voiceChainEnabled,
                                         settings = draft.voiceSettings,
-                                        onToggle = { on ->
-                                            if (requireTrackUnlocked(VideoTrackKind.ORIGINAL_AUDIO, "turning the voice chain on or off")) {
-                                                draft = draft.copy(voiceChainEnabled = on)
+                                        onApply = {
+                                            if (requireTrackUnlocked(VideoTrackKind.ORIGINAL_AUDIO, "applying the voice chain")) {
+                                                draft = draft.copy(voiceChainEnabled = true)
+                                            }
+                                        },
+                                        onRemove = {
+                                            if (requireTrackUnlocked(VideoTrackKind.ORIGINAL_AUDIO, "removing the voice chain")) {
+                                                draft = draft.copy(voiceChainEnabled = false)
                                             }
                                         },
                                         onChange = { next ->
@@ -2336,6 +2343,87 @@ fun VideoFeatureWorkspaceScreen(
                                         modifier = Modifier.testTag("txt_video_studio_voice_export_note")
                                     )
                                 }
+                            }
+
+                            VideoFeatureTool.AUDIO_TOOLS -> {
+                                VideoAudioProcessorsPanel(
+                                    settings = draft.audioTools,
+                                    onChange = { next ->
+                                        if (requireTrackUnlocked(VideoTrackKind.ORIGINAL_AUDIO, "changing the video audio processors")) {
+                                            draft = draft.copy(audioTools = next)
+                                        }
+                                    },
+                                    levelStatus = videoAudioLevelStatus,
+                                    isMeasuring = isMeasuringVideoAudio,
+                                    onMeasureLevels = {
+                                        val src = draft.sourceUri
+                                        if (src == null) {
+                                            videoAudioLevelStatus = "Choose a video first, then measure its levels."
+                                            AccessibilityHelper.announceAction(view, videoAudioLevelStatus)
+                                        } else if (isMeasuringVideoAudio) {
+                                            AccessibilityHelper.announceAction(view, "The levels are already being measured.")
+                                        } else {
+                                            isMeasuringVideoAudio = true
+                                            videoAudioLevelStatus = "Measuring the video's sound before and after the processors."
+                                            AccessibilityHelper.announceAction(view, videoAudioLevelStatus)
+                                            scope.launch {
+                                                try {
+                                                    val decoded = withContext(Dispatchers.IO) {
+                                                        com.example.video.VideoAudioMixer(context).decodeUriToPcm(src)
+                                                    }
+                                                    if (decoded.isEmpty()) {
+                                                        videoAudioLevelStatus = "This video has no sound to measure."
+                                                    } else {
+                                                        val rate = com.example.audio.StudioAudioProcessor.SAMPLE_RATE
+                                                        // Ten minutes is the most that is measured, so a long
+                                                        // recording does not hold the screen.
+                                                        val cap = rate * 600
+                                                        val whole = decoded.size <= cap
+                                                        val slice = if (whole) decoded else decoded.copyOfRange(0, cap)
+                                                        val settingsNow = draft.audioTools
+                                                        val stylePreset = com.example.audio.AudioEffectPresetsCatalog.groups
+                                                            .flatMap { it.presets }
+                                                            .firstOrNull { it.id == settingsNow.voiceStyleId }
+                                                        val report = withContext(Dispatchers.Default) {
+                                                            var styleTransform: ((ShortArray) -> ShortArray)? = null
+                                                            if (stylePreset != null) {
+                                                                val wav = com.example.audio.WavAudioProcessor(context)
+                                                                styleTransform = { pcm -> stylePreset.applyTransform(pcm, wav, 0L, 0L) }
+                                                            }
+                                                            com.example.audio.VideoAudioTools.measure(
+                                                                slice,
+                                                                rate,
+                                                                settingsNow,
+                                                                styleTransform
+                                                            )
+                                                        }
+                                                        val scopeText = if (whole) "the whole video" else "the first ten minutes"
+                                                        val styleName = stylePreset?.name
+                                                        val summary = com.example.audio.VideoAudioTools.describe(settingsNow, styleName)
+                                                        videoAudioLevelStatus = if (!settingsNow.anyEnabled) {
+                                                            "Measured %s: peak %.1f dB, %.1f LUFS. No processor is on, so the sound stays as it is.".format(
+                                                                scopeText, report.beforePeakDb, report.beforeLufs
+                                                            )
+                                                        } else {
+                                                            "Measured %s. Before: peak %.1f dB, %.1f LUFS. After: peak %.1f dB, %.1f LUFS. The processors will %s".format(
+                                                                scopeText,
+                                                                report.beforePeakDb, report.beforeLufs,
+                                                                report.afterPeakDb, report.afterLufs,
+                                                                summary
+                                                            )
+                                                        }
+                                                    }
+                                                } catch (t: Throwable) {
+                                                    if (t is CancellationException) throw t
+                                                    videoAudioLevelStatus = "The levels could not be measured: ${t.localizedMessage ?: "unknown reason"}"
+                                                } finally {
+                                                    isMeasuringVideoAudio = false
+                                                }
+                                                AccessibilityHelper.announceAction(view, videoAudioLevelStatus)
+                                            }
+                                        }
+                                    }
+                                )
                             }
 
                             VideoFeatureTool.CONVERT_TOOLS -> {

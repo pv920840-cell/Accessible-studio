@@ -132,6 +132,18 @@ enum class VideoStudioFeatureButton(
         tag = "video_to_audio",
         shortDescription = "Extract the video soundtrack offline into MP3, WAV, M4A, AAC, or FLAC."
     ),
+    VOICE_CHAIN(
+        section = VideoToolSection.AUDIO_MUSIC,
+        title = "Studio Voice on the Video",
+        tag = "video_voice_chain",
+        shortDescription = "Shape the video's own sound at export: rumble cut, tone, compressor, loudness and peak ceiling, every number a slider."
+    ),
+    AUDIO_PROCESSORS(
+        section = VideoToolSection.AUDIO_MUSIC,
+        title = "Audio Enhancer",
+        tag = "video_audio_processors",
+        shortDescription = "Eleven processors on the video's sound at export, each with its own card and Apply, plus a level check before and after."
+    ),
 
     TEXT_OVERLAY(
         section = VideoToolSection.OVERLAYS,

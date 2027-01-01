@@ -85,6 +85,8 @@ data class FullRenderRequest(
     /** The voice chain on the video's own audio, applied to the finished mix before it is written. */
     val voiceChainEnabled: Boolean = false,
     val voiceSettings: StudioVoiceSettings = StudioVoiceSettings(),
+    /** The video audio processors, each one with its own switch, run after the voice chain. */
+    val audioTools: com.example.audio.VideoAudioToolSettings = com.example.audio.VideoAudioToolSettings(),
     val outputFormat: VideoFormatOption = VideoFormatOption.MP4,
     val metadataTitle: String = "",
     val metadataArtist: String = "",
@@ -312,8 +314,31 @@ class VideoRenderEngine(private val context: Context) {
         } else {
             mixedPcm
         }
-        return if (masteredPcm.isNotEmpty()) {
-            audioMixer.encodePcmToM4a(masteredPcm, tempMixedAudioFile)
+        // The video audio processors run last, on the finished mix, so the level the file ends up
+        // with is the level these tools set. Nothing here changes the length, so the picture and the
+        // sound stay together.
+        val processedPcm = if (request.audioTools.anyApplied && masteredPcm.isNotEmpty()) {
+            var styleTransform: ((ShortArray) -> ShortArray)? = null
+            if (request.audioTools.voiceStyleApplied && request.audioTools.voiceStyleId.isNotBlank()) {
+                val preset = com.example.audio.AudioEffectPresetsCatalog.groups
+                    .flatMap { it.presets }
+                    .firstOrNull { it.id == request.audioTools.voiceStyleId }
+                if (preset != null) {
+                    val wav = com.example.audio.WavAudioProcessor(context)
+                    styleTransform = { pcm -> preset.applyTransform(pcm, wav, 0L, 0L) }
+                }
+            }
+            com.example.audio.VideoAudioTools.apply(
+                masteredPcm,
+                rate,
+                request.audioTools,
+                styleTransform
+            )
+        } else {
+            masteredPcm
+        }
+        return if (processedPcm.isNotEmpty()) {
+            audioMixer.encodePcmToM4a(processedPcm, tempMixedAudioFile)
         } else {
             false
         }

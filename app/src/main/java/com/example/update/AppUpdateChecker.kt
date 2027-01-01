@@ -1012,6 +1012,7 @@ What you can actually do with it:
 • Work on a multi track timeline: record a second take over the first, loop a section until you get it right, punch in and out, add a click track, snap to the beat, ripple edit, and mix several tracks down to one.
 • Make a recording broadcast ready in one press, or export it in whatever format you need: MP3, WAV, 32 bit float WAV, AIFF, FLAC, M4A, AAC or Opus, each with a real encoder rather than a renamed file.
 • Edit video too. Trim it, cut it, lay music under it, add captions and export MP4. The video side is spoken in the same way as the audio side, so the whole job stays inside one app.
+• Shape the sound of a finished video. Eleven tools sit on the video's own sound at export, each with its own card and its own Apply: repairs for hum, clicks, crackle, clipping, plosives, wind and room, a gate, a seven band equaliser, a compressor, a limiter, pitch, room and echo, fades, loudness and voice styles, with a level check that reads the peak and the loudness before and after.
 • Duck the music under a voice with thirteen ready-made ducking presets, the same ones the Tech Assistant for Blind ducking tool lists, in the video editor and in the audio editor.
 
 Every action announces itself. Every slider says its name and its value and answers the up and down swipe. Errors are spoken in words.

@@ -264,6 +264,11 @@ enum class VideoFeatureTool(
         subtitle = "Shape the video's own sound at export: cut the rumble, shape the tone, even out the levels and set the loudness",
         tag = "hub_feature_video_studio_voice"
     ),
+    AUDIO_TOOLS(
+        title = "Audio Enhancer",
+        subtitle = "Eleven processors on the video's own sound at export, each with its own card and Apply: repairs, gate, tone, compressor, voice style, pitch, room, fades, limiter and loudness, plus a level check",
+        tag = "hub_feature_video_audio_tools"
+    ),
     FULL_VIDEO_STUDIO(
         title = "Full Video Workspace",
         subtitle = "Open complete preview & all video editing sections together",
@@ -280,7 +285,8 @@ fun accessibleVideoTools(): List<VideoFeatureTool> = listOf(
     VideoFeatureTool.TRANSCRIPT,
     VideoFeatureTool.TRANSFORM_SPEED,
     VideoFeatureTool.CONVERT_TOOLS,
-    VideoFeatureTool.STUDIO_VOICE
+    VideoFeatureTool.STUDIO_VOICE,
+    VideoFeatureTool.AUDIO_TOOLS
 )
 
 sealed class ActiveFeatureWorkspace {
@@ -292,12 +298,17 @@ sealed class ActiveFeatureWorkspace {
     ) : ActiveFeatureWorkspace()
 }
 
-fun VideoStudioFeatureButton.toParentTool(): VideoFeatureTool = when (section) {
-    VideoToolSection.TIMELINE -> VideoFeatureTool.TRIM_TIMELINE
-    VideoToolSection.AUDIO_MUSIC -> VideoFeatureTool.AUDIO_MUSIC
-    VideoToolSection.OVERLAYS -> VideoFeatureTool.OVERLAYS_VFX
-    VideoToolSection.TRANSFORM -> VideoFeatureTool.TRANSFORM_SPEED
-    VideoToolSection.TOOLS -> VideoFeatureTool.CONVERT_TOOLS
+fun VideoStudioFeatureButton.toParentTool(): VideoFeatureTool = when (this) {
+    // These two have a screen of their own rather than a place inside the audio panel.
+    VideoStudioFeatureButton.VOICE_CHAIN -> VideoFeatureTool.STUDIO_VOICE
+    VideoStudioFeatureButton.AUDIO_PROCESSORS -> VideoFeatureTool.AUDIO_TOOLS
+    else -> when (section) {
+        VideoToolSection.TIMELINE -> VideoFeatureTool.TRIM_TIMELINE
+        VideoToolSection.AUDIO_MUSIC -> VideoFeatureTool.AUDIO_MUSIC
+        VideoToolSection.OVERLAYS -> VideoFeatureTool.OVERLAYS_VFX
+        VideoToolSection.TRANSFORM -> VideoFeatureTool.TRANSFORM_SPEED
+        VideoToolSection.TOOLS -> VideoFeatureTool.CONVERT_TOOLS
+    }
 }
 
 data class StudioProjectSummary(
@@ -412,6 +423,8 @@ data class VideoProjectSessionState(
     val audioVolume: Float = 1.0f,
     val noiseReduceEnabled: Boolean = false,
     val noiseReduceStrength: Float = 0.75f,
+    /** The processors on the video's own sound, each one with its own switch. */
+    val audioTools: com.example.audio.VideoAudioToolSettings = com.example.audio.VideoAudioToolSettings(),
     /** The voice chain on the video's own audio, at the numbers the audio card carries. */
     val voiceChainEnabled: Boolean = false,
     val voiceSettings: com.example.audio.StudioVoiceSettings = com.example.audio.StudioVoiceSettings(),
@@ -702,6 +715,11 @@ fun buildQueuedVideoEditFromDraft(
                 )
                 VideoStudioFeatureButton.SLIDESHOW_BLANK,
                 VideoStudioFeatureButton.VIDEO_TO_AUDIO -> target
+                VideoStudioFeatureButton.VOICE_CHAIN -> target.copy(
+                    voiceChainEnabled = captured.voiceChainEnabled,
+                    voiceSettings = captured.voiceSettings
+                )
+                VideoStudioFeatureButton.AUDIO_PROCESSORS -> target.copy(audioTools = captured.audioTools)
                 null -> when (tool) {
                     VideoFeatureTool.TRIM_TIMELINE -> target.copy(
                         trimStartMs = captured.trimStartMs,
@@ -781,6 +799,7 @@ fun buildQueuedVideoEditFromDraft(
                         voiceChainEnabled = captured.voiceChainEnabled,
                         voiceSettings = captured.voiceSettings
                     )
+                    VideoFeatureTool.AUDIO_TOOLS -> target.copy(audioTools = captured.audioTools)
                 }
             }
         }

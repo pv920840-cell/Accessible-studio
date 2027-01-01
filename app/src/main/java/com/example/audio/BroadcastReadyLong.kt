@@ -112,6 +112,84 @@ object BroadcastReadyLong {
         return finished
     }
 
+    /**
+     * The five steps of [CleanAudioOneClick], over a file too long to hold in memory: the peaks set
+     * first, the noise taken out with a profile learned from the opening, the low rolloff, the
+     * compressor, then the peaks set again and held by the limiter. Nothing is held in memory and the
+     * percentage is spoken as it goes. Make It Broadcast Ready is untouched and keeps its own chain.
+     */
+    fun runClean(
+        context: Context,
+        source: LongRecording,
+        onProgress: (Int) -> Unit = {},
+        onSummary: (String) -> Unit = {}
+    ): LongRecording? {
+        if (source.sampleCount <= 0L) return null
+        val rate = source.sampleRate.coerceIn(8000, 96000)
+        val ch = source.channels.coerceIn(1, 2)
+
+        val head = readHead(source, rate)
+        if (head.isEmpty()) return null
+        val profile = PodcastCleaner.learnedProfile(head, rate)
+
+        // The peaks first, from the loudest moment anywhere in the file, applied as the first step
+        // of the chain so every step after it works at a known level.
+        val startPeak = filePeak(source)
+        val startGain = PeakNormalize.gainFor(startPeak)
+        val startWords = PeakNormalize.words(startPeak, startGain)
+        onProgress(2)
+
+        val chained = chain(context, source, rate, ch, { cleanStageList(rate, profile, startGain) }) { percent ->
+            onProgress(2 + (percent * 78) / 100)
+        } ?: return null
+
+        // The peaks at the end: measured over the whole file again, then applied with the limiter,
+        // which holds the same ceiling so the finished file cannot clip.
+        val endPeak = filePeak(chained)
+        val endGain = PeakNormalize.gainFor(endPeak)
+        val endWords = PeakNormalize.words(endPeak, endGain)
+        val finished = applyGainAndLimiter(context, chained, endGain, -0.3f) { percent ->
+            onProgress(80 + (percent * 20) / 100)
+        }
+        chained.delete()
+        if (finished == null) return null
+        onProgress(100)
+
+        onSummary(
+            "Cleaned in one click. " + startWords +
+                ", noise taken out with a profile learned from the first thirty seconds, " +
+                "everything below ninety five hertz rolled off, compressed at minus 15 decibels and 2.7 to 1, " +
+                endWords + ", and the peaks held at minus 0.3 decibels. " +
+                "Both channels were kept."
+        )
+        return finished
+    }
+
+    /** The five steps in order, built fresh for each channel. */
+    private fun cleanStageList(
+        rate: Int,
+        profile: FloatArray?,
+        startGain: Double
+    ): List<StreamingAudioFile.BlockTransform> = listOf(
+        WindowTransform("peak level") { samples, sr -> PeakNormalize.apply(samples, startGain) },
+        PodcastCleaner.Continuous(PodcastStrength.MEDIUM, profile),
+        WindowTransform("low rolloff") { samples, sr ->
+            StudioAudioProcessor.applyHighPassFilter(samples, 95f, sr)
+        },
+        WindowTransform("compressor") { samples, sr ->
+            BroadcastChain.compressor(
+                samples,
+                sr,
+                thresholdDb = -15.0,
+                floorDb = -40.0,
+                ratio = 2.7,
+                attackMs = 200.0,
+                releaseMs = 1000.0,
+                makeupDb = 0.0
+            )
+        }
+    )
+
     // ------------------------------------------------------------------ the chain
 
     /**
@@ -457,6 +535,26 @@ object BroadcastReadyLong {
     }
 
     // ------------------------------------------------------------- the opening
+
+    /** The loudest sample anywhere in the file, read in chunks so the file is never held in memory. */
+    private fun filePeak(source: LongRecording): Int {
+        val ch = source.channels.coerceIn(1, 2)
+        val chunkFrames = (CHUNK / ch).coerceAtLeast(1)
+        val buffer = ShortArray(chunkFrames * ch)
+        var peak = 0
+        var position = 0L
+        while (position < source.sampleCount) {
+            val wanted = minOf(chunkFrames.toLong(), source.sampleCount - position).toInt()
+            val got = source.read(position, buffer, wanted)
+            if (got <= 0) break
+            for (i in 0 until got * ch) {
+                val a = abs(buffer[i].toInt())
+                if (a > peak) peak = a
+            }
+            position += got
+        }
+        return peak
+    }
 
     /** The opening of the file, mixed to one channel, which is what the floor and tones learn from. */
     private fun readHead(source: LongRecording, rate: Int): ShortArray {

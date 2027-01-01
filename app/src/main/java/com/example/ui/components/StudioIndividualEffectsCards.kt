@@ -555,7 +555,7 @@ fun CompressorEffectCard(
                         value = settings.compressorRatio,
                         onValueChange = { onSettingsChanged(settings.copy(compressorRatio = it)) },
                         valueRange = 1.5f..10.0f,
-                        step = 0.5f,
+                        step = 0.1f,
                         displayValue = "%.1f : 1".format(settings.compressorRatio),
                         spokenDescription = "%.1f to 1 compression ratio".format(settings.compressorRatio),
                         testTag = "slider_compressor_ratio"

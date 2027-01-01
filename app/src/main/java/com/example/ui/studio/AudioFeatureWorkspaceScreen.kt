@@ -2007,6 +2007,92 @@ fun AudioFeatureWorkspaceScreen(
         }
     }
 
+    /** The five steps of the tutorial in one press, and nothing else. */
+    fun cleanAudioOneClick() {
+        if (longRecording != null) {
+            // A class recording is two or three hours, so the one press runs over the file a chunk
+            // at a time rather than refusing the recording that needs it most. The five steps, their
+            // order and their numbers are the ones the short recording gets.
+            var longLine = "Cleaned in one click. Done."
+            applyLongEffect("Clean Audio in One Click", doneLine = { longLine }) { recording, progress ->
+                com.example.audio.BroadcastReadyLong.runClean(
+                    context,
+                    recording,
+                    progress,
+                    onSummary = { line -> longLine = line }
+                )
+            }
+            return
+        }
+        if (workingPcm.isEmpty()) {
+            AccessibilityHelper.announceAction(view, context, "There is nothing held in memory to work on. Open a recording first.")
+            return
+        }
+        if (isProcessing) {
+            AccessibilityHelper.announceAction(view, context, "One moment, something else is still running.")
+            return
+        }
+        val source = workingPcm
+        val rightSnap = workingRightPcm?.takeIf { it.size == source.size }
+        val rate = workingSampleRate.coerceAtLeast(8000)
+        scope.launch {
+            isProcessing = true
+            try {
+                val outcome = com.example.accessibility.EffectSpeech.track(
+                    view,
+                    context,
+                    "Clean Audio in One Click"
+                ) {
+                    withContext(Dispatchers.Default) {
+                        val monoInput = if (rightSnap != null) {
+                            ShortArray(source.size) { i ->
+                                ((source[i].toInt() + rightSnap[i].toInt()) / 2).toShort()
+                            }
+                        } else {
+                            source
+                        }
+                        com.example.audio.CleanAudioOneClick.run(monoInput, rate) { percent ->
+                            com.example.accessibility.EffectProgress.report(percent)
+                        }
+                    }
+                }
+                val refused = outcome.refused
+                if (refused != null) {
+                    AccessibilityHelper.announceAction(view, context, refused)
+                    return@launch
+                }
+                pushUndoSnapshot(source, rightSnap, label = "Clean Audio in One Click")
+                pendingQueueEdit = null
+                trimMarkersDirtySinceLastEdit = false
+                hasExplicitEndMarker = false
+                gapInitialMarkMs = null
+                playFromMovedStartMarker = false
+                workingPcm = outcome.pcm
+                workingRightPcm = null
+                trimStartMs = 0L
+                trimEndMs = ((outcome.pcm.size.toDouble() / rate.toDouble()) * 1000.0).toLong().coerceAtLeast(0L)
+                hasChanges = true
+                val spokenResult = if (rightSnap != null) {
+                    "Clean Audio in One Click works in mono, so it ran on a mono mix. " + outcome.summary
+                } else {
+                    outcome.summary
+                }
+                AccessibilityHelper.announceAction(view, context, spokenResult)
+            } catch (t: Throwable) {
+                val failure = com.example.util.StudioErrorReport.report(
+                    context,
+                    "Clean Audio in One Click",
+                    t,
+                    "The one-click chain stopped.",
+                    "That could not be finished, so the recording is as it was."
+                )
+                AccessibilityHelper.announceAction(view, context, failure.spoken)
+            } finally {
+                isProcessing = false
+            }
+        }
+    }
+
     /** Saves a long recording into the app's export folder as a WAV, copying it in pieces. */
     fun saveLongRecording() {
         val recording = longRecording ?: return
@@ -2845,6 +2931,7 @@ fun AudioFeatureWorkspaceScreen(
             }
             if (showExtras && extraPanel == "broadcast" && (workingPcm.isNotEmpty() || longRecording != null)) {
                 BroadcastReadyPanel(onRun = { makeBroadcastReady() })
+                CleanAudioOneClickPanel(onRun = { cleanAudioOneClick() })
             }
 
             // Direct Entry Inline Audio Loader (NEVER shown on RECORD_VOICE or VOICE_OVER!)

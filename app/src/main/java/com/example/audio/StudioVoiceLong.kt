@@ -139,6 +139,7 @@ object StudioVoiceLong {
         val rangeBefore = StudioVoiceChain.loudnessRange(blocks)
         val gainDb = StudioVoiceChain.levelGainDb(lufs, s.targetLufs)
         val curve = StudioVoiceChain.rangeCurve(blocks, s.targetLra)
+        val afterLoudness = StudioVoiceChain.LoudnessBlocks(rate)
         val finished = levelPass(
             context,
             shaped,
@@ -148,7 +149,7 @@ object StudioVoiceLong {
             curve,
             StudioVoiceChain.stepSamples(rate),
             s.truePeakDb,
-            StudioVoiceChain.LoudnessBlocks(rate)
+            afterLoudness
         ) { percent ->
             onProgress(75 + (percent * 25) / 100)
         }
@@ -156,7 +157,11 @@ object StudioVoiceLong {
         gapFile?.delete()
         if (finished == null) return null
         onProgress(100)
-        onSummary("Studio voice. " + gapWords + StudioVoiceChain.summaryWords(s, lufs, rangeBefore) + " Both channels were kept.")
+        onSummary(
+            "Studio voice. " + gapWords +
+                StudioVoiceChain.summaryWords(s, lufs, rangeBefore, afterLoudness.integratedLufs()) +
+                " Both channels were kept."
+        )
         return finished
     }
 
@@ -212,6 +217,23 @@ object StudioVoiceLong {
                     lastPercent = percent
                     onProgress(percent)
                 }
+            }
+            // The five milliseconds the limiter was still holding when the file ran out.
+            val tails = Array(ch) { limiters[it].finish() }
+            val tailFrames = tails[0].size
+            if (tailFrames > 0) {
+                val tail = ShortArray(tailFrames * ch)
+                for (f in 0 until tailFrames) {
+                    var sum = 0
+                    for (c in 0 until ch) {
+                        val value = StudioVoiceChain.quantise(tails[c][f])
+                        tail[f * ch + c] = value
+                        sum += value.toInt()
+                    }
+                    mono[f] = (sum / ch).toShort()
+                }
+                after.feed(mono, tailFrames)
+                writer.append(tail, tailFrames)
             }
             writer.finish(source.title)
         } catch (t: Throwable) {
@@ -277,14 +299,12 @@ object StudioVoiceLong {
         after: StudioVoiceChain.LoudnessBlocks,
         onProgress: (Int) -> Unit
     ): LongRecording? {
-        val maxAllowed = (32767f * 10.0.pow(ceilingDb / 20.0)).toFloat().coerceIn(1000f, 32767f)
-        val kneeStart = maxAllowed * 0.90f
-        val kneeRange = (maxAllowed - kneeStart).coerceAtLeast(1f)
-        val twoOverPi = (2.0 / kotlin.math.PI).toFloat()
-        val sr = rate.toDouble()
-        val attackCoef = kotlin.math.exp(-1.0 / (0.0002 * sr))
-        val releaseCoef = kotlin.math.exp(-1.0 / ((80.0 / 1000.0) * sr))
-        val limiterGain = doubleArrayOf(1.0)
+        // The same limiter the short recording uses, one per channel, carried from chunk to chunk:
+        // it looks ahead, so a long file is held under the same ceiling in the same way instead of
+        // by a limiter that has to pull the gain down after the peak has already gone past.
+        val limiters = Array(ch) { StudioVoiceChain.PeakLimiter(rate, ceilingDb) }
+        val lane = DoubleArray(ch)
+        val held = DoubleArray(ch)
         val gain = 10.0.pow(gainDb / 20.0)
         val step = stepSamples.coerceAtLeast(1)
         val curve = if (curveDb.isEmpty()) floatArrayOf(0f) else curveDb
@@ -300,7 +320,7 @@ object StudioVoiceLong {
                 val wanted = min(chunkFrames.toLong(), source.sampleCount - position).toInt()
                 val got = source.read(position, buffer, wanted)
                 if (got <= 0) break
-                var gainNow = limiterGain[0]
+                var written = 0
                 for (f in 0 until got) {
                     val frame = position + f
                     val index = ((frame / step).toInt()).coerceAtMost(curve.size - 1)
@@ -308,34 +328,33 @@ object StudioVoiceLong {
                     val within = ((frame - index.toLong() * step).toDouble() / step.toDouble()).coerceIn(0.0, 1.0)
                     val rangeDb = curve[index] + (curve[next] - curve[index]) * within
                     val rangeGain = 10.0.pow(rangeDb / 20.0)
+                    for (c in 0 until ch) lane[c] = buffer[f * ch + c].toDouble() * gain * rangeGain
+                    var ready = true
                     for (c in 0 until ch) {
-                        val i = f * ch + c
-                        val scaled = buffer[i].toDouble() * gain * rangeGain
-                        val absScaled = abs(scaled)
-                        val needed = if (absScaled > maxAllowed) maxAllowed / absScaled else 1.0
-                        gainNow = if (needed < gainNow) {
-                            needed + (gainNow - needed) * attackCoef
+                        val limited = limiters[c].push(lane[c])
+                        if (limited.isNaN()) {
+                            ready = false
                         } else {
-                            needed + (gainNow - needed) * releaseCoef
+                            held[c] = limited
                         }
-                        val applied = scaled * gainNow
-                        val absApplied = abs(applied)
-                        val limited = if (absApplied > kneeStart) {
-                            val excess = absApplied - kneeStart
-                            val compressed = kneeStart + kneeRange * (kotlin.math.atan(excess / kneeRange) * twoOverPi)
-                            if (applied > 0) compressed else -compressed
-                        } else {
-                            applied
-                        }
-                        buffer[i] = limited.roundToInt().coerceIn(-32767, 32767).toShort()
                     }
+                    // The limiter gives a sample back five milliseconds after it took it, so what
+                    // is written packs from the start of the buffer and the run-up waits for the
+                    // next chunk. Nothing is written until every channel has a value.
+                    if (!ready) continue
                     var sum = 0
-                    for (c in 0 until ch) sum += buffer[f * ch + c].toInt()
-                    mono[f] = (sum / ch).toShort()
+                    for (c in 0 until ch) {
+                        val value = StudioVoiceChain.quantise(held[c])
+                        buffer[written * ch + c] = value
+                        sum += value.toInt()
+                    }
+                    mono[written] = (sum / ch).toShort()
+                    written++
                 }
-                limiterGain[0] = gainNow
-                after.feed(mono, got)
-                writer.append(buffer, got)
+                if (written > 0) {
+                    after.feed(mono, written)
+                    writer.append(buffer, written)
+                }
                 position += got
                 val percent = ((position * 100L) / source.sampleCount).toInt()
                 if (percent != lastPercent) {

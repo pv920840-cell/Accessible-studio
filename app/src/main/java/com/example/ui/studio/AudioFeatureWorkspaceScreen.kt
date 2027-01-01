@@ -112,6 +112,7 @@ import com.example.ui.components.AccessibleTrimSection
 import com.example.ui.components.AudioVisualMode
 import com.example.ui.components.FeatureGuideButton
 import com.example.ui.components.FeatureGuideCatalog
+import com.example.ui.components.HearResultCard
 import com.example.ui.components.SingleFeatureGuideDialog
 import com.example.ui.components.WaveformViewportMath
 import com.example.ui.theme.LocalHighContrast
@@ -140,6 +141,14 @@ internal fun resolveTrimDeleteRangeMs(
     val delEnd = maxOf(anchor, clampedStart, livePos)
     return if (delEnd > delStart) delStart to delEnd else null
 }
+
+/**
+ * What he hears after anything is applied, in one sentence he can act on: hear it, keep it, or
+ * undo it. Every tool in this screen ends its spoken line with this, so the next step is never a
+ * guess, and it is the same sentence everywhere.
+ */
+private const val AFTER_APPLY_WORDS =
+    "Press Play to hear it. It stays on the recording until you Undo it, and Save project or Export keeps it."
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -769,7 +778,12 @@ fun AudioFeatureWorkspaceScreen(
                     postEditSeekMs?.let { pendingSeekAfterPcmUpdate = it.coerceIn(0L, newDur) }
                 }
                 hasChanges = true
-                val finalMsg = (if (out.isEmpty()) "$announcement (track is now empty — tap Undo to restore)" else announcement) + monoFallbackNote
+                val applied = if (out.isEmpty()) {
+                    "$announcement (track is now empty — tap Undo to restore)"
+                } else {
+                    announcement.trimEnd('.', ' ') + ". " + AFTER_APPLY_WORDS
+                }
+                val finalMsg = applied + monoFallbackNote
                 statusText = finalMsg
                 if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.CLICK)
                 AccessibilityHelper.announceAction(view, context, finalMsg)
@@ -1417,7 +1431,7 @@ fun AudioFeatureWorkspaceScreen(
                 AccessibilityHelper.announceAction(
                     view,
                     context,
-                    if (line.isNullOrBlank()) label + ". Done." else line
+                    if (line.isNullOrBlank()) label + ". Done. " + AFTER_APPLY_WORDS else line.trimEnd('.', ' ') + ". " + AFTER_APPLY_WORDS
                 )
                 if (next !== current) current.delete()
             } catch (t: Throwable) {
@@ -1875,7 +1889,11 @@ fun AudioFeatureWorkspaceScreen(
                     pendingSeekAfterPcmUpdate = 0L
                     playerManager.loadPcmData(result.left, rate, result.right)
                     hasChanges = true
-                    AccessibilityHelper.announceAction(view, context, result.summary)
+                    AccessibilityHelper.announceAction(
+                        view,
+                        context,
+                        result.summary.trimEnd('.', ' ') + ". " + AFTER_APPLY_WORDS
+                    )
                 } else {
                     val result = withContext(Dispatchers.Default) {
                         com.example.audio.StudioVoiceChain.run(source, rate, voice, trimGaps, gapSettings)
@@ -1896,7 +1914,11 @@ fun AudioFeatureWorkspaceScreen(
                     pendingSeekAfterPcmUpdate = 0L
                     playerManager.loadPcmData(result.pcm, rate)
                     hasChanges = true
-                    AccessibilityHelper.announceAction(view, context, result.summary)
+                    AccessibilityHelper.announceAction(
+                        view,
+                        context,
+                        result.summary.trimEnd('.', ' ') + ". " + AFTER_APPLY_WORDS
+                    )
                 }
             } catch (_: Throwable) {
                 AccessibilityHelper.announceAction(view, context, "That could not be applied, so the recording is as it was.")
@@ -1991,7 +2013,11 @@ fun AudioFeatureWorkspaceScreen(
                 } else {
                     outcome.summary
                 }
-                AccessibilityHelper.announceAction(view, context, spokenResult)
+                AccessibilityHelper.announceAction(
+                    view,
+                    context,
+                    spokenResult.trimEnd('.', ' ') + ". " + AFTER_APPLY_WORDS
+                )
             } catch (t: Throwable) {
                 val failure = com.example.util.StudioErrorReport.report(
                     context,
@@ -2077,7 +2103,11 @@ fun AudioFeatureWorkspaceScreen(
                 } else {
                     outcome.summary
                 }
-                AccessibilityHelper.announceAction(view, context, spokenResult)
+                AccessibilityHelper.announceAction(
+                    view,
+                    context,
+                    spokenResult.trimEnd('.', ' ') + ". " + AFTER_APPLY_WORDS
+                )
             } catch (t: Throwable) {
                 val failure = com.example.util.StudioErrorReport.report(
                     context,
@@ -2883,6 +2913,18 @@ fun AudioFeatureWorkspaceScreen(
                         modifier = Modifier.testTag("btn_fx_broadcast_ready")
                     ) { Text("Make It Broadcast Ready") }
                 }
+                // Its own button, on its own line: it used to sit inside the Make It Broadcast
+                // Ready card, where nobody would look for it.
+                Button(
+                    onClick = { extraPanel = if (extraPanel == "cleanone") null else "cleanone" },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("btn_fx_clean_audio_one_click")
+                ) { Text("Clean Audio in One Click") }
+            }
+            if (showExtras && extraPanel == "cleanone" && (workingPcm.isNotEmpty() || longRecording != null)) {
+                CleanAudioOneClickPanel(onRun = { cleanAudioOneClick() })
             }
             if (showExtras && extraPanel == "room" && (workingPcm.isNotEmpty() || longRecording != null)) {
                 RoomAndRingPanel(
@@ -2931,7 +2973,6 @@ fun AudioFeatureWorkspaceScreen(
             }
             if (showExtras && extraPanel == "broadcast" && (workingPcm.isNotEmpty() || longRecording != null)) {
                 BroadcastReadyPanel(onRun = { makeBroadcastReady() })
-                CleanAudioOneClickPanel(onRun = { cleanAudioOneClick() })
             }
 
             // Direct Entry Inline Audio Loader (NEVER shown on RECORD_VOICE or VOICE_OVER!)
@@ -3801,6 +3842,15 @@ fun AudioFeatureWorkspaceScreen(
 
                 else -> {
                     if (workingPcm.isNotEmpty() || tool == AudioFeatureTool.RECORD_VOICE || tool == AudioFeatureTool.VOICE_OVER || tool == AudioFeatureTool.TONE_GENERATOR || tool == AudioFeatureTool.CHAPTERS || tool == AudioFeatureTool.AB_COMPARE || tool == AudioFeatureTool.SILENCE_TRIMMER) {
+                        // These screens carry no transport bar, so a tool that changed the sound
+                        // could not be heard without leaving the screen. One Play, the same one the
+                        // cutting screens have, and it never plays by itself.
+                        if (workingPcm.isNotEmpty() || longRecording != null) {
+                            HearResultCard(
+                                isPlaying = isPlaying,
+                                onPlayPause = { toggleTransportPlayback() }
+                            )
+                        }
                         if (workingPcm.isNotEmpty() && tool == AudioFeatureTool.MULTI_TRIM) {
                             val multiTrimMinGap = if (initialDurationMs > 0L) 1L else 0L
                             AccessibleTrimSection(

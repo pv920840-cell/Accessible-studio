@@ -46,7 +46,7 @@ fun CleanAudioOneClickPanel(onRun: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                text = "Clean audio in one click",
+                text = "Clean Audio in One Click",
                 fontWeight = FontWeight.Bold,
                 style = MaterialTheme.typography.titleSmall,
                 modifier = Modifier.semantics { heading() }
@@ -68,7 +68,7 @@ fun CleanAudioOneClickPanel(onRun: () -> Unit) {
                     .testTag("btn_clean_audio_one_click")
                     .semantics(mergeDescendants = true) {
                         role = Role.Button
-                        contentDescription = "Clean audio in one click"
+                        contentDescription = "Clean Audio in One Click"
                     }
             ) { Text("Clean Audio in One Click", fontWeight = FontWeight.Bold) }
         }

@@ -72,6 +72,12 @@ object StudioVoiceChain {
     /** How far the loudness range step may move any one stretch, up or down. */
     const val MAX_RANGE_ADJUST_DB = 12f
 
+    /** How far ahead the limiter looks, so the gain is already down when a peak arrives. */
+    const val LIMIT_LOOKAHEAD_MS = 5f
+
+    /** How slowly the limiter lets go after a peak: slower than the syllables of speech. */
+    const val LIMIT_RELEASE_MS = 150f
+
     /** Every setting, brought inside what the chain can actually do. */
     fun cleaned(s: StudioVoiceSettings): StudioVoiceSettings = s.copy(
         highPassHz = s.highPassHz.coerceIn(20f, 300f),
@@ -197,7 +203,12 @@ object StudioVoiceChain {
         val curve = rangeCurve(blocks, s.targetLra)
         val finished = applyLevel(shaped, sr, gainDb, curve, stepSamples(sr), s.truePeakDb)
         onProgress(100)
-        return Outcome(finished, "Studio voice. " + gapWords + summaryWords(s, measured, rangeBefore), null)
+        val reached = LoudnessBlocks.of(finished, sr).integratedLufs()
+        return Outcome(
+            finished,
+            "Studio voice. " + gapWords + summaryWords(s, measured, rangeBefore, reached),
+            null
+        )
     }
 
     /**
@@ -268,10 +279,15 @@ object StudioVoiceChain {
         onProgress(90)
         val finishedRight = applyLevel(shapedRight, sr, gainDb, curve, step, s.truePeakDb)
         onProgress(100)
+        // The level is read from the finished mix, so the number spoken is the number in the file.
+        val finishedMix = ShortArray(finishedLeft.size) { i ->
+            ((finishedLeft[i].toInt() + finishedRight[i].toInt()) / 2).toShort()
+        }
+        val reached = LoudnessBlocks.of(finishedMix, sr).integratedLufs()
         return StereoOutcome(
             finishedLeft,
             finishedRight,
-            "Studio voice. " + gapWords + summaryWords(s, measured, rangeBefore),
+            "Studio voice. " + gapWords + summaryWords(s, measured, rangeBefore, reached),
             null
         )
     }
@@ -282,11 +298,23 @@ object StudioVoiceChain {
     fun levelGainDb(measuredLufs: Float, targetLufs: Float): Float =
         if (measuredLufs <= -68f) 0f else (targetLufs - measuredLufs).coerceIn(-24f, 24f)
 
+    /** How many samples of the level pass are held in floating point at a time. */
+    const val LEVEL_BLOCK = 65536
+
     /**
-     * Applies the level, the loudness range curve and the true peak limiter in one pass.
+     * Applies the level and the loudness range curve, then holds the peaks with [PeakLimiter].
      *
      * [curveDb] holds one value per step of [stepSamples] samples; it is followed with a straight
      * line between steps, so a correction never arrives as a step of its own.
+     *
+     * The gain used to be applied straight into sixteen bit samples and held inside full scale
+     * before the limiter ran, so every peak the loudness gain lifted above full scale was squared
+     * off first and the limiter only ever saw a signal that had already been clipped. A phone
+     * recording of speech usually needs between eight and twenty decibels to reach minus sixteen
+     * LUFS, and at that gain the clipping is thousands of flattened peaks a second, which is heard
+     * as a harsh, crackling voice. The gain and the curve now stay in floating point until the
+     * limiter has done its work, a block at a time, so a long recording in memory costs no more
+     * than it did before.
      */
     fun applyLevel(
         samples: ShortArray,
@@ -301,16 +329,117 @@ object StudioVoiceChain {
         val step = stepSamples.coerceAtLeast(1)
         val curve = if (curveDb.isEmpty()) floatArrayOf(0f) else curveDb
         val gain = 10.0.pow(gainDb / 20.0)
+        val limiter = PeakLimiter(sr, ceilingDb)
         val out = ShortArray(samples.size)
-        for (i in samples.indices) {
-            val index = (i / step).coerceAtMost(curve.size - 1)
-            val next = min(index + 1, curve.size - 1)
-            val within = ((i - index * step).toDouble() / step.toDouble()).coerceIn(0.0, 1.0)
-            val db = curve[index] + (curve[next] - curve[index]) * within
-            val scaled = samples[i].toDouble() * gain * 10.0.pow(db / 20.0)
-            out[i] = scaled.roundToInt().coerceIn(-32767, 32767).toShort()
+        val block = DoubleArray(min(samples.size, LEVEL_BLOCK))
+        var write = 0
+        var start = 0
+        while (start < samples.size) {
+            val count = min(block.size, samples.size - start)
+            for (k in 0 until count) {
+                val i = start + k
+                val index = (i / step).coerceAtMost(curve.size - 1)
+                val next = min(index + 1, curve.size - 1)
+                val within = ((i - index * step).toDouble() / step.toDouble()).coerceIn(0.0, 1.0)
+                val db = curve[index] + (curve[next] - curve[index]) * within
+                block[k] = samples[i].toDouble() * gain * 10.0.pow(db / 20.0)
+            }
+            for (k in 0 until count) {
+                val held = limiter.push(block[k])
+                if (!held.isNaN() && write < out.size) {
+                    out[write] = quantise(held)
+                    write++
+                }
+            }
+            start += count
         }
-        return StudioAudioProcessor.applyTruePeakLimiterInPlace(out, ceilingDb, 80.0f, sr)
+        for (held in limiter.finish()) {
+            if (write < out.size) {
+                out[write] = quantise(held)
+                write++
+            }
+        }
+        return if (write == out.size) out else out.copyOf(write)
+    }
+
+    /** One sample as sixteen bit, held inside full scale. */
+    fun quantise(value: Double): Short = value.roundToInt().coerceIn(-32767, 32767).toShort()
+
+    /**
+     * The true peak limiter, in floating point, over a whole array or a chunk at a time.
+     *
+     * It looks five milliseconds ahead, so the gain is already down when a peak arrives instead of
+     * being pulled down after it has gone past, and it lets go over a hundred and fifty
+     * milliseconds, so the level comes back between words rather than after every syllable. A
+     * sample comes out five milliseconds after it went in, which is what the lookahead costs; the
+     * gain, the delay line and the running minimum are carried from one call to the next, so a
+     * long recording limited a chunk at a time is limited exactly as a short one held in memory.
+     */
+    class PeakLimiter(sampleRate: Int, ceilingDb: Float) {
+        private val sr = sampleRate.coerceIn(8000, 96000)
+        private val ceiling = 32767.0 * 10.0.pow(ceilingDb.coerceIn(-60f, 0f) / 20.0)
+        private val look = ((LIMIT_LOOKAHEAD_MS / 1000.0) * sr).toInt().coerceAtLeast(1)
+        private val ringSize = look + 2
+        private val waiting = DoubleArray(look)
+        private val smallest = DoubleArray(ringSize)
+        private val smallestAt = LongArray(ringSize)
+        private var head = 0L
+        private var tail = 0L
+        private var pushed = 0L
+        private var gain = 1.0
+        private val attack = 1.0 - kotlin.math.exp(-1.0 / (0.001 * sr))
+        private val release = 1.0 - kotlin.math.exp(-1.0 / ((LIMIT_RELEASE_MS / 1000.0) * sr))
+
+        /** The gain one sample needs to sit under the ceiling. */
+        private fun needed(level: Double): Double {
+            val size = abs(level)
+            return if (size > ceiling) ceiling / size else 1.0
+        }
+
+        /**
+         * Takes one sample and gives back the sample from five milliseconds ago, held under the
+         * ceiling, or NaN when nothing is ready yet.
+         */
+        fun push(level: Double): Double {
+            val need = needed(level)
+            while (tail > head && smallest[((tail - 1) % ringSize).toInt()] >= need) tail--
+            smallest[(tail % ringSize).toInt()] = need
+            smallestAt[(tail % ringSize).toInt()] = pushed
+            tail++
+            val oldest = pushed - look
+            while (tail > head && smallestAt[(head % ringSize).toInt()] < oldest) head++
+            val slot = (pushed % look).toInt()
+            val delayed = waiting[slot]
+            waiting[slot] = level
+            pushed++
+            if (pushed <= look) return Double.NaN
+            return emit(delayed)
+        }
+
+        /** The last five milliseconds, once there is nothing left to push. */
+        fun finish(): DoubleArray {
+            val out = DoubleArray(look)
+            for (k in 0 until look) {
+                val at = pushed + k
+                val oldest = at - look
+                while (tail > head && smallestAt[(head % ringSize).toInt()] < oldest) head++
+                val slot = (at % look).toInt()
+                out[k] = emit(waiting[slot])
+                waiting[slot] = 0.0
+            }
+            return out
+        }
+
+        /** Follows the running minimum, then holds the result under the ceiling. */
+        private fun emit(level: Double): Double {
+            val target = if (tail > head) smallest[(head % ringSize).toInt()] else 1.0
+            gain = if (target < gain) {
+                gain + (target - gain) * attack
+            } else {
+                gain + (target - gain) * release
+            }
+            return (level * gain).coerceIn(-ceiling, ceiling)
+        }
     }
 
     // ------------------------------------------------------------------ loudness range
@@ -561,8 +690,20 @@ object StudioVoiceChain {
         }
     }
 
-    /** The tone, dynamics and level part of the spoken summary, naming every number used. */
-    fun summaryWords(settings: StudioVoiceSettings, measuredLufs: Float, rangeBefore: Float): String {
+    /**
+     * The tone, dynamics and level part of the spoken summary, naming every number used.
+     *
+     * [reachedLufs] is the loudness the finished recording actually landed on. Holding the peaks
+     * takes a little of the level with it, so on a take with a wide range the target is not always
+     * reached; when that happens the summary says the level it has instead of the level it wanted,
+     * because a number he is told should be a number the file has.
+     */
+    fun summaryWords(
+        settings: StudioVoiceSettings,
+        measuredLufs: Float,
+        rangeBefore: Float,
+        reachedLufs: Float = Float.NaN
+    ): String {
         val s = cleaned(settings)
         val toneLine = if (abs(s.eqCutDb) < 0.05f && abs(s.eqBoostDb) < 0.05f) {
             "the tone was left alone, "
@@ -570,10 +711,12 @@ object StudioVoiceChain {
             hertz(s.eqCutHz) + " trimmed by " + tenths(abs(s.eqCutDb)) + " decibels, " +
                 hertz(s.eqBoostHz) + " lifted by " + tenths(s.eqBoostDb) + " decibels, "
         }
-        val levelLine = if (measuredLufs <= -68f) {
-            "the level was left as it was because there was nothing to measure, "
-        } else {
-            "level set to " + tenths(s.targetLufs) + " LUFS, "
+        val levelLine = when {
+            measuredLufs <= -68f -> "the level was left as it was because there was nothing to measure, "
+            reachedLufs.isNaN() || abs(reachedLufs - s.targetLufs) <= 0.6f ->
+                "level set to " + tenths(s.targetLufs) + " LUFS, "
+            else -> "level at " + tenths(reachedLufs) + " LUFS, the most the peaks would allow toward " +
+                tenths(s.targetLufs) + " LUFS, "
         }
         val rangeLine = if (rangeBefore <= 0f) {
             "the loudness range could not be measured, "

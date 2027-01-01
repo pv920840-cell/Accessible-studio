@@ -86,7 +86,9 @@ fun StudioVoicePanel(
                     "and quiet parts evened out, and the level set. It changes no noise and repairs " +
                     "nothing, so it is for a recording that is already clean; Make It Broadcast Ready is " +
                     "the one that repairs and cleans. Every number below is a slider, and it works on a " +
-                    "recording of any length.",
+                    "recording of any length. The peaks are held at the ceiling you set by a limiter that " +
+                    "looks ahead of the sound, so a quiet take can be lifted without its loud moments " +
+                    "breaking up.",
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.testTag("txt_studio_voice_note")
             )

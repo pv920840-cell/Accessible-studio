@@ -833,10 +833,11 @@ object FeatureGuideCatalog {
             steps = listOf(
                 "1. Tap a quick cleanup button (Auto Gain, Normalize Peak, De-Hum 60Hz, De-Click) for fast fixes.",
                 "2. Use the Effect tabs/buttons to open individual DSP cards (De-Noise, EQ, Echo, Reverb, Compressor, Limiter, etc.).",
-                "3. Tap \"Audition Effects Preview\" to listen safely, then tap Apply. Long-press active chips to remove an effect."
+                "3. Tap \"Audition Effects Preview\" to listen safely, then tap Apply. Long-press active chips to remove an effect.",
+                "4. Press Clean Audio in One Click for the five steps of the tutorial in one press: the peaks set to minus 0.3 dBFS, the noise taken out with a profile learned from the opening, everything below ninety five hertz rolled off, a compressor at minus 15 decibels and 2.7 to 1, then the peaks set again and held at minus 0.3 decibels."
             ),
-            keyControls = "Quick Effect buttons, Category switcher tabs, Individual DSP cards, Audition Preview, Active Effects long-press bar, and the Remove Silence, Room & Ring and Make It Broadcast Ready buttons, each with its own card.",
-            studioTip = "Clean background hum and clicks first, then apply EQ and Compression before adding Echo or Reverb."
+            keyControls = "Quick Effect buttons, Category switcher tabs, Individual DSP cards, Audition Preview, Active Effects long-press bar, and the Remove Silence, Room & Ring, Make It Broadcast Ready and Clean Audio in One Click buttons, each with its own card.",
+            studioTip = "Clean background hum and clicks first, then apply EQ and Compression before adding Echo or Reverb. After anything is applied, the Hear the result card at the top of the screen plays what you just did, and Undo puts the recording back."
         )
 
         FeatureGuideTopic.AUDIO_MUSIC_REBALANCE -> SingleFeatureGuideContent(
@@ -1147,10 +1148,11 @@ object FeatureGuideCatalog {
             overview = "Inspects Peak Level (dBFS), RMS Power, Duration, Sample Rate, and Clipping Safety for mastering.",
             steps = listOf(
                 "1. Read the live Peak, RMS, and Headroom metrics shown for your active track.",
-                "2. Tap \"Peak Level & RMS Statistics\" to re-analyze and announce the full summary."
+                "2. Tap Quick Normalize for minus 16 LUFS, or Quick Normalize for minus 14 LUFS for YouTube and Reels. The change is made at once and it says what it did.",
+                "3. Press Play in the Hear the result card at the top of the screen to hear it, and Play again stops it. Undo puts the recording back; Export or Save project keeps it."
             ),
-            keyControls = "Peak dBFS readout, RMS Power readout, Headroom status, Peak Level & RMS Statistics button.",
-            studioTip = "If clipping is reported, use Peak Limiter or Normalize -16 LUFS inside Effects."
+            keyControls = "Peak dBFS readout, RMS Power readout, Headroom status, Quick Normalize at minus 16 LUFS, Quick Normalize at minus 14 LUFS, and the Hear the result card with its Play button.",
+            studioTip = "If clipping is reported, Quick Normalize lifts or lowers the whole recording to the level you choose. The Hear the result card plays what came out, so the change can be heard before it is kept."
         )
 
         FeatureGuideTopic.AUDIO_BATCH_PROCESSING -> SingleFeatureGuideContent(
@@ -1265,7 +1267,7 @@ object FeatureGuideCatalog {
             title = "Clean Audio in One Click",
             overview = "The five steps of the tutorial in one press, on the video's own sound, when the video is exported: the peaks set to minus 0.3 dBFS, the noise taken out with a profile learned from the opening, everything below ninety five hertz rolled off, a compressor at minus 15 decibels and 2.7 to 1, then the peaks set again and held at minus 0.3 decibels.",
             steps = listOf(
-                "1. Open Clean Audio in One Click in the Audio group and press Apply. That is the whole press, and there is nothing else to set.",
+                "1. Open the video, choose Clean Audio in One Click from the video tools, and press Apply. That is the whole press, and there is nothing else to set.",
                 "2. Export the video. The five steps run on the finished mix in that order, and nothing there cuts or moves the picture.",
                 "3. Remove takes it off again, and an export without it sounds exactly as it did."
             ),

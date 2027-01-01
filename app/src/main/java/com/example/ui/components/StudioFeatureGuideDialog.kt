@@ -262,6 +262,7 @@ enum class FeatureGuideTopic {
     AUDIO_AUTO_SPLITTER,
     AUDIO_JOIN_MERGE,
     AUDIO_SILENCE_TRIMMER,
+    AUDIO_STUDIO_VOICE,
     AUDIO_FORMAT_CONVERTER
 }
 
@@ -324,6 +325,7 @@ object FeatureGuideCatalog {
         AudioFeatureTool.AUTO_SPLITTER -> FeatureGuideTopic.AUDIO_AUTO_SPLITTER
         AudioFeatureTool.JOIN_MERGE_AUDIO -> FeatureGuideTopic.AUDIO_JOIN_MERGE
         AudioFeatureTool.SILENCE_TRIMMER -> FeatureGuideTopic.AUDIO_SILENCE_TRIMMER
+        AudioFeatureTool.STUDIO_VOICE -> FeatureGuideTopic.AUDIO_STUDIO_VOICE
         AudioFeatureTool.FORMAT_CONVERTER -> FeatureGuideTopic.AUDIO_FORMAT_CONVERTER
         AudioFeatureTool.MIX_TRACKS -> FeatureGuideTopic.AUDIO_MIX_OVERDUB
         AudioFeatureTool.AUDIO_TIMELINE -> FeatureGuideTopic.AUDIO_MIX_OVERDUB
@@ -827,7 +829,7 @@ object FeatureGuideCatalog {
                 "2. Use the Effect tabs/buttons to open individual DSP cards (De-Noise, EQ, Echo, Reverb, Compressor, Limiter, etc.).",
                 "3. Tap \"Audition Effects Preview\" to listen safely, then tap Apply. Long-press active chips to remove an effect."
             ),
-            keyControls = "Quick Effect buttons, Category switcher tabs, Individual DSP cards, Audition Preview, Active Effects long-press bar.",
+            keyControls = "Quick Effect buttons, Category switcher tabs, Individual DSP cards, Audition Preview, Active Effects long-press bar, and the Remove Silence, Room & Ring and Make It Broadcast Ready buttons, each with its own card.",
             studioTip = "Clean background hum and clicks first, then apply EQ and Compression before adding Echo or Reverb."
         )
 
@@ -1219,14 +1221,26 @@ object FeatureGuideCatalog {
 
         FeatureGuideTopic.AUDIO_SILENCE_TRIMMER -> SingleFeatureGuideContent(
             title = "Remove Silence",
-            overview = "Takes the dead air out of a recording and joins what is left. Your words are never touched; only sound below the threshold is shortened.",
+            overview = "Takes the dead air out of a recording and joins what is left. Your words are never touched; only sound that stays below the threshold is shortened.",
             steps = listOf(
                 "1. Set the Silence Threshold. Anything quieter than this counts as silence.",
-                "2. Set how long a pause must be before it is shortened, and how much of it to keep.",
-                "3. Set the longest pause to leave and the fade at each join, then tap Remove Silence Now. Ends Only trims the start and the end and leaves the rest alone."
+                "2. Set how long a pause must be before it is shortened, and Trim Each Pause To: every longer pause comes back that length, so a long silence is the same as a short one.",
+                "3. Tap Find the Silences to see every pause it found, each one with where it starts and ends, and remove one of them on its own. Remove Silence Now takes out all of them, and Ends Only trims the start and the end."
             ),
-            keyControls = "Threshold, How Long a Pause Must Be, How Much of It to Keep, Longest Pause to Keep, Fade at Each Join, Silence to Leave at the Ends, Remove Silence Now, Ends Only, Reset.",
-            studioTip = "Around -40 dB to -42 dB catches dead room air without clipping soft breaths. Keeping about a tenth of each pause sounds natural; keeping none sounds clipped and hurried."
+            keyControls = "Threshold, How Long a Pause Must Be, Trim Each Pause To, How Much of It to Keep, Longest Pause to Keep, Fade at Each Join, Silence to Leave at the Ends, Remove Silence Now, Ends Only, Reset.",
+            studioTip = "A threshold of about -35 dB with every pause trimmed to 0.18 seconds keeps the rhythm of speech without the dead air. Keeping 100 percent means every pause is trimmed to the same length; below that, that share of each pause is kept instead."
+        )
+
+        FeatureGuideTopic.AUDIO_STUDIO_VOICE -> SingleFeatureGuideContent(
+            title = "Studio Voice",
+            overview = "Shapes a spoken recording the way a studio channel strip does: the dead air shortened, the rumble cut, a little boxiness taken out, the presence lifted, the loud and quiet parts evened out, and the level set.",
+            steps = listOf(
+                "1. Switch Trim the Silence Gaps on if the pauses should be shortened, and set how long each gap is left, the threshold and the shortest gap to trim.",
+                "2. Set the voice numbers: the rumble cut, the two tone moves and their widths, the compressor's four numbers and its makeup, the loudness target, the peak ceiling and the loudness range.",
+                "3. Tap Apply Studio Voice. It works on a recording of any length and says how far along it is. Three presets sit above the sliders and Reset puts the numbers back."
+            ),
+            keyControls = "Trim the Silence Gaps switch, Leave Each Gap This Long, Silence Threshold, Shortest Gap to Trim, Rumble Cut Below, Take Out This Frequency, How Much to Take Out, Lift This Frequency, How Much to Lift, Width of the Tone Moves, Compressor Threshold, Compressor Ratio, How Fast It Catches a Peak, How Slowly It Lets Go, Lift After Compressing, Loudness Target, Peak Ceiling, Loudness Range Target, Apply Studio Voice.",
+            studioTip = "The defaults are the numbers a ten minute tutorial was finished with: gaps at 0.18 seconds, rumble out at 85 hertz, minus 1.5 decibels at 250, plus 1.5 at 3.5 kilohertz, three to one at minus 18, minus 16 LUFS and peaks at minus 1.5 decibels. Make It Broadcast Ready is the one that also repairs clicks and takes noise out; Studio Voice changes no noise."
         )
 
         FeatureGuideTopic.AUDIO_FORMAT_CONVERTER -> SingleFeatureGuideContent(

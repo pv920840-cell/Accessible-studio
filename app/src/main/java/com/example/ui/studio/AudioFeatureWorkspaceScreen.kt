@@ -211,6 +211,9 @@ fun AudioFeatureWorkspaceScreen(
     var longTrebleDb by remember(session.projectId) { mutableStateOf(0f) }
     var longRoomPercent by remember(session.projectId) { mutableStateOf(25) }
     var ringSummary by remember(session.projectId) { mutableStateOf("") }
+    var silencePauses by remember(session.projectId) { mutableStateOf<List<com.example.audio.SilenceSpan>>(emptyList()) }
+    var silenceScanning by remember(session.projectId) { mutableStateOf(false) }
+    var silenceScanProgress by remember(session.projectId) { mutableStateOf(0) }
     var roomStrength by remember(session.projectId) { mutableFloatStateOf(0.5f) }
     var ringHz by remember(session.projectId) { mutableStateOf(0.0) }
     var longUndoFiles by remember(session.projectId) { mutableStateOf<List<java.io.File>>(emptyList()) }
@@ -1719,6 +1722,190 @@ fun AudioFeatureWorkspaceScreen(
         }
     }
 
+    fun describeFoundPauses(count: Int): String = when {
+        count <= 0 -> "No pauses were found at these settings."
+        count == 1 -> "Found one pause. It is listed with where it starts and where it ends."
+        else -> "Found " + count + " pauses. Each one is listed with where it starts and where it ends."
+    }
+
+    /** Finds the pauses and lists each one with where it starts and where it ends. */
+    fun findSilences(settings: com.example.audio.SilenceSettings) {
+        if (isProcessing || silenceScanning) return
+        val recording = longRecording
+        val rate = workingSampleRate.coerceAtLeast(8000)
+        if (recording != null) {
+            silenceScanning = true
+            silenceScanProgress = 0
+            scope.launch {
+                try {
+                    val found = withContext(Dispatchers.Default) {
+                        com.example.audio.SilenceRemover.findSilencesLong(recording, settings) { percent ->
+                            silenceScanProgress = percent
+                        }
+                    }
+                    silencePauses = found
+                    AccessibilityHelper.announceAction(view, context, describeFoundPauses(found.size))
+                } catch (_: Throwable) {
+                    AccessibilityHelper.announceAction(view, context, "The pauses could not be found.")
+                } finally {
+                    silenceScanning = false
+                }
+            }
+            return
+        }
+        if (workingPcm.isEmpty()) {
+            AccessibilityHelper.announceAction(view, context, "There is nothing held in memory to work on. Open a recording first.")
+            return
+        }
+        val leftSrc = workingPcm
+        val rightSrc = workingRightPcm?.takeIf { it.size == leftSrc.size }
+        silenceScanning = true
+        silenceScanProgress = 0
+        scope.launch {
+            try {
+                val found = withContext(Dispatchers.Default) {
+                    if (rightSrc != null) {
+                        com.example.audio.SilenceRemover.findSilencesStereo(leftSrc, rightSrc, rate, settings)
+                    } else {
+                        com.example.audio.SilenceRemover.findSilences(leftSrc, rate, settings)
+                    }
+                }
+                silencePauses = found
+                AccessibilityHelper.announceAction(view, context, describeFoundPauses(found.size))
+            } catch (_: Throwable) {
+                AccessibilityHelper.announceAction(view, context, "The pauses could not be found.")
+            } finally {
+                silenceScanning = false
+            }
+        }
+    }
+
+    /** Removes one of the listed pauses, leaving every other one alone. */
+    fun removeSilencePause(span: com.example.audio.SilenceSpan, settings: com.example.audio.SilenceSettings) {
+        if (isProcessing) {
+            AccessibilityHelper.announceAction(view, context, "One moment, something else is still running.")
+            return
+        }
+        val recording = longRecording
+        if (recording != null) {
+            applyLongEffect("Removed one pause") { rec, progress ->
+                com.example.audio.SilenceRemover.removeSilenceSpansLong(context, rec, settings, listOf(span), progress).first
+            }
+            silencePauses = emptyList()
+            AccessibilityHelper.announceAction(
+                view,
+                context,
+                "One pause removed. Find the silences again to see where the rest are now."
+            )
+            return
+        }
+        if (workingPcm.isEmpty()) return
+        val rate = workingSampleRate.coerceAtLeast(8000)
+        applyTransform("Removed one pause") { src ->
+            com.example.audio.SilenceRemover.removeSilenceSpans(src, rate, settings, listOf(span))
+        }
+        silencePauses = emptyList()
+        AccessibilityHelper.announceAction(
+            view,
+            context,
+            "One pause removed. Find the silences again to see where the rest are now."
+        )
+    }
+
+    /** Studio Voice: the gap trim if it is on, then the voice chain, long or short, stereo or mono. */
+    fun applyStudioVoice(
+        trimGaps: Boolean,
+        gapSettings: com.example.audio.SilenceSettings,
+        voice: com.example.audio.StudioVoiceSettings
+    ) {
+        if (isProcessing) {
+            AccessibilityHelper.announceAction(view, context, "One moment, something else is still running.")
+            return
+        }
+        val recording = longRecording
+        if (recording != null) {
+            var line = "Studio voice. Done."
+            applyLongEffect("Studio voice", doneLine = { line }) { rec, progress ->
+                com.example.audio.StudioVoiceLong.run(
+                    context,
+                    rec,
+                    voice,
+                    trimGaps,
+                    gapSettings,
+                    progress,
+                    onSummary = { spoken -> line = spoken }
+                )
+            }
+            return
+        }
+        if (workingPcm.isEmpty()) {
+            AccessibilityHelper.announceAction(view, context, "There is nothing held in memory to work on. Open a recording first.")
+            return
+        }
+        val source = workingPcm
+        val rightSource = workingRightPcm?.takeIf { it.size == source.size }
+        val rate = workingSampleRate.coerceAtLeast(8000)
+        scope.launch {
+            isProcessing = true
+            try {
+                if (rightSource != null) {
+                    val result = withContext(Dispatchers.Default) {
+                        com.example.audio.StudioVoiceChain.runStereo(
+                            source,
+                            rightSource,
+                            rate,
+                            voice,
+                            trimGaps,
+                            gapSettings
+                        )
+                    }
+                    val refused = result.refused
+                    if (refused != null) {
+                        AccessibilityHelper.announceAction(view, context, refused)
+                        return@launch
+                    }
+                    pushUndoSnapshot(source, rightSource, label = "Studio Voice")
+                    workingPcm = result.left
+                    workingRightPcm = result.right
+                    val newDur = ((result.left.size.toDouble() / rate.toDouble()) * 1000.0).toLong().coerceAtLeast(0L)
+                    trimMarkersDirtySinceLastEdit = false
+                    hasExplicitEndMarker = false
+                    trimStartMs = 0L
+                    trimEndMs = newDur
+                    pendingSeekAfterPcmUpdate = 0L
+                    playerManager.loadPcmData(result.left, rate, result.right)
+                    hasChanges = true
+                    AccessibilityHelper.announceAction(view, context, result.summary)
+                } else {
+                    val result = withContext(Dispatchers.Default) {
+                        com.example.audio.StudioVoiceChain.run(source, rate, voice, trimGaps, gapSettings)
+                    }
+                    val refused = result.refused
+                    if (refused != null) {
+                        AccessibilityHelper.announceAction(view, context, refused)
+                        return@launch
+                    }
+                    pushUndoSnapshot(source, label = "Studio Voice")
+                    workingPcm = result.pcm
+                    workingRightPcm = null
+                    val newDur = ((result.pcm.size.toDouble() / rate.toDouble()) * 1000.0).toLong().coerceAtLeast(0L)
+                    trimMarkersDirtySinceLastEdit = false
+                    hasExplicitEndMarker = false
+                    trimStartMs = 0L
+                    trimEndMs = newDur
+                    pendingSeekAfterPcmUpdate = 0L
+                    playerManager.loadPcmData(result.pcm, rate)
+                    hasChanges = true
+                    AccessibilityHelper.announceAction(view, context, result.summary)
+                }
+            } catch (_: Throwable) {
+                AccessibilityHelper.announceAction(view, context, "That could not be applied, so the recording is as it was.")
+            } finally {
+                isProcessing = false
+            }
+        }
+    }
+
     /** One press from an ordinary recording to a finished one. */
     fun makeBroadcastReady() {
         if (longRecording != null) {
@@ -2629,7 +2816,13 @@ fun AudioFeatureWorkspaceScreen(
                 RemoveSilencePanel(
                     busy = isProcessing,
                     onRemoveSilence = { settings -> removeSilence(settings) },
-                    onTrimEdges = { thresholdDb, keepMs -> trimTheEnds(thresholdDb, keepMs) }
+                    onTrimEdges = { thresholdDb, keepMs -> trimTheEnds(thresholdDb, keepMs) },
+                    pauses = silencePauses,
+                    scanning = silenceScanning,
+                    scanProgress = silenceScanProgress,
+                    onFindPauses = { settings -> findSilences(settings) },
+                    onRemovePause = { span, settings -> removeSilencePause(span, settings) },
+                    onClearPauses = { silencePauses = emptyList() }
                 )
             }
             if (tool == AudioFeatureTool.BACKING_TRACK) {
@@ -2650,7 +2843,7 @@ fun AudioFeatureWorkspaceScreen(
                     onUse = { index -> useTake(index) }
                 )
             }
-            if (showExtras && extraPanel == "broadcast" && workingPcm.isNotEmpty()) {
+            if (showExtras && extraPanel == "broadcast" && (workingPcm.isNotEmpty() || longRecording != null)) {
                 BroadcastReadyPanel(onRun = { makeBroadcastReady() })
             }
 
@@ -3520,7 +3713,7 @@ fun AudioFeatureWorkspaceScreen(
                 }
 
                 else -> {
-                    if (workingPcm.isNotEmpty() || tool == AudioFeatureTool.RECORD_VOICE || tool == AudioFeatureTool.VOICE_OVER || tool == AudioFeatureTool.TONE_GENERATOR || tool == AudioFeatureTool.CHAPTERS || tool == AudioFeatureTool.AB_COMPARE) {
+                    if (workingPcm.isNotEmpty() || tool == AudioFeatureTool.RECORD_VOICE || tool == AudioFeatureTool.VOICE_OVER || tool == AudioFeatureTool.TONE_GENERATOR || tool == AudioFeatureTool.CHAPTERS || tool == AudioFeatureTool.AB_COMPARE || tool == AudioFeatureTool.SILENCE_TRIMMER) {
                         if (workingPcm.isNotEmpty() && tool == AudioFeatureTool.MULTI_TRIM) {
                             val multiTrimMinGap = if (initialDurationMs > 0L) 1L else 0L
                             AccessibleTrimSection(
@@ -3632,6 +3825,17 @@ fun AudioFeatureWorkspaceScreen(
                             mainIsLongRecording = longRecording != null,
                             onApplyLongAudioTool = { label, work ->
                                 applyLongEffect(label, { label }) { recording, progress -> work(recording, progress) }
+                            },
+                            onRemoveSilenceAll = { settings -> removeSilence(settings) },
+                            onTrimSilenceEnds = { thresholdDb, keepMs -> trimTheEnds(thresholdDb, keepMs) },
+                            onFindSilences = { settings -> findSilences(settings) },
+                            onRemoveSilenceSpan = { span, settings -> removeSilencePause(span, settings) },
+                            onClearSilencePauses = { silencePauses = emptyList() },
+                            silencePauses = silencePauses,
+                            silenceScanning = silenceScanning,
+                            silenceScanProgress = silenceScanProgress,
+                            onRunStudioVoice = { trimGaps, gapSettings, voice ->
+                                applyStudioVoice(trimGaps, gapSettings, voice)
                             },
                             onMixDownTimeline = { project, stereo ->
                                 if (longRecording != null) {

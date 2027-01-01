@@ -552,6 +552,7 @@ fun ProjectHubScreen(
                             AudioFeatureTool.AUTO_SPLITTER,
                             AudioFeatureTool.JOIN_MERGE_AUDIO,
                             AudioFeatureTool.SILENCE_TRIMMER,
+                            AudioFeatureTool.STUDIO_VOICE,
                             AudioFeatureTool.FORMAT_CONVERTER,
                             AudioFeatureTool.MIX_TRACKS,
                             AudioFeatureTool.AUDIO_TIMELINE,
@@ -828,6 +829,7 @@ private fun audioToolIcon(tool: AudioFeatureTool): ImageVector = when (tool) {
     AudioFeatureTool.AUTO_SPLITTER -> Icons.Default.AutoAwesome
     AudioFeatureTool.JOIN_MERGE_AUDIO -> Icons.Default.PlaylistAdd
     AudioFeatureTool.SILENCE_TRIMMER -> Icons.Default.Waves
+    AudioFeatureTool.STUDIO_VOICE -> Icons.Default.RecordVoiceOver
     AudioFeatureTool.FORMAT_CONVERTER -> Icons.Default.Transform
     AudioFeatureTool.MIX_TRACKS -> Icons.Default.Layers
     AudioFeatureTool.AUDIO_TIMELINE -> Icons.Default.Layers
@@ -856,5 +858,6 @@ private fun videoToolIcon(tool: VideoFeatureTool): ImageVector = when (tool) {
     VideoFeatureTool.AUTO_DUCK -> Icons.Default.GraphicEq
     VideoFeatureTool.TRANSFORM_SPEED -> Icons.Default.Speed
     VideoFeatureTool.CONVERT_TOOLS -> Icons.Default.Transform
+    VideoFeatureTool.STUDIO_VOICE -> Icons.Default.RecordVoiceOver
     VideoFeatureTool.FULL_VIDEO_STUDIO -> Icons.Default.Movie
 }

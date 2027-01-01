@@ -195,6 +195,8 @@ fun buildFullRenderRequestFromSession(
         loudnessTargetLufs = loudnessTargetLufs,
         noiseReductionEnabled = session.noiseReduceEnabled && !mix.isOriginalAudioMuted,
         noiseReductionStrength = session.noiseReduceStrength,
+        voiceChainEnabled = session.voiceChainEnabled && !mix.isOriginalAudioMuted,
+        voiceSettings = session.voiceSettings,
         keyframes = session.keyframes,
         transitionSpec = session.transitionSpec,
         outputFormat = session.outputFormat,

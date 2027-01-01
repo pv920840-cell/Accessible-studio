@@ -21,6 +21,8 @@ import android.media.MediaMetadataRetriever
 import android.media.MediaMuxer
 import android.net.Uri
 import com.example.audio.StudioAudioProcessor
+import com.example.audio.StudioVoiceChain
+import com.example.audio.StudioVoiceSettings
 import com.example.storage.StorageExportManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -80,6 +82,9 @@ data class FullRenderRequest(
     val loudnessTargetLufs: Float? = null,
     val noiseReductionEnabled: Boolean = false,
     val noiseReductionStrength: Float = 0.75f,
+    /** The voice chain on the video's own audio, applied to the finished mix before it is written. */
+    val voiceChainEnabled: Boolean = false,
+    val voiceSettings: StudioVoiceSettings = StudioVoiceSettings(),
     val outputFormat: VideoFormatOption = VideoFormatOption.MP4,
     val metadataTitle: String = "",
     val metadataArtist: String = "",
@@ -283,8 +288,27 @@ class VideoRenderEngine(private val context: Context) {
             loopReplacedAudio = request.loopReplacedAudio
         )
         val target = request.loudnessTargetLufs
-        val masteredPcm = if (target != null && mixedPcm.isNotEmpty()) {
-            com.example.audio.StudioAudioProcessor.normalizeLufs(mixedPcm, target, audioMixer.sampleRate)
+        val rate = audioMixer.sampleRate
+        val masteredPcm = if (request.voiceChainEnabled && mixedPcm.isNotEmpty()) {
+            // The voice chain on the video's audio. It changes no length, so the picture and the
+            // sound stay together. The loudness target chosen in Export still wins when it is set,
+            // so the two never fight over the level.
+            val shaped = StudioVoiceChain.shape(mixedPcm, rate, request.voiceSettings)
+            val counter = StudioVoiceChain.LoudnessBlocks.of(shaped, rate)
+            val measured = counter.integratedLufs()
+            val blocks = counter.blocks()
+            val gainDb = StudioVoiceChain.levelGainDb(measured, target ?: request.voiceSettings.targetLufs)
+            val curve = StudioVoiceChain.rangeCurve(blocks, request.voiceSettings.targetLra)
+            StudioVoiceChain.applyLevel(
+                shaped,
+                rate,
+                gainDb,
+                curve,
+                StudioVoiceChain.stepSamples(rate),
+                request.voiceSettings.truePeakDb
+            )
+        } else if (target != null && mixedPcm.isNotEmpty()) {
+            com.example.audio.StudioAudioProcessor.normalizeLufs(mixedPcm, target, rate)
         } else {
             mixedPcm
         }

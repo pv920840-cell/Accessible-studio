@@ -358,6 +358,21 @@ object StudioProjectStorage {
                 put("audioVolume", session.audioVolume.toDouble())
                 put("noiseReduceEnabled", session.noiseReduceEnabled)
                 put("noiseReduceStrength", session.noiseReduceStrength.toDouble())
+                put("voiceChainEnabled", session.voiceChainEnabled)
+                put("voiceHighPassHz", session.voiceSettings.highPassHz.toDouble())
+                put("voiceEqCutHz", session.voiceSettings.eqCutHz.toDouble())
+                put("voiceEqCutDb", session.voiceSettings.eqCutDb.toDouble())
+                put("voiceEqBoostHz", session.voiceSettings.eqBoostHz.toDouble())
+                put("voiceEqBoostDb", session.voiceSettings.eqBoostDb.toDouble())
+                put("voiceEqQ", session.voiceSettings.eqQ.toDouble())
+                put("voiceCompThresholdDb", session.voiceSettings.compThresholdDb.toDouble())
+                put("voiceCompRatio", session.voiceSettings.compRatio.toDouble())
+                put("voiceCompAttackMs", session.voiceSettings.compAttackMs.toDouble())
+                put("voiceCompReleaseMs", session.voiceSettings.compReleaseMs.toDouble())
+                put("voiceCompMakeupDb", session.voiceSettings.compMakeupDb.toDouble())
+                put("voiceTargetLufs", session.voiceSettings.targetLufs.toDouble())
+                put("voiceTruePeakDb", session.voiceSettings.truePeakDb.toDouble())
+                put("voiceTargetLra", session.voiceSettings.targetLra.toDouble())
                 put("smartDucking", session.smartDucking)
                 put("autoDuckDepth", session.autoDuckDepth.toDouble())
                 put("defaultLoopMusicTracks", session.defaultLoopMusicTracks)
@@ -700,6 +715,23 @@ object StudioProjectStorage {
                 audioVolume = obj.optDouble("audioVolume", baseSession.audioVolume.toDouble()).toFloat(),
                 noiseReduceEnabled = obj.optBoolean("noiseReduceEnabled", baseSession.noiseReduceEnabled),
                 noiseReduceStrength = obj.optDouble("noiseReduceStrength", baseSession.noiseReduceStrength.toDouble()).toFloat(),
+                voiceChainEnabled = obj.optBoolean("voiceChainEnabled", baseSession.voiceChainEnabled),
+                voiceSettings = com.example.audio.StudioVoiceSettings(
+                    highPassHz = obj.optDouble("voiceHighPassHz", baseSession.voiceSettings.highPassHz.toDouble()).toFloat(),
+                    eqCutHz = obj.optDouble("voiceEqCutHz", baseSession.voiceSettings.eqCutHz.toDouble()).toFloat(),
+                    eqCutDb = obj.optDouble("voiceEqCutDb", baseSession.voiceSettings.eqCutDb.toDouble()).toFloat(),
+                    eqBoostHz = obj.optDouble("voiceEqBoostHz", baseSession.voiceSettings.eqBoostHz.toDouble()).toFloat(),
+                    eqBoostDb = obj.optDouble("voiceEqBoostDb", baseSession.voiceSettings.eqBoostDb.toDouble()).toFloat(),
+                    eqQ = obj.optDouble("voiceEqQ", baseSession.voiceSettings.eqQ.toDouble()).toFloat(),
+                    compThresholdDb = obj.optDouble("voiceCompThresholdDb", baseSession.voiceSettings.compThresholdDb.toDouble()).toFloat(),
+                    compRatio = obj.optDouble("voiceCompRatio", baseSession.voiceSettings.compRatio.toDouble()).toFloat(),
+                    compAttackMs = obj.optDouble("voiceCompAttackMs", baseSession.voiceSettings.compAttackMs.toDouble()).toFloat(),
+                    compReleaseMs = obj.optDouble("voiceCompReleaseMs", baseSession.voiceSettings.compReleaseMs.toDouble()).toFloat(),
+                    compMakeupDb = obj.optDouble("voiceCompMakeupDb", baseSession.voiceSettings.compMakeupDb.toDouble()).toFloat(),
+                    targetLufs = obj.optDouble("voiceTargetLufs", baseSession.voiceSettings.targetLufs.toDouble()).toFloat(),
+                    truePeakDb = obj.optDouble("voiceTruePeakDb", baseSession.voiceSettings.truePeakDb.toDouble()).toFloat(),
+                    targetLra = obj.optDouble("voiceTargetLra", baseSession.voiceSettings.targetLra.toDouble()).toFloat()
+                ),
                 smartDucking = obj.optBoolean("smartDucking", baseSession.smartDucking),
                 autoDuckDepth = obj.optDouble("autoDuckDepth", baseSession.autoDuckDepth.toDouble()).toFloat(),
                 defaultLoopMusicTracks = obj.optBoolean("defaultLoopMusicTracks", baseSession.defaultLoopMusicTracks),

@@ -1,19 +1,19 @@
 {
  "en": [
-  "Auto-Duck and Voice Over now carry the thirteen ducking presets from the Tech Assistant for Blind ducking tool, each one its own spoken choice.",
-  "A preset sets how far the music drops, how fast it fades, how long it waits after speech and the music and voice levels; the depth buttons and the sliders you had are all still there.",
-  "Auto-Duck remembers the preset you picked, and Check the duck measures the drop with it."
+  "Studio Voice is a new tool: it shortens the gaps, cuts the rumble, shapes the tone, evens out the levels and sets the loudness in one press, and every number it runs is a slider.",
+  "Remove Silence now lists every pause it finds, each one with where it starts and ends, so a single pause can be taken out on its own and the rest left alone.",
+  "The video editor has its own Studio Voice card and its own button, off until it is switched on, and the loudness target in Export still wins when it is set."
  ],
  "history": [
+  "Auto-Duck and Voice Over now carry the thirteen ducking presets from the Tech Assistant for Blind ducking tool, each one its own spoken choice.",
+  "A preset sets how far the music drops, how fast it fades, how long it waits after speech and the music and voice levels; the depth buttons and the sliders you had are all still there.",
+  "Auto-Duck remembers the preset you picked, and Check the duck measures the drop with it.",
   "Listening is a new tool: skip dead air while it plays, replay the last ten seconds, jump back to the last pause, compare two places, hear three seconds around any cue marker or rename it, and pick up where you left off.",
   "Remove Silence keeps room tone at the joins, the Auto Splitter splits by file size, Join has a gap between clips and speaks the total first, Insert Silence can drop a file in at the cursor, and an export can start with the name and length spoken.",
   "Deleted projects and exports wait in a Bin that puts them back, a project reopens where you left off, the title bar speaks what the file is, a file opened from another app comes straight in, and a home-screen shortcut starts a recording.",
   "A recording is written to the phone as it happens now, so a crash, a closed app or a flat battery cannot lose the take, and it keeps going with the screen off. A notification stays in the shade while it runs.",
   "Open Voice Recorder after an interrupted take and it offers the recording back, saying when it started and how long it is, with Keep this recording and Discard it.",
   "The recorder also says how many minutes there is room for before a take, speaks the highest peak and warns once past a ceiling you set, drops a mark into the take on one button, lists the phone, wired and Bluetooth microphones, and pauses itself for a phone call.",
-  "A/B Two Files is a new tool: open two files, press Hear B or Hear A, and the same point plays in the other one, so a recording can be heard next to the export made from it.",
-  "The Noise Reduction panel is shorter: the five ready-made settings are one Presets button below the sliders, and the window size is behind a More settings row at the bottom that says which window is in use.",
-  "De-Click has moved out of that panel into Audio Repair, as its own entry, De-Click Filter. The three chain sliders say their name and value now, and their explanation is in the Feature Guide.",
   "A/B Two Files is a new tool: open two files, press Hear B or Hear A, and the same point plays in the other one, so a recording can be heard next to the export made from it.",
   "The Noise Reduction panel is shorter: the five ready-made settings are one Presets button below the sliders, and the window size is behind a More settings row at the bottom that says which window is in use.",
   "De-Click has moved out of that panel into Audio Repair, as its own entry, De-Click Filter. The three chain sliders say their name and value now, and their explanation is in the Feature Guide.",
@@ -37,9 +37,6 @@
   "No effect has increase and decrease buttons beside it any more. Every effect is one slider that speaks its own name and its own value, and one finger swiping up or down changes it.",
   "The mix sync offset and the added audio sync offset are sliders now, so an offset is set by ear in one gesture instead of pressing minus and plus. Reset is still its own button.",
   "The step size control in the timeline tools is a slider too, and it answers one finger up and down instead of the two buttons that used to sit under it.",
-  "The spectral cleaner has a chain around it now. Before the cleaner works, a notch stage cuts the steady tones in the room, and after it a gate closes the quiet gaps between words.",
-  "The notch tones are found in the recording itself, not fixed in advance. The panel says which frequencies it found, and they follow the take you open.",
-  "Three new sliders on the cleaner: notch depth, gate level and cleaner strength. Each speaks its name and its value, and one finger swiping up or down changes it.",
   "The spectral cleaner has a chain around it now. Before the cleaner works, a notch stage cuts the steady tones in the room, and after it a gate closes the quiet gaps between words.",
   "The notch tones are found in the recording itself, not fixed in advance. The panel says which frequencies it found, and they follow the take you open.",
   "Three new sliders on the cleaner: notch depth, gate level and cleaner strength. Each speaks its name and its value, and one finger swiping up or down changes it.",

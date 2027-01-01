@@ -97,6 +97,11 @@ enum class AudioFeatureTool(
         subtitle = "Take the dead air out and join what is left: threshold, pause length, how much to keep, the longest pause and a fade at each join",
         tag = "hub_feature_audio_silence_trimmer"
     ),
+    STUDIO_VOICE(
+        title = "Studio Voice",
+        subtitle = "Shape a spoken recording in one press: shorten the gaps, cut the rumble, shape the tone, even out the levels and set the loudness",
+        tag = "hub_feature_audio_studio_voice"
+    ),
     FORMAT_CONVERTER(
         title = "Format Converter",
         subtitle = "Convert audio offline to WAV, MP3, FLAC, AAC, OPUS, or M4A with custom rate & bit depth",
@@ -192,6 +197,7 @@ fun accessibleAudioTools(): List<AudioFeatureTool> = listOf(
     AudioFeatureTool.AUTO_SPLITTER,
     AudioFeatureTool.JOIN_MERGE_AUDIO,
     AudioFeatureTool.SILENCE_TRIMMER,
+    AudioFeatureTool.STUDIO_VOICE,
     AudioFeatureTool.FORMAT_CONVERTER,
     AudioFeatureTool.MIX_TRACKS,
     AudioFeatureTool.AUDIO_TIMELINE,
@@ -253,6 +259,11 @@ enum class VideoFeatureTool(
         subtitle = "Compress MP4, convert format, remove silence, GIF & frames",
         tag = "hub_feature_video_tools"
     ),
+    STUDIO_VOICE(
+        title = "Studio Voice",
+        subtitle = "Shape the video's own sound at export: cut the rumble, shape the tone, even out the levels and set the loudness",
+        tag = "hub_feature_video_studio_voice"
+    ),
     FULL_VIDEO_STUDIO(
         title = "Full Video Workspace",
         subtitle = "Open complete preview & all video editing sections together",
@@ -268,7 +279,8 @@ fun accessibleVideoTools(): List<VideoFeatureTool> = listOf(
     VideoFeatureTool.AUTO_DUCK,
     VideoFeatureTool.TRANSCRIPT,
     VideoFeatureTool.TRANSFORM_SPEED,
-    VideoFeatureTool.CONVERT_TOOLS
+    VideoFeatureTool.CONVERT_TOOLS,
+    VideoFeatureTool.STUDIO_VOICE
 )
 
 sealed class ActiveFeatureWorkspace {
@@ -400,6 +412,9 @@ data class VideoProjectSessionState(
     val audioVolume: Float = 1.0f,
     val noiseReduceEnabled: Boolean = false,
     val noiseReduceStrength: Float = 0.75f,
+    /** The voice chain on the video's own audio, at the numbers the audio card carries. */
+    val voiceChainEnabled: Boolean = false,
+    val voiceSettings: com.example.audio.StudioVoiceSettings = com.example.audio.StudioVoiceSettings(),
     val textOverlay: String = "",
     val textPosition: TextOverlayPosition = TextOverlayPosition.BOTTOM_SUBTITLE,
     val textAnimStyle: TextAnimationStyle = TextAnimationStyle.STATIC,
@@ -762,6 +777,10 @@ fun buildQueuedVideoEditFromDraft(
                     VideoFeatureTool.FULL_VIDEO_STUDIO -> captured.copy(queuedEdits = target.queuedEdits)
                     VideoFeatureTool.CAPTIONS, VideoFeatureTool.TRANSCRIPT -> target.copy(subtitleCues = captured.subtitleCues)
                     VideoFeatureTool.AUTO_DUCK -> target.copy(smartDucking = captured.smartDucking, autoDuckDepth = captured.autoDuckDepth)
+                    VideoFeatureTool.STUDIO_VOICE -> target.copy(
+                        voiceChainEnabled = captured.voiceChainEnabled,
+                        voiceSettings = captured.voiceSettings
+                    )
                 }
             }
         }

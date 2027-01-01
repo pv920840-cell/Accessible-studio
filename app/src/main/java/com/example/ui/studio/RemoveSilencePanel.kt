@@ -1,11 +1,13 @@
 package com.example.ui.studio
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -36,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.accessibility.AccessibilityHelper
 import com.example.audio.SilenceSettings
+import com.example.audio.SilenceSpan
 import com.example.ui.components.AccessibleEffectSlider
 import kotlin.math.roundToInt
 
@@ -50,13 +53,21 @@ fun RemoveSilencePanel(
     busy: Boolean = false,
     onRemoveSilence: (SilenceSettings) -> Unit,
     onTrimEdges: (thresholdDb: Float, keepMs: Long) -> Unit,
+    /** The pauses the last scan found, each one listed with its own button. */
+    pauses: List<SilenceSpan> = emptyList(),
+    scanning: Boolean = false,
+    scanProgress: Int = 0,
+    onFindPauses: (SilenceSettings) -> Unit = {},
+    onRemovePause: (SilenceSpan, SilenceSettings) -> Unit = { _, _ -> },
+    onClearPauses: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val view = LocalView.current
-    var thresholdDb by remember { mutableFloatStateOf(-40f) }
-    var minSilenceMs by remember { mutableLongStateOf(450L) }
-    var reducePercent by remember { mutableIntStateOf(10) }
+    var thresholdDb by remember { mutableFloatStateOf(-35f) }
+    var minSilenceMs by remember { mutableLongStateOf(300L) }
+    var targetMs by remember { mutableLongStateOf(180L) }
+    var reducePercent by remember { mutableIntStateOf(100) }
     var maxSilenceMs by remember { mutableLongStateOf(300L) }
     var crossfadeMs by remember { mutableLongStateOf(20L) }
     var keepEdgeMs by remember { mutableLongStateOf(80L) }
@@ -66,6 +77,7 @@ fun RemoveSilencePanel(
     fun settings(): SilenceSettings = SilenceSettings(
         thresholdDb = thresholdDb,
         minSilenceMs = minSilenceMs,
+        targetMs = targetMs,
         reducePercent = reducePercent,
         maxSilenceMs = maxSilenceMs,
         crossfadeMs = crossfadeMs,
@@ -95,8 +107,9 @@ fun RemoveSilencePanel(
             )
             Text(
                 text = "Takes the dead air out and joins what is left. A pause shorter than the " +
-                    "minimum is left alone. A longer one keeps the share you set, never more than " +
-                    "the maximum, and each join is faded so it cannot click. Your words are not touched.",
+                    "minimum is left alone. Every longer pause is trimmed to the length you set, so a " +
+                    "long silence comes back the same as a short one, and each join is faded so it " +
+                    "cannot click. Your words are not touched.",
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.testTag("txt_remove_silence_note")
             )
@@ -122,14 +135,30 @@ fun RemoveSilencePanel(
                 testTag = "slider_remove_silence_minimum"
             )
             AccessibleEffectSlider(
+                title = "Trim Each Pause To",
+                value = targetMs.toFloat(),
+                onValueChange = { targetMs = it.toLong() },
+                valueRange = 40f..600f,
+                step = 20f,
+                displayValue = "$targetMs ms",
+                spokenDescription = "Every pause of $minSilenceMs milliseconds or more is trimmed to " +
+                    "$targetMs milliseconds.",
+                testTag = "slider_remove_silence_target"
+            )
+            AccessibleEffectSlider(
                 title = "How Much of It to Keep",
                 value = reducePercent.toFloat(),
                 onValueChange = { reducePercent = it.toInt() },
                 valueRange = 0f..100f,
                 step = 5f,
                 displayValue = "$reducePercent percent",
-                spokenDescription = "Keep $reducePercent percent of each pause. " +
-                    "Zero takes it out completely.",
+                spokenDescription = if (reducePercent >= 100) {
+                    "Keep $reducePercent percent. Every pause is trimmed to the length above. " +
+                        "Below a hundred percent, that share of each pause is kept instead."
+                } else {
+                    "Keep $reducePercent percent of each pause instead of the fixed length. " +
+                        "Zero takes it out completely."
+                },
                 testTag = "slider_remove_silence_keep_percent"
             )
 
@@ -208,6 +237,74 @@ fun RemoveSilencePanel(
                         contentDescription = "Remove silence now, taking the dead air out and joining what is left"
                     }
             ) { Text("Remove Silence Now", fontWeight = FontWeight.Bold) }
+
+            // The list of pauses. Every pause the scan finds is one item, spoken with where it
+            // starts and where it ends, so one of them can be taken out on its own and the rest
+            // left alone. Remove Silence Now still takes out every one of them.
+            Button(
+                onClick = { onFindPauses(settings()) },
+                enabled = !busy && !scanning,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("btn_remove_silence_find")
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        contentDescription = "Find the silences and list each one with where it starts and ends"
+                    }
+            ) { Text("Find the Silences", fontWeight = FontWeight.Bold) }
+            if (scanning) {
+                Text(
+                    text = "Looking for the pauses, " + scanProgress.coerceIn(0, 100) + " percent.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.testTag("txt_remove_silence_scanning")
+                )
+            }
+            if (pauses.isNotEmpty()) {
+                Text(
+                    text = "Found " + pauses.size + (if (pauses.size == 1) " pause. " else " pauses. ") +
+                        "Each one can be taken out on its own, or Remove Silence Now takes out all of them.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.testTag("txt_remove_silence_count")
+                )
+                Box(modifier = Modifier.fillMaxWidth().heightIn(max = 320.dp)) {
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(pauses.size) { index ->
+                            val span = pauses[index]
+                            val startWords = AccessibilityHelper.formatTimeSpoken(span.startMs)
+                            val endWords = AccessibilityHelper.formatTimeSpoken(span.endMs)
+                            val lengthWords = AccessibilityHelper.formatTimeSpoken(span.durationMs)
+                            OutlinedButton(
+                                onClick = { onRemovePause(span, settings()) },
+                                enabled = !busy,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("btn_remove_silence_pause_" + index)
+                                    .semantics(mergeDescendants = true) {
+                                        role = Role.Button
+                                        contentDescription = "Remove the silence that begins at " +
+                                            startWords + " and ends at " + endWords + ", " + lengthWords + " long"
+                                    }
+                            ) {
+                                Text(
+                                    text = (index + 1).toString() + ". From " + startWords + " to " + endWords,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+                }
+                OutlinedButton(
+                    onClick = { onClearPauses() },
+                    enabled = !busy,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("btn_remove_silence_clear_list")
+                ) { Text("Clear the List", fontWeight = FontWeight.Bold) }
+            }
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -226,9 +323,10 @@ fun RemoveSilencePanel(
                 ) { Text("Ends Only", fontWeight = FontWeight.Bold) }
                 OutlinedButton(
                     onClick = {
-                        thresholdDb = -40f
-                        minSilenceMs = 450L
-                        reducePercent = 10
+                        thresholdDb = -35f
+                        minSilenceMs = 300L
+                        targetMs = 180L
+                        reducePercent = 100
                         maxSilenceMs = 300L
                         crossfadeMs = 20L
                         keepEdgeMs = 80L

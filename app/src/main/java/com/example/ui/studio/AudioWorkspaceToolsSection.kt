@@ -91,7 +91,10 @@ import com.example.audio.CuePoint
 import com.example.audio.RecordingTakeStore
 import com.example.audio.RoformerOnnxSeparator
 import com.example.audio.StemSeparationMode
+import com.example.audio.SilenceSettings
+import com.example.audio.SilenceSpan
 import com.example.audio.StudioAudioProcessor
+import com.example.audio.StudioVoiceSettings
 import com.example.audio.WavAudioProcessor
 import com.example.data.MediaRepository
 import com.example.data.StudioPreferences
@@ -182,6 +185,20 @@ fun AudioWorkspaceToolsSection(
     onMixDownTimeline: ((AudioTimelineProject, Boolean) -> Unit)? = null,
     /** Runs a tool over the open long recording, a chunk at a time, and swaps the result in. */
     onApplyLongAudioTool: ((label: String, work: (LongRecording, (Int) -> Unit) -> LongRecording?) -> Unit)? = null,
+    /** Remove Silence over the whole recording, stereo and long files included. */
+    onRemoveSilenceAll: ((SilenceSettings) -> Unit)? = null,
+    /** Trims the silence at the start and the end, stereo and long files included. */
+    onTrimSilenceEnds: ((thresholdDb: Float, keepMs: Long) -> Unit)? = null,
+    /** Finds the pauses and lists each one with where it starts and ends. */
+    onFindSilences: ((SilenceSettings) -> Unit)? = null,
+    /** Removes one of the listed pauses. */
+    onRemoveSilenceSpan: ((SilenceSpan, SilenceSettings) -> Unit)? = null,
+    onClearSilencePauses: (() -> Unit)? = null,
+    silencePauses: List<SilenceSpan> = emptyList(),
+    silenceScanning: Boolean = false,
+    silenceScanProgress: Int = 0,
+    /** Studio Voice over the whole recording, stereo and long files included. */
+    onRunStudioVoice: ((trimGaps: Boolean, gapSettings: SilenceSettings, voice: StudioVoiceSettings) -> Unit)? = null,
     onStreamVoiceOverPreview: ((voicePcm: ShortArray, musicPcm: ShortArray, duckLevel: Float, voiceGain: Float, musicVolume: Float, autoDuckEnabled: Boolean, loopMusic: Boolean, startOffsetMs: Long, sampleRate: Int, startFromMs: Long) -> Unit)? = null,
     showTrimExtraControls: Boolean = true,
     onToggleCuePlayPause: (() -> Unit)? = null,
@@ -3046,13 +3063,67 @@ fun AudioWorkspaceToolsSection(
         AudioFeatureTool.SILENCE_TRIMMER -> {
             RemoveSilencePanel(
                 onRemoveSilence = { settings ->
-                    onApplyPcmTransform("Removed silence") { src ->
-                        com.example.audio.SilenceRemover.removeSilence(src, sampleRate, settings)
+                    val whole = onRemoveSilenceAll
+                    val longRunner = onApplyLongAudioTool
+                    if (whole != null) {
+                        whole(settings)
+                    } else if (mainIsLongRecording && longRunner != null) {
+                        // The recording is too long to hold in memory, so the same settings are run
+                        // over it a chunk at a time and the result is swapped in.
+                        longRunner("Removed silence") { recording, progress ->
+                            com.example.audio.SilenceRemover.removeSilenceLong(
+                                context,
+                                recording,
+                                settings,
+                                progress
+                            ).first
+                        }
+                    } else {
+                        onApplyPcmTransform("Removed silence") { src ->
+                            com.example.audio.SilenceRemover.removeSilence(src, sampleRate, settings)
+                        }
                     }
                 },
                 onTrimEdges = { thresholdDb, keepMs ->
-                    onApplyPcmTransform("Trimmed the silence at the ends") { src ->
-                        com.example.audio.SilenceRemover.trimEdges(src, sampleRate, thresholdDb, keepMs)
+                    val ends = onTrimSilenceEnds
+                    val longRunner = onApplyLongAudioTool
+                    if (ends != null) {
+                        ends(thresholdDb, keepMs)
+                    } else if (mainIsLongRecording && longRunner != null) {
+                        longRunner("Trimmed the silence at the ends") { recording, progress ->
+                            com.example.audio.SilenceRemover.trimEdgesLong(
+                                context,
+                                recording,
+                                thresholdDb,
+                                keepMs,
+                                progress
+                            )
+                        }
+                    } else {
+                        onApplyPcmTransform("Trimmed the silence at the ends") { src ->
+                            com.example.audio.SilenceRemover.trimEdges(src, sampleRate, thresholdDb, keepMs)
+                        }
+                    }
+                },
+                pauses = silencePauses,
+                scanning = silenceScanning,
+                scanProgress = silenceScanProgress,
+                onFindPauses = { settings -> onFindSilences?.invoke(settings) },
+                onRemovePause = { span, settings -> onRemoveSilenceSpan?.invoke(span, settings) },
+                onClearPauses = { onClearSilencePauses?.invoke() }
+            )
+        }
+
+        AudioFeatureTool.STUDIO_VOICE -> {
+            StudioVoicePanel(
+                onRun = { trimGaps, gapSettings, voice ->
+                    val runner = onRunStudioVoice
+                    if (runner != null) {
+                        runner(trimGaps, gapSettings, voice)
+                    } else {
+                        onApplyPcmTransform("Studio voice") { src ->
+                            com.example.audio.StudioVoiceChain.run(src, sampleRate, voice, trimGaps, gapSettings).pcm
+                        }
                     }
                 }
             )

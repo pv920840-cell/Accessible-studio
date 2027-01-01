@@ -91,6 +91,7 @@ import com.example.util.StudioErrorReport
 import com.example.ui.components.SingleFeatureGuideDialog
 import com.example.ui.components.AccessibleVideoPickerDialog
 import com.example.ui.components.VideoAudioMusicPanel
+import com.example.ui.components.VideoVoiceChainCard
 import com.example.ui.components.VideoAutoSplitterPanel
 import com.example.ui.components.VideoBookmarksChaptersPanel
 import com.example.ui.components.VideoConvertToolsPanel
@@ -2311,6 +2312,30 @@ fun VideoFeatureWorkspaceScreen(
                                     initialFocusedFeature = initialFeature,
                                     showSectionFeatureButtons = !isSingleDirect
                                 )
+                            }
+
+                            VideoFeatureTool.STUDIO_VOICE -> {
+                                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                    VideoVoiceChainCard(
+                                        enabled = draft.voiceChainEnabled,
+                                        settings = draft.voiceSettings,
+                                        onToggle = { on ->
+                                            if (requireTrackUnlocked(VideoTrackKind.ORIGINAL_AUDIO, "turning the voice chain on or off")) {
+                                                draft = draft.copy(voiceChainEnabled = on)
+                                            }
+                                        },
+                                        onChange = { next ->
+                                            draft = draft.copy(voiceSettings = next)
+                                        }
+                                    )
+                                    Text(
+                                        text = "The chain runs when the video is exported, on the finished mix. " +
+                                            "Export is where the file is written, and the loudness target there " +
+                                            "wins when it is set.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        modifier = Modifier.testTag("txt_video_studio_voice_export_note")
+                                    )
+                                }
                             }
 
                             VideoFeatureTool.CONVERT_TOOLS -> {

@@ -2400,7 +2400,7 @@ fun VideoFeatureWorkspaceScreen(
                                                         val scopeText = if (whole) "the whole video" else "the first ten minutes"
                                                         val styleName = stylePreset?.name
                                                         val summary = com.example.audio.VideoAudioTools.describe(settingsNow, styleName)
-                                                        videoAudioLevelStatus = if (!settingsNow.anyEnabled) {
+                                                        videoAudioLevelStatus = if (!settingsNow.anyApplied) {
                                                             "Measured %s: peak %.1f dB, %.1f LUFS. No processor is on, so the sound stays as it is.".format(
                                                                 scopeText, report.beforePeakDb, report.beforeLufs
                                                             )

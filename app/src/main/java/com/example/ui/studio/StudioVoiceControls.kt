@@ -2,6 +2,7 @@ package com.example.ui.studio
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -27,6 +28,7 @@ import kotlin.math.roundToInt
  * card, so the same job is set up the same way in both places and there is only one description of
  * what each number does. Nothing here applies anything: the card that holds it owns the button.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun StudioVoiceControls(
     settings: StudioVoiceSettings,

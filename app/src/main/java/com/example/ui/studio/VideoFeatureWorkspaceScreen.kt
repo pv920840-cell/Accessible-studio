@@ -92,6 +92,7 @@ import com.example.ui.components.SingleFeatureGuideDialog
 import com.example.ui.components.AccessibleVideoPickerDialog
 import com.example.ui.components.VideoAudioMusicPanel
 import com.example.ui.components.VideoVoiceChainCard
+import com.example.ui.components.VideoCleanAudioCard
 import com.example.ui.components.VideoAutoSplitterPanel
 import com.example.ui.components.VideoBookmarksChaptersPanel
 import com.example.ui.components.VideoConvertToolsPanel
@@ -2341,6 +2342,24 @@ fun VideoFeatureWorkspaceScreen(
                                             "wins when it is set.",
                                         style = MaterialTheme.typography.bodySmall,
                                         modifier = Modifier.testTag("txt_video_studio_voice_export_note")
+                                    )
+                                }
+                            }
+
+                            VideoFeatureTool.CLEAN_AUDIO -> {
+                                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                                    VideoCleanAudioCard(
+                                        applied = draft.cleanAudioApplied,
+                                        onApply = {
+                                            if (requireTrackUnlocked(VideoTrackKind.ORIGINAL_AUDIO, "applying Clean Audio in One Click")) {
+                                                draft = draft.copy(cleanAudioApplied = true)
+                                            }
+                                        },
+                                        onRemove = {
+                                            if (requireTrackUnlocked(VideoTrackKind.ORIGINAL_AUDIO, "removing Clean Audio in One Click")) {
+                                                draft = draft.copy(cleanAudioApplied = false)
+                                            }
+                                        }
                                     )
                                 }
                             }

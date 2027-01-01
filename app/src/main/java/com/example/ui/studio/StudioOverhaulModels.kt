@@ -269,6 +269,11 @@ enum class VideoFeatureTool(
         subtitle = "Eleven processors on the video's own sound at export, each with its own card and Apply: repairs, gate, tone, compressor, voice style, pitch, room, fades, limiter and loudness, plus a level check",
         tag = "hub_feature_video_audio_tools"
     ),
+    CLEAN_AUDIO(
+        title = "Clean Audio in One Click",
+        subtitle = "The five steps in one press on the video's own sound at export: peaks set to minus 0.3 dBFS, noise out from a profile learned from the opening, low rolloff, compressor at minus 15 and 2.7 to 1, peaks held at minus 0.3 decibels",
+        tag = "hub_feature_video_clean_audio"
+    ),
     FULL_VIDEO_STUDIO(
         title = "Full Video Workspace",
         subtitle = "Open complete preview & all video editing sections together",
@@ -286,7 +291,8 @@ fun accessibleVideoTools(): List<VideoFeatureTool> = listOf(
     VideoFeatureTool.TRANSFORM_SPEED,
     VideoFeatureTool.CONVERT_TOOLS,
     VideoFeatureTool.STUDIO_VOICE,
-    VideoFeatureTool.AUDIO_TOOLS
+    VideoFeatureTool.AUDIO_TOOLS,
+    VideoFeatureTool.CLEAN_AUDIO
 )
 
 sealed class ActiveFeatureWorkspace {
@@ -299,9 +305,10 @@ sealed class ActiveFeatureWorkspace {
 }
 
 fun VideoStudioFeatureButton.toParentTool(): VideoFeatureTool = when (this) {
-    // These two have a screen of their own rather than a place inside the audio panel.
+    // These three have a screen of their own rather than a place inside the audio panel.
     VideoStudioFeatureButton.VOICE_CHAIN -> VideoFeatureTool.STUDIO_VOICE
     VideoStudioFeatureButton.AUDIO_PROCESSORS -> VideoFeatureTool.AUDIO_TOOLS
+    VideoStudioFeatureButton.CLEAN_AUDIO_ONE_CLICK -> VideoFeatureTool.CLEAN_AUDIO
     else -> when (section) {
         VideoToolSection.TIMELINE -> VideoFeatureTool.TRIM_TIMELINE
         VideoToolSection.AUDIO_MUSIC -> VideoFeatureTool.AUDIO_MUSIC
@@ -428,6 +435,8 @@ data class VideoProjectSessionState(
     /** The voice chain on the video's own audio, at the numbers the audio card carries. */
     val voiceChainEnabled: Boolean = false,
     val voiceSettings: com.example.audio.StudioVoiceSettings = com.example.audio.StudioVoiceSettings(),
+    /** Clean Audio in One Click on the video's own sound, applied to the finished mix at export. */
+    val cleanAudioApplied: Boolean = false,
     val textOverlay: String = "",
     val textPosition: TextOverlayPosition = TextOverlayPosition.BOTTOM_SUBTITLE,
     val textAnimStyle: TextAnimationStyle = TextAnimationStyle.STATIC,
@@ -720,6 +729,7 @@ fun buildQueuedVideoEditFromDraft(
                     voiceSettings = captured.voiceSettings
                 )
                 VideoStudioFeatureButton.AUDIO_PROCESSORS -> target.copy(audioTools = captured.audioTools)
+                VideoStudioFeatureButton.CLEAN_AUDIO_ONE_CLICK -> target.copy(cleanAudioApplied = captured.cleanAudioApplied)
                 null -> when (tool) {
                     VideoFeatureTool.TRIM_TIMELINE -> target.copy(
                         trimStartMs = captured.trimStartMs,
@@ -800,6 +810,7 @@ fun buildQueuedVideoEditFromDraft(
                         voiceSettings = captured.voiceSettings
                     )
                     VideoFeatureTool.AUDIO_TOOLS -> target.copy(audioTools = captured.audioTools)
+                    VideoFeatureTool.CLEAN_AUDIO -> target.copy(cleanAudioApplied = captured.cleanAudioApplied)
                 }
             }
         }

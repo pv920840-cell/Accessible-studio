@@ -204,6 +204,7 @@ enum class FeatureGuideTopic {
     VIDEO_TO_AUDIO,
     VIDEO_VOICE_CHAIN,
     VIDEO_AUDIO_PROCESSORS,
+    VIDEO_CLEAN_AUDIO_ONE_CLICK,
 
     // Video Overlays & VFX
     VIDEO_TEXT_OVERLAY,
@@ -317,6 +318,7 @@ object FeatureGuideCatalog {
         VideoStudioFeatureButton.METADATA_TAGS -> FeatureGuideTopic.VIDEO_METADATA_TAGS
         VideoStudioFeatureButton.VOICE_CHAIN -> FeatureGuideTopic.VIDEO_VOICE_CHAIN
         VideoStudioFeatureButton.AUDIO_PROCESSORS -> FeatureGuideTopic.VIDEO_AUDIO_PROCESSORS
+        VideoStudioFeatureButton.CLEAN_AUDIO_ONE_CLICK -> FeatureGuideTopic.VIDEO_CLEAN_AUDIO_ONE_CLICK
     }
 
     fun forAudioTool(tool: AudioFeatureTool): FeatureGuideTopic = when (tool) {
@@ -1257,6 +1259,18 @@ object FeatureGuideCatalog {
             ),
             keyControls = "Shape the video's audio switch, Rumble Cut Below, Take Out This Frequency, How Much to Take Out, Lift This Frequency, How Much to Lift, Width of the Tone Moves, Compressor Threshold, Compressor Ratio, How Fast It Catches a Peak, How Slowly It Lets Go, Lift After Compressing, Loudness Target, Peak Ceiling, Loudness Range Target.",
             studioTip = "Nothing here changes the length of the sound, so the picture and the sound stay together. Cutting the dead air out of a video is the Silence Remover's job, because that one cuts the picture with it, and the noise reduction switch runs before this chain."
+        )
+
+        FeatureGuideTopic.VIDEO_CLEAN_AUDIO_ONE_CLICK -> SingleFeatureGuideContent(
+            title = "Clean Audio in One Click",
+            overview = "The five steps of the tutorial in one press, on the video's own sound, when the video is exported: the peaks set to minus 0.3 dBFS, the noise taken out with a profile learned from the opening, everything below ninety five hertz rolled off, a compressor at minus 15 decibels and 2.7 to 1, then the peaks set again and held at minus 0.3 decibels.",
+            steps = listOf(
+                "1. Open Clean Audio in One Click in the Audio group and press Apply. That is the whole press, and there is nothing else to set.",
+                "2. Export the video. The five steps run on the finished mix in that order, and nothing there cuts or moves the picture.",
+                "3. Remove takes it off again, and an export without it sounds exactly as it did."
+            ),
+            keyControls = "One Apply button and one Remove button. This card has no sliders.",
+            studioTip = "This is not Audio Enhancer and it does not replace it: Audio Enhancer gives every processor its own card and its own numbers, while this one runs the five steps at the numbers the tutorial uses. The loudness target in Export still wins when it is set, because it runs after this."
         )
 
         FeatureGuideTopic.VIDEO_AUDIO_PROCESSORS -> SingleFeatureGuideContent(

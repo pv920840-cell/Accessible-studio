@@ -359,6 +359,7 @@ object StudioProjectStorage {
                 put("noiseReduceEnabled", session.noiseReduceEnabled)
                 put("noiseReduceStrength", session.noiseReduceStrength.toDouble())
                 put("voiceChainEnabled", session.voiceChainEnabled)
+                put("cleanAudioApplied", session.cleanAudioApplied)
                 put("videoAudioTools", com.example.audio.VideoAudioTools.encode(session.audioTools))
                 put("voiceHighPassHz", session.voiceSettings.highPassHz.toDouble())
                 put("voiceEqCutHz", session.voiceSettings.eqCutHz.toDouble())
@@ -717,6 +718,7 @@ object StudioProjectStorage {
                 noiseReduceEnabled = obj.optBoolean("noiseReduceEnabled", baseSession.noiseReduceEnabled),
                 noiseReduceStrength = obj.optDouble("noiseReduceStrength", baseSession.noiseReduceStrength.toDouble()).toFloat(),
                 voiceChainEnabled = obj.optBoolean("voiceChainEnabled", baseSession.voiceChainEnabled),
+                cleanAudioApplied = obj.optBoolean("cleanAudioApplied", baseSession.cleanAudioApplied),
                 audioTools = com.example.audio.VideoAudioTools.decode(
                     obj.optString("videoAudioTools", ""),
                     baseSession.audioTools

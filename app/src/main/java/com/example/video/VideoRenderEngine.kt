@@ -87,6 +87,8 @@ data class FullRenderRequest(
     val voiceSettings: StudioVoiceSettings = StudioVoiceSettings(),
     /** The video audio processors, each one with its own switch, run after the voice chain. */
     val audioTools: com.example.audio.VideoAudioToolSettings = com.example.audio.VideoAudioToolSettings(),
+    /** Clean Audio in One Click on the video's own sound, run on the finished mix before the level. */
+    val cleanAudioApplied: Boolean = false,
     val outputFormat: VideoFormatOption = VideoFormatOption.MP4,
     val metadataTitle: String = "",
     val metadataArtist: String = "",
@@ -291,11 +293,20 @@ class VideoRenderEngine(private val context: Context) {
         )
         val target = request.loudnessTargetLufs
         val rate = audioMixer.sampleRate
-        val masteredPcm = if (request.voiceChainEnabled && mixedPcm.isNotEmpty()) {
+        // Clean Audio in One Click, on the finished mix: the peaks set first, the noise taken out
+        // with a profile learned from the opening, the low rolloff, the compressor, then the peaks
+        // set again and held. It changes no length, so the picture and the sound stay together, and
+        // the loudness target in Export still wins when it is set, because it runs after this.
+        val cleanedPcm = if (request.cleanAudioApplied && mixedPcm.isNotEmpty()) {
+            com.example.audio.CleanAudioOneClick.run(mixedPcm, rate).pcm
+        } else {
+            mixedPcm
+        }
+        val masteredPcm = if (request.voiceChainEnabled && cleanedPcm.isNotEmpty()) {
             // The voice chain on the video's audio. It changes no length, so the picture and the
             // sound stay together. The loudness target chosen in Export still wins when it is set,
             // so the two never fight over the level.
-            val shaped = StudioVoiceChain.shape(mixedPcm, rate, request.voiceSettings)
+            val shaped = StudioVoiceChain.shape(cleanedPcm, rate, request.voiceSettings)
             val counter = StudioVoiceChain.LoudnessBlocks.of(shaped, rate)
             val measured = counter.integratedLufs()
             val blocks = counter.blocks()
@@ -309,10 +320,10 @@ class VideoRenderEngine(private val context: Context) {
                 StudioVoiceChain.stepSamples(rate),
                 request.voiceSettings.truePeakDb
             )
-        } else if (target != null && mixedPcm.isNotEmpty()) {
-            com.example.audio.StudioAudioProcessor.normalizeLufs(mixedPcm, target, rate)
+        } else if (target != null && cleanedPcm.isNotEmpty()) {
+            com.example.audio.StudioAudioProcessor.normalizeLufs(cleanedPcm, target, rate)
         } else {
-            mixedPcm
+            cleanedPcm
         }
         // The video audio processors run last, on the finished mix, so the level the file ends up
         // with is the level these tools set. Nothing here changes the length, so the picture and the

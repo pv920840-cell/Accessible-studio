@@ -860,5 +860,6 @@ private fun videoToolIcon(tool: VideoFeatureTool): ImageVector = when (tool) {
     VideoFeatureTool.CONVERT_TOOLS -> Icons.Default.Transform
     VideoFeatureTool.STUDIO_VOICE -> Icons.Default.RecordVoiceOver
     VideoFeatureTool.AUDIO_TOOLS -> Icons.Default.Tune
+    VideoFeatureTool.CLEAN_AUDIO -> Icons.Default.Tune
     VideoFeatureTool.FULL_VIDEO_STUDIO -> Icons.Default.Movie
 }

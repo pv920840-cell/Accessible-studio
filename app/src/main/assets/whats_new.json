@@ -1,10 +1,13 @@
 {
  "en": [
-  "Clean Audio in One Click is a new one-press tool beside Make It Broadcast Ready: the peaks set to minus 0.3 dBFS, the noise taken out from a profile learned from the first thirty seconds, everything below ninety five hertz rolled off, compressed at minus 15 and 2.7 to 1, then the peaks set to minus 0.3 dBFS again and held there.",
-  "The lift at the start stops at twenty decibels, so a near silent take is not hauled up, and the tool says what it did when it finishes. It works on a recording of any length.",
-  "The Compressor's Ratio slider moves in steps of 0.1 now, so a ratio like 2.7 can be set exactly."
+  "Clean Audio in One Click is on the video too: the same five steps in one press on the video's own sound at export, with its own button in the Audio group and an Apply and a Remove, and no switch.",
+  "It sets the peaks to minus 0.3 dBFS, takes the noise out from a profile learned from the opening, rolls off everything below ninety five hertz, compresses at minus 15 and 2.7 to 1, then sets the peaks again and holds them at minus 0.3 decibels.",
+  "Nothing in it cuts or moves the picture, the loudness target in Export still wins when it is set, and it works on a long video."
  ],
  "history": [
+  "Clean Audio in One Click is on the video too: the same five steps in one press on the video's own sound at export, with its own button in the Audio group and an Apply and a Remove, and no switch.",
+  "It sets the peaks to minus 0.3 dBFS, takes the noise out from a profile learned from the opening, rolls off everything below ninety five hertz, compresses at minus 15 and 2.7 to 1, then sets the peaks again and holds them at minus 0.3 decibels.",
+  "Nothing in it cuts or moves the picture, the loudness target in Export still wins when it is set, and it works on a long video.",
   "Clean Audio in One Click is a new one-press tool beside Make It Broadcast Ready: the peaks set to minus 0.3 dBFS, the noise taken out from a profile learned from the first thirty seconds, everything below ninety five hertz rolled off, compressed at minus 15 and 2.7 to 1, then the peaks set to minus 0.3 dBFS again and held there.",
   "The lift at the start stops at twenty decibels, so a near silent take is not hauled up, and the tool says what it did when it finishes. It works on a recording of any length.",
   "The Compressor's Ratio slider moves in steps of 0.1 now, so a ratio like 2.7 can be set exactly.",

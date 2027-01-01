@@ -144,6 +144,12 @@ enum class VideoStudioFeatureButton(
         tag = "video_audio_processors",
         shortDescription = "Eleven processors on the video's sound at export, each with its own card and Apply, plus a level check before and after."
     ),
+    CLEAN_AUDIO_ONE_CLICK(
+        section = VideoToolSection.AUDIO_MUSIC,
+        title = "Clean Audio in One Click",
+        tag = "video_clean_audio",
+        shortDescription = "The five steps in one press on the video's own sound at export: peaks set to minus 0.3 dBFS, noise out from a profile learned from the opening, low rolloff, compressor at minus 15 and 2.7 to 1, peaks held at minus 0.3 decibels."
+    ),
 
     TEXT_OVERLAY(
         section = VideoToolSection.OVERLAYS,

@@ -134,7 +134,7 @@ object CleanAudioOneClick {
         val endWords = PeakNormalize.words(endPeak, endGain)
         out = PeakNormalize.apply(out, endGain)
         out = guarded(failedSteps, "limiter", out) {
-            StudioAudioProcessor.applyTruePeakLimiter(out, ceilingDb = CEILING_DB, releaseMs = 80.0f)
+            StudioAudioProcessor.applyTruePeakLimiter(out, ceilingDb = CEILING_DB, releaseMs = 80.0f, sampleRate = rate)
         }
         onProgress(100)
 
@@ -148,5 +148,131 @@ object CleanAudioOneClick {
                 " did not run. The rest of the chain was applied."
         }
         return Outcome(out, summary, null)
+    }
+
+    /** What a stereo run did: both channels kept, never mixed down to mono. */
+    data class StereoOutcome(
+        val left: ShortArray,
+        val right: ShortArray,
+        val summary: String,
+        val refused: String? = null
+    )
+
+    /**
+     * The same five steps on a stereo recording. The noise profile and the peak are read from the
+     * pair as one recording and the same steps run on both channels, so a stereo take stays stereo
+     * instead of being mixed down to mono.
+     */
+    fun runStereo(
+        left: ShortArray,
+        right: ShortArray,
+        sampleRate: Int,
+        onProgress: (Int) -> Unit = {}
+    ): StereoOutcome {
+        if (left.isEmpty() || right.size != left.size) {
+            val mono = run(left, sampleRate, onProgress)
+            return StereoOutcome(mono.pcm, ShortArray(0), mono.summary, mono.refused)
+        }
+        val rate = sampleRate.coerceIn(8000, 96000)
+        var peak = 0
+        for (i in left.indices) {
+            val a = abs(left[i].toInt())
+            if (a > peak) peak = a
+            val b = abs(right[i].toInt())
+            if (b > peak) peak = b
+        }
+        if (peak < MIN_PEAK) {
+            return StereoOutcome(
+                left,
+                right,
+                "",
+                "This recording is too quiet to work with. Record it again, closer to the microphone."
+            )
+        }
+        val failedSteps = mutableListOf<String>()
+        val startGain = PeakNormalize.gainFor(peak)
+        val startWords = PeakNormalize.words(peak, startGain)
+        var outL = PeakNormalize.apply(left, startGain)
+        var outR = PeakNormalize.apply(right, startGain)
+        onProgress(15)
+
+        val headFrames = minOf(outL.size, rate * HEAD_SECONDS)
+        val head = ShortArray(headFrames) { i -> ((outL[i].toInt() + outR[i].toInt()) / 2).toShort() }
+        val profile = guarded(failedSteps, "noise profile", null as FloatArray?) {
+            PodcastCleaner.learnedProfile(head, rate)
+        }
+        val cleanedL = guarded(failedSteps, "noise", outL as ShortArray?) {
+            PodcastCleaner.processOffline(outL, rate, PodcastStrength.MEDIUM, profile)
+        }
+        val cleanedR = guarded(failedSteps, "noise", outR as ShortArray?) {
+            PodcastCleaner.processOffline(outR, rate, PodcastStrength.MEDIUM, profile)
+        }
+        if (cleanedL != null && cleanedL.size == outL.size) outL = cleanedL
+        if (cleanedR != null && cleanedR.size == outR.size) outR = cleanedR
+        onProgress(45)
+
+        outL = guarded(failedSteps, "low rolloff", outL) {
+            StudioAudioProcessor.applyHighPassFilter(outL, ROLLOFF_HZ, rate)
+        }
+        outR = guarded(failedSteps, "low rolloff", outR) {
+            StudioAudioProcessor.applyHighPassFilter(outR, ROLLOFF_HZ, rate)
+        }
+        onProgress(60)
+
+        outL = guarded(failedSteps, "compressor", outL) {
+            BroadcastChain.compressor(outL, rate, thresholdDb = COMP_THRESHOLD_DB, floorDb = -40.0, ratio = COMP_RATIO, attackMs = 200.0, releaseMs = 1000.0, makeupDb = 0.0)
+        }
+        outR = guarded(failedSteps, "compressor", outR) {
+            BroadcastChain.compressor(outR, rate, thresholdDb = COMP_THRESHOLD_DB, floorDb = -40.0, ratio = COMP_RATIO, attackMs = 200.0, releaseMs = 1000.0, makeupDb = 0.0)
+        }
+        onProgress(80)
+
+        var endPeak = 0
+        for (i in outL.indices) {
+            val a = abs(outL[i].toInt())
+            if (a > endPeak) endPeak = a
+            val b = abs(outR[i].toInt())
+            if (b > endPeak) endPeak = b
+        }
+        val endGain = PeakNormalize.gainFor(endPeak)
+        val endWords = PeakNormalize.words(endPeak, endGain)
+        val scaledL = PeakNormalize.apply(outL, endGain)
+        val scaledR = PeakNormalize.apply(outR, endGain)
+        val limL = StudioVoiceChain.PeakLimiter(rate, CEILING_DB)
+        val limR = StudioVoiceChain.PeakLimiter(rate, CEILING_DB)
+        val finL = ShortArray(scaledL.size)
+        val finR = ShortArray(scaledR.size)
+        var write = 0
+        for (i in scaledL.indices) {
+            val hl = limL.push(scaledL[i].toDouble())
+            val hr = limR.push(scaledR[i].toDouble())
+            if (!hl.isNaN() && !hr.isNaN() && write < finL.size) {
+                finL[write] = StudioVoiceChain.quantise(hl)
+                finR[write] = StudioVoiceChain.quantise(hr)
+                write++
+            }
+        }
+        val tailL = limL.finish()
+        val tailR = limR.finish()
+        for (k in tailL.indices) {
+            if (write < finL.size) {
+                finL[write] = StudioVoiceChain.quantise(tailL[k])
+                finR[write] = StudioVoiceChain.quantise(tailR[k])
+                write++
+            }
+        }
+        onProgress(100)
+        val outLeft = if (write == finL.size) finL else finL.copyOf(write)
+        val outRight = if (write == finR.size) finR else finR.copyOf(write)
+        val summary = if (failedSteps.isEmpty()) {
+            "Cleaned in one click. " + startWords +
+                ", noise taken out with a profile learned from the first thirty seconds, " +
+                "everything below ninety five hertz rolled off, compressed at minus 15 decibels and 2.7 to 1, " +
+                endWords + ", and the peaks held at minus 0.3 decibels. Both channels were kept."
+        } else {
+            "Cleaned in one click, but " + failedSteps.joinToString(", ") +
+                " did not run. The rest of the chain was applied."
+        }
+        return StereoOutcome(outLeft, outRight, summary, null)
     }
 }

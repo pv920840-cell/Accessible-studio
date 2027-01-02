@@ -1,13 +1,13 @@
 {
  "en": [
-  "Studio Voice holds the loud moments with a limiter that looks ahead, so a quiet take lifted to minus 16 LUFS comes out smooth instead of crackling, and it says the level it reached.",
-  "Clean Audio in One Click has its own button in Effects, next to Make It Broadcast Ready, instead of being hidden inside that card, and it says its own name.",
-  "Every screen that changes the sound has a Hear the result card with Play and Stop, and every apply now says what to do next."
+  "Studio Voice holds the peaks with a limiter that looks ahead, so a quiet take lifted to minus 16 LUFS comes out smooth, and a stereo take is levelled as a stereo pair.",
+  "Every screen that changes the sound has a Hear the result card with Play and Stop, and Clean Audio in One Click has its own button in Effects.",
+  "Save in the workspace writes the project for real and sits under the changes line, Back asks before discarding unsaved edits, Quick Normalize works on long recordings, and Clean Audio and Broadcast Ready keep stereo."
  ],
  "history": [
-  "Studio Voice holds the loud moments with a limiter that looks ahead, so a quiet take lifted to minus 16 LUFS comes out smooth instead of crackling, and it says the level it reached.",
-  "Clean Audio in One Click has its own button in Effects, next to Make It Broadcast Ready, instead of being hidden inside that card, and it says its own name.",
-  "Every screen that changes the sound has a Hear the result card with Play and Stop, and every apply now says what to do next.",
+  "Studio Voice holds the peaks with a limiter that looks ahead, so a quiet take lifted to minus 16 LUFS comes out smooth, and a stereo take is levelled as a stereo pair.",
+  "Every screen that changes the sound has a Hear the result card with Play and Stop, and Clean Audio in One Click has its own button in Effects.",
+  "Save in the workspace writes the project for real and sits under the changes line, Back asks before discarding unsaved edits, Quick Normalize works on long recordings, and Clean Audio and Broadcast Ready keep stereo.",
   "Clean Audio in One Click is on the video too: the same five steps in one press on the video's own sound at export, with its own button in the Audio group and an Apply and a Remove, and no switch.",
   "It sets the peaks to minus 0.3 dBFS, takes the noise out from a profile learned from the opening, rolls off everything below ninety five hertz, compresses at minus 15 and 2.7 to 1, then sets the peaks again and holds them at minus 0.3 decibels.",
   "Nothing in it cuts or moves the picture, the loudness target in Export still wins when it is set, and it works on a long video.",

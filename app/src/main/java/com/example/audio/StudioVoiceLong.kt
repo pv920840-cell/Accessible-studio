@@ -218,23 +218,6 @@ object StudioVoiceLong {
                     onProgress(percent)
                 }
             }
-            // The five milliseconds the limiter was still holding when the file ran out.
-            val tails = Array(ch) { limiters[it].finish() }
-            val tailFrames = tails[0].size
-            if (tailFrames > 0) {
-                val tail = ShortArray(tailFrames * ch)
-                for (f in 0 until tailFrames) {
-                    var sum = 0
-                    for (c in 0 until ch) {
-                        val value = StudioVoiceChain.quantise(tails[c][f])
-                        tail[f * ch + c] = value
-                        sum += value.toInt()
-                    }
-                    mono[f] = (sum / ch).toShort()
-                }
-                after.feed(mono, tailFrames)
-                writer.append(tail, tailFrames)
-            }
             writer.finish(source.title)
         } catch (t: Throwable) {
             writer?.close()
@@ -249,7 +232,7 @@ object StudioVoiceLong {
         }
     }
 
-    /** Reads the file a chunk at a time and feeds its mixdown to the loudness measurement. */
+    /** Reads the file a chunk at a time and feeds its loudness to the measurement, both channels kept. */
     fun measurePass(
         source: LongRecording,
         rate: Int,
@@ -260,18 +243,24 @@ object StudioVoiceLong {
         val chunkFrames = (CHUNK / ch).coerceAtLeast(1)
         val buffer = ShortArray(chunkFrames * ch)
         val mono = ShortArray(chunkFrames)
+        val left = ShortArray(chunkFrames)
+        val right = ShortArray(chunkFrames)
         var position = 0L
         var lastPercent = -1
         while (position < source.sampleCount) {
             val wanted = min(chunkFrames.toLong(), source.sampleCount - position).toInt()
             val got = source.read(position, buffer, wanted)
             if (got <= 0) break
-            for (f in 0 until got) {
-                var sum = 0
-                for (c in 0 until ch) sum += buffer[f * ch + c].toInt()
-                mono[f] = (sum / ch).toShort()
+            if (ch == 2) {
+                for (f in 0 until got) {
+                    left[f] = buffer[f * 2]
+                    right[f] = buffer[f * 2 + 1]
+                }
+                counter.feedStereo(left, right, got)
+            } else {
+                for (f in 0 until got) mono[f] = buffer[f]
+                counter.feed(mono, got)
             }
-            counter.feed(mono, got)
             position += got
             val percent = ((position * 100L) / source.sampleCount).toInt()
             if (percent != lastPercent) {
@@ -311,6 +300,8 @@ object StudioVoiceLong {
         val chunkFrames = (CHUNK / ch).coerceAtLeast(1)
         val buffer = ShortArray(chunkFrames * ch)
         val mono = ShortArray(chunkFrames)
+        val left = ShortArray(chunkFrames)
+        val right = ShortArray(chunkFrames)
         var writer: LongRecording.Writer? = null
         return try {
             writer = LongRecording.writer(context, rate, ch)
@@ -347,12 +338,13 @@ object StudioVoiceLong {
                         val value = StudioVoiceChain.quantise(held[c])
                         buffer[written * ch + c] = value
                         sum += value.toInt()
+                        if (c == 0) left[written] = value else right[written] = value
                     }
                     mono[written] = (sum / ch).toShort()
                     written++
                 }
                 if (written > 0) {
-                    after.feed(mono, written)
+                    if (ch == 2) after.feedStereo(left, right, written) else after.feed(mono, written)
                     writer.append(buffer, written)
                 }
                 position += got
@@ -361,6 +353,24 @@ object StudioVoiceLong {
                     lastPercent = percent
                     onProgress(percent)
                 }
+            }
+            // The five milliseconds the limiter was still holding when the file ran out.
+            val tails = Array(ch) { limiters[it].finish() }
+            val tailFrames = tails[0].size
+            if (tailFrames > 0) {
+                val tail = ShortArray(tailFrames * ch)
+                for (f in 0 until tailFrames) {
+                    var sum = 0
+                    for (c in 0 until ch) {
+                        val value = StudioVoiceChain.quantise(tails[c][f])
+                        tail[f * ch + c] = value
+                        sum += value.toInt()
+                        if (c == 0) left[f] = value else right[f] = value
+                    }
+                    mono[f] = (sum / ch).toShort()
+                }
+                if (ch == 2) after.feedStereo(left, right, tailFrames) else after.feed(mono, tailFrames)
+                writer.append(tail, tailFrames)
             }
             writer.finish(source.title)
         } catch (t: Throwable) {

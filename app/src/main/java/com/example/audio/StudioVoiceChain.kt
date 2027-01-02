@@ -264,10 +264,8 @@ object StudioVoiceChain {
         onProgress(35)
         val shapedRight = shape(outRight, sr, s)
         onProgress(55)
-        val mono = ShortArray(shapedLeft.size) { i ->
-            ((shapedLeft[i].toInt() + shapedRight[i].toInt()) / 2).toShort()
-        }
-        val counter = LoudnessBlocks.of(mono, sr)
+        val counter = LoudnessBlocks(sr)
+        counter.feedStereo(shapedLeft, shapedRight, shapedLeft.size)
         val measured = counter.integratedLufs()
         val blocks = counter.blocks()
         val rangeBefore = loudnessRange(blocks)
@@ -279,11 +277,10 @@ object StudioVoiceChain {
         onProgress(90)
         val finishedRight = applyLevel(shapedRight, sr, gainDb, curve, step, s.truePeakDb)
         onProgress(100)
-        // The level is read from the finished mix, so the number spoken is the number in the file.
-        val finishedMix = ShortArray(finishedLeft.size) { i ->
-            ((finishedLeft[i].toInt() + finishedRight[i].toInt()) / 2).toShort()
-        }
-        val reached = LoudnessBlocks.of(finishedMix, sr).integratedLufs()
+        // The level is read from the finished stereo pair, so the number spoken is the number in the file.
+        val reachedCounter = LoudnessBlocks(sr)
+        reachedCounter.feedStereo(finishedLeft, finishedRight, finishedLeft.size)
+        val reached = reachedCounter.integratedLufs()
         return StereoOutcome(
             finishedLeft,
             finishedRight,
@@ -475,6 +472,9 @@ object StudioVoiceChain {
         private var prevIn = 0.0
         private var prevHp = 0.0
         private var prevLp = 0.0
+        private var prevInB = 0.0
+        private var prevHpB = 0.0
+        private var prevLpB = 0.0
         private val hpAlpha: Double
         private val shelfAlpha: Double
 
@@ -499,6 +499,39 @@ object StudioVoiceChain {
                 val high = hp - prevLp
                 val weighted = hp + 0.585 * high
                 currentSum += weighted * weighted
+                currentCount++
+                if (currentCount >= hop) {
+                    hopSum.add(currentSum)
+                    hopCount.add(currentCount)
+                    currentSum = 0.0
+                    currentCount = 0
+                }
+                i++
+            }
+        }
+
+        /**
+         * Feeds [count] frames of a stereo pair. The two channels' weighted energies are added
+         * together, which is what BS.1770 does for stereo, so the loudness of a stereo recording
+         * is its real stereo loudness and not the mono mixdown three decibels below it.
+         */
+        fun feedStereo(left: ShortArray, right: ShortArray, count: Int) {
+            val limit = count.coerceAtMost(min(left.size, right.size))
+            var i = 0
+            while (i < limit) {
+                val xa = left[i].toDouble() / 32768.0
+                val hpa = hpAlpha * (prevHp + xa - prevIn)
+                prevIn = xa
+                prevHp = hpa
+                prevLp += (1.0 - shelfAlpha) * (hpa - prevLp)
+                val wa = hpa + 0.585 * (hpa - prevLp)
+                val xb = right[i].toDouble() / 32768.0
+                val hpb = hpAlpha * (prevHpB + xb - prevInB)
+                prevInB = xb
+                prevHpB = hpb
+                prevLpB += (1.0 - shelfAlpha) * (hpb - prevLpB)
+                val wb = hpb + 0.585 * (hpb - prevLpB)
+                currentSum += wa * wa + wb * wb
                 currentCount++
                 if (currentCount >= hop) {
                     hopSum.add(currentSum)
@@ -663,7 +696,17 @@ object StudioVoiceChain {
             }
             smoothed[i] = sum / count
         }
-        return smoothed
+        // Each block is a three second window whose centre is one and a half seconds after its
+        // start, and the curve is applied from the start of its step. The curve is moved forward
+        // by that half window, three steps of half a second, so the ease lands on the loud passage
+        // itself instead of arriving two and a half seconds before it.
+        val halfWindowSteps = (BLOCK_HOPS / 2) / STEP_HOPS
+        if (halfWindowSteps <= 0 || smoothed.size <= halfWindowSteps) return smoothed
+        val aligned = FloatArray(smoothed.size)
+        for (i in smoothed.indices) {
+            aligned[i] = smoothed[(i - halfWindowSteps).coerceAtLeast(0)]
+        }
+        return aligned
     }
 
     // ------------------------------------------------------------------ the words

@@ -308,6 +308,7 @@ fun AudioFeatureWorkspaceScreen(
     var statusText by remember { mutableStateOf("") }
     var showGuideDialog by remember { mutableStateOf(false) }
     var showExportPickerDialog by remember { mutableStateOf(false) }
+    var showLeaveDialog by remember { mutableStateOf(false) }
 
     // Viewport zoom state (NEVER auto-plays!)
     var viewportStartMs by remember { mutableLongStateOf(0L) }
@@ -608,7 +609,7 @@ fun AudioFeatureWorkspaceScreen(
         redoStack.clear()
         redoRightStack.clear()
         redoLabels.clear()
-        while (undoStack.size > 5 || (undoStack.size > 1 && undoStack.sumOf { it.size.toLong() } > 12_000_000L)) {
+        while (undoStack.size > 5 || (undoStack.size > 1 && undoStack.sumOf { it.size.toLong() } > 6_000_000L)) {
             undoStack.removeAt(0)
             if (rightUndoStack.isNotEmpty()) rightUndoStack.removeAt(0)
             if (undoLabels.isNotEmpty()) undoLabels.removeAt(0)
@@ -673,6 +674,12 @@ fun AudioFeatureWorkspaceScreen(
          * is the same as the whole-array call, which stays as the fallback if anything goes wrong.
          */
         countedFactory: (() -> StreamingAudioFile.BlockTransform)? = null,
+        /**
+         * A transform that has to see both channels together, such as loudness normalisation, which
+         * measures the stereo pair as one recording and gives both channels the same gain. When it
+         * is given, a stereo recording runs it instead of the per-channel [transform].
+         */
+        stereoPair: ((ShortArray, ShortArray) -> Pair<ShortArray, ShortArray>)? = null,
         transform: (ShortArray) -> ShortArray
     ) {
         if (isProcessing) {
@@ -731,16 +738,30 @@ fun AudioFeatureWorkspaceScreen(
                 }) {
                     withContext(Dispatchers.Default) {
                         if (rightSnapshot != null) {
-                            val leftOut = runOne(sourceSnapshot)
-                            val rightOut = runOne(rightSnapshot)
-                            if (leftOut.size == rightOut.size) {
-                                leftOut to rightOut
-                            } else {
-                                monoFallbackNote = " This effect changed channel lengths, so it ran in mono."
-                                val monoMix = ShortArray(sourceSnapshot.size) { i ->
-                                    ((sourceSnapshot[i].toInt() + rightSnapshot[i].toInt()) / 2).toShort()
+                            val pairFn = stereoPair
+                            if (pairFn != null) {
+                                val pair = pairFn(sourceSnapshot, rightSnapshot)
+                                if (pair.first.size == pair.second.size) {
+                                    pair.first to pair.second
+                                } else {
+                                    monoFallbackNote = " This effect changed channel lengths, so it ran in mono."
+                                    val monoMix = ShortArray(sourceSnapshot.size) { i ->
+                                        ((sourceSnapshot[i].toInt() + rightSnapshot[i].toInt()) / 2).toShort()
+                                    }
+                                    runOne(monoMix) to null
                                 }
-                                runOne(monoMix) to null
+                            } else {
+                                val leftOut = runOne(sourceSnapshot)
+                                val rightOut = runOne(rightSnapshot)
+                                if (leftOut.size == rightOut.size) {
+                                    leftOut to rightOut
+                                } else {
+                                    monoFallbackNote = " This effect changed channel lengths, so it ran in mono."
+                                    val monoMix = ShortArray(sourceSnapshot.size) { i ->
+                                        ((sourceSnapshot[i].toInt() + rightSnapshot[i].toInt()) / 2).toShort()
+                                    }
+                                    runOne(monoMix) to null
+                                }
                             }
                         } else {
                             runOne(sourceSnapshot) to null
@@ -840,7 +861,7 @@ fun AudioFeatureWorkspaceScreen(
             }
         }
         if (target == null) return
-        val kept = (previous + target).takeLast(2)
+        val kept = (previous + target).takeLast(1)
         longUndoFiles = kept
         withContext(Dispatchers.IO) {
             for (old in previous) {
@@ -1974,27 +1995,37 @@ fun AudioFeatureWorkspaceScreen(
             isProcessing = true
             var spoken = 0
             try {
-                val outcome = com.example.accessibility.EffectSpeech.track(
+                var resultLeft: ShortArray = source
+                var resultRight: ShortArray? = null
+                var resultSummary = ""
+                var refused: String? = null
+                com.example.accessibility.EffectSpeech.track(
                     view,
                     context,
                     "Broadcast Ready"
                 ) {
                     withContext(Dispatchers.Default) {
-                        val monoInput = if (rightSnap != null) {
-                            ShortArray(source.size) { i ->
-                                ((source[i].toInt() + rightSnap[i].toInt()) / 2).toShort()
+                        if (rightSnap != null) {
+                            val r = com.example.audio.BroadcastReady.runStereo(source, rightSnap, rate) { percent ->
+                                com.example.accessibility.EffectProgress.report(percent)
                             }
+                            resultLeft = r.left
+                            resultRight = r.right.takeIf { it.isNotEmpty() && it.size == r.left.size }
+                            resultSummary = r.summary
+                            refused = r.refused
                         } else {
-                            source
-                        }
-                        com.example.audio.BroadcastReady.run(monoInput, rate) { percent ->
-                            com.example.accessibility.EffectProgress.report(percent)
+                            val r = com.example.audio.BroadcastReady.run(source, rate) { percent ->
+                                com.example.accessibility.EffectProgress.report(percent)
+                            }
+                            resultLeft = r.pcm
+                            resultRight = null
+                            resultSummary = r.summary
+                            refused = r.refused
                         }
                     }
                 }
-                val refused = outcome.refused
                 if (refused != null) {
-                    AccessibilityHelper.announceAction(view, context, refused)
+                    AccessibilityHelper.announceAction(view, context, refused!!)
                     return@launch
                 }
                 pushUndoSnapshot(source, rightSnap, label = "Broadcast Ready")
@@ -2003,20 +2034,15 @@ fun AudioFeatureWorkspaceScreen(
                 hasExplicitEndMarker = false
                 gapInitialMarkMs = null
                 playFromMovedStartMarker = false
-                workingPcm = outcome.pcm
-                workingRightPcm = null
+                workingPcm = resultLeft
+                workingRightPcm = resultRight
                 trimStartMs = 0L
-                trimEndMs = ((outcome.pcm.size.toDouble() / rate.toDouble()) * 1000.0).toLong().coerceAtLeast(0L)
+                trimEndMs = ((resultLeft.size.toDouble() / rate.toDouble()) * 1000.0).toLong().coerceAtLeast(0L)
                 hasChanges = true
-                val spokenResult = if (rightSnap != null) {
-                    "Broadcast Ready works in mono, so it ran on a mono mix. " + outcome.summary
-                } else {
-                    outcome.summary
-                }
                 AccessibilityHelper.announceAction(
                     view,
                     context,
-                    spokenResult.trimEnd('.', ' ') + ". " + AFTER_APPLY_WORDS
+                    resultSummary.trimEnd('.', ' ') + ". " + AFTER_APPLY_WORDS
                 )
             } catch (t: Throwable) {
                 val failure = com.example.util.StudioErrorReport.report(
@@ -2064,27 +2090,37 @@ fun AudioFeatureWorkspaceScreen(
         scope.launch {
             isProcessing = true
             try {
-                val outcome = com.example.accessibility.EffectSpeech.track(
+                var resultLeft: ShortArray = source
+                var resultRight: ShortArray? = null
+                var resultSummary = ""
+                var refused: String? = null
+                com.example.accessibility.EffectSpeech.track(
                     view,
                     context,
                     "Clean Audio in One Click"
                 ) {
                     withContext(Dispatchers.Default) {
-                        val monoInput = if (rightSnap != null) {
-                            ShortArray(source.size) { i ->
-                                ((source[i].toInt() + rightSnap[i].toInt()) / 2).toShort()
+                        if (rightSnap != null) {
+                            val r = com.example.audio.CleanAudioOneClick.runStereo(source, rightSnap, rate) { percent ->
+                                com.example.accessibility.EffectProgress.report(percent)
                             }
+                            resultLeft = r.left
+                            resultRight = r.right.takeIf { it.isNotEmpty() && it.size == r.left.size }
+                            resultSummary = r.summary
+                            refused = r.refused
                         } else {
-                            source
-                        }
-                        com.example.audio.CleanAudioOneClick.run(monoInput, rate) { percent ->
-                            com.example.accessibility.EffectProgress.report(percent)
+                            val r = com.example.audio.CleanAudioOneClick.run(source, rate) { percent ->
+                                com.example.accessibility.EffectProgress.report(percent)
+                            }
+                            resultLeft = r.pcm
+                            resultRight = null
+                            resultSummary = r.summary
+                            refused = r.refused
                         }
                     }
                 }
-                val refused = outcome.refused
                 if (refused != null) {
-                    AccessibilityHelper.announceAction(view, context, refused)
+                    AccessibilityHelper.announceAction(view, context, refused!!)
                     return@launch
                 }
                 pushUndoSnapshot(source, rightSnap, label = "Clean Audio in One Click")
@@ -2093,20 +2129,15 @@ fun AudioFeatureWorkspaceScreen(
                 hasExplicitEndMarker = false
                 gapInitialMarkMs = null
                 playFromMovedStartMarker = false
-                workingPcm = outcome.pcm
-                workingRightPcm = null
+                workingPcm = resultLeft
+                workingRightPcm = resultRight
                 trimStartMs = 0L
-                trimEndMs = ((outcome.pcm.size.toDouble() / rate.toDouble()) * 1000.0).toLong().coerceAtLeast(0L)
+                trimEndMs = ((resultLeft.size.toDouble() / rate.toDouble()) * 1000.0).toLong().coerceAtLeast(0L)
                 hasChanges = true
-                val spokenResult = if (rightSnap != null) {
-                    "Clean Audio in One Click works in mono, so it ran on a mono mix. " + outcome.summary
-                } else {
-                    outcome.summary
-                }
                 AccessibilityHelper.announceAction(
                     view,
                     context,
-                    spokenResult.trimEnd('.', ' ') + ". " + AFTER_APPLY_WORDS
+                    resultSummary.trimEnd('.', ' ') + ". " + AFTER_APPLY_WORDS
                 )
             } catch (t: Throwable) {
                 val failure = com.example.util.StudioErrorReport.report(
@@ -2253,6 +2284,52 @@ fun AudioFeatureWorkspaceScreen(
         )
     }
 
+    /**
+     * Saves the workspace for real: the audio is written to the project file and the project is
+     * marked saved, then the workspace returns to the hub. The Save button in the top bar and the
+     * Save button beside the changes line both come here.
+     */
+    fun performWorkspaceSave() {
+        playerManager.stop()
+        val longNow = longRecording
+        if (longNow != null) {
+            // A long recording lives in a work file, so it is written to a WAV the project can keep
+            // before the workspace returns, and the project is pointed at that file.
+            scope.launch {
+                isProcessing = true
+                try {
+                    val folder = java.io.File(context.filesDir, "working_audio").apply { mkdirs() }
+                    val base = (workingBaseFile ?: "audio")
+                        .replace(Regex("[^A-Za-z0-9._-]"), "_")
+                        .take(40)
+                        .ifBlank { "audio" }
+                    val target = java.io.File(folder, base + "_" + System.currentTimeMillis() + ".wav")
+                    val ok = withContext(Dispatchers.IO) {
+                        try {
+                            longNow.saveWav(target)
+                            true
+                        } catch (_: Throwable) {
+                            false
+                        }
+                    }
+                    if (ok) {
+                        workingFilePath = target.absolutePath
+                        workingFileDurationMs = longNow.durationMs
+                        workingSampleRate = longNow.sampleRate
+                        AccessibilityHelper.announceAction(view, context, "Saved.")
+                        onSaveAndReturn(buildUpdatedSession(forceCropTrimMarkers = true))
+                    } else {
+                        AccessibilityHelper.announceAction(view, context, "The recording could not be saved.")
+                    }
+                } finally {
+                    isProcessing = false
+                }
+            }
+        } else {
+            onSaveAndReturn(buildUpdatedSession(forceCropTrimMarkers = true))
+        }
+    }
+
     fun ensureMainBufferLoadedForTransport(force: Boolean = false) {
         if (force || isAuditioningPreview) {
             isAuditioningPreview = false
@@ -2360,12 +2437,27 @@ fun AudioFeatureWorkspaceScreen(
         )
     }
 
-    BackHandler {
+    /** Leaves the workspace, asking first when there are edits that are not saved yet. */
+    fun requestLeave() {
         playerManager.stop()
         if (tool == AudioFeatureTool.RECORD_VOICE) {
             recorderManager.discardRecording()
         }
-        onCancelBack()
+        val dirty = hasChanges || undoStack.isNotEmpty() || fileUndoStack.isNotEmpty() || longUndoFiles.isNotEmpty()
+        if (dirty) {
+            showLeaveDialog = true
+            AccessibilityHelper.announceAction(
+                view,
+                context,
+                "You have unsaved changes. Save, or leave without saving."
+            )
+        } else {
+            onCancelBack()
+        }
+    }
+
+    BackHandler {
+        requestLeave()
     }
 
     val viewport = WaveformViewportMath.resolveWindow(
@@ -2387,13 +2479,7 @@ fun AudioFeatureWorkspaceScreen(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 IconButton(
-                    onClick = {
-                        playerManager.stop()
-                        if (tool == AudioFeatureTool.RECORD_VOICE) {
-                            recorderManager.discardRecording()
-                        }
-                        onCancelBack()
-                    },
+                    onClick = { requestLeave() },
                     modifier = Modifier
                         .heightIn(min = 48.dp)
                         .testTag("btn_workspace_back")
@@ -2625,16 +2711,7 @@ fun AudioFeatureWorkspaceScreen(
                 }
 
                 Button(
-                    onClick = {
-                        val longNow = longRecording
-                        if (longNow != null) {
-                            playerManager.stop()
-                            saveLongRecording()
-                        } else {
-                            playerManager.stop()
-                            onSaveAndReturn(buildUpdatedSession(forceCropTrimMarkers = true))
-                        }
-                    },
+                    onClick = { performWorkspaceSave() },
                     modifier = Modifier
                         .heightIn(min = 48.dp)
                         .testTag("btn_workspace_save")
@@ -2688,6 +2765,33 @@ fun AudioFeatureWorkspaceScreen(
             }
             if (tool != AudioFeatureTool.RECORD_VOICE && statusText.isNotEmpty()) {
                 Text(statusText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            }
+            // The changes line says the work is not saved yet; the Save button sits right under it,
+            // so the way to keep it is where the question about it is.
+            val workHasUnsaved = hasChanges || undoStack.isNotEmpty() || fileUndoStack.isNotEmpty() || longUndoFiles.isNotEmpty()
+            if (tool != AudioFeatureTool.RECORD_VOICE && workHasUnsaved) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "Changes not saved yet.",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f).testTag("txt_workspace_unsaved")
+                    )
+                    Button(
+                        onClick = { performWorkspaceSave() },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("btn_workspace_save_inline")
+                            .semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                contentDescription = "Save changes now"
+                            }
+                    ) { Text("Save", fontWeight = FontWeight.Bold) }
+                }
             }
 
             if (tool != AudioFeatureTool.RECORD_VOICE) {
@@ -3746,6 +3850,8 @@ fun AudioFeatureWorkspaceScreen(
                                 trimEndMs = e
                             },
                             onApplyPcmTransform = { ann, fn -> applyTransform(ann, resetTrimFlags = true, transform = fn) },
+                            onApplyStereoTransform = { ann, fn -> applyTransform(ann, resetTrimFlags = true, stereoPair = fn, transform = { it }) },
+                            hasStereo = workingRightPcm != null && workingRightPcm?.size == workingPcm.size,
                             onApplyFullTrackTransform = { ann, fn -> applyTransform(ann, resetTrimFlags = true, transform = fn) },
                             onApplyBlockTransform = { ann, transformFactory, fallbackFn ->
                                 // A recording that lives only in a work file, with no working WAV
@@ -3959,7 +4065,9 @@ fun AudioFeatureWorkspaceScreen(
                                 hasChanges = true
                             },
                             onApplyPcmTransform = { ann, fn -> applyTransform(ann, resetTrimFlags = true, transform = fn) },
+                            onApplyStereoTransform = { ann, fn -> applyTransform(ann, resetTrimFlags = true, stereoPair = fn, transform = { it }) },
                             mainIsLongRecording = longRecording != null,
+                            longRecordingForStats = longRecording,
                             onApplyLongAudioTool = { label, work ->
                                 applyLongEffect(label, { label }) { recording, progress -> work(recording, progress) }
                             },
@@ -4343,6 +4451,38 @@ fun AudioFeatureWorkspaceScreen(
         SingleFeatureGuideDialog(
             topic = FeatureGuideCatalog.forAudioTool(tool),
             onDismiss = { showGuideDialog = false }
+        )
+    }
+
+    if (showLeaveDialog) {
+        AlertDialog(
+            onDismissRequest = { showLeaveDialog = false },
+            title = { Text("Unsaved changes", fontWeight = FontWeight.Bold) },
+            text = { Text("Your changes are not saved yet. Save them, or leave without saving.") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showLeaveDialog = false
+                        performWorkspaceSave()
+                    },
+                    modifier = Modifier.testTag("btn_leave_save_first")
+                ) { Text("Save", fontWeight = FontWeight.Bold) }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            showLeaveDialog = false
+                            onCancelBack()
+                        },
+                        modifier = Modifier.testTag("btn_leave_without_saving")
+                    ) { Text("Leave without saving") }
+                    OutlinedButton(
+                        onClick = { showLeaveDialog = false },
+                        modifier = Modifier.testTag("btn_leave_stay")
+                    ) { Text("Stay") }
+                }
+            }
         )
     }
 }

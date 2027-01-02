@@ -85,8 +85,10 @@ object LongRecordingDecoder {
             codec.configure(trackFormat, null, null, 0)
             codec.start()
 
-            writer = LongRecording.writer(context, targetSampleRate)
+            writer = null
+            var writerChannels = 0
             var resampler: StreamingResampler? = null
+            var resamplerR: StreamingResampler? = null
             var resamplerRate = -1
             var scratch = ByteArray(16384)
             val info = MediaCodec.BufferInfo()
@@ -147,19 +149,71 @@ object LongRecordingDecoder {
                             output.limit(info.offset + info.size)
                             if (scratch.size < info.size) scratch = ByteArray(info.size)
                             output.get(scratch, 0, info.size)
-                            val mono = WavAudioProcessor.downmixPcmBytesToMono(
-                                pcmBytes = scratch,
-                                byteCount = info.size,
-                                channelCount = channelCount,
-                                pcmEncoding = pcmEncoding
-                            )
-                            if (mono.isNotEmpty()) {
-                                if (resampler == null || resamplerRate != sourceRate) {
-                                    resampler = StreamingResampler(sourceRate, targetSampleRate)
-                                    resamplerRate = sourceRate
+                            if (channelCount >= 2) {
+                                // Stereo is kept: both channels are decoded, resampled and written
+                                // interleaved, instead of being mixed down to one channel.
+                                val pair = WavAudioProcessor.deinterleaveStereo(scratch, info.size, channelCount, pcmEncoding)
+                                if (pair != null && pair.first.isNotEmpty()) {
+                                    if (writer == null || writerChannels != 2) {
+                                        try { writer?.close() } catch (_: Throwable) {}
+                                        writer = LongRecording.writer(context, targetSampleRate, 2)
+                                        writerChannels = 2
+                                        resampler = null
+                                        resamplerR = null
+                                    }
+                                    if (resampler == null || resamplerR == null || resamplerRate != sourceRate) {
+                                        resampler = StreamingResampler(sourceRate, targetSampleRate)
+                                        resamplerR = StreamingResampler(sourceRate, targetSampleRate)
+                                        resamplerRate = sourceRate
+                                    }
+                                    val leftPieces = ArrayList<ShortArray>()
+                                    val rightPieces = ArrayList<ShortArray>()
+                                    resampler?.process(pair.first, pair.first.size) { piece, count ->
+                                        leftPieces.add(piece.copyOf(count))
+                                    }
+                                    resamplerR?.process(pair.second, pair.second.size) { piece, count ->
+                                        rightPieces.add(piece.copyOf(count))
+                                    }
+                                    val target = writer
+                                    if (target != null) {
+                                        val pieces = minOf(leftPieces.size, rightPieces.size)
+                                        for (k in 0 until pieces) {
+                                            val l = leftPieces[k]
+                                            val r = rightPieces[k]
+                                            val n = minOf(l.size, r.size)
+                                            if (n <= 0) continue
+                                            val inter = ShortArray(n * 2)
+                                            for (i in 0 until n) {
+                                                inter[i * 2] = l[i]
+                                                inter[i * 2 + 1] = r[i]
+                                            }
+                                            target.append(inter, n)
+                                        }
+                                    }
                                 }
-                                val target = writer
-                                resampler?.process(mono, mono.size) { piece, count -> target.append(piece, count) }
+                            } else {
+                                val mono = WavAudioProcessor.downmixPcmBytesToMono(
+                                    pcmBytes = scratch,
+                                    byteCount = info.size,
+                                    channelCount = channelCount,
+                                    pcmEncoding = pcmEncoding
+                                )
+                                if (mono.isNotEmpty()) {
+                                    if (writer == null || writerChannels != 1) {
+                                        try { writer?.close() } catch (_: Throwable) {}
+                                        writer = LongRecording.writer(context, targetSampleRate, 1)
+                                        writerChannels = 1
+                                        resampler = null
+                                    }
+                                    if (resampler == null || resamplerRate != sourceRate) {
+                                        resampler = StreamingResampler(sourceRate, targetSampleRate)
+                                        resamplerRate = sourceRate
+                                    }
+                                    val target = writer
+                                    if (target != null) {
+                                        resampler?.process(mono, mono.size) { piece, count -> target.append(piece, count) }
+                                    }
+                                }
                             }
                         }
                         codec.releaseOutputBuffer(outIndex, false)
@@ -173,11 +227,34 @@ object LongRecordingDecoder {
                 }
             }
 
-            val tailWriter = writer
-            resampler?.finish { piece, count -> tailWriter.append(piece, count) }
+            if (writerChannels == 2 && resampler != null && resamplerR != null) {
+                val tailL = ArrayList<ShortArray>()
+                val tailR = ArrayList<ShortArray>()
+                resampler?.finish { piece, count -> tailL.add(piece.copyOf(count)) }
+                resamplerR?.finish { piece, count -> tailR.add(piece.copyOf(count)) }
+                val target = writer
+                if (target != null) {
+                    val pieces = minOf(tailL.size, tailR.size)
+                    for (k in 0 until pieces) {
+                        val l = tailL[k]
+                        val r = tailR[k]
+                        val n = minOf(l.size, r.size)
+                        if (n <= 0) continue
+                        val inter = ShortArray(n * 2)
+                        for (i in 0 until n) {
+                            inter[i * 2] = l[i]
+                            inter[i * 2 + 1] = r[i]
+                        }
+                        target.append(inter, n)
+                    }
+                }
+            } else {
+                val tailWriter = writer
+                resampler?.finish { piece, count -> tailWriter?.append(piece, count) }
+            }
             onProgress(1f)
-            val recording = writer.finish(title)
-            finished = recording.sampleCount > 0L
+            val recording = writer?.finish(title)
+            finished = recording != null && recording.sampleCount > 0L
             return if (finished) recording else null
         } catch (_: Throwable) {
             return null
@@ -186,9 +263,8 @@ object LongRecordingDecoder {
             try { codec?.release() } catch (_: Throwable) {}
             try { extractor?.release() } catch (_: Throwable) {}
             if (!finished) {
-                val abandoned = writer
-                try { abandoned?.close() } catch (_: Throwable) {}
-                try { abandoned?.file?.delete() } catch (_: Throwable) {}
+                try { writer?.close() } catch (_: Throwable) {}
+                try { writer?.file?.delete() } catch (_: Throwable) {}
             }
         }
     }

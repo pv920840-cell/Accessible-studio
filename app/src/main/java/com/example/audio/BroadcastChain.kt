@@ -220,9 +220,12 @@ object BroadcastChain {
         val out = ShortArray(samples.size)
         var envelope = 0.0
         for (i in samples.indices) {
-            val level = abs(samples[i].toDouble())
-            envelope += (level - envelope) * (if (level > envelope) attack else release)
-            val levelDb = 20.0 * log10(envelope.coerceAtLeast(1e-9) / 32767.0)
+            // The detector follows the average power of the sound, not its single loudest sample,
+            // so a consonant or a click does not duck the whole syllable under it.
+            val level = samples[i].toDouble() / 32767.0
+            val power = level * level
+            envelope += (power - envelope) * (if (power > envelope) attack else release)
+            val levelDb = 10.0 * log10(envelope.coerceAtLeast(1e-18))
             val gainDb = when {
                 levelDb <= floorDb -> 0.0
                 levelDb <= thresholdDb -> 0.0

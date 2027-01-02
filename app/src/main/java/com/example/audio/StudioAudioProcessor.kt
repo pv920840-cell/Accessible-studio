@@ -1248,6 +1248,16 @@ object StudioAudioProcessor {
      */
     fun applyPodcastVoicePreset(pcm: ShortArray, sampleRate: Int): ShortArray {
         if (pcm.isEmpty()) return pcm
+        return normalizeLufs(applyPodcastVoiceChain(pcm, sampleRate), -16f, sampleRate)
+    }
+
+    /**
+     * The podcast voice chain without the level: hum notches, rumble cut, gentle compressor,
+     * de-esser and presence curve. Handed out on its own so a stereo recording can run the same
+     * chain on both channels and then be levelled once, from the pair's real loudness.
+     */
+    fun applyPodcastVoiceChain(pcm: ShortArray, sampleRate: Int): ShortArray {
+        if (pcm.isEmpty()) return pcm
         // Mains hum first, at both frequencies: 50 hertz where the supply is 50, 60 where it is 60.
         // A notch at the wrong one costs nothing, so the chain never has to ask which country.
         var out = applyNotchFilter(pcm, 50f, 24f, sampleRate)
@@ -1280,7 +1290,7 @@ object StudioAudioProcessor {
                 paramHighShelfDb = 1.5f
             )
         )
-        return normalizeLufs(out, -16f, sampleRate)
+        return out
     }
 
     fun isSubRangeSelection(
@@ -1776,9 +1786,9 @@ object StudioAudioProcessor {
      * Prevents any clipping or inter-sample digital distortion.
      * Peak maximum ceiling = 32767 * 10^(-1/20) = ~29205.
      */
-    fun applyTruePeakLimiter(samples: ShortArray, ceilingDb: Float = -1.0f, releaseMs: Float = 80.0f): ShortArray {
+    fun applyTruePeakLimiter(samples: ShortArray, ceilingDb: Float = -1.0f, releaseMs: Float = 80.0f, sampleRate: Int = SAMPLE_RATE): ShortArray {
         if (samples.isEmpty()) return samples
-        return applyTruePeakLimiterInPlace(samples.clone(), ceilingDb, releaseMs)
+        return applyTruePeakLimiterInPlace(samples.clone(), ceilingDb, releaseMs, sampleRate)
     }
 
     /**
@@ -2645,14 +2655,77 @@ object StudioAudioProcessor {
         sampleRate: Int = SAMPLE_RATE
     ): ShortArray {
         if (samples.isEmpty()) return samples
-        val currentLufs = computeIntegratedLufs(samples, sampleRate)
+        val sr = sampleRate.coerceIn(8000, 96000)
+        val currentLufs = computeIntegratedLufs(samples, sr)
         if (currentLufs <= -68f) return samples
         val deltaDb = (targetLufs - currentLufs).coerceIn(-24f, 24f)
-        val gain = 10.0.pow((deltaDb / 20.0).toDouble()).toFloat()
-        val scaled = ShortArray(samples.size) { i ->
-            (samples[i] * gain).toInt().coerceIn(-32767, 32767).toShort()
+        val gain = 10.0.pow((deltaDb / 20.0).toDouble())
+        // The gain stays in floating point until the limiter has held the peaks, so a quiet take
+        // lifted towards the target is not squared off at full scale before the limiter sees it.
+        val limiter = StudioVoiceChain.PeakLimiter(sr, -1.0f)
+        val out = ShortArray(samples.size)
+        var write = 0
+        for (i in samples.indices) {
+            val held = limiter.push(samples[i].toDouble() * gain)
+            if (!held.isNaN() && write < out.size) {
+                out[write] = StudioVoiceChain.quantise(held)
+                write++
+            }
         }
-        return applyTruePeakLimiterInPlace(scaled, -1.0f)
+        for (held in limiter.finish()) {
+            if (write < out.size) {
+                out[write] = StudioVoiceChain.quantise(held)
+                write++
+            }
+        }
+        return if (write == out.size) out else out.copyOf(write)
+    }
+
+    /**
+     * Loudness normalisation of a stereo pair, measured and moved as one recording: the gain is
+     * worked out from both channels' real stereo loudness and the same gain goes to both, so the
+     * balance between them is kept, and the limiter holds the peaks in floating point.
+     */
+    fun normalizeLufsStereo(
+        left: ShortArray,
+        right: ShortArray,
+        targetLufs: Float = -16.0f,
+        sampleRate: Int = SAMPLE_RATE
+    ): Pair<ShortArray, ShortArray> {
+        if (left.isEmpty() || right.size != left.size) {
+            return normalizeLufs(left, targetLufs, sampleRate) to normalizeLufs(right, targetLufs, sampleRate)
+        }
+        val sr = sampleRate.coerceIn(8000, 96000)
+        val counter = StudioVoiceChain.LoudnessBlocks(sr)
+        counter.feedStereo(left, right, left.size)
+        val currentLufs = counter.integratedLufs()
+        if (currentLufs <= -68f) return left to right
+        val deltaDb = (targetLufs - currentLufs).coerceIn(-24f, 24f)
+        val gain = 10.0.pow((deltaDb / 20.0).toDouble())
+        val limiterL = StudioVoiceChain.PeakLimiter(sr, -1.0f)
+        val limiterR = StudioVoiceChain.PeakLimiter(sr, -1.0f)
+        val outL = ShortArray(left.size)
+        val outR = ShortArray(right.size)
+        var write = 0
+        for (i in left.indices) {
+            val hl = limiterL.push(left[i].toDouble() * gain)
+            val hr = limiterR.push(right[i].toDouble() * gain)
+            if (!hl.isNaN() && !hr.isNaN() && write < outL.size) {
+                outL[write] = StudioVoiceChain.quantise(hl)
+                outR[write] = StudioVoiceChain.quantise(hr)
+                write++
+            }
+        }
+        val tailL = limiterL.finish()
+        val tailR = limiterR.finish()
+        for (k in tailL.indices) {
+            if (write < outL.size) {
+                outL[write] = StudioVoiceChain.quantise(tailL[k])
+                outR[write] = StudioVoiceChain.quantise(tailR[k])
+                write++
+            }
+        }
+        return if (write == outL.size) outL to outR else outL.copyOf(write) to outR.copyOf(write)
     }
 
     /**

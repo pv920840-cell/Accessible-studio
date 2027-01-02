@@ -172,6 +172,8 @@ internal fun CategoryUtilitySingleEffectPanel(
     onUpdateEditSettings: (AudioEditSettings) -> Unit,
     onQueueScopedEffect: (summary: String, fullTrackOnly: Boolean, fn: (ShortArray, Int) -> ShortArray) -> Unit,
     onScopedTransform: (label: String, fn: (ShortArray) -> ShortArray) -> Unit,
+    /** Both channels together, for loudness normalisation on a stereo recording. */
+    onScopedStereoTransform: ((label: String, fn: (ShortArray, ShortArray) -> Pair<ShortArray, ShortArray>) -> Unit)? = null,
     onFullTrackTransform: (label: String, fn: (ShortArray) -> ShortArray) -> Unit,
     onAfterApplyEffect: () -> Unit,
     onScopedCompute: ((fn: (ShortArray) -> ShortArray, onResult: (ShortArray) -> Unit) -> Unit)? = null,
@@ -1425,7 +1427,18 @@ internal fun CategoryUtilitySingleEffectPanel(
                             modifier = Modifier.heightIn(min = 48.dp).testTag("btn_fx_norm_rms")
                         ) { Text("Normalize RMS") }
                         OutlinedButton(
-                            onClick = { val t = targetDbFs; applyScopedAndClose("Normalized ${t.roundToInt()} LUFS") { StudioAudioProcessor.normalizeLufs(it, t, sampleRate) } },
+                            onClick = {
+                                val t = targetDbFs
+                                val stereoRunner = onScopedStereoTransform
+                                if (stereoRunner != null && !isSubRange) {
+                                    stereoRunner("Normalized ${t.roundToInt()} LUFS") { l, r ->
+                                        StudioAudioProcessor.normalizeLufsStereo(l, r, t, sampleRate)
+                                    }
+                                    onAfterApplyEffect()
+                                } else {
+                                    applyScopedAndClose("Normalized ${t.roundToInt()} LUFS") { StudioAudioProcessor.normalizeLufs(it, t, sampleRate) }
+                                }
+                            },
                             modifier = Modifier.heightIn(min = 48.dp).testTag("btn_fx_norm_lufs")
                         ) { Text("Normalize LUFS") }
                         OutlinedButton(

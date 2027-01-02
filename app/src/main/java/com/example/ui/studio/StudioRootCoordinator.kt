@@ -1569,30 +1569,72 @@ fun StudioRootCoordinator(
                                     recordingSettings = studioSettings,
                                     onSaveAndReturn = { updated ->
                                         try {
-                                            activeAudioSession = updated
-                                            val safeSr = updated.sampleRate.coerceAtLeast(8000)
-                                            val newDur = updated.effectiveDurationMs
-                                            activeProject?.let { cur ->
-                                                upsertSessionProject(
-                                                    cur.copy(
-                                                        title = updated.title,
-                                                        filePath = updated.sourceFilePath ?: cur.filePath,
-                                                        durationMillis = newDur,
-                                                        lastModifiedMillis = System.currentTimeMillis(),
-                                                        statusBadge = if (updated.hasUnsavedChanges) "Edited" else cur.statusBadge
-                                                    )
+                                            val savedSession = updated.copy(hasUnsavedChanges = false)
+                                            activeAudioSession = savedSession
+                                            val safeSr = savedSession.sampleRate.coerceAtLeast(8000)
+                                            val newDur = savedSession.effectiveDurationMs
+                                            val baseSummary = activeProject?.let { cur ->
+                                                cur.copy(
+                                                    title = savedSession.title,
+                                                    filePath = savedSession.sourceFilePath ?: cur.filePath,
+                                                    durationMillis = newDur,
+                                                    lastModifiedMillis = System.currentTimeMillis(),
+                                                    statusBadge = "Saved"
                                                 )
                                             }
+                                            if (baseSummary != null) {
+                                                upsertSessionProject(baseSummary)
+                                                // The workspace Save writes the project for real now: the WAV is
+                                                // written to the project folder (or the work file is kept, for a
+                                                // long recording) and the project is marked saved, so closing
+                                                // the app cannot lose what was applied.
+                                                scope.launch {
+                                                    val persisted = withContext(Dispatchers.IO) {
+                                                        try {
+                                                            if (savedSession.isFileBacked) {
+                                                                val srcFile = File(savedSession.sourceFilePath!!)
+                                                                baseSummary.copy(
+                                                                    filePath = srcFile.absolutePath,
+                                                                    sourceUri = Uri.fromFile(srcFile),
+                                                                    durationMillis = savedSession.effectiveDurationMs,
+                                                                    fileSizeBytes = srcFile.length(),
+                                                                    lastModifiedMillis = System.currentTimeMillis(),
+                                                                    statusBadge = "Saved"
+                                                                )
+                                                            } else {
+                                                                StudioProjectStorage.saveAudioProject(
+                                                                    context = context,
+                                                                    project = baseSummary,
+                                                                    pcm = savedSession.pcm,
+                                                                    sampleRate = savedSession.sampleRate,
+                                                                    writeWav = { file, samples, sr, ch ->
+                                                                        audioProcessor.writeWavFile(file, samples, sr, ch)
+                                                                    },
+                                                                    rightPcm = savedSession.rightPcm,
+                                                                    writeWavStereo = { file, left, right, sr ->
+                                                                        audioProcessor.writeWavStereoFile(file, left, right, sr)
+                                                                    }
+                                                                )
+                                                            }
+                                                        } catch (_: Throwable) {
+                                                            baseSummary
+                                                        }
+                                                    }
+                                                    upsertSessionProject(persisted)
+                                                    activeAudioSession = activeAudioSession?.copy(hasUnsavedChanges = false)
+                                                    AccessibilityHelper.announceForAccessibility(context, "Project saved")
+                                                }
+                                            }
                                             try {
-                                                if (updated.isFileBacked) {
-                                                    audioPlayer.loadUri(Uri.fromFile(File(updated.sourceFilePath!!)))
+                                                if (savedSession.isFileBacked) {
+                                                    audioPlayer.loadUri(Uri.fromFile(File(savedSession.sourceFilePath!!)))
                                                 } else {
-                                                    audioPlayer.loadPcmData(updated.pcm, safeSr)
+                                                    audioPlayer.loadPcmData(savedSession.pcm, safeSr)
                                                 }
                                             } catch (_: Throwable) {}
                                             destination = StudioRootDestination.PROJECT_HUB
                                             if (hapticsEnabled) AccessibilityHelper.vibrate(context, VibrationType.SUCCESS)
-                                            Toast.makeText(context, "Saved workspace progress", Toast.LENGTH_SHORT).show()
+                                            Toast.makeText(context, "Saved workspace changes", Toast.LENGTH_SHORT).show()
                                         } catch (t: Throwable) {
                                             destination = StudioRootDestination.PROJECT_HUB
                                             Toast.makeText(

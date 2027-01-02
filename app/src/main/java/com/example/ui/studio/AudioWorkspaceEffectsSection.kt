@@ -231,6 +231,10 @@ fun AudioWorkspaceEffectsSection(
     onSelectEq: (EqPreset) -> Unit,
     onSetTrimRange: (Long, Long) -> Unit,
     onApplyPcmTransform: (announcement: String, transform: (ShortArray) -> ShortArray) -> Unit,
+    /** Runs a transform that needs both stereo channels together, such as loudness normalisation. */
+    onApplyStereoTransform: ((announcement: String, transform: (ShortArray, ShortArray) -> Pair<ShortArray, ShortArray>) -> Unit)? = null,
+    /** True when the open recording has two channels. */
+    hasStereo: Boolean = false,
     onApplyFullTrackTransform: (announcement: String, transform: (ShortArray) -> ShortArray) -> Unit,
     onAuditionTransform: (announcement: String, transform: (ShortArray) -> ShortArray) -> Unit,
     onAuditionPreviewBuffer: (ShortArray, String) -> Unit,
@@ -1522,6 +1526,16 @@ fun AudioWorkspaceEffectsSection(
                         onUpdateEditSettings = onUpdateEditSettings,
                         onQueueScopedEffect = ::queueScopedEffect,
                         onScopedTransform = ::scopedTransform,
+                        onScopedStereoTransform = { label, fn ->
+                            if (queueEffects && !isSubRange) {
+                                scopedTransform(label) { src -> fn(src, src).first }
+                            } else if (hasStereo && onApplyStereoTransform != null) {
+                                val stereoApply = onApplyStereoTransform
+                                if (stereoApply != null) stereoApply.invoke(label, fn) else scopedTransform(label) { src -> fn(src, src).first }
+                            } else {
+                                scopedTransform(label) { src -> fn(src, src).first }
+                            }
+                        },
                         onFullTrackTransform = onApplyFullTrackTransform,
                         onAfterApplyEffect = { },
                         onScopedCompute = { fn, onResult ->

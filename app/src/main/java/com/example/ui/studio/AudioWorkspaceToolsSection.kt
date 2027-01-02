@@ -170,6 +170,10 @@ fun AudioWorkspaceToolsSection(
     defaultExportFormat: String,
     onUpdateCuePoints: (List<CuePoint>) -> Unit,
     onApplyPcmTransform: (announcement: String, transform: (ShortArray) -> ShortArray) -> Unit,
+    /** Runs a transform that needs both stereo channels together, such as loudness normalisation. */
+    onApplyStereoTransform: ((announcement: String, transform: (ShortArray, ShortArray) -> Pair<ShortArray, ShortArray>) -> Unit)? = null,
+    /** The open long recording, for the tools that can now measure and normalise it. */
+    longRecordingForStats: LongRecording? = null,
     onAuditionPreviewBuffer: (ShortArray, String) -> Unit,
     onSeekTo: (Long) -> Unit,
     onOpenRecordPermissionRequest: (onGranted: () -> Unit) -> Unit,
@@ -3172,7 +3176,15 @@ fun AudioWorkspaceToolsSection(
                         enabled = !isConverting,
                         onClick = {
                             if (pcm.isEmpty()) {
-                                Toast.makeText(context, "Load audio first before converting.", Toast.LENGTH_SHORT).show()
+                                if (mainIsLongRecording) {
+                                    AccessibilityHelper.announceAction(
+                                        view,
+                                        context,
+                                        "This is a long recording. Format Converter works on a recording held in memory; for a long one use Export from the project hub."
+                                    )
+                                } else {
+                                    Toast.makeText(context, "Load audio first before converting.", Toast.LENGTH_SHORT).show()
+                                }
                                 return@Button
                             }
                             isConverting = true
@@ -3628,26 +3640,70 @@ fun AudioWorkspaceToolsSection(
         }
 
         AudioFeatureTool.AUDIO_STATS -> {
+            val longStats = remember(longRecordingForStats) {
+                longRecordingForStats?.let { com.example.audio.LongLoudness.measure(it) }
+            }
             val stats = remember(pcm, sampleRate) { StudioAudioProcessor.computeStatistics(pcm, sampleRate) }
             val lufs = remember(pcm, sampleRate) { StudioAudioProcessor.computeIntegratedLufs(pcm, sampleRate) }
+            val longRunner = onApplyLongAudioTool
             Card(modifier = Modifier.fillMaxWidth().testTag("card_workspace_audio_stats")) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Peak & RMS Loudness Stats", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                    Text("Peak Level: ${"%.2f".format(stats.peakDb)} dBFS (Raw ${stats.peakValue}/32767)")
-                    Text("RMS Average: ${"%.2f".format(stats.rmsDb)} dBFS")
-                    Text("Integrated Loudness: ${"%.1f".format(lufs)} LUFS")
-                    Text("Duration: ${AccessibilityHelper.formatTimePrecise(durationMs)} ($sampleRate Hz)")
-                    Text(
-                        if (stats.isClipped) "Clipping Detected! Recommend Normalize or Peak Limiter." else "Safe headroom (no digital clipping).",
-                        fontWeight = FontWeight.Bold,
-                        color = if (stats.isClipped) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
-                    )
+                    if (longStats != null) {
+                        Text("Peak Level: ${"%.2f".format(longStats.peakDb)} dBFS")
+                        Text("RMS Average: ${"%.2f".format(longStats.rmsDb)} dBFS")
+                        Text("Integrated Loudness: ${"%.1f".format(longStats.lufs)} LUFS")
+                        Text("Duration: ${AccessibilityHelper.formatTimePrecise(durationMs)} ($sampleRate Hz)")
+                        Text(
+                            if (longStats.clipped) "Clipping Detected! Recommend Normalize or Peak Limiter." else "Safe headroom (no digital clipping).",
+                            fontWeight = FontWeight.Bold,
+                            color = if (longStats.clipped) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                        )
+                    } else {
+                        Text("Peak Level: ${"%.2f".format(stats.peakDb)} dBFS (Raw ${stats.peakValue}/32767)")
+                        Text("RMS Average: ${"%.2f".format(stats.rmsDb)} dBFS")
+                        Text("Integrated Loudness: ${"%.1f".format(lufs)} LUFS")
+                        Text("Duration: ${AccessibilityHelper.formatTimePrecise(durationMs)} ($sampleRate Hz)")
+                        Text(
+                            if (stats.isClipped) "Clipping Detected! Recommend Normalize or Peak Limiter." else "Safe headroom (no digital clipping).",
+                            fontWeight = FontWeight.Bold,
+                            color = if (stats.isClipped) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                        )
+                    }
                     Button(
-                        onClick = { onApplyPcmTransform("Normalized track loudness to -16 LUFS") { StudioAudioProcessor.normalizeLufs(it, -16f, sampleRate) } },
+                        onClick = {
+                            if (mainIsLongRecording && longRunner != null && longRecordingForStats != null) {
+                                val rec = longRecordingForStats ?: return@Button
+                                longRunner("Normalized track loudness to -16 LUFS") { _, progress ->
+                                    com.example.audio.LongLoudness.normalizeLufs(context, rec, -16f, progress)
+                                }
+                            } else if (rightPcm != null && rightPcm.size == pcm.size && onApplyStereoTransform != null) {
+                                val stereoFn = onApplyStereoTransform ?: return@Button
+                                stereoFn("Normalized track loudness to -16 LUFS") { l, r ->
+                                    StudioAudioProcessor.normalizeLufsStereo(l, r, -16f, sampleRate)
+                                }
+                            } else {
+                                onApplyPcmTransform("Normalized track loudness to -16 LUFS") { StudioAudioProcessor.normalizeLufs(it, -16f, sampleRate) }
+                            }
+                        },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_stats_auto_normalize")
                     ) { Text("Quick Normalize (-16 LUFS)", fontWeight = FontWeight.Bold) }
                     Button(
-                        onClick = { onApplyPcmTransform("Normalized track loudness to -14 LUFS, the YouTube and Reels level") { StudioAudioProcessor.normalizeLufs(it, -14f, sampleRate) } },
+                        onClick = {
+                            if (mainIsLongRecording && longRunner != null && longRecordingForStats != null) {
+                                val rec = longRecordingForStats ?: return@Button
+                                longRunner("Normalized track loudness to -14 LUFS, the YouTube and Reels level") { _, progress ->
+                                    com.example.audio.LongLoudness.normalizeLufs(context, rec, -14f, progress)
+                                }
+                            } else if (rightPcm != null && rightPcm.size == pcm.size && onApplyStereoTransform != null) {
+                                val stereoFn = onApplyStereoTransform ?: return@Button
+                                stereoFn("Normalized track loudness to -14 LUFS, the YouTube and Reels level") { l, r ->
+                                    StudioAudioProcessor.normalizeLufsStereo(l, r, -14f, sampleRate)
+                                }
+                            } else {
+                                onApplyPcmTransform("Normalized track loudness to -14 LUFS, the YouTube and Reels level") { StudioAudioProcessor.normalizeLufs(it, -14f, sampleRate) }
+                            }
+                        },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_stats_auto_normalize_14")
                     ) { Text("Quick Normalize (-14 LUFS, YouTube and Reels)", fontWeight = FontWeight.Bold) }
                 }

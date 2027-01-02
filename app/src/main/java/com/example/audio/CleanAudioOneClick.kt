@@ -97,10 +97,22 @@ object CleanAudioOneClick {
         val failedSteps = mutableListOf<String>()
         onProgress(5)
 
-        // 1. The dead air first, on the recording as it came in. Done after the level lift the gaps
+        // 0. The low rolloff for speech curve, the first step of the chain: everything below about a
+        // hundred hertz goes, so the rumble is out of the way before the trim measures anything. It
+        // is the same curve the Filter Curve EQ tool loads under that name, not a fixed setting.
+        val rolled = guarded(failedSteps, "low rolloff curve", pcm) {
+            FilterCurveEq.apply(
+                pcm.copyOf(),
+                rate,
+                FilterCurveEq.LOW_ROLLOFF_FOR_SPEECH.points,
+                FloatArray(0)
+            )
+        }
+
+        // 1. The dead air next, on the recording as it came in. Done after the level lift the gaps
         // no longer register and the words at their edges get clipped.
-        val trimmed = guarded(failedSteps, "silence trim", pcm) {
-            SilenceRemover.removeSilenceOutcome(pcm, rate, gapSettingsFor(before)).first
+        val trimmed = guarded(failedSteps, "silence trim", rolled) {
+            SilenceRemover.removeSilenceOutcome(rolled, rate, gapSettingsFor(before)).first
         }
         onProgress(25)
 
@@ -181,7 +193,7 @@ object CleanAudioOneClick {
                 NoiseFloor.words(before.quietDb()) + " to " + NoiseFloor.words(after.quietDb())
         }
         val summary = if (failedSteps.isEmpty()) {
-            "Cleaned in one click. " + dropSentence + ". " + gapWords +
+            "Cleaned in one click, with the low rolloff for speech curve first. " + dropSentence + ". " + gapWords +
                 noiseWords + (if (repairWords.isNotEmpty()) ". " + repairWords else "") +
                 ". Then " + voiceWords
         } else {
@@ -232,10 +244,33 @@ object CleanAudioOneClick {
         val failedSteps = mutableListOf<String>()
         onProgress(5)
 
-        // 1. The dead air first, measured on the pair so both channels are cut at the same frame.
+        // 0. The low rolloff for speech curve, the first step, on both channels with the same curve,
+        // so the stereo image does not move.
+        val rolledPair = guarded(failedSteps, "low rolloff curve", left to right) {
+            val rolledLeft = FilterCurveEq.apply(
+                left.copyOf(),
+                rate,
+                FilterCurveEq.LOW_ROLLOFF_FOR_SPEECH.points,
+                FloatArray(0)
+            )
+            val rolledRight = FilterCurveEq.apply(
+                right.copyOf(),
+                rate,
+                FilterCurveEq.LOW_ROLLOFF_FOR_SPEECH.points,
+                FloatArray(0)
+            )
+            rolledLeft to rolledRight
+        }
+
+        // 1. The dead air next, measured on the pair so both channels are cut at the same frame.
         val gaps = gapSettingsFor(before)
-        val trimmedPair = guarded(failedSteps, "silence trim", left to right) {
-            val result = SilenceRemover.removeSilenceOutcomeStereo(left, right, rate, gaps)
+        val trimmedPair = guarded(failedSteps, "silence trim", rolledPair) {
+            val result = SilenceRemover.removeSilenceOutcomeStereo(
+                rolledPair.first,
+                rolledPair.second,
+                rate,
+                gaps
+            )
             result.first to result.second
         }
         val trimmedLeft = trimmedPair.first
@@ -338,7 +373,7 @@ object CleanAudioOneClick {
                 NoiseFloor.words(before.quietDb()) + " to " + NoiseFloor.words(after.quietDb())
         }
         val summary = if (failedSteps.isEmpty()) {
-            "Cleaned in one click. " + dropSentence + ". " + gapWords +
+            "Cleaned in one click, with the low rolloff for speech curve first. " + dropSentence + ". " + gapWords +
                 noiseWords + (if (repairWords.isNotEmpty()) ". " + repairWords else "") +
                 ". Then " + voiceWords + " Both channels were kept."
         } else {

@@ -57,6 +57,8 @@ import com.example.audio.DeHumBlockTransform
 import com.example.audio.ExpanderBlockTransform
 import com.example.audio.FilterSweepBlockTransform
 import com.example.audio.HighPassBlockTransform
+import com.example.audio.FilterCurveBlockTransform
+import com.example.audio.FilterCurveEq
 import com.example.audio.LowPassBlockTransform
 import com.example.audio.BandPassBlockTransform
 import com.example.audio.SingleBandParametricEqBlockTransform
@@ -94,6 +96,7 @@ enum class CategoryUtilityEffectKey(
     DE_CLICK("de_click", "Pop/Click Repair", "Pop/Click", EffectsWorkspaceCategory.REPAIR),
     DECLICK_FILTER("declick_filter", "De-Click Filter (Clicks and Cracks)", "De-Click Filter", EffectsWorkspaceCategory.REPAIR),
     DC_OFFSET("dc_offset", "DC Offset", "DC Offset", EffectsWorkspaceCategory.REPAIR),
+    FILTER_CURVE("filter_curve", "Filter Curve EQ", "Filter Curve EQ", EffectsWorkspaceCategory.REPAIR),
     REPAIR_ASSISTANT("repair_assistant", "Repair Assistant (Runs Every Repair)", "Repair Assistant", EffectsWorkspaceCategory.REPAIR),
 
     // Volume / Compressor
@@ -207,6 +210,13 @@ internal fun CategoryUtilitySingleEffectPanel(
     var deClickSens by EffectPanelSettingsStore.state("deClickSens", 4200)
     var dcAutoZero by EffectPanelSettingsStore.state("dcAutoZero", true)
     var dcBiasShift by EffectPanelSettingsStore.state("dcBiasShift", 0f)
+    // Filter Curve EQ: the preset that is loaded, and the five band gains added on top of it.
+    var filterCurvePreset by EffectPanelSettingsStore.state("filterCurvePreset", "")
+    var filterCurve100 by EffectPanelSettingsStore.state("filterCurve100", 0f)
+    var filterCurve250 by EffectPanelSettingsStore.state("filterCurve250", 0f)
+    var filterCurve1000 by EffectPanelSettingsStore.state("filterCurve1000", 0f)
+    var filterCurve3500 by EffectPanelSettingsStore.state("filterCurve3500", 0f)
+    var filterCurve8000 by EffectPanelSettingsStore.state("filterCurve8000", 0f)
     var dopplerIntensity by EffectPanelSettingsStore.state("dopplerIntensity", 0.70f)
     var dopplerProximity by EffectPanelSettingsStore.state("dopplerProximity", 0.75f)
     var dopplerPasses by EffectPanelSettingsStore.state("dopplerPasses", 1)
@@ -426,6 +436,7 @@ internal fun CategoryUtilitySingleEffectPanel(
                     }
                 }
             }
+            CategoryUtilityEffectKey.FILTER_CURVE -> Unit
             CategoryUtilityEffectKey.DOPPLER -> {
                 val inten = dopplerIntensity; val prox = dopplerProximity; val pass = dopplerPasses
                 onQueueScopedEffect("Doppler (${(inten * 100).roundToInt()}%)", false) { src, sr ->
@@ -1194,6 +1205,55 @@ internal fun CategoryUtilitySingleEffectPanel(
                         },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("btn_fx_declick_filter")
                     ) { Text("Apply De-Click Filter", fontWeight = FontWeight.Bold) }
+                }
+
+                CategoryUtilityEffectKey.FILTER_CURVE -> {
+                    val bandGains = floatArrayOf(
+                        filterCurve100,
+                        filterCurve250,
+                        filterCurve1000,
+                        filterCurve3500,
+                        filterCurve8000
+                    )
+                    val loadedPreset = FilterCurveEq.presets.firstOrNull { it.name == filterCurvePreset }
+                    val curvePoints = loadedPreset?.points ?: emptyList()
+                    FilterCurvePanel(
+                        bandGains = bandGains,
+                        onBandGain = { index, value ->
+                            when (index) {
+                                0 -> filterCurve100 = value
+                                1 -> filterCurve250 = value
+                                2 -> filterCurve1000 = value
+                                3 -> filterCurve3500 = value
+                                else -> filterCurve8000 = value
+                            }
+                        },
+                        presetName = loadedPreset?.name,
+                        onPreset = { name ->
+                            filterCurvePreset = if (filterCurvePreset == name) "" else name
+                            filterCurve100 = 0f
+                            filterCurve250 = 0f
+                            filterCurve1000 = 0f
+                            filterCurve3500 = 0f
+                            filterCurve8000 = 0f
+                        },
+                        onClearCurve = {
+                            filterCurvePreset = ""
+                            filterCurve100 = 0f
+                            filterCurve250 = 0f
+                            filterCurve1000 = 0f
+                            filterCurve3500 = 0f
+                            filterCurve8000 = 0f
+                        },
+                        onApply = {
+                            val label = "Applied Filter Curve EQ: " +
+                                FilterCurveEq.describe(loadedPreset?.name, bandGains)
+                            applyBlockScopedAndClose(
+                                label = label,
+                                transformFactory = { FilterCurveBlockTransform(curvePoints, bandGains) }
+                            ) { src -> FilterCurveEq.apply(src, sampleRate, curvePoints, bandGains) }
+                        }
+                    )
                 }
 
                 CategoryUtilityEffectKey.DC_OFFSET -> {

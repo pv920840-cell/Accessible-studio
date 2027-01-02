@@ -22,6 +22,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import com.example.audio.ProcessingKeepAlive
 import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -601,58 +602,119 @@ object AppUpdateChecker {
         UpdateCheckState.Error("Could not check for updates. Check your internet connection and try again.", now)
     }
 
+    /** How many times a download that stopped is picked up again from the byte it stopped on. */
+    private const val DOWNLOAD_ATTEMPTS = 8
+
+    /** How much is read from the connection at a time. */
+    private const val DOWNLOAD_BUFFER_BYTES = 64 * 1024
+
+    /**
+     * Downloads the update, and keeps what it has if the connection stops.
+     *
+     * The file is written straight to the cache and is never thrown away because of a dropped
+     * connection: the next attempt asks the server for the bytes from where it stopped with a Range
+     * header, so a slow line, a screen that went off, or a download link that expired on the way all
+     * cost the bytes still missing rather than the whole file again. The work runs under the same
+     * foreground service a long export uses, so the screen going off does not close the socket.
+     *
+     * [onProgress] is given the bytes so far, the total when the server said it, and the speed in
+     * bytes per second measured over the last half second.
+     */
     suspend fun downloadApkToCache(
         context: Context,
         apkUrl: String,
         versionName: String = "",
-        onProgress: (Long, Long) -> Unit = { _, _ -> }
+        onProgress: (Long, Long, Long) -> Unit = { _, _, _ -> }
     ): ApkDownloadResult = withContext(Dispatchers.IO) {
         val resolved = resolveDownloadUrl(apkUrl)
         if (!isDirectApkUrl(resolved)) {
             return@withContext ApkDownloadResult.OpenInBrowserFallback(resolved)
         }
-        var conn: HttpURLConnection? = null
+        val updatesDir = File(context.cacheDir, "updates").apply { if (!exists()) mkdirs() }
+        val safeVer = normalizeVersionTag(versionName).ifBlank { "latest" }
+        val targetFile = File(updatesDir, "AccessibleStudio_V$safeVer.apk")
+        ProcessingKeepAlive.begin(context, "Downloading the update")
         try {
-            val updatesDir = File(context.cacheDir, "updates").apply { if (!exists()) mkdirs() }
-            val safeVer = normalizeVersionTag(versionName).ifBlank { "latest" }
-            val targetFile = File(updatesDir, "AccessibleStudio_V$safeVer.apk")
-            if (targetFile.exists()) targetFile.delete()
-
-            conn = (URL(resolved).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 15000
-                readTimeout = 30000
-                instanceFollowRedirects = true
-                requestMethod = "GET"
-                setRequestProperty("User-Agent", "AccessibleStudio-Android/${BuildConfig.VERSION_NAME}")
-            }
-            val code = conn.responseCode
-            if (code == HttpURLConnection.HTTP_NOT_FOUND) {
-                return@withContext ApkDownloadResult.Error(
-                    "Download failed (HTTP 404): Release APK was not found on GitHub Releases yet. Wait for the release build to finish or tap Open Releases Page."
-                )
-            }
-            if (code !in 200..299) {
-                return@withContext ApkDownloadResult.Error("Download failed (HTTP $code). Tap Open Releases Page to download manually.")
-            }
-
-            val total = conn.contentLengthLong
-            var downloaded = 0L
-            conn.inputStream.use { input ->
-                FileOutputStream(targetFile).use { output ->
-                    val buf = ByteArray(16 * 1024)
-                    while (true) {
-                        val read = input.read(buf)
-                        if (read <= 0) break
-                        output.write(buf, 0, read)
-                        downloaded += read
-                        onProgress(downloaded, total)
+            var attempt = 0
+            var lastProblem = ""
+            while (attempt < DOWNLOAD_ATTEMPTS) {
+                attempt++
+                var conn: HttpURLConnection? = null
+                try {
+                    val have = if (targetFile.exists()) targetFile.length() else 0L
+                    conn = (URL(resolved).openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 20000
+                        readTimeout = 60000
+                        instanceFollowRedirects = true
+                        requestMethod = "GET"
+                        setRequestProperty("User-Agent", "AccessibleStudio-Android/${BuildConfig.VERSION_NAME}")
+                        if (have > 0L) setRequestProperty("Range", "bytes=$have-")
                     }
-                    output.flush()
+                    val code = conn.responseCode
+                    if (code == HttpURLConnection.HTTP_NOT_FOUND) {
+                        return@withContext ApkDownloadResult.Error(
+                            "Download failed (HTTP 404): Release APK was not found on GitHub Releases yet. Wait for the release build to finish or tap Open Releases Page."
+                        )
+                    }
+                    if (code == 416) {
+                        // The file on disk is already as long as the file on the server; start clean.
+                        targetFile.delete()
+                        continue
+                    }
+                    if (code !in 200..299) {
+                        lastProblem = "HTTP $code"
+                        continue
+                    }
+                    val fresh = code == HttpURLConnection.HTTP_OK
+                    var downloaded = if (fresh) 0L else have
+                    val lengthNow = conn.contentLengthLong
+                    val total = if (lengthNow > 0L) lengthNow + downloaded else -1L
+                    var windowStart = System.currentTimeMillis()
+                    var windowBytes = 0L
+                    var speed = 0L
+                    FileOutputStream(targetFile, !fresh).use { output ->
+                        conn.inputStream.use { input ->
+                            val buf = ByteArray(DOWNLOAD_BUFFER_BYTES)
+                            while (true) {
+                                val read = input.read(buf)
+                                if (read <= 0) break
+                                output.write(buf, 0, read)
+                                downloaded += read
+                                windowBytes += read
+                                val now = System.currentTimeMillis()
+                                if (now - windowStart >= 500L) {
+                                    speed = windowBytes * 1000L / (now - windowStart).coerceAtLeast(1L)
+                                    windowStart = now
+                                    windowBytes = 0L
+                                }
+                                onProgress(downloaded, total, speed)
+                            }
+                        }
+                        output.flush()
+                    }
+                    if (total > 0L && targetFile.length() < total) {
+                        lastProblem = "the connection stopped at " + targetFile.length() + " of " + total + " bytes"
+                        continue
+                    }
+                    break
+                } catch (t: Throwable) {
+                    lastProblem = t.localizedMessage ?: "the download stopped"
+                    // A pause before asking again, and the bytes already written stay where they are.
+                    try {
+                        Thread.sleep(1500L)
+                    } catch (_: InterruptedException) {
+                    }
+                    continue
+                } finally {
+                    conn?.disconnect()
                 }
             }
 
             if (!targetFile.exists() || targetFile.length() < 4L) {
-                return@withContext ApkDownloadResult.Error("Downloaded APK file is empty or corrupted.")
+                val reason = if (lastProblem.isNotBlank()) " ($lastProblem)" else ""
+                return@withContext ApkDownloadResult.Error(
+                    "The update could not be downloaded$reason. Tap Open Releases Page to download it in the browser."
+                )
             }
             val magic = targetFile.inputStream().use { ins ->
                 ByteArray(4).also { ins.read(it) }
@@ -662,10 +724,8 @@ object AppUpdateChecker {
                 return@withContext ApkDownloadResult.OpenInBrowserFallback(resolved)
             }
             ApkDownloadResult.Success(targetFile, resolved)
-        } catch (t: Throwable) {
-            ApkDownloadResult.Error(t.localizedMessage ?: "Failed to download APK update.")
         } finally {
-            conn?.disconnect()
+            ProcessingKeepAlive.end(context)
         }
     }
 
@@ -1020,6 +1080,8 @@ What you can actually do with it:
 Every action announces itself. Every slider says its name and its value and answers the up and down swipe. Errors are spoken in words.
 
 Who it is for: blind and low vision Android users first. Also podcasters, voice over artists, students recording lectures, and anyone who wants an editor that talks back instead of fighting them. If you use a screen reader on your phone, this app was built around that, not adapted to it afterwards.
+
+Updates download inside the app, carry on from where they stopped, and keep going with the screen off or the update dismissed, so a slow connection costs only the missing megabytes rather than the whole file.
 
 Open source under the GPL, so it stays free. The AI models and libraries it uses are named in the app under Settings, About, with their licences.
 

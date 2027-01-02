@@ -1,10 +1,15 @@
 {
   "en": [
-    "Filter Curve EQ is its own tool in Audio Repair: five bands, each moved with a swipe and speaking its band and its value.",
-    "Its Presets button holds Audacity's own curves, Low rolloff for speech first, and choosing one speaks its name.",
-    "Clean Audio in One Click now puts Low rolloff for speech on first, so the rumble goes before anything is measured."
+    "The update download carries on from where it stopped: a slow line, a dropped connection or an expired link costs only the missing megabytes.",
+    "It keeps running with the screen off, it says the speed and the megabytes left, and the update can be dismissed while it downloads: the download carries on and the install screen opens when it is done.",
+    "Nothing else changed: the tools, the audio and the export are the ones from the last build."
   ],
   "history": [
+    "The update download carries on from where it stopped: a slow line, a dropped connection or an expired link costs only the missing megabytes.",
+    "It keeps running with the screen off, it says the speed and the megabytes left, and the update can be dismissed while it downloads: the download carries on and the install screen opens when it is done.",
+    "Nothing else changed: the tools, the audio and the export are the ones from the last build.",
+    "The update download now carries on from where it stopped: a slow line, a dropped connection or an expired link costs only the missing megabytes.",
+    "It keeps running with the screen off, so the download no longer dies when the phone sleeps, and it speaks the speed and the megabytes left.",
     "Filter Curve EQ is its own tool in Audio Repair: five bands, each moved with a swipe and speaking its band and its value.",
     "Its Presets button holds Audacity's own curves, Low rolloff for speech first, and choosing one speaks its name.",
     "Clean Audio in One Click now puts Low rolloff for speech on first, so the rumble goes before anything is measured.",

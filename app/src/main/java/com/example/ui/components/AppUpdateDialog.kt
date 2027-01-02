@@ -55,7 +55,11 @@ import java.util.Locale
 
 sealed interface InAppUpdateFlowState {
     data object Idle : InAppUpdateFlowState
-    data class Downloading(val downloadedBytes: Long, val totalBytes: Long) : InAppUpdateFlowState
+    data class Downloading(
+        val downloadedBytes: Long,
+        val totalBytes: Long,
+        val bytesPerSecond: Long = 0L
+    ) : InAppUpdateFlowState
     data class NeedsUnknownAppsPermission(val apkFile: File) : InAppUpdateFlowState
     data class ReadyToInstall(val apkFile: File) : InAppUpdateFlowState
     data class PackageConflict(val message: String, val apkFile: File? = null) : InAppUpdateFlowState
@@ -81,9 +85,11 @@ fun AppUpdateAvailableDialog(
     val isDownloading = flowState is InAppUpdateFlowState.Downloading
 
     AlertDialog(
-        onDismissRequest = { if (!isDownloading) onLater() },
+        // Dismissing is always allowed: a download that is running carries on without the dialog,
+        // and the install screen opens by itself when it is done.
+        onDismissRequest = { onLater() },
         properties = DialogProperties(
-            dismissOnBackPress = !isDownloading,
+            dismissOnBackPress = true,
             dismissOnClickOutside = false
         ),
         icon = {
@@ -159,12 +165,27 @@ fun AppUpdateAvailableDialog(
                             0f
                         }
                         val downloadedMb = String.format(Locale.US, "%.1f", flowState.downloadedBytes / (1024.0 * 1024.0))
+                        // The speed and what is left, so a slow line can be told from a stuck one
+                        // without guessing, and so a resumed download shows it is moving again.
+                        val speedMb = flowState.bytesPerSecond / (1024.0 * 1024.0)
+                        val leftMb = ((flowState.totalBytes - flowState.downloadedBytes).coerceAtLeast(0L)) /
+                            (1024.0 * 1024.0)
+                        val speedWords = if (flowState.bytesPerSecond > 0L) {
+                            String.format(
+                                Locale.US,
+                                ", %.1f megabytes a second, %.1f megabytes left",
+                                speedMb,
+                                leftMb
+                            )
+                        } else {
+                            ""
+                        }
                         val progressLabel = if (hasTotal) {
                             val totalMb = String.format(Locale.US, "%.1f", flowState.totalBytes / (1024.0 * 1024.0))
                             val pct = (progressFraction * 100f).toInt().coerceIn(0, 100)
-                            "Downloading APK... $pct% ($downloadedMb / $totalMb MB)"
+                            "Downloading APK... $pct% ($downloadedMb / $totalMb MB)$speedWords"
                         } else {
-                            "Downloading APK... $downloadedMb MB"
+                            "Downloading APK... $downloadedMb MB$speedWords"
                         }
 
                         Column(
@@ -375,10 +396,14 @@ fun AppUpdateAvailableDialog(
         dismissButton = {
             OutlinedButton(
                 onClick = {
-                    AccessibilityHelper.announceAction(view, "Update postponed")
+                    AccessibilityHelper.announceAction(
+                        view,
+                        if (isDownloading) "Update dismissed. The download carries on, and the install screen opens when it is done."
+                        else "Update postponed"
+                    )
                     onLater()
                 },
-                enabled = !isDownloading,
+                enabled = true,
                 modifier = Modifier
                     .heightIn(min = 48.dp)
                     .testTag("btn_dialog_update_later")

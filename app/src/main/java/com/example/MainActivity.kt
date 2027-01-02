@@ -150,6 +150,9 @@ class MainActivity : ComponentActivity() {
             var updateCheckState by remember { mutableStateOf<UpdateCheckState>(UpdateCheckState.Idle) }
             var activeUpdateDialog by remember { mutableStateOf<UpdateCheckState.UpdateAvailable?>(null) }
             var updateFlowState by remember { mutableStateOf<InAppUpdateFlowState>(InAppUpdateFlowState.Idle) }
+            // A download that was dismissed carries on, so the guard against starting a second one
+            // cannot live in the dialog's state: it lives here, where the work does.
+            var updateDownloadRunning by remember { mutableStateOf(false) }
             var dismissedUpdateVersion by remember { mutableStateOf<String?>(null) }
             var hasAutoCheckedThisSession by remember { mutableStateOf(false) }
             var showSettingsSheet by remember { mutableStateOf(false) }
@@ -265,7 +268,8 @@ class MainActivity : ComponentActivity() {
             }
 
             fun startApkDownloadAndInstall(update: UpdateCheckState.UpdateAvailable) {
-                if (updateFlowState is InAppUpdateFlowState.Downloading) return
+                if (updateDownloadRunning) return
+                updateDownloadRunning = true
                 activeUpdateDialog = update
                 updateFlowState = InAppUpdateFlowState.Downloading(0L, -1L)
                 var lastProgressPostMs = 0L
@@ -275,20 +279,25 @@ class MainActivity : ComponentActivity() {
                         context = applicationContext,
                         apkUrl = downloadUrl,
                         versionName = update.latestVersion,
-                        onProgress = { downloaded, total ->
+                        onProgress = { downloaded, total, speed ->
                             val nowMs = System.currentTimeMillis()
                             if (nowMs - lastProgressPostMs >= 120L || (total > 0L && downloaded >= total)) {
                                 lastProgressPostMs = nowMs
                                 activityContext.runOnUiThread {
                                     if (updateFlowState is InAppUpdateFlowState.Downloading) {
-                                        updateFlowState = InAppUpdateFlowState.Downloading(downloaded, total)
+                                        updateFlowState = InAppUpdateFlowState.Downloading(downloaded, total, speed)
                                     }
                                 }
                             }
                         }
                     )) {
                         is ApkDownloadResult.Success -> {
+                            updateFlowState = InAppUpdateFlowState.ReadyToInstall(result.apkFile)
                             if (isHapticsEnabled) AccessibilityHelper.vibrate(activityContext, VibrationType.SUCCESS)
+                            AccessibilityHelper.announceForAccessibility(
+                                activityContext,
+                                "Update downloaded. The install screen is opening."
+                            )
                             launchApkInstallWithPermissionCheck(result.apkFile)
                         }
                         is ApkDownloadResult.OpenInBrowserFallback -> {
@@ -301,6 +310,7 @@ class MainActivity : ComponentActivity() {
                             AccessibilityHelper.announceForAccessibility(activityContext, result.message)
                         }
                     }
+                    updateDownloadRunning = false
                 }
             }
 
@@ -938,7 +948,11 @@ class MainActivity : ComponentActivity() {
                         onLater = {
                             dismissedUpdateVersion = dialogUpdate.latestVersion
                             activeUpdateDialog = null
-                            updateFlowState = InAppUpdateFlowState.Idle
+                            // A download that is still running is left alone: it keeps going in the
+                            // background, and the install screen comes up when it finishes.
+                            if (!updateDownloadRunning) {
+                                updateFlowState = InAppUpdateFlowState.Idle
+                            }
                         }
                     )
                 }

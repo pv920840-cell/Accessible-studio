@@ -150,6 +150,15 @@ internal fun resolveTrimDeleteRangeMs(
 private const val AFTER_APPLY_WORDS =
     "Press Play to hear it. It stays on the recording until you Undo it, and Save project or Export keeps it."
 
+/**
+ * How much audio the one-press tools run on in memory, in bytes across both channels. Above this
+ * they are run in pieces through a work file instead, so a long take cannot run the phone out of
+ * memory. Clean Audio works in place so it gets the larger budget; Broadcast Ready's stages still
+ * make whole copies, so its budget is smaller.
+ */
+private const val CLEAN_ONE_PRESS_MEMORY_BYTES = 24L * 1024 * 1024
+private const val BROADCAST_ONE_PRESS_MEMORY_BYTES = 6L * 1024 * 1024
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AudioFeatureWorkspaceScreen(
@@ -1711,56 +1720,152 @@ fun AudioFeatureWorkspaceScreen(
 
     /** Trims the silence at the start and the end, long or short. */
     fun trimTheEnds(thresholdDb: Float, keepMs: Long) {
+        trimSilenceEdge(thresholdDb, keepMs, com.example.audio.EdgeTrim.BOTH)
+    }
+
+    /**
+     * GoldWave's Trim Silence: takes the silence off the start, the end, or both, leaving the amount
+     * asked for and touching nothing else in the recording. A long recording is read and written a
+     * chunk at a time, so it behaves like a short one.
+     */
+    fun trimSilenceEdge(thresholdDb: Float, keepMs: Long, edge: com.example.audio.EdgeTrim) {
+        val label = when (edge) {
+            com.example.audio.EdgeTrim.BEGINNING -> "Removed the silence at the start"
+            com.example.audio.EdgeTrim.END -> "Removed the silence at the end"
+            com.example.audio.EdgeTrim.BOTH -> "Removed the silence at the start and the end"
+        }
         val recording = longRecording
         if (recording != null) {
-            applyLongEffect("Trimmed the silence at the ends") { rec, progress ->
-                com.example.audio.SilenceRemover.trimEdgesLong(context, rec, thresholdDb, keepMs, progress)
+            applyLongEffect(label) { rec, progress ->
+                com.example.audio.SilenceRemover.trimEdgeLong(context, rec, thresholdDb, keepMs, edge, progress)
+            }
+            return
+        }
+        val leftSrc = workingPcm
+        if (leftSrc.isEmpty()) {
+            AccessibilityHelper.announceAction(view, context, "There is nothing held in memory to work on. Open a recording first.")
+            return
+        }
+        val rightSrc = workingRightPcm?.takeIf { it.size == leftSrc.size }
+        if (rightSrc != null) {
+            if (isProcessing) {
+                AccessibilityHelper.announceAction(view, context, "One moment, something else is still running. The change was not applied.")
+                return
+            }
+            val rate = workingSampleRate.coerceAtLeast(8000)
+            scope.launch {
+                isProcessing = true
+                try {
+                    val (outL, outR) = withContext(Dispatchers.Default) {
+                        com.example.audio.SilenceRemover.trimEdgeStereo(
+                            leftSrc,
+                            rightSrc,
+                            rate,
+                            thresholdDb,
+                            keepMs,
+                            edge
+                        )
+                    }
+                    val newDur = ((outL.size.toDouble() / rate.toDouble()) * 1000.0).toLong().coerceAtLeast(0L)
+                    pushUndoSnapshot(leftSrc, rightSrc, label = label)
+                    workingPcm = outL
+                    workingRightPcm = outR
+                    trimMarkersDirtySinceLastEdit = false
+                    hasExplicitEndMarker = false
+                    trimStartMs = 0L
+                    trimEndMs = newDur
+                    hasChanges = true
+                    AccessibilityHelper.announceAction(view, context, label + ". " + AFTER_APPLY_WORDS)
+                } catch (t: Throwable) {
+                    com.example.util.StudioErrorReport.report(
+                        context,
+                        label,
+                        t,
+                        "Trimming the silence stopped on a stereo recording held in memory.",
+                        "That could not be applied, so the recording is as it was."
+                    )
+                    AccessibilityHelper.announceAction(view, context, "That could not be applied, so the recording is as it was.")
+                } finally {
+                    isProcessing = false
+                }
             }
         } else {
-            val leftSrc = workingPcm
-            val rightSrc = workingRightPcm?.takeIf { it.size == leftSrc.size }
-            if (rightSrc != null) {
-                if (isProcessing) return
-                val rate = workingSampleRate.coerceAtLeast(8000)
-                scope.launch {
-                    isProcessing = true
-                    try {
-                        val (outL, outR) = withContext(Dispatchers.Default) {
-                            com.example.audio.SilenceRemover.trimEdgesStereo(leftSrc, rightSrc, rate, thresholdDb, keepMs)
-                        }
-                        val newDur = ((outL.size.toDouble() / rate.toDouble()) * 1000.0).toLong().coerceAtLeast(0L)
-                        pushUndoSnapshot(leftSrc, rightSrc, label = "Trim Edges")
-                        workingPcm = outL
-                        workingRightPcm = outR
-                        trimMarkersDirtySinceLastEdit = false
-                        hasExplicitEndMarker = false
-                        trimStartMs = 0L
-                        trimEndMs = newDur
-                        hasChanges = true
-                        AccessibilityHelper.announceAction(view, context, "Trimmed the silence at the ends")
-                    } catch (_: Throwable) {
-                        AccessibilityHelper.announceAction(view, context, "That could not be applied, so the recording is as it was.")
-                    } finally {
-                        isProcessing = false
-                    }
-                }
-            } else {
-                applyTransform("Trimmed the silence at the ends") { src ->
-                    com.example.audio.SilenceRemover.trimEdges(
-                        src,
-                        workingSampleRate.coerceAtLeast(8000),
-                        thresholdDb,
-                        keepMs
-                    )
-                }
+            applyTransform(label) { src ->
+                com.example.audio.SilenceRemover.trimEdge(
+                    src,
+                    workingSampleRate.coerceAtLeast(8000),
+                    thresholdDb,
+                    keepMs,
+                    edge
+                )
             }
         }
     }
 
-    fun describeFoundPauses(count: Int): String = when {
-        count <= 0 -> "No pauses were found at these settings."
+    fun describeFoundPauses(count: Int, thresholdDb: Float, floorDb: Float?): String = when {
         count == 1 -> "Found one pause. It is listed with where it starts and where it ends."
-        else -> "Found " + count + " pauses. Each one is listed with where it starts and where it ends."
+        count > 1 -> "Found " + count + " pauses. Each one is listed with where it starts and where it ends."
+        floorDb == null -> "No pauses were found at " + thresholdDb.roundToInt() + " decibels."
+        else -> "No pauses were found at " + thresholdDb.roundToInt() + " decibels. The quietest tenth of " +
+            "this recording sits at " + com.example.audio.NoiseFloor.words(floorDb) + " decibels, so nothing " +
+            "in it is quieter than that. Raise the Silence Threshold above " +
+            com.example.audio.NoiseFloor.words(floorDb) + " decibels and find the pauses again."
+    }
+
+    /** The quietest tenth of the open recording, in dBFS, or null when nothing is open. */
+    fun measureNoiseFloor(): Float? {
+        val recording = longRecording
+        if (recording != null) {
+            val levels = com.example.audio.NoiseFloor.Levels()
+            val ch = recording.channels.coerceIn(1, 2)
+            val rate = recording.sampleRate.coerceIn(8000, 96000)
+            val chunk = 65536
+            val buffer = ShortArray(chunk * ch)
+            val lane = ShortArray(chunk)
+            var position = 0L
+            while (position < recording.sampleCount) {
+                val wanted = minOf(chunk.toLong(), recording.sampleCount - position).toInt()
+                val got = recording.read(position, buffer, wanted)
+                if (got <= 0) break
+                for (c in 0 until ch) {
+                    var f = 0
+                    while (f < got) {
+                        lane[f] = buffer[f * ch + c]
+                        f++
+                    }
+                    levels.addAll(lane, got, rate)
+                }
+                position += got
+            }
+            return if (levels.isEmpty()) null else levels.quietDb()
+        }
+        val pcm = workingPcm
+        if (pcm.isEmpty()) return null
+        val rate = workingSampleRate.coerceAtLeast(8000)
+        val levels = com.example.audio.NoiseFloor.measure(pcm, rate)
+        val right = workingRightPcm?.takeIf { it.size == pcm.size }
+        if (right != null) levels.addAll(right, right.size, rate)
+        return if (levels.isEmpty()) null else levels.quietDb()
+    }
+
+    /** Sets the Silence Threshold from the recording's own noise floor and says why. */
+    fun setSilenceThresholdFromRecording() {
+        scope.launch {
+            val floor = withContext(Dispatchers.Default) { measureNoiseFloor() }
+            if (floor == null) {
+                AccessibilityHelper.announceAction(view, context, "Open a recording first, then the threshold can be set from it.")
+                return@launch
+            }
+            val threshold = com.example.audio.NoiseFloor.trimThresholdDb(floor)
+            autoSilenceThresholdDb = threshold
+            AccessibilityHelper.announceAction(
+                view,
+                context,
+                "The quietest tenth of this recording sits at " + com.example.audio.NoiseFloor.words(floor) +
+                    " decibels. The Silence Threshold is now set to " + com.example.audio.NoiseFloor.words(threshold) +
+                    " decibels, two decibels above that, so the room tone counts as silence and the voice does not."
+            )
+        }
     }
 
     /** Finds the pauses and lists each one with where it starts and where it ends. */
@@ -1779,7 +1884,12 @@ fun AudioFeatureWorkspaceScreen(
                         }
                     }
                     silencePauses = found
-                    AccessibilityHelper.announceAction(view, context, describeFoundPauses(found.size))
+                    val floor = withContext(Dispatchers.Default) { measureNoiseFloor() }
+                    AccessibilityHelper.announceAction(
+                        view,
+                        context,
+                        describeFoundPauses(found.size, settings.thresholdDb, floor)
+                    )
                 } catch (_: Throwable) {
                     AccessibilityHelper.announceAction(view, context, "The pauses could not be found.")
                 } finally {
@@ -1806,7 +1916,12 @@ fun AudioFeatureWorkspaceScreen(
                     }
                 }
                 silencePauses = found
-                AccessibilityHelper.announceAction(view, context, describeFoundPauses(found.size))
+                val floor = withContext(Dispatchers.Default) { measureNoiseFloor() }
+                AccessibilityHelper.announceAction(
+                    view,
+                    context,
+                    describeFoundPauses(found.size, settings.thresholdDb, floor)
+                )
             } catch (_: Throwable) {
                 AccessibilityHelper.announceAction(view, context, "The pauses could not be found.")
             } finally {
@@ -1847,6 +1962,61 @@ fun AudioFeatureWorkspaceScreen(
         )
     }
 
+    /** Writes the recording held in memory into a work file, so a large take can run in pieces. */
+    fun inMemoryToWorkRecording(left: ShortArray, right: ShortArray?, rate: Int, title: String): LongRecording? {
+        val ch = if (right != null && right.size == left.size) 2 else 1
+        val writer = LongRecording.writer(context, rate, ch)
+        return try {
+            val block = 65536
+            val inter = ShortArray(block * ch)
+            var pos = 0
+            while (pos < left.size) {
+                val n = minOf(block, left.size - pos)
+                for (i in 0 until n) {
+                    if (ch == 2) {
+                        inter[i * 2] = left[pos + i]
+                        inter[i * 2 + 1] = right!![pos + i]
+                    } else {
+                        inter[i] = left[pos + i]
+                    }
+                }
+                writer.append(inter, n)
+                pos += n
+            }
+            writer.finish(title)
+        } catch (_: Throwable) {
+            try { writer.close() } catch (_: Throwable) {}
+            null
+        }
+    }
+
+    /** Switches the open recording to a work file and returns to the long-recording tools. */
+    fun adoptWorkRecording(rec: LongRecording) {
+        longRecording?.delete()
+        longRecording = rec
+        workingPcm = ShortArray(0)
+        workingRightPcm = null
+        workingFilePath = null
+        workingFileDurationMs = 0L
+        undoStack.clear()
+        rightUndoStack.clear()
+        undoLabels.clear()
+        redoStack.clear()
+        redoRightStack.clear()
+        redoLabels.clear()
+        fileUndoStack.clear()
+        trimStartMs = 0L
+        trimEndMs = rec.durationMs
+        longMarkStartMs = -1L
+        longMarkEndMs = -1L
+        trimMarkersDirtySinceLastEdit = false
+        hasExplicitEndMarker = false
+        gapInitialMarkMs = null
+        playFromMovedStartMarker = false
+        hasChanges = true
+        playerManager.loadRecording(rec)
+    }
+
     /** Studio Voice: the gap trim if it is on, then the voice chain, long or short, stereo or mono. */
     fun applyStudioVoice(
         trimGaps: Boolean,
@@ -1880,6 +2050,47 @@ fun AudioFeatureWorkspaceScreen(
         val source = workingPcm
         val rightSource = workingRightPcm?.takeIf { it.size == source.size }
         val rate = workingSampleRate.coerceAtLeast(8000)
+        val voiceBytes = (source.size.toLong() + (rightSource?.size ?: 0).toLong()) * 2L
+        if (voiceBytes > BROADCAST_ONE_PRESS_MEMORY_BYTES) {
+            // A large take is written to a work file and run in pieces, so the chain's working
+            // copies cannot run the phone out of memory.
+            scope.launch {
+                isProcessing = true
+                AccessibilityHelper.announceAction(
+                    view,
+                    context,
+                    "This recording is large, so Studio Voice runs in pieces through a work file to keep memory safe."
+                )
+                var left: ShortArray? = source
+                var right: ShortArray? = rightSource
+                val rec = withContext(Dispatchers.IO) {
+                    val r = inMemoryToWorkRecording(left!!, right, rate, workingTitle)
+                    left = null
+                    right = null
+                    r
+                }
+                if (rec == null) {
+                    isProcessing = false
+                    AccessibilityHelper.announceAction(view, context, "This recording is too large to process in memory, and the work file could not be made.")
+                    return@launch
+                }
+                adoptWorkRecording(rec)
+                isProcessing = false
+                var line = "Studio voice. Done."
+                applyLongEffect("Studio voice", doneLine = { line }) { recording, progress ->
+                    com.example.audio.StudioVoiceLong.run(
+                        context,
+                        recording,
+                        voice,
+                        trimGaps,
+                        gapSettings,
+                        progress,
+                        onSummary = { spoken -> line = spoken }
+                    )
+                }
+            }
+            return
+        }
         scope.launch {
             isProcessing = true
             try {
@@ -1896,6 +2107,7 @@ fun AudioFeatureWorkspaceScreen(
                     }
                     val refused = result.refused
                     if (refused != null) {
+                        com.example.util.StudioErrorReport.report(context, "Studio Voice", null, refused, refused)
                         AccessibilityHelper.announceAction(view, context, refused)
                         return@launch
                     }
@@ -1921,6 +2133,7 @@ fun AudioFeatureWorkspaceScreen(
                     }
                     val refused = result.refused
                     if (refused != null) {
+                        com.example.util.StudioErrorReport.report(context, "Studio Voice", null, refused, refused)
                         AccessibilityHelper.announceAction(view, context, refused)
                         return@launch
                     }
@@ -1941,7 +2154,16 @@ fun AudioFeatureWorkspaceScreen(
                         result.summary.trimEnd('.', ' ') + ". " + AFTER_APPLY_WORDS
                     )
                 }
-            } catch (_: Throwable) {
+            } catch (t: Throwable) {
+                // A failure here used to be a spoken line and nothing else, which on a big recording
+                // looked like the button doing nothing at all. It is written down as well now.
+                com.example.util.StudioErrorReport.report(
+                    context,
+                    "Studio Voice",
+                    t,
+                    "Studio Voice stopped on a recording held in memory.",
+                    "That could not be applied, so the recording is as it was."
+                )
                 AccessibilityHelper.announceAction(view, context, "That could not be applied, so the recording is as it was.")
             } finally {
                 isProcessing = false
@@ -1991,6 +2213,42 @@ fun AudioFeatureWorkspaceScreen(
         val source = workingPcm
         val rightSnap = workingRightPcm?.takeIf { it.size == source.size }
         val rate = workingSampleRate.coerceAtLeast(8000)
+        val totalBytes = (source.size.toLong() + (rightSnap?.size ?: 0).toLong()) * 2L
+        if (totalBytes > BROADCAST_ONE_PRESS_MEMORY_BYTES) {
+            scope.launch {
+                isProcessing = true
+                AccessibilityHelper.announceAction(
+                    view,
+                    context,
+                    "This recording is large, so Make It Broadcast Ready runs in pieces through a work file to keep memory safe."
+                )
+                var left: ShortArray? = source
+                var right: ShortArray? = rightSnap
+                val rec = withContext(Dispatchers.IO) {
+                    val r = inMemoryToWorkRecording(left!!, right, rate, workingTitle)
+                    left = null
+                    right = null
+                    r
+                }
+                if (rec == null) {
+                    isProcessing = false
+                    AccessibilityHelper.announceAction(view, context, "This recording is too large to process in memory, and the work file could not be made.")
+                    return@launch
+                }
+                adoptWorkRecording(rec)
+                isProcessing = false
+                var longLine = "Broadcast ready. Done."
+                applyLongEffect("Broadcast Ready", doneLine = { longLine }) { recording, progress ->
+                    com.example.audio.BroadcastReadyLong.run(
+                        context,
+                        recording,
+                        progress,
+                        onSummary = { line -> longLine = line }
+                    )
+                }
+            }
+            return
+        }
         scope.launch {
             isProcessing = true
             var spoken = 0
@@ -2087,6 +2345,44 @@ fun AudioFeatureWorkspaceScreen(
         val source = workingPcm
         val rightSnap = workingRightPcm?.takeIf { it.size == source.size }
         val rate = workingSampleRate.coerceAtLeast(8000)
+        val totalBytes = (source.size.toLong() + (rightSnap?.size ?: 0).toLong()) * 2L
+        if (totalBytes > CLEAN_ONE_PRESS_MEMORY_BYTES) {
+            // Too large to hold a working copy of in memory: write it to a work file and run the
+            // same five steps a chunk at a time through the long-recording path.
+            scope.launch {
+                isProcessing = true
+                AccessibilityHelper.announceAction(
+                    view,
+                    context,
+                    "This recording is large, so Clean Audio in One Click runs in pieces through a work file to keep memory safe."
+                )
+                var left: ShortArray? = source
+                var right: ShortArray? = rightSnap
+                val rec = withContext(Dispatchers.IO) {
+                    val r = inMemoryToWorkRecording(left!!, right, rate, workingTitle)
+                    left = null
+                    right = null
+                    r
+                }
+                if (rec == null) {
+                    isProcessing = false
+                    AccessibilityHelper.announceAction(view, context, "This recording is too large to clean in memory, and the work file could not be made.")
+                    return@launch
+                }
+                adoptWorkRecording(rec)
+                isProcessing = false
+                var longLine = "Cleaned in one click. Done."
+                applyLongEffect("Clean Audio in One Click", doneLine = { longLine }) { recording, progress ->
+                    com.example.audio.BroadcastReadyLong.runClean(
+                        context,
+                        recording,
+                        progress,
+                        onSummary = { line -> longLine = line }
+                    )
+                }
+            }
+            return
+        }
         scope.launch {
             isProcessing = true
             try {
@@ -2101,17 +2397,48 @@ fun AudioFeatureWorkspaceScreen(
                 ) {
                     withContext(Dispatchers.Default) {
                         if (rightSnap != null) {
-                            val r = com.example.audio.CleanAudioOneClick.runStereo(source, rightSnap, rate) { percent ->
-                                com.example.accessibility.EffectProgress.report(percent)
-                            }
+                            val r = com.example.audio.CleanAudioOneClick.runStereo(
+                                left = source,
+                                right = rightSnap,
+                                sampleRate = rate,
+                                blendPercent = 0,
+                                modelName = "DPDFNet at forty eight kilohertz",
+                                denoise = { samples, sampleRate ->
+                                    com.example.audio.SpectrumDenoiser.denoise(
+                                        context,
+                                        samples,
+                                        sampleRate,
+                                        com.example.audio.SpectrumModel.DPDFNET,
+                                        1f
+                                    )
+                                },
+                                onProgress = { percent ->
+                                    com.example.accessibility.EffectProgress.report(percent)
+                                }
+                            )
                             resultLeft = r.left
                             resultRight = r.right.takeIf { it.isNotEmpty() && it.size == r.left.size }
                             resultSummary = r.summary
                             refused = r.refused
                         } else {
-                            val r = com.example.audio.CleanAudioOneClick.run(source, rate) { percent ->
-                                com.example.accessibility.EffectProgress.report(percent)
-                            }
+                            val r = com.example.audio.CleanAudioOneClick.run(
+                                pcm = source,
+                                sampleRate = rate,
+                                blendPercent = 0,
+                                modelName = "DPDFNet at forty eight kilohertz",
+                                denoise = { samples, sampleRate ->
+                                    com.example.audio.SpectrumDenoiser.denoise(
+                                        context,
+                                        samples,
+                                        sampleRate,
+                                        com.example.audio.SpectrumModel.DPDFNET,
+                                        1f
+                                    )
+                                },
+                                onProgress = { percent ->
+                                    com.example.accessibility.EffectProgress.report(percent)
+                                }
+                            )
                             resultLeft = r.pcm
                             resultRight = null
                             resultSummary = r.summary
@@ -4073,6 +4400,9 @@ fun AudioFeatureWorkspaceScreen(
                             },
                             onRemoveSilenceAll = { settings -> removeSilence(settings) },
                             onTrimSilenceEnds = { thresholdDb, keepMs -> trimTheEnds(thresholdDb, keepMs) },
+                            onTrimSilenceEdge = { thresholdDb, keepMs, edge -> trimSilenceEdge(thresholdDb, keepMs, edge) },
+                            autoThresholdDb = autoSilenceThresholdDb,
+                            onAutoThreshold = { setSilenceThresholdFromRecording() },
                             onFindSilences = { settings -> findSilences(settings) },
                             onRemoveSilenceSpan = { span, settings -> removeSilencePause(span, settings) },
                             onClearSilencePauses = { silencePauses = emptyList() },

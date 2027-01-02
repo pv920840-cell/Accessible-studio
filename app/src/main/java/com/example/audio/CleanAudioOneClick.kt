@@ -1,20 +1,21 @@
 package com.example.audio
 
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
- * The five steps of the tutorial in one press, and nothing else.
+ * The one-press chain: the dead air first, then the noise, then the voice chain.
  *
- * The peaks first, so every step after it works at a known level. Then the noise, taken out with a
- * profile learned from the first thirty seconds of this recording. Then everything below ninety five
- * hertz rolled off, which is the low rolloff a voice wants. Then a compressor at minus fifteen
- * decibels and two point seven to one. Then the peaks set to minus 0.3 dBFS, with a true peak
- * limiter at the same ceiling so the loudest moment lands where the tutorial puts it and the file
- * cannot clip.
+ * 1. The silences are trimmed on the recording as it came in, at a threshold read from its own
+ * noise floor. Done after a level lift the gaps no longer register and words get clipped.
+ * 2. The noise is taken out by the speech model the app ships, with a share of the original mixed
+ * back in so a second voice, such as a screen reader, is not swallowed. The share is a slider.
+ * 3. The tone, the compressor, the loudness target and the peak are the chain Studio Voice runs, so
+ * the result lands on minus sixteen LUFS and minus one and a half decibels of true peak instead of
+ * being pushed to full scale, which only made the noise that was left sound louder.
  *
- * This is not Make It Broadcast Ready and it does not replace it. Broadcast Ready repairs clicks,
- * finds the fan's own tones, shapes the tone, de-esses and sets the loudness to minus 16 LUFS. This
- * one is the five steps and stops.
+ * It reports the number it achieved: the noise floor before and after, measured in ten millisecond
+ * windows, so "cleaned" is never a claim without evidence.
  */
 object CleanAudioOneClick {
 
@@ -24,6 +25,15 @@ object CleanAudioOneClick {
         val summary: String,
         val refused: String? = null
     )
+
+    /** The share of the original mixed back in when the slider has not been moved. */
+    const val DEFAULT_BLEND_PERCENT = 15
+
+    /** A pause shorter than this is left alone by the trim. */
+    private const val GAP_MIN_MS = 300L
+
+    /** How long a pause is left once it is trimmed. */
+    private const val GAP_TARGET_MS = 180L
 
     /** Below this peak there is nothing to lift: the recording is silence or a whisper. */
     private const val MIN_PEAK = 300
@@ -62,17 +72,20 @@ object CleanAudioOneClick {
      * Runs the five steps. [onProgress] gets 0 to 100 in steps of five or more, so a screen reader
      * hears quarters and not a stream of numbers.
      */
-    fun run(pcm: ShortArray, sampleRate: Int, onProgress: (Int) -> Unit = {}): Outcome {
+    fun run(
+        pcm: ShortArray,
+        sampleRate: Int,
+        blendPercent: Int = DEFAULT_BLEND_PERCENT,
+        modelName: String = "the speech model",
+        denoise: ((ShortArray, Int) -> ShortArray?)? = null,
+        onProgress: (Int) -> Unit = {}
+    ): Outcome {
         if (pcm.isEmpty()) {
             return Outcome(pcm, "", "There is nothing to work on.")
         }
         val rate = sampleRate.coerceIn(8000, 96000)
-        var peak = 0
-        for (sample in pcm) {
-            val a = abs(sample.toInt())
-            if (a > peak) peak = a
-        }
-        if (peak < MIN_PEAK) {
+        val before = NoiseFloor.measure(pcm, rate)
+        if (before.loudDb() < NoiseFloor.amplitudeDb(MIN_PEAK)) {
             return Outcome(
                 pcm,
                 "",
@@ -82,72 +95,83 @@ object CleanAudioOneClick {
 
         // Every step that throws is named here, so the line he hears cannot describe it as done.
         val failedSteps = mutableListOf<String>()
+        onProgress(5)
 
-        // 1. The peaks, so every step after this works at a known level.
-        val startGain = PeakNormalize.gainFor(peak)
-        val startWords = PeakNormalize.words(peak, startGain)
-        var out = PeakNormalize.apply(pcm, startGain)
-        onProgress(15)
-
-        // 2. The noise, with a profile learned from the head of this recording.
-        val headFrames = minOf(out.size, rate * HEAD_SECONDS)
-        val head = if (headFrames > 0) out.copyOfRange(0, headFrames) else ShortArray(0)
-        val profile = guarded(failedSteps, "noise profile", null as FloatArray?) {
-            PodcastCleaner.learnedProfile(head, rate)
+        // 1. The dead air first, on the recording as it came in. Done after the level lift the gaps
+        // no longer register and the words at their edges get clipped.
+        val trimmed = guarded(failedSteps, "silence trim", pcm) {
+            SilenceRemover.removeSilenceOutcome(pcm, rate, gapSettingsFor(before)).first
         }
-        val cleaned = guarded(failedSteps, "noise", out as ShortArray?) {
-            PodcastCleaner.processOffline(out, rate, PodcastStrength.MEDIUM, profile)
-        }
-        if (cleaned != null && cleaned.isNotEmpty()) out = cleaned
-        onProgress(45)
+        onProgress(25)
 
-        // 3. The low rolloff a voice wants.
-        out = guarded(failedSteps, "low rolloff", out) {
-            StudioAudioProcessor.applyHighPassFilter(out, ROLLOFF_HZ, rate)
+        // 2. The noise, with the speech model when it is there, and a share of the original kept.
+        val keep = blendPercent.coerceIn(0, 50)
+        val model = denoise?.let { runModel ->
+            guarded(failedSteps, "speech model", null as ShortArray?) { runModel(trimmed, rate) }
+        }
+        val cleaned: ShortArray
+        val noiseWords: String
+        if (model != null && model.size == trimmed.size) {
+            cleaned = ShortArray(trimmed.size) { i ->
+                val m = model[i].toFloat()
+                val o = trimmed[i].toFloat()
+                (m * (100 - keep) / 100f + o * keep / 100f).roundToInt().coerceIn(-32767, 32767).toShort()
+            }
+            noiseWords = if (keep > 0) {
+                "the noise was taken out by " + modelName + ", with " + keep +
+                    " percent of the original kept so a second voice is not swallowed"
+            } else {
+                "the noise was taken out by " + modelName
+            }
+        } else {
+            cleaned = spectralClean(trimmed, rate, failedSteps)
+            noiseWords = "the speech model could not run on this recording, so the noise was taken out " +
+                "by the spectral cleaner instead"
         }
         onProgress(60)
 
-        // 4. The compressor, at the numbers the tutorial uses.
-        out = guarded(failedSteps, "compressor", out) {
-            BroadcastChain.compressor(
-                out,
-                rate,
-                thresholdDb = COMP_THRESHOLD_DB,
-                floorDb = -40.0,
-                ratio = COMP_RATIO,
-                attackMs = 200.0,
-                releaseMs = 1000.0,
-                makeupDb = 0.0
+        // 3. The tone, the compressor, the loudness target and the peak, the same chain Studio Voice
+        // runs, so the result lands on minus sixteen LUFS instead of being pushed to full scale.
+        var voiceWords = ""
+        val voiced = try {
+            val sv = StudioVoiceChain.run(cleaned, rate, StudioVoiceSettings(), trimGaps = false)
+            voiceWords = sv.summary.trim().removePrefix("Studio voice.").trim()
+            sv.pcm
+        } catch (t: Throwable) {
+            com.example.util.StudioErrorReport.report(
+                null,
+                "Clean Audio in One Click: tone and level",
+                t,
+                "The tone and level half of the one-press chain stopped.",
+                "The tone and level could not be done."
             )
-        }
-        onProgress(80)
-
-        // 5. The peaks at minus 0.3 dBFS, then the ceiling held by the limiter. Here the normalize
-        // comes first and nothing undoes it, because this tool sets no loudness target: the peak is
-        // the whole level statement, exactly as the tutorial's last step is.
-        var endPeak = 0
-        for (sample in out) {
-            val a = abs(sample.toInt())
-            if (a > endPeak) endPeak = a
-        }
-        val endGain = PeakNormalize.gainFor(endPeak)
-        val endWords = PeakNormalize.words(endPeak, endGain)
-        out = PeakNormalize.apply(out, endGain)
-        out = guarded(failedSteps, "limiter", out) {
-            StudioAudioProcessor.applyTruePeakLimiter(out, ceilingDb = CEILING_DB, releaseMs = 80.0f, sampleRate = rate)
+            failedSteps.add("tone and level")
+            cleaned
         }
         onProgress(100)
 
+        val after = NoiseFloor.measure(voiced, rate)
+        val savedMs = ((pcm.size - trimmed.size).toLong() * 1000L / rate).coerceAtLeast(0L)
+        val gapWords = if (savedMs >= 500L) {
+            "The dead air went first, " + (savedMs / 1000L) + " seconds of it. "
+        } else {
+            ""
+        }
+        val drop = (before.quietDb() - after.quietDb()).coerceAtLeast(0f)
+        val dropSentence = if (drop < 1f) {
+            "The noise floor did not come down; it sits at " + NoiseFloor.words(after.quietDb()) + " decibels"
+        } else {
+            "The noise floor came down " + NoiseFloor.words(drop) + " decibels, from " +
+                NoiseFloor.words(before.quietDb()) + " to " + NoiseFloor.words(after.quietDb())
+        }
         val summary = if (failedSteps.isEmpty()) {
-            "Cleaned in one click. " + startWords +
-                ", noise taken out with a profile learned from the first thirty seconds, " +
-                "everything below ninety five hertz rolled off, compressed at minus 15 decibels and 2.7 to 1, " +
-                endWords + ", and the peaks held at minus 0.3 decibels."
+            "Cleaned in one click. " + dropSentence + ". " + gapWords +
+                noiseWords + ". Then " + voiceWords
         } else {
             "Cleaned in one click, but " + failedSteps.joinToString(", ") +
-                " did not run. The rest of the chain was applied."
+                " did not run. The rest of the chain was applied. " + dropSentence + "."
         }
-        return Outcome(out, summary, null)
+        return Outcome(voiced, summary, null)
     }
 
     /** What a stereo run did: both channels kept, never mixed down to mono. */
@@ -167,21 +191,20 @@ object CleanAudioOneClick {
         left: ShortArray,
         right: ShortArray,
         sampleRate: Int,
+        blendPercent: Int = DEFAULT_BLEND_PERCENT,
+        modelName: String = "the speech model",
+        denoise: ((ShortArray, Int) -> ShortArray?)? = null,
         onProgress: (Int) -> Unit = {}
     ): StereoOutcome {
         if (left.isEmpty() || right.size != left.size) {
-            val mono = run(left, sampleRate, onProgress)
+            val mono = run(left, sampleRate, blendPercent, modelName, denoise, onProgress)
             return StereoOutcome(mono.pcm, ShortArray(0), mono.summary, mono.refused)
         }
         val rate = sampleRate.coerceIn(8000, 96000)
-        var peak = 0
-        for (i in left.indices) {
-            val a = abs(left[i].toInt())
-            if (a > peak) peak = a
-            val b = abs(right[i].toInt())
-            if (b > peak) peak = b
-        }
-        if (peak < MIN_PEAK) {
+        val before = NoiseFloor.Levels()
+        before.addAll(left, left.size, rate)
+        before.addAll(right, right.size, rate)
+        if (before.loudDb() < NoiseFloor.amplitudeDb(MIN_PEAK)) {
             return StereoOutcome(
                 left,
                 right,
@@ -190,89 +213,150 @@ object CleanAudioOneClick {
             )
         }
         val failedSteps = mutableListOf<String>()
-        val startGain = PeakNormalize.gainFor(peak)
-        val startWords = PeakNormalize.words(peak, startGain)
-        var outL = PeakNormalize.apply(left, startGain)
-        var outR = PeakNormalize.apply(right, startGain)
-        onProgress(15)
+        onProgress(5)
 
-        val headFrames = minOf(outL.size, rate * HEAD_SECONDS)
-        val head = ShortArray(headFrames) { i -> ((outL[i].toInt() + outR[i].toInt()) / 2).toShort() }
-        val profile = guarded(failedSteps, "noise profile", null as FloatArray?) {
-            PodcastCleaner.learnedProfile(head, rate)
+        // 1. The dead air first, measured on the pair so both channels are cut at the same frame.
+        val gaps = gapSettingsFor(before)
+        val trimmedPair = guarded(failedSteps, "silence trim", left to right) {
+            val result = SilenceRemover.removeSilenceOutcomeStereo(left, right, rate, gaps)
+            result.first to result.second
         }
-        val cleanedL = guarded(failedSteps, "noise", outL as ShortArray?) {
-            PodcastCleaner.processOffline(outL, rate, PodcastStrength.MEDIUM, profile)
-        }
-        val cleanedR = guarded(failedSteps, "noise", outR as ShortArray?) {
-            PodcastCleaner.processOffline(outR, rate, PodcastStrength.MEDIUM, profile)
-        }
-        if (cleanedL != null && cleanedL.size == outL.size) outL = cleanedL
-        if (cleanedR != null && cleanedR.size == outR.size) outR = cleanedR
-        onProgress(45)
+        val trimmedLeft = trimmedPair.first
+        val trimmedRight = trimmedPair.second
+        onProgress(25)
 
-        outL = guarded(failedSteps, "low rolloff", outL) {
-            StudioAudioProcessor.applyHighPassFilter(outL, ROLLOFF_HZ, rate)
+        // 2. The noise on each channel, with the same share of the original kept in both.
+        val keep = blendPercent.coerceIn(0, 50)
+        val modelLeft = denoise?.let { runModel ->
+            guarded(failedSteps, "speech model", null as ShortArray?) { runModel(trimmedLeft, rate) }
         }
-        outR = guarded(failedSteps, "low rolloff", outR) {
-            StudioAudioProcessor.applyHighPassFilter(outR, ROLLOFF_HZ, rate)
+        val modelRight = denoise?.let { runModel ->
+            guarded(failedSteps, "speech model", null as ShortArray?) { runModel(trimmedRight, rate) }
+        }
+        val bothModelled = modelLeft != null && modelRight != null &&
+            modelLeft.size == trimmedLeft.size && modelRight.size == trimmedRight.size
+        val cleanedLeft: ShortArray
+        val cleanedRight: ShortArray
+        val noiseWords: String
+        if (bothModelled) {
+            cleanedLeft = blend(trimmedLeft, modelLeft!!, keep)
+            cleanedRight = blend(trimmedRight, modelRight!!, keep)
+            noiseWords = if (keep > 0) {
+                "the noise was taken out by " + modelName + ", with " + keep +
+                    " percent of the original kept so a second voice is not swallowed"
+            } else {
+                "the noise was taken out by " + modelName
+            }
+        } else {
+            val mix = ShortArray(trimmedLeft.size) { i ->
+                ((trimmedLeft[i].toInt() + trimmedRight[i].toInt()) / 2).toShort()
+            }
+            val cleanedMix = spectralClean(mix, rate, failedSteps)
+            cleanedLeft = cleanedMix
+            cleanedRight = cleanedMix.copyOf()
+            noiseWords = "the speech model could not run on this recording, so the noise was taken out " +
+                "by the spectral cleaner instead"
         }
         onProgress(60)
 
-        outL = guarded(failedSteps, "compressor", outL) {
-            BroadcastChain.compressor(outL, rate, thresholdDb = COMP_THRESHOLD_DB, floorDb = -40.0, ratio = COMP_RATIO, attackMs = 200.0, releaseMs = 1000.0, makeupDb = 0.0)
-        }
-        outR = guarded(failedSteps, "compressor", outR) {
-            BroadcastChain.compressor(outR, rate, thresholdDb = COMP_THRESHOLD_DB, floorDb = -40.0, ratio = COMP_RATIO, attackMs = 200.0, releaseMs = 1000.0, makeupDb = 0.0)
-        }
-        onProgress(80)
-
-        var endPeak = 0
-        for (i in outL.indices) {
-            val a = abs(outL[i].toInt())
-            if (a > endPeak) endPeak = a
-            val b = abs(outR[i].toInt())
-            if (b > endPeak) endPeak = b
-        }
-        val endGain = PeakNormalize.gainFor(endPeak)
-        val endWords = PeakNormalize.words(endPeak, endGain)
-        val scaledL = PeakNormalize.apply(outL, endGain)
-        val scaledR = PeakNormalize.apply(outR, endGain)
-        val limL = StudioVoiceChain.PeakLimiter(rate, CEILING_DB)
-        val limR = StudioVoiceChain.PeakLimiter(rate, CEILING_DB)
-        val finL = ShortArray(scaledL.size)
-        val finR = ShortArray(scaledR.size)
-        var write = 0
-        for (i in scaledL.indices) {
-            val hl = limL.push(scaledL[i].toDouble())
-            val hr = limR.push(scaledR[i].toDouble())
-            if (!hl.isNaN() && !hr.isNaN() && write < finL.size) {
-                finL[write] = StudioVoiceChain.quantise(hl)
-                finR[write] = StudioVoiceChain.quantise(hr)
-                write++
-            }
-        }
-        val tailL = limL.finish()
-        val tailR = limR.finish()
-        for (k in tailL.indices) {
-            if (write < finL.size) {
-                finL[write] = StudioVoiceChain.quantise(tailL[k])
-                finR[write] = StudioVoiceChain.quantise(tailR[k])
-                write++
-            }
+        // 3. The tone, the compressor, the loudness target and the peak, on the pair.
+        var voiceWords = ""
+        var outLeft = cleanedLeft
+        var outRight = cleanedRight
+        try {
+            val sv = StudioVoiceChain.runStereo(
+                cleanedLeft,
+                cleanedRight,
+                rate,
+                StudioVoiceSettings(),
+                trimGaps = false
+            )
+            voiceWords = sv.summary.trim().removePrefix("Studio voice.").trim()
+            outLeft = sv.left
+            outRight = sv.right
+        } catch (t: Throwable) {
+            com.example.util.StudioErrorReport.report(
+                null,
+                "Clean Audio in One Click: tone and level",
+                t,
+                "The tone and level half of the one-press chain stopped on a stereo recording.",
+                "The tone and level could not be done."
+            )
+            failedSteps.add("tone and level")
         }
         onProgress(100)
-        val outLeft = if (write == finL.size) finL else finL.copyOf(write)
-        val outRight = if (write == finR.size) finR else finR.copyOf(write)
+
+        val after = NoiseFloor.Levels()
+        after.addAll(outLeft, outLeft.size, rate)
+        after.addAll(outRight, outRight.size, rate)
+        val savedMs = ((left.size - trimmedLeft.size).toLong() * 1000L / rate).coerceAtLeast(0L)
+        val gapWords = if (savedMs >= 500L) {
+            "The dead air went first, " + (savedMs / 1000L) + " seconds of it. "
+        } else {
+            ""
+        }
+        val drop = (before.quietDb() - after.quietDb()).coerceAtLeast(0f)
+        val dropSentence = if (drop < 1f) {
+            "The noise floor did not come down; it sits at " + NoiseFloor.words(after.quietDb()) + " decibels"
+        } else {
+            "The noise floor came down " + NoiseFloor.words(drop) + " decibels, from " +
+                NoiseFloor.words(before.quietDb()) + " to " + NoiseFloor.words(after.quietDb())
+        }
         val summary = if (failedSteps.isEmpty()) {
-            "Cleaned in one click. " + startWords +
-                ", noise taken out with a profile learned from the first thirty seconds, " +
-                "everything below ninety five hertz rolled off, compressed at minus 15 decibels and 2.7 to 1, " +
-                endWords + ", and the peaks held at minus 0.3 decibels. Both channels were kept."
+            "Cleaned in one click. " + dropSentence + ". " + gapWords +
+                noiseWords + ". Then " + voiceWords + " Both channels were kept."
         } else {
             "Cleaned in one click, but " + failedSteps.joinToString(", ") +
-                " did not run. The rest of the chain was applied."
+                " did not run. The rest of the chain was applied. " + dropSentence +
+                ". Both channels were kept."
         }
         return StereoOutcome(outLeft, outRight, summary, null)
+    }
+
+    /** One channel mixed from the model's output and the original, at [keep] percent original. */
+    private fun blend(original: ShortArray, model: ShortArray, keep: Int): ShortArray =
+        ShortArray(original.size) { i ->
+            val m = model[i].toFloat()
+            val o = original[i].toFloat()
+            (m * (100 - keep) / 100f + o * keep / 100f).roundToInt().coerceIn(-32767, 32767).toShort()
+        }
+
+    /** The silence settings this recording is trimmed with, from its own noise floor. */
+    private fun gapSettingsFor(levels: NoiseFloor.Levels): SilenceSettings = SilenceSettings(
+        thresholdDb = NoiseFloor.trimThresholdDb(levels.quietDb()),
+        minSilenceMs = GAP_MIN_MS,
+        targetMs = GAP_TARGET_MS,
+        reducePercent = 100,
+        maxSilenceMs = GAP_TARGET_MS,
+        crossfadeMs = 20L,
+        keepEdgeMs = 80L
+    )
+
+    /**
+     * The spectral cleaner, used only when the speech model cannot run.
+     *
+     * The profile is learned from a real stretch of the recording's own quiet, found by
+     * [NoiseFloor.profileStretch], not from the opening, which on a take that starts with speech is
+     * the speech itself.
+     */
+    private fun spectralClean(samples: ShortArray, rate: Int, failedSteps: MutableList<String>): ShortArray {
+        val out = samples.copyOf()
+        val levels = NoiseFloor.measure(samples, rate)
+        val profile = guarded(failedSteps, "noise profile", null as FloatArray?) {
+            val stretch = NoiseFloor.profileStretch(
+                samples,
+                rate,
+                NoiseFloor.profileThresholdDb(levels.quietDb())
+            ) ?: samples.copyOfRange(0, minOf(samples.size, rate * HEAD_SECONDS))
+            PodcastCleaner.learnedProfile(stretch, rate)
+        }
+        guarded(failedSteps, "noise", Unit) {
+            MemorySafeChain.runInPlace(
+                out,
+                rate,
+                listOf(PodcastCleaner.Continuous(PodcastStrength.MEDIUM, profile))
+            )
+        }
+        return out
     }
 }

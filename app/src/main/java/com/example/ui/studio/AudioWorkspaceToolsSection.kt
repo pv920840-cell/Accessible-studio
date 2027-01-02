@@ -193,6 +193,12 @@ fun AudioWorkspaceToolsSection(
     onRemoveSilenceAll: ((SilenceSettings) -> Unit)? = null,
     /** Trims the silence at the start and the end, stereo and long files included. */
     onTrimSilenceEnds: ((thresholdDb: Float, keepMs: Long) -> Unit)? = null,
+    /** Trims the silence at one end or both, the way GoldWave's Trim Silence does. */
+    onTrimSilenceEdge: ((thresholdDb: Float, keepMs: Long, edge: com.example.audio.EdgeTrim) -> Unit)? = null,
+    /** The threshold the automatic option worked out from the recording, or null when it has not run. */
+    autoThresholdDb: Float? = null,
+    /** Works the Silence Threshold out from the recording's own noise floor. */
+    onAutoThreshold: (() -> Unit)? = null,
     /** Finds the pauses and lists each one with where it starts and ends. */
     onFindSilences: ((SilenceSettings) -> Unit)? = null,
     /** Removes one of the listed pauses. */
@@ -3106,6 +3112,35 @@ fun AudioWorkspaceToolsSection(
                     } else {
                         onApplyPcmTransform("Trimmed the silence at the ends") { src ->
                             com.example.audio.SilenceRemover.trimEdges(src, sampleRate, thresholdDb, keepMs)
+                        }
+                    }
+                },
+                autoThresholdDb = autoThresholdDb,
+                onAutoThreshold = { onAutoThreshold?.invoke() },
+                onTrimEdge = { thresholdDb, keepMs, edge ->
+                    val edgeLabel = when (edge) {
+                        com.example.audio.EdgeTrim.BEGINNING -> "Removed the silence at the start"
+                        com.example.audio.EdgeTrim.END -> "Removed the silence at the end"
+                        com.example.audio.EdgeTrim.BOTH -> "Removed the silence at the start and the end"
+                    }
+                    val edgeRunner = onTrimSilenceEdge
+                    val longRunner = onApplyLongAudioTool
+                    if (edgeRunner != null) {
+                        edgeRunner(thresholdDb, keepMs, edge)
+                    } else if (mainIsLongRecording && longRunner != null) {
+                        longRunner(edgeLabel) { recording, progress ->
+                            com.example.audio.SilenceRemover.trimEdgeLong(
+                                context,
+                                recording,
+                                thresholdDb,
+                                keepMs,
+                                edge,
+                                progress
+                            )
+                        }
+                    } else {
+                        onApplyPcmTransform(edgeLabel) { src ->
+                            com.example.audio.SilenceRemover.trimEdge(src, sampleRate, thresholdDb, keepMs, edge)
                         }
                     }
                 },

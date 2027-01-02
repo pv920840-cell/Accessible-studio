@@ -16,6 +16,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -37,6 +38,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.accessibility.AccessibilityHelper
+import com.example.audio.EdgeTrim
 import com.example.audio.SilenceSettings
 import com.example.audio.SilenceSpan
 import com.example.ui.components.AccessibleEffectSlider
@@ -53,6 +55,12 @@ fun RemoveSilencePanel(
     busy: Boolean = false,
     onRemoveSilence: (SilenceSettings) -> Unit,
     onTrimEdges: (thresholdDb: Float, keepMs: Long) -> Unit,
+    /** GoldWave's Trim Silence: which end to trim, the threshold, and how much silence to leave. */
+    onTrimEdge: (thresholdDb: Float, keepMs: Long, edge: EdgeTrim) -> Unit = { _, _, _ -> },
+    /** The threshold worked out from the recording's own noise floor, or null when it has not run. */
+    autoThresholdDb: Float? = null,
+    /** Asks for the threshold to be worked out from the recording. */
+    onAutoThreshold: () -> Unit = {},
     /** The pauses the last scan found, each one listed with its own button. */
     pauses: List<SilenceSpan> = emptyList(),
     scanning: Boolean = false,
@@ -73,6 +81,15 @@ fun RemoveSilencePanel(
     var keepEdgeMs by remember { mutableLongStateOf(80L) }
     var roomToneOn by remember { mutableStateOf(false) }
     var lastResult by remember { mutableStateOf("") }
+    var autoOn by remember { mutableStateOf(false) }
+
+    // When the recording has been measured, the threshold the automatic option worked out is used
+    // from then on, and the spoken line already said what it decided and why.
+    LaunchedEffect(autoThresholdDb) {
+        val worked = autoThresholdDb ?: return@LaunchedEffect
+        thresholdDb = worked
+        autoOn = true
+    }
 
     fun settings(): SilenceSettings = SilenceSettings(
         thresholdDb = thresholdDb,
@@ -113,6 +130,125 @@ fun RemoveSilencePanel(
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.testTag("txt_remove_silence_note")
             )
+
+            // The four commands, named the way GoldWave's Silence Reduction and Trim Silence are
+            // named, each its own button. Every one of them is set by the sliders below: the
+            // threshold is the same for all four, Remove All Silence takes its length from Trim Each
+            // Pause To, and the three end commands leave the amount set on Silence to Leave at the
+            // Ends. Nothing outside the recording is touched, and no silence is ever added where
+            // there is less than the amount asked for.
+            Text(
+                text = "The four silence commands",
+                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.semantics { heading() }
+            )
+            Button(
+                onClick = {
+                    AccessibilityHelper.announceAction(
+                        view,
+                        context,
+                        "Remove all silence. Taking every pause out of the recording."
+                    )
+                    onRemoveSilence(settings().copy(reducePercent = 0, maxSilenceMs = 0L))
+                },
+                enabled = !busy,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("btn_remove_all_silence")
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        contentDescription = "Remove All Silence, taking every pause out of the whole recording"
+                    }
+            ) { Text("Remove All Silence", fontWeight = FontWeight.Bold) }
+            OutlinedButton(
+                onClick = {
+                    AccessibilityHelper.announceAction(
+                        view,
+                        context,
+                        "Remove silence beginning and end. Leaving " + keepEdgeMs + " milliseconds at the start and at the end."
+                    )
+                    onTrimEdge(thresholdDb, keepEdgeMs, EdgeTrim.BOTH)
+                },
+                enabled = !busy,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("btn_remove_silence_beginning_end")
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        contentDescription = "Remove Silence Beginning and End, leaving the silence set at the ends"
+                    }
+            ) { Text("Remove Silence Beginning and End", fontWeight = FontWeight.SemiBold) }
+            OutlinedButton(
+                onClick = {
+                    AccessibilityHelper.announceAction(
+                        view,
+                        context,
+                        "Remove silence beginning. Leaving " + keepEdgeMs + " milliseconds at the start."
+                    )
+                    onTrimEdge(thresholdDb, keepEdgeMs, EdgeTrim.BEGINNING)
+                },
+                enabled = !busy,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("btn_remove_silence_beginning")
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        contentDescription = "Remove Silence Beginning, leaving the silence set at the start"
+                    }
+            ) { Text("Remove Silence Beginning", fontWeight = FontWeight.SemiBold) }
+            OutlinedButton(
+                onClick = {
+                    AccessibilityHelper.announceAction(
+                        view,
+                        context,
+                        "Remove silence end. Leaving " + keepEdgeMs + " milliseconds at the end."
+                    )
+                    onTrimEdge(thresholdDb, keepEdgeMs, EdgeTrim.END)
+                },
+                enabled = !busy,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("btn_remove_silence_end")
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        contentDescription = "Remove Silence End, leaving the silence set at the end"
+                    }
+            ) { Text("Remove Silence End", fontWeight = FontWeight.SemiBold) }
+            Text(
+                text = "Remove All Silence takes every pause out completely. The three end commands " +
+                    "only trim the start, the end, or both, and leave the silence you set on Silence to " +
+                    "Leave at the Ends. Every one of them uses the Silence Threshold on this card.",
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.testTag("txt_remove_silence_commands_note")
+            )
+            OutlinedButton(
+                onClick = {
+                    autoOn = true
+                    onAutoThreshold()
+                },
+                enabled = !busy,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("btn_remove_silence_auto_threshold")
+                    .semantics(mergeDescendants = true) {
+                        role = Role.Button
+                        contentDescription = "Set the Silence Threshold from the recording's own noise floor"
+                    }
+            ) { Text("Set the Threshold From the Recording", fontWeight = FontWeight.SemiBold) }
+            if (autoOn && autoThresholdDb != null) {
+                Text(
+                    text = "The threshold is set from the recording: " + autoThresholdDb!!.roundToInt() +
+                        " decibels, two above the quietest tenth of it.",
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.testTag("txt_remove_silence_auto_threshold")
+                )
+            }
             AccessibleEffectSlider(
                 title = "Silence Threshold",
                 value = thresholdDb,

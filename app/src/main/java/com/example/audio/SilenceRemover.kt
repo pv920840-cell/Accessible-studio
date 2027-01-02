@@ -8,6 +8,19 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 
 /**
+ * Which end of a recording the silence is trimmed from.
+ *
+ * This is the choice GoldWave's Trim Silence offers as Leading silence, Trailing silence and Both,
+ * and it is the only thing that changes between the three end commands: the threshold and the amount
+ * of silence to leave are the same for all of them.
+ */
+enum class EdgeTrim {
+    BEGINNING,
+    END,
+    BOTH
+}
+
+/**
  * What Remove Silence is set to.
  *
  * [thresholdDb] is how quiet a stretch has to be to count as silence. [minSilenceMs] is how long it
@@ -293,7 +306,47 @@ object SilenceRemover {
 
     /** Trims the silence at the very start and end, leaving [keepMs] of it. */
     fun trimEdges(samples: ShortArray, sampleRate: Int, thresholdDb: Float, keepMs: Long): ShortArray =
-        StudioAudioProcessor.trimLeadingTrailingSilence(samples, thresholdDb, keepMs, sampleRate)
+        trimEdge(samples, sampleRate, thresholdDb, keepMs, EdgeTrim.BOTH)
+
+    /**
+     * Trims the silence from one end of a recording, or from both, leaving [keepMs] of it.
+     *
+     * This is GoldWave's Trim Silence: the first and last sample that reach the threshold are found,
+     * the amount of silence asked for is left on the end being trimmed, and nothing else in the
+     * recording is touched. If the silence there is shorter than the amount asked for, it is left as
+     * it is rather than padded out with more, which is what GoldWave does.
+     */
+    fun trimEdge(
+        samples: ShortArray,
+        sampleRate: Int,
+        thresholdDb: Float,
+        keepMs: Long,
+        edge: EdgeTrim
+    ): ShortArray {
+        if (samples.isEmpty()) return samples
+        val sr = sampleRate.coerceAtLeast(8000)
+        val threshold = thresholdAmplitude(thresholdDb)
+        val keep = ((keepMs.toDouble() / 1000.0) * sr).toLong().coerceAtLeast(0L)
+        var first = -1
+        var last = -1
+        for (i in samples.indices) {
+            if (abs(samples[i].toInt()) >= threshold) {
+                if (first < 0) first = i
+                last = i
+            }
+        }
+        if (first < 0 || last < first) return samples.copyOf()
+        var start = 0
+        var end = samples.size
+        if (edge == EdgeTrim.BEGINNING || edge == EdgeTrim.BOTH) {
+            start = (first.toLong() - keep).coerceAtLeast(0L).toInt()
+        }
+        if (edge == EdgeTrim.END || edge == EdgeTrim.BOTH) {
+            end = (last.toLong() + keep + 1L).coerceAtMost(samples.size.toLong()).toInt()
+        }
+        if (start == 0 && end == samples.size) return samples.copyOf()
+        return samples.copyOfRange(start, end)
+    }
 
     /**
      * Trims the silence at the very start and end of a stereo recording using a mono mixdown for
@@ -305,6 +358,19 @@ object SilenceRemover {
         sampleRate: Int,
         thresholdDb: Float,
         keepMs: Long
+    ): Pair<ShortArray, ShortArray> = trimEdgeStereo(left, right, sampleRate, thresholdDb, keepMs, EdgeTrim.BOTH)
+
+    /**
+     * The same one-end or both-ends trim for a stereo pair: the edges are found on a mono mixdown and
+     * both channels are cut at the exact same frame, so they never drift apart.
+     */
+    fun trimEdgeStereo(
+        left: ShortArray,
+        right: ShortArray,
+        sampleRate: Int,
+        thresholdDb: Float,
+        keepMs: Long,
+        edge: EdgeTrim
     ): Pair<ShortArray, ShortArray> {
         if (left.isEmpty() || right.size != left.size) return left to right
         val sr = sampleRate.coerceAtLeast(8000)
@@ -320,8 +386,14 @@ object SilenceRemover {
             }
         }
         if (first < 0 || last < first) return left to right
-        val start = (first.toLong() - keep).coerceAtLeast(0L).toInt()
-        val end = (last.toLong() + keep + 1L).coerceAtMost(left.size.toLong()).toInt()
+        var start = 0
+        var end = left.size
+        if (edge == EdgeTrim.BEGINNING || edge == EdgeTrim.BOTH) {
+            start = (first.toLong() - keep).coerceAtLeast(0L).toInt()
+        }
+        if (edge == EdgeTrim.END || edge == EdgeTrim.BOTH) {
+            end = (last.toLong() + keep + 1L).coerceAtMost(left.size.toLong()).toInt()
+        }
         if (start == 0 && end == left.size) return left to right
         return left.copyOfRange(start, end) to right.copyOfRange(start, end)
     }
@@ -488,6 +560,21 @@ object SilenceRemover {
         thresholdDb: Float,
         keepMs: Long,
         onProgress: (Int) -> Unit = {}
+    ): LongRecording? = trimEdgeLong(context, source, thresholdDb, keepMs, EdgeTrim.BOTH, onProgress)
+
+    /**
+     * The one-end or both-ends trim for a long recording, a chunk at a time into a new work file.
+     *
+     * The scan finds the first and last frame that reach the threshold, then only the range that is
+     * kept is read and written, so nothing the size of the whole recording is ever held.
+     */
+    fun trimEdgeLong(
+        context: Context,
+        source: LongRecording,
+        thresholdDb: Float,
+        keepMs: Long,
+        edge: EdgeTrim,
+        onProgress: (Int) -> Unit = {}
     ): LongRecording? {
         if (source.sampleCount <= 0L || source.sampleRate <= 0) return null
         val sr = source.sampleRate
@@ -519,8 +606,15 @@ object SilenceRemover {
             onProgress(((position * 40L) / source.sampleCount).toInt().coerceIn(0, 40))
         }
         if (first < 0L || last < first) return null
-        val start = (first - keep).coerceAtLeast(0L)
-        val end = (last + keep + 1L).coerceAtMost(source.sampleCount)
+        var start = 0L
+        var end = source.sampleCount
+        if (edge == EdgeTrim.BEGINNING || edge == EdgeTrim.BOTH) {
+            start = (first - keep).coerceAtLeast(0L)
+        }
+        if (edge == EdgeTrim.END || edge == EdgeTrim.BOTH) {
+            end = (last + keep + 1L).coerceAtMost(source.sampleCount)
+        }
+        if (end <= start) return null
         val buffer = ShortArray(65536 * ch)
         var writer: LongRecording.Writer? = null
         return try {

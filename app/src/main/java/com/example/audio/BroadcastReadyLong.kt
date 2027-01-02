@@ -128,41 +128,109 @@ object BroadcastReadyLong {
         val rate = source.sampleRate.coerceIn(8000, 96000)
         val ch = source.channels.coerceIn(1, 2)
 
-        val head = readHead(source, rate)
-        if (head.isEmpty()) return null
-        val profile = PodcastCleaner.learnedProfile(head, rate)
+        // 1. The noise floor of the recording as it came in, read a chunk at a time, so the trim
+        // threshold and the reported drop both come from this recording and not from a fixed number.
+        val before = measureNoiseFloor(source, rate, ch) { percent -> onProgress((percent * 8) / 100) }
+        if (before.isEmpty()) return null
 
-        // The peaks first, from the loudest moment anywhere in the file, applied as the first step
-        // of the chain so every step after it works at a known level.
-        val startPeak = filePeak(source)
-        val startGain = PeakNormalize.gainFor(startPeak)
-        val startWords = PeakNormalize.words(startPeak, startGain)
-        onProgress(2)
+        // 2. The dead air first, on the original. Done after the level lift the gaps no longer
+        // register and the words at their edges get clipped.
+        val gaps = SilenceSettings(
+            thresholdDb = NoiseFloor.trimThresholdDb(before.quietDb()),
+            minSilenceMs = 300L,
+            targetMs = 180L,
+            reducePercent = 100,
+            maxSilenceMs = 180L,
+            crossfadeMs = 20L,
+            keepEdgeMs = 80L
+        )
+        val trimmed = SilenceRemover.removeSilenceLong(context, source, gaps) { percent ->
+            onProgress(8 + (percent * 12) / 100)
+        }.first ?: return null
+        val trimmedFrames = trimmed.sampleCount
 
-        val chained = chain(context, source, rate, ch, { cleanStageList(rate, profile, startGain) }) { percent ->
-            onProgress(2 + (percent * 78) / 100)
-        } ?: return null
+        // 3. DPDFNet at 48 kHz, a block at a time, with no blend and no original mixed back.
+        val denoised = chain(context, trimmed, rate, ch, {
+            listOf(
+                SpectrumCleanerBlockTransform(
+                    context = context,
+                    model = SpectrumModel.DPDFNET,
+                    strength = 100,
+                    params = SpectralDenoiseParams(),
+                    noiseProfile = null
+                )
+            )
+        }) { percent -> onProgress(20 + (percent * 40) / 100) }
+        trimmed.delete()
+        if (denoised == null) return null
 
-        // The peaks at the end: measured over the whole file again, then applied with the limiter,
-        // which holds the same ceiling so the finished file cannot clip.
-        val endPeak = filePeak(chained)
-        val endGain = PeakNormalize.gainFor(endPeak)
-        val endWords = PeakNormalize.words(endPeak, endGain)
-        val finished = applyGainAndLimiter(context, chained, endGain, -0.3f) { percent ->
-            onProgress(80 + (percent * 20) / 100)
-        }
-        chained.delete()
+        // 4. The voice chain: the rumble cut, the two tone moves, the compressor, minus sixteen
+        // LUFS, the loudness range and the true peak. The same numbers Studio Voice runs.
+        var voiceWords = ""
+        val finished = StudioVoiceLong.run(
+            context = context,
+            source = denoised,
+            settings = StudioVoiceSettings(),
+            trimGaps = false,
+            onProgress = { percent -> onProgress(60 + (percent * 35) / 100) },
+            onSummary = { line -> voiceWords = line }
+        )
+        denoised.delete()
         if (finished == null) return null
         onProgress(100)
 
+        // 5. The number that matters: what the noise floor actually did.
+        val after = measureNoiseFloor(finished, rate, ch) { }
+        val drop = (before.quietDb() - after.quietDb()).coerceAtLeast(0f)
+        val dropSentence = if (drop < 1f) {
+            "The noise floor did not come down; it sits at " + NoiseFloor.words(after.quietDb()) + " decibels"
+        } else {
+            "The noise floor came down " + NoiseFloor.words(drop) + " decibels, from " +
+                NoiseFloor.words(before.quietDb()) + " to " + NoiseFloor.words(after.quietDb())
+        }
+        val savedMs = ((source.sampleCount - trimmedFrames) * 1000L / rate).coerceAtLeast(0L)
+        val gapWords = if (savedMs >= 500L) {
+            "The dead air went first, " + (savedMs / 1000L) + " seconds of it. "
+        } else {
+            ""
+        }
+        val voiceLine = voiceWords.trim().removePrefix("Studio voice.").trim()
         onSummary(
-            "Cleaned in one click. " + startWords +
-                ", noise taken out with a profile learned from the first thirty seconds, " +
-                "everything below ninety five hertz rolled off, compressed at minus 15 decibels and 2.7 to 1, " +
-                endWords + ", and the peaks held at minus 0.3 decibels. " +
-                "Both channels were kept."
+            "Cleaned in one click. " + dropSentence + ". " + gapWords +
+                "The noise was taken out by DPDFNet at forty eight kilohertz. Then " + voiceLine +
+                " Both channels were kept."
         )
         return finished
+    }
+
+    /** The noise floor of a whole file, read a chunk at a time. */
+    private fun measureNoiseFloor(
+        source: LongRecording,
+        rate: Int,
+        ch: Int,
+        onProgress: (Int) -> Unit
+    ): NoiseFloor.Levels {
+        val levels = NoiseFloor.Levels()
+        val chunkFrames = (CHUNK / ch).coerceAtLeast(1)
+        val buffer = ShortArray(chunkFrames * ch)
+        val lane = ShortArray(chunkFrames)
+        var position = 0L
+        while (position < source.sampleCount) {
+            val wanted = minOf(chunkFrames.toLong(), source.sampleCount - position).toInt()
+            val got = source.read(position, buffer, wanted)
+            if (got <= 0) break
+            for (c in 0 until ch) {
+                var f = 0
+                while (f < got) {
+                    lane[f] = buffer[f * ch + c]
+                    f++
+                }
+                levels.addAll(lane, got, rate)
+            }
+            position += got
+            onProgress(((position * 100L) / source.sampleCount).toInt().coerceIn(0, 100))
+        }
+        return levels
     }
 
     /** The five steps in order, built fresh for each channel. */

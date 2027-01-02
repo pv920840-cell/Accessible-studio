@@ -213,3 +213,55 @@ class VoiceCleanerBlockTransform(
         }
     }
 }
+
+/**
+ * DPDFNet and the voice repair over a whole file, a block at a time.
+ *
+ * The model takes the noise out; the repair puts back the words it swallowed, using the same
+ * [VoiceRepairPass] the short recording uses, with the noise floor measured over the whole file so a
+ * block boundary does not change what counts as voice. The smoothed repair weight is carried from
+ * one block into the next, so a repaired word that straddles a boundary does not step.
+ */
+class DpdfRepairBlockTransform(
+    context: Context,
+    private val noiseFloorDb: Float,
+    /** Counts the repaired stretches in slot 0 and their total milliseconds in slot 1. */
+    private val counters: LongArray,
+    private val strength: Int = 100
+) : StreamingAudioFile.BlockTransform {
+
+    private val appContext = context.applicationContext
+    private var carryWeight = 0f
+
+    override fun process(buf: ShortArray, count: Int, sampleRate: Int) {
+        if (count <= 0) return
+        val original = ShortArray(count) { buf[it] }
+        val model = SpectrumDenoiser.denoise(appContext, original, sampleRate, SpectrumModel.DPDFNET, strength / 100f)
+        if (model == null || model.size != count) {
+            // The model could not run on this block: leave it as it came in rather than risk silence.
+            for (i in 0 until count) buf[i] = original[i]
+            return
+        }
+        val repaired = try {
+            VoiceRepairPass.run(original, model, sampleRate, noiseFloorDb, carryWeight)
+        } catch (t: Throwable) {
+            com.example.util.StudioErrorReport.report(
+                appContext,
+                "Clean Audio in One Click: voice repair",
+                t,
+                "The voice repair stopped on a long recording.",
+                "The voice repair could not be done."
+            )
+            null
+        }
+        if (repaired == null) {
+            for (i in 0 until count) buf[i] = model[i]
+            return
+        }
+        carryWeight = repaired.endWeight
+        counters[0] += repaired.repairedSpans.toLong()
+        counters[1] += repaired.repairedMs
+        val pcm = repaired.pcm
+        for (i in 0 until count) buf[i] = if (i < pcm.size) pcm[i] else model[i]
+    }
+}

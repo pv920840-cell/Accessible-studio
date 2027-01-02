@@ -128,13 +128,25 @@ object CleanAudioOneClick {
             noiseWords = "the speech model could not run on this recording, so the noise was taken out " +
                 "by the spectral cleaner instead"
         }
+        // The repair: put back the words the model swallowed, and only those. It can only open where
+        // the original frame has voice structure and the model took more than eight decibels away.
+        var repairWords = ""
+        val repaired = if (model != null && model.size == trimmed.size) {
+            guarded(failedSteps, "voice repair", null as VoiceRepairPass.Result?) {
+                VoiceRepairPass.run(trimmed, cleaned, rate)
+            }
+        } else {
+            null
+        }
+        val clean = repaired?.pcm ?: cleaned
+        if (repaired != null) repairWords = VoiceRepairPass.words(repaired)
         onProgress(60)
 
         // 3. The tone, the compressor, the loudness target and the peak, the same chain Studio Voice
         // runs, so the result lands on minus sixteen LUFS instead of being pushed to full scale.
         var voiceWords = ""
         val voiced = try {
-            val sv = StudioVoiceChain.run(cleaned, rate, StudioVoiceSettings(), trimGaps = false)
+            val sv = StudioVoiceChain.run(clean, rate, StudioVoiceSettings(), trimGaps = false)
             voiceWords = sv.summary.trim().removePrefix("Studio voice.").trim()
             sv.pcm
         } catch (t: Throwable) {
@@ -146,7 +158,7 @@ object CleanAudioOneClick {
                 "The tone and level could not be done."
             )
             failedSteps.add("tone and level")
-            cleaned
+            clean
         }
         onProgress(100)
 
@@ -166,7 +178,8 @@ object CleanAudioOneClick {
         }
         val summary = if (failedSteps.isEmpty()) {
             "Cleaned in one click. " + dropSentence + ". " + gapWords +
-                noiseWords + ". Then " + voiceWords
+                noiseWords + (if (repairWords.isNotEmpty()) ". " + repairWords else "") +
+                ". Then " + voiceWords
         } else {
             "Cleaned in one click, but " + failedSteps.joinToString(", ") +
                 " did not run. The rest of the chain was applied. " + dropSentence + "."
@@ -225,35 +238,41 @@ object CleanAudioOneClick {
         val trimmedRight = trimmedPair.second
         onProgress(25)
 
-        // 2. The noise on each channel, with the same share of the original kept in both.
+        // 2. The noise, on the mid signal once, with the same gain then applied to both channels so
+        // the stereo image cannot move; then the repair, also on the mid.
         val keep = blendPercent.coerceIn(0, 50)
-        val modelLeft = denoise?.let { runModel ->
-            guarded(failedSteps, "speech model", null as ShortArray?) { runModel(trimmedLeft, rate) }
-        }
-        val modelRight = denoise?.let { runModel ->
-            guarded(failedSteps, "speech model", null as ShortArray?) { runModel(trimmedRight, rate) }
-        }
-        val bothModelled = modelLeft != null && modelRight != null &&
-            modelLeft.size == trimmedLeft.size && modelRight.size == trimmedRight.size
-        val cleanedLeft: ShortArray
-        val cleanedRight: ShortArray
-        val noiseWords: String
-        if (bothModelled) {
-            cleanedLeft = blend(trimmedLeft, modelLeft!!, keep)
-            cleanedRight = blend(trimmedRight, modelRight!!, keep)
-            noiseWords = if (keep > 0) {
-                "the noise was taken out by " + modelName + ", with " + keep +
-                    " percent of the original kept so a second voice is not swallowed"
-            } else {
-                "the noise was taken out by " + modelName
+        var finalLeft = trimmedLeft
+        var finalRight = trimmedRight
+        var noiseWords: String
+        var repairWords = ""
+        val stereoPass = if (denoise != null) {
+            guarded(failedSteps, "speech model", null as StereoModelPass.Result?) {
+                StereoModelPass.run(
+                    left = trimmedLeft,
+                    right = trimmedRight,
+                    sampleRate = rate,
+                    noiseFloorDb = before.quietDb(),
+                    denoise = denoise
+                )
             }
+        } else {
+            null
+        }
+        if (stereoPass != null) {
+            finalLeft = if (keep > 0) blend(trimmedLeft, stereoPass.left, keep) else stereoPass.left
+            finalRight = if (keep > 0) blend(trimmedRight, stereoPass.right, keep) else stereoPass.right
+            noiseWords = "the noise was taken out by " + modelName + " on the mid signal, and the same gain " +
+                "was applied to both channels so the stereo image did not move"
+            repairWords = VoiceRepairPass.words(
+                VoiceRepairPass.Result(ShortArray(0), stereoPass.repairSpans, stereoPass.repairMs)
+            )
         } else {
             val mix = ShortArray(trimmedLeft.size) { i ->
                 ((trimmedLeft[i].toInt() + trimmedRight[i].toInt()) / 2).toShort()
             }
             val cleanedMix = spectralClean(mix, rate, failedSteps)
-            cleanedLeft = cleanedMix
-            cleanedRight = cleanedMix.copyOf()
+            finalLeft = cleanedMix
+            finalRight = cleanedMix.copyOf()
             noiseWords = "the speech model could not run on this recording, so the noise was taken out " +
                 "by the spectral cleaner instead"
         }
@@ -261,12 +280,12 @@ object CleanAudioOneClick {
 
         // 3. The tone, the compressor, the loudness target and the peak, on the pair.
         var voiceWords = ""
-        var outLeft = cleanedLeft
-        var outRight = cleanedRight
+        var outLeft = finalLeft
+        var outRight = finalRight
         try {
             val sv = StudioVoiceChain.runStereo(
-                cleanedLeft,
-                cleanedRight,
+                finalLeft,
+                finalRight,
                 rate,
                 StudioVoiceSettings(),
                 trimGaps = false
@@ -304,7 +323,8 @@ object CleanAudioOneClick {
         }
         val summary = if (failedSteps.isEmpty()) {
             "Cleaned in one click. " + dropSentence + ". " + gapWords +
-                noiseWords + ". Then " + voiceWords + " Both channels were kept."
+                noiseWords + (if (repairWords.isNotEmpty()) ". " + repairWords else "") +
+                ". Then " + voiceWords + " Both channels were kept."
         } else {
             "Cleaned in one click, but " + failedSteps.joinToString(", ") +
                 " did not run. The rest of the chain was applied. " + dropSentence +

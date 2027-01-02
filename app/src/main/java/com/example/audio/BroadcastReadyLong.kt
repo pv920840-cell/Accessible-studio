@@ -150,17 +150,24 @@ object BroadcastReadyLong {
         val trimmedFrames = trimmed.sampleCount
 
         // 3. DPDFNet at 48 kHz, a block at a time, with no blend and no original mixed back.
-        val denoised = chain(context, trimmed, rate, ch, {
-            listOf(
-                SpectrumCleanerBlockTransform(
-                    context = context,
-                    model = SpectrumModel.DPDFNET,
-                    strength = 100,
-                    params = SpectralDenoiseParams(),
-                    noiseProfile = null
+        val repairCounters = LongArray(2)
+        val denoised = if (ch == 2) {
+            // Stereo: the model runs once on the mid and the same gain goes on both channels, so the
+            // image cannot move. Never once per channel.
+            stereoDenoiseRepairPass(context, trimmed, rate, before.quietDb(), repairCounters) { percent ->
+                onProgress(20 + (percent * 40) / 100)
+            }
+        } else {
+            chain(context, trimmed, rate, ch, {
+                listOf(
+                    DpdfRepairBlockTransform(
+                        context = context,
+                        noiseFloorDb = before.quietDb(),
+                        counters = repairCounters
+                    )
                 )
-            )
-        }) { percent -> onProgress(20 + (percent * 40) / 100) }
+            }) { percent -> onProgress(20 + (percent * 40) / 100) }
+        }
         trimmed.delete()
         if (denoised == null) return null
 
@@ -195,12 +202,94 @@ object BroadcastReadyLong {
             ""
         }
         val voiceLine = voiceWords.trim().removePrefix("Studio voice.").trim()
+        val repairLine = VoiceRepairPass.words(
+            VoiceRepairPass.Result(ShortArray(0), repairCounters[0].toInt(), repairCounters[1])
+        )
         onSummary(
             "Cleaned in one click. " + dropSentence + ". " + gapWords +
-                "The noise was taken out by DPDFNet at forty eight kilohertz. Then " + voiceLine +
-                " Both channels were kept."
+                "The noise was taken out by DPDFNet at forty eight kilohertz" +
+                (if (repairLine.isNotEmpty()) ". " + repairLine else "") +
+                ". Then " + voiceLine + " Both channels were kept."
         )
         return finished
+    }
+
+    /**
+     * DPDFNet and the voice repair on a stereo file: the model and the repair run on the mid signal
+     * once, and the gain the model applied to the mid is applied to both channels, so the stereo
+     * image cannot move. Blocks are whole numbers of hops, so the frames line up with the model's
+     * own overlap add, and the repair weight is carried from one block into the next.
+     */
+    private fun stereoDenoiseRepairPass(
+        context: Context,
+        source: LongRecording,
+        rate: Int,
+        noiseFloorDb: Float,
+        counters: LongArray,
+        onProgress: (Int) -> Unit
+    ): LongRecording? {
+        val chunkFrames = ((CHUNK / VoiceRepairPass.HOP) * VoiceRepairPass.HOP).coerceAtLeast(VoiceRepairPass.HOP)
+        val interleaved = ShortArray(chunkFrames * 2)
+        val leftLane = ShortArray(chunkFrames)
+        val rightLane = ShortArray(chunkFrames)
+        var carryWeight = 0f
+        var writer: LongRecording.Writer? = null
+        return try {
+            writer = LongRecording.writer(context, rate, 2)
+            var position = 0L
+            var lastPercent = -1
+            while (position < source.sampleCount) {
+                val wanted = minOf(chunkFrames.toLong(), source.sampleCount - position).toInt()
+                val got = source.read(position, interleaved, wanted)
+                if (got <= 0) break
+                var f = 0
+                while (f < got) {
+                    leftLane[f] = interleaved[f * 2]
+                    rightLane[f] = interleaved[f * 2 + 1]
+                    f++
+                }
+                val blockLeft = if (got == chunkFrames) leftLane else leftLane.copyOf(got)
+                val blockRight = if (got == chunkFrames) rightLane else rightLane.copyOf(got)
+                val result = StereoModelPass.run(
+                    left = blockLeft,
+                    right = blockRight,
+                    sampleRate = rate,
+                    noiseFloorDb = noiseFloorDb,
+                    startWeight = carryWeight
+                ) { samples, sampleRate ->
+                    SpectrumDenoiser.denoise(context, samples, sampleRate, SpectrumModel.DPDFNET, 1f)
+                }
+                if (result != null) {
+                    carryWeight = result.endWeight
+                    counters[0] += result.repairSpans.toLong()
+                    counters[1] += result.repairMs
+                    f = 0
+                    while (f < got) {
+                        interleaved[f * 2] = result.left[f]
+                        interleaved[f * 2 + 1] = result.right[f]
+                        f++
+                    }
+                }
+                writer.append(interleaved, got)
+                position += got
+                val percent = ((position * 100L) / source.sampleCount).toInt()
+                if (percent != lastPercent) {
+                    lastPercent = percent
+                    onProgress(percent)
+                }
+            }
+            writer.finish(source.title)
+        } catch (t: Throwable) {
+            writer?.close()
+            com.example.util.StudioErrorReport.report(
+                context,
+                "Clean Audio in One Click: speech model and voice repair",
+                t,
+                "The model or the repair stopped on a long stereo recording.",
+                "The noise could not be taken out."
+            )
+            null
+        }
     }
 
     /** The noise floor of a whole file, read a chunk at a time. */

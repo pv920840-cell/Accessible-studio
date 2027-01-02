@@ -116,6 +116,7 @@ import com.example.ui.components.HearResultCard
 import com.example.ui.components.SingleFeatureGuideDialog
 import com.example.ui.components.WaveformViewportMath
 import com.example.ui.theme.LocalHighContrast
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext

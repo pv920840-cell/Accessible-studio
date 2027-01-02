@@ -232,6 +232,8 @@ fun AudioFeatureWorkspaceScreen(
     var ringSummary by remember(session.projectId) { mutableStateOf("") }
     var silencePauses by remember(session.projectId) { mutableStateOf<List<com.example.audio.SilenceSpan>>(emptyList()) }
     var silenceScanning by remember(session.projectId) { mutableStateOf(false) }
+    /** The threshold the last automatic set chose, so the panel can say it was set from the recording. */
+    var autoSilenceThresholdDb by remember(session.projectId) { mutableStateOf<Float?>(null) }
     var silenceScanProgress by remember(session.projectId) { mutableStateOf(0) }
     var roomStrength by remember(session.projectId) { mutableFloatStateOf(0.5f) }
     var ringHz by remember(session.projectId) { mutableStateOf(0.0) }
@@ -738,6 +740,7 @@ fun AudioFeatureWorkspaceScreen(
         isProcessing = true
         liveProgress = -1
         liveSeconds = 0
+        com.example.audio.ProcessingKeepAlive.begin(context, announcement)
         scope.launch {
             try {
                 val what = announcement.removePrefix("Applied ").ifBlank { "The change" }
@@ -831,6 +834,7 @@ fun AudioFeatureWorkspaceScreen(
                 EffectProgress.clear()
                 liveProgress = -1
                 liveSeconds = 0
+                com.example.audio.ProcessingKeepAlive.end(context)
                 isProcessing = false
             }
         }
@@ -1413,6 +1417,9 @@ fun AudioFeatureWorkspaceScreen(
         AccessibilityHelper.announceAction(view, context, label + ". Starting.")
         scope.launch {
             isProcessing = true
+            // Keep the work alive with the notification the platform requires, so the screen going
+            // off or the app going to the background cannot stop it or lose it.
+            com.example.audio.ProcessingKeepAlive.begin(context, label)
             // A slow pass used to be silent from the press to the end. Say it is still going, every
             // ten seconds, so a long effect can never look like a dead button.
             val ticker = launch {
@@ -1476,6 +1483,7 @@ fun AudioFeatureWorkspaceScreen(
                 AccessibilityHelper.announceAction(view, context, "That effect could not be applied, so the recording is as it was.")
             } finally {
                 ticker.cancel()
+                com.example.audio.ProcessingKeepAlive.end(context)
                 isProcessing = false
             }
         }
@@ -1717,11 +1725,6 @@ fun AudioFeatureWorkspaceScreen(
                 isProcessing = false
             }
         }
-    }
-
-    /** Trims the silence at the start and the end, long or short. */
-    fun trimTheEnds(thresholdDb: Float, keepMs: Long) {
-        trimSilenceEdge(thresholdDb, keepMs, com.example.audio.EdgeTrim.BOTH)
     }
 
     /**
@@ -3376,7 +3379,7 @@ fun AudioFeatureWorkspaceScreen(
                 RemoveSilencePanel(
                     busy = isProcessing,
                     onRemoveSilence = { settings -> removeSilence(settings) },
-                    onTrimEdges = { thresholdDb, keepMs -> trimTheEnds(thresholdDb, keepMs) },
+                    onTrimEdges = { thresholdDb, keepMs -> trimSilenceEdge(thresholdDb, keepMs, com.example.audio.EdgeTrim.BOTH) },
                     pauses = silencePauses,
                     scanning = silenceScanning,
                     scanProgress = silenceScanProgress,
@@ -4400,7 +4403,7 @@ fun AudioFeatureWorkspaceScreen(
                                 applyLongEffect(label, { label }) { recording, progress -> work(recording, progress) }
                             },
                             onRemoveSilenceAll = { settings -> removeSilence(settings) },
-                            onTrimSilenceEnds = { thresholdDb, keepMs -> trimTheEnds(thresholdDb, keepMs) },
+                            onTrimSilenceEnds = { thresholdDb, keepMs -> trimSilenceEdge(thresholdDb, keepMs, com.example.audio.EdgeTrim.BOTH) },
                             onTrimSilenceEdge = { thresholdDb, keepMs, edge -> trimSilenceEdge(thresholdDb, keepMs, edge) },
                             autoThresholdDb = autoSilenceThresholdDb,
                             onAutoThreshold = { setSilenceThresholdFromRecording() },

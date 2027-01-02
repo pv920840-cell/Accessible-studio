@@ -41,7 +41,9 @@ object StereoModelPass {
         val repairSpans: Int,
         val repairMs: Long,
         /** The repair weight the pass ended on, so a chunked run can carry it into the next block. */
-        val endWeight: Float = 0f
+        val endWeight: Float = 0f,
+        val duckedSpans: Int = 0,
+        val duckedMs: Long = 0L
     )
 
     /**
@@ -68,7 +70,15 @@ object StereoModelPass {
         // identical treatment on both sides, so the image cannot move. The spectral gain route was
         // measured and is kept below for a later patch, but it is not what this build does.
         val mono = repaired.pcm
-        return Result(mono, mono.copyOf(), repaired.repairedSpans, repaired.repairedMs, repaired.endWeight)
+        return Result(
+            mono,
+            mono.copyOf(),
+            repaired.repairedSpans,
+            repaired.repairedMs,
+            repaired.endWeight,
+            repaired.duckedSpans,
+            repaired.duckedMs
+        )
     }
 
     /**

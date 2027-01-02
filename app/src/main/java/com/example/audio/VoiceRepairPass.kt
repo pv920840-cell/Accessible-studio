@@ -7,6 +7,7 @@ import kotlin.math.hypot
 import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -70,13 +71,37 @@ object VoiceRepairPass {
     const val ATTACK_MS = 10.0
     const val RELEASE_MS = 150.0
 
+    /**
+     * The noise the model leaves behind: a frame with no pitch structure at all that is still loud.
+     *
+     * His recording has stretches of 0.25 to 0.5 seconds where the model leaves noise at minus 25 to
+     * minus 33 decibels, about as loud as the voice. Their pitch salience reads 0.24 to 0.28 against
+     * 0.7 or more on his voice, so they are unambiguously not voice. They are ducked, never cut, and
+     * a frame with salience at or above [DUCK_SALIENCE] is never touched, so no word can be clipped.
+     */
+    const val DUCK_SALIENCE = 0.33f
+    const val DUCK_ABOVE_FLOOR_DB = 8f
+    const val DUCK_DB = 12f
+
+    /** Two stretches closer than this are one stretch, so the envelope cannot rattle. */
+    const val DUCK_MERGE_MS = 500L
+
+    /** Each stretch is widened by this much at both ends before the ramp starts. */
+    const val DUCK_EXTEND_MS = 40L
+
+    /** The raised-cosine ramp at each end of a stretch. Inside it the gain is flat. */
+    const val DUCK_RAMP_MS = 50.0
+
     /** What the pass did, and the line to speak about it. */
     data class Result(
         val pcm: ShortArray,
         val repairedSpans: Int,
         val repairedMs: Long,
         /** The smoothed weight the pass ended on, so a chunked run can carry it into the next chunk. */
-        val endWeight: Float = 0f
+        val endWeight: Float = 0f,
+        /** Stretches of leftover noise that were ducked, and their total milliseconds. */
+        val duckedSpans: Int = 0,
+        val duckedMs: Long = 0L
     )
 
     /**
@@ -180,6 +205,40 @@ object VoiceRepairPass {
             f++
         }
 
+        // The leftover noise: no pitch structure at all, and still well above the quiet of the file.
+        // One envelope per stretch, never a gain per frame: a per-frame gain toggles around the
+        // threshold and is heard as a rattle.
+        val ducking = BooleanArray(frames)
+        f = 0
+        while (f < frames) {
+            ducking[f] = salience[f] < DUCK_SALIENCE && levelOrig[f] > floorDb + DUCK_ABOVE_FLOOR_DB
+            f++
+        }
+        val mergeFrames = ((DUCK_MERGE_MS.toDouble() / 1000.0) * rate / HOP).toInt().coerceAtLeast(1)
+        val stretches = ArrayList<IntArray>()
+        f = 0
+        while (f < frames) {
+            if (!ducking[f]) {
+                f++
+                continue
+            }
+            var end = f
+            var gap = 0
+            var scan = f + 1
+            while (scan < frames) {
+                if (ducking[scan]) {
+                    end = scan
+                    gap = 0
+                } else {
+                    gap++
+                    if (gap > mergeFrames) break
+                }
+                scan++
+            }
+            stretches.add(intArrayOf(f, end))
+            f = scan
+        }
+
         // The overlap add: a Hann window, the weight smoothed per sample, and the two signals mixed.
         val out = FloatArray(n)
         val weightSum = FloatArray(n)
@@ -215,6 +274,31 @@ object VoiceRepairPass {
             if (weightSum[last] > 1e-6f) out[last] /= weightSum[last] else out[last] = model[last].toFloat()
             last++
         }
+        // One flat gain per stretch, with a raised-cosine ramp at each end and unity everywhere else.
+        val duckGain = 10.0.pow((-DUCK_DB / 20.0)).toFloat()
+        val extend = ((DUCK_EXTEND_MS.toDouble() / 1000.0) * rate).toInt().coerceAtLeast(0)
+        val ramp = ((DUCK_RAMP_MS / 1000.0) * rate).toInt().coerceAtLeast(1)
+        for (stretch in stretches) {
+            val from = (stretch[0].toLong() * HOP - extend).coerceAtLeast(0L).toInt()
+            val to = (stretch[1].toLong() * HOP + FRAME + extend).coerceAtMost(n.toLong()).toInt()
+            var i = from
+            while (i < to) {
+                val intoRamp = i - from
+                val outRamp = to - i
+                val gain = if (intoRamp < ramp) {
+                    val t = intoRamp.toDouble() / ramp
+                    (1.0 - (1.0 - kotlin.math.cos(PI * t)) / 2.0).toFloat()
+                } else if (outRamp < ramp) {
+                    val t = outRamp.toDouble() / ramp
+                    (1.0 - (1.0 - kotlin.math.cos(PI * t)) / 2.0).toFloat()
+                } else {
+                    1f
+                }
+                val applied = 1f + (duckGain - 1f) * gain
+                out[i] = out[i] * applied
+                i++
+            }
+        }
         val pcm = ShortArray(n) { out[it].roundToInt().coerceIn(-32767, 32767).toShort() }
 
         // How many stretches were actually put back, for the spoken line.
@@ -239,21 +323,26 @@ object VoiceRepairPass {
             spans++
             ms += ((frames - spanStart).toLong() * HOP * 1000L) / rate
         }
-        return Result(pcm, spans, ms, weight.getOrElse(n - 1) { 0f })
+        var duckedMs = 0L
+        for (stretch in stretches) {
+            val lengthSamples = (stretch[1].toLong() - stretch[0].toLong() + 1L) * HOP
+            duckedMs += (lengthSamples * 1000L) / rate
+        }
+        return Result(pcm, spans, ms, weight.getOrElse(n - 1) { 0f }, stretches.size, duckedMs)
     }
 
     /**
      * The largest normalised autocorrelation peak of the frame at [start], between [MIN_LAG] and
-     * [MAX_LAG], computed the way the reference does it:
+     * [MAX_LAG], computed exactly as the reference does it:
      *
      *   f  = frame * hann
      *   sp = |rfft(f, 2048)|
-     *   ac = irfft(sp squared)          // 2048 samples, a linear autocorrelation
+     *   ac = irfft(sp squared)          // 2048 samples, linear autocorrelation
      *   peak = max(ac[160..685]) / ac[0]
      *
-     * The 2048-point transform is what makes the autocorrelation linear instead of circular: with a
-     * 1024-point one the ends of the frame mix in at long lags, every frame reads about 0.85, and
-     * the measure stops telling a voice from a fan.
+     * The 2048-point transform is what makes the autocorrelation linear instead of circular; with a
+     * 1024-point one the ends of the frame mix in at long lags and the number stops separating a
+     * voice from a fan.
      */
     private fun salience(fft: Radix2, scratch: SalienceScratch, samples: ShortArray, start: Int): Float {
         val n = fft.n
@@ -327,6 +416,19 @@ object VoiceRepairPass {
     }
 
     private fun clamp01(value: Float): Float = value.coerceIn(0f, 1f)
+
+    /** The words for the leftover noise that was ducked, or an empty string when there was none. */
+    fun duckWords(result: Result): String {
+        if (result.duckedSpans <= 0) return ""
+        val seconds = result.duckedMs / 1000.0
+        val length = if (seconds >= 1.0) {
+            (seconds * 10).roundToInt() / 10.0
+        } else {
+            (result.duckedMs / 100.0).roundToInt() / 10.0
+        }
+        val spanWords = if (result.duckedSpans == 1) "one stretch of noise" else result.duckedSpans.toString() + " stretches of noise"
+        return spanWords + ", " + length + " seconds in all, were ducked where the model left them"
+    }
 
     /** The words for a repair, or an empty string when nothing was put back. */
     fun words(result: Result): String {

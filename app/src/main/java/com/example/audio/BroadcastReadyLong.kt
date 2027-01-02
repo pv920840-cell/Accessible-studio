@@ -150,7 +150,7 @@ object BroadcastReadyLong {
         val trimmedFrames = trimmed.sampleCount
 
         // 3. DPDFNet at 48 kHz, a block at a time, with no blend and no original mixed back.
-        val repairCounters = LongArray(2)
+        val repairCounters = LongArray(4)
         val denoised = if (ch == 2) {
             // Stereo: the model runs once on the mid and the same gain goes on both channels, so the
             // image cannot move. Never once per channel.
@@ -202,9 +202,21 @@ object BroadcastReadyLong {
             ""
         }
         val voiceLine = voiceWords.trim().removePrefix("Studio voice.").trim()
-        val repairLine = VoiceRepairPass.words(
-            VoiceRepairPass.Result(ShortArray(0), repairCounters[0].toInt(), repairCounters[1])
-        )
+        val repairLine = listOf(
+            VoiceRepairPass.words(
+                VoiceRepairPass.Result(ShortArray(0), repairCounters[0].toInt(), repairCounters[1])
+            ),
+            VoiceRepairPass.duckWords(
+                VoiceRepairPass.Result(
+                    ShortArray(0),
+                    0,
+                    0L,
+                    0f,
+                    repairCounters[2].toInt(),
+                    repairCounters[3]
+                )
+            )
+        ).filter { it.isNotEmpty() }.joinToString(". ")
         onSummary(
             "Cleaned in one click. " + dropSentence + ". " + gapWords +
                 "The noise was taken out by DPDFNet at forty eight kilohertz" +
@@ -263,6 +275,8 @@ object BroadcastReadyLong {
                     carryWeight = result.endWeight
                     counters[0] += result.repairSpans.toLong()
                     counters[1] += result.repairMs
+                    counters[2] += result.duckedSpans.toLong()
+                    counters[3] += result.duckedMs
                     f = 0
                     while (f < got) {
                         interleaved[f * 2] = result.left[f]

@@ -261,6 +261,8 @@ class DpdfRepairBlockTransform(
         carryWeight = repaired.endWeight
         counters[0] += repaired.repairedSpans.toLong()
         counters[1] += repaired.repairedMs
+        counters[2] += repaired.duckedSpans.toLong()
+        counters[3] += repaired.duckedMs
         val pcm = repaired.pcm
         for (i in 0 until count) buf[i] = if (i < pcm.size) pcm[i] else model[i]
     }

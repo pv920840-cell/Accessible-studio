@@ -1,13 +1,13 @@
 {
   "en": [
-    "Clean Audio in One Click now puts back the words the speech model swallowed: where the model cut a voice out, the original voice is mixed back in, so a screen reader's voice no longer fades in and out.",
-    "The summary says how many stretches were put back and how many seconds that is, and the repair can only open where the original really has voice in it, so the fan stays gone.",
-    "Nothing else changed: the trim, the model, the tone and the loudness are the ones from the last build."
+    "Clean Audio in One Click now ducks the stretches of noise the speech model leaves behind: one flat twelve decibel dip per stretch with soft ramps, only where there is no voice at all, so a word is never touched.",
+    "A long job keeps going with the screen off or the app in the background: a notification says which step is running, and the work is no longer lost if the phone puts the app away.",
+    "The summary counts the stretches that were put back and the stretches of noise that were ducked, with their seconds."
   ],
   "history": [
-    "Clean Audio in One Click now puts back the words the speech model swallowed: where the model cut a voice out, the original voice is mixed back in, so a screen reader's voice no longer fades in and out.",
-    "The summary says how many stretches were put back and how many seconds that is, and the repair can only open where the original really has voice in it, so the fan stays gone.",
-    "Nothing else changed: the trim, the model, the tone and the loudness are the ones from the last build.",
+    "Clean Audio in One Click now ducks the stretches of noise the speech model leaves behind: one flat twelve decibel dip per stretch with soft ramps, only where there is no voice at all, so a word is never touched.",
+    "A long job keeps going with the screen off or the app in the background: a notification says which step is running, and the work is no longer lost if the phone puts the app away.",
+    "The summary counts the stretches that were put back and the stretches of noise that were ducked, with their seconds.",
     "Clean Audio in One Click is on the video too: the same five steps in one press on the video's own sound at export, with its own button in the Audio group and an Apply and a Remove, and no switch.",
     "It sets the peaks to minus 0.3 dBFS, takes the noise out from a profile learned from the opening, rolls off everything below ninety five hertz, compresses at minus 15 and 2.7 to 1, then sets the peaks again and holds them at minus 0.3 decibels.",
     "Nothing in it cuts or moves the picture, the loudness target in Export still wins when it is set, and it works on a long video.",

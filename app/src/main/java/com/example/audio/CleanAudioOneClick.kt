@@ -139,7 +139,11 @@ object CleanAudioOneClick {
             null
         }
         val clean = repaired?.pcm ?: cleaned
-        if (repaired != null) repairWords = VoiceRepairPass.words(repaired)
+        if (repaired != null) {
+            val repairLine = VoiceRepairPass.words(repaired)
+            val duckLine = VoiceRepairPass.duckWords(repaired)
+            repairWords = listOf(repairLine, duckLine).filter { it.isNotEmpty() }.joinToString(". ")
+        }
         onProgress(60)
 
         // 3. The tone, the compressor, the loudness target and the peak, the same chain Studio Voice
@@ -263,9 +267,21 @@ object CleanAudioOneClick {
             finalRight = if (keep > 0) blend(trimmedRight, stereoPass.right, keep) else stereoPass.right
             noiseWords = "the noise was taken out by " + modelName + " on the mid signal, and the same gain " +
                 "was applied to both channels so the stereo image did not move"
-            repairWords = VoiceRepairPass.words(
-                VoiceRepairPass.Result(ShortArray(0), stereoPass.repairSpans, stereoPass.repairMs)
-            )
+            repairWords = listOf(
+                VoiceRepairPass.words(
+                    VoiceRepairPass.Result(ShortArray(0), stereoPass.repairSpans, stereoPass.repairMs)
+                ),
+                VoiceRepairPass.duckWords(
+                    VoiceRepairPass.Result(
+                        ShortArray(0),
+                        0,
+                        0L,
+                        0f,
+                        stereoPass.duckedSpans,
+                        stereoPass.duckedMs
+                    )
+                )
+            ).filter { it.isNotEmpty() }.joinToString(". ")
         } else {
             val mix = ShortArray(trimmedLeft.size) { i ->
                 ((trimmedLeft[i].toInt() + trimmedRight[i].toInt()) / 2).toShort()

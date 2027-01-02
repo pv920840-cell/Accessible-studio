@@ -129,6 +129,25 @@ private suspend fun exportFileBackedAudio(
     onProgress: (Float) -> Unit,
     onNotice: (String) -> Unit
 ): File {
+    // An export can run for minutes on a long recording, so it is kept alive with the notification.
+    com.example.audio.ProcessingKeepAlive.begin(context, "Exporting your recording")
+    return try {
+        exportFileBackedAudioInner(context, processor, session, chosenName, format, options, onProgress, onNotice)
+    } finally {
+        com.example.audio.ProcessingKeepAlive.end(context)
+    }
+}
+
+private suspend fun exportFileBackedAudioInner(
+    context: android.content.Context,
+    processor: WavAudioProcessor,
+    session: AudioProjectSessionState,
+    chosenName: String,
+    format: String,
+    options: AudioExportOptions,
+    onProgress: (Float) -> Unit,
+    onNotice: (String) -> Unit
+): File {
     val path = session.sourceFilePath ?: throw IllegalStateException("No working audio file to export.")
     val srcFile = File(path)
     if (!srcFile.exists()) throw IllegalStateException("The working audio file is missing.")

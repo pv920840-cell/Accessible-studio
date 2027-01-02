@@ -196,49 +196,42 @@ object FilterCurveEq {
             val sinW = sin(w0)
             val alpha = sinW / (2.0 * q)
             val a = 10.0.pow(gainDb.toDouble() / 40.0)
-            val (coeffs) = when (type) {
+            val c: DoubleArray = when (type) {
                 HIGH_PASS -> {
                     val k = (1.0 + cosW) / 2.0
-                    arrayOf(doubleArrayOf(k, -(1.0 + cosW), k, 1.0 + alpha, -2.0 * cosW, 1.0 - alpha))
+                    doubleArrayOf(k, -(1.0 + cosW), k, 1.0 + alpha, -2.0 * cosW, 1.0 - alpha)
                 }
                 LOW_PASS -> {
                     val k = (1.0 - cosW) / 2.0
-                    arrayOf(doubleArrayOf(k, 1.0 - cosW, k, 1.0 + alpha, -2.0 * cosW, 1.0 - alpha))
+                    doubleArrayOf(k, 1.0 - cosW, k, 1.0 + alpha, -2.0 * cosW, 1.0 - alpha)
                 }
-                PEAK -> arrayOf(
-                    doubleArrayOf(
-                        1.0 + alpha * a, -2.0 * cosW, 1.0 - alpha * a,
-                        1.0 + alpha / a, -2.0 * cosW, 1.0 - alpha / a
-                    )
+                PEAK -> doubleArrayOf(
+                    1.0 + alpha * a, -2.0 * cosW, 1.0 - alpha * a,
+                    1.0 + alpha / a, -2.0 * cosW, 1.0 - alpha / a
                 )
                 SHELF_LOW -> {
                     val sq = 2.0 * kotlin.math.sqrt(a) * alpha
-                    arrayOf(
-                        doubleArrayOf(
-                            a * ((a + 1) - (a - 1) * cosW + sq),
-                            2 * a * ((a - 1) - (a + 1) * cosW),
-                            a * ((a + 1) - (a - 1) * cosW - sq),
-                            (a + 1) + (a - 1) * cosW + sq,
-                            -2 * ((a - 1) + (a + 1) * cosW),
-                            (a + 1) + (a - 1) * cosW - sq
-                        )
+                    doubleArrayOf(
+                        a * ((a + 1) - (a - 1) * cosW + sq),
+                        2 * a * ((a - 1) - (a + 1) * cosW),
+                        a * ((a + 1) - (a - 1) * cosW - sq),
+                        (a + 1) + (a - 1) * cosW + sq,
+                        -2 * ((a - 1) + (a + 1) * cosW),
+                        (a + 1) + (a - 1) * cosW - sq
                     )
                 }
                 else -> {
                     val sq = 2.0 * kotlin.math.sqrt(a) * alpha
-                    arrayOf(
-                        doubleArrayOf(
-                            a * ((a + 1) + (a - 1) * cosW + sq),
-                            -2 * a * ((a - 1) + (a + 1) * cosW),
-                            a * ((a + 1) + (a - 1) * cosW - sq),
-                            (a + 1) - (a - 1) * cosW + sq,
-                            2 * ((a - 1) - (a + 1) * cosW),
-                            (a + 1) - (a - 1) * cosW - sq
-                        )
+                    doubleArrayOf(
+                        a * ((a + 1) + (a - 1) * cosW + sq),
+                        -2 * a * ((a - 1) + (a + 1) * cosW),
+                        a * ((a + 1) + (a - 1) * cosW - sq),
+                        (a + 1) - (a - 1) * cosW + sq,
+                        2 * ((a - 1) - (a + 1) * cosW),
+                        (a + 1) - (a - 1) * cosW - sq
                     )
                 }
             }
-            val c = coeffs[0]
             b0 = c[0] / c[3]
             b1 = c[1] / c[3]
             b2 = c[2] / c[3]
